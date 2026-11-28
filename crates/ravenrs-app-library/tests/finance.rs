@@ -378,9 +378,10 @@ fn the_actions_settle_split_and_reverse_from_a_form() {
         .into_iter()
         .filter(|part| part.key("origin_id") == ravenrs_app::key_text(&second))
         .collect();
-    assert_eq!(parts.iter().map(|part| part.cents("amount").expect("cents")).collect::<Vec<_>>(), [
-        3_000, 3_000, 3_000
-    ]);
+    assert_eq!(
+        parts.iter().map(|part| part.cents("amount").expect("cents")).collect::<Vec<_>>(),
+        [3_000, 3_000, 3_000]
+    );
     let settlement = all(&maker, SETTLEMENT).remove(0);
     let frame = frame_on(SETTLEMENT, settlement.clone());
     assert!(frame.execute(REVERSE_SETTLEMENT, ActionInput::Parameter(Value::Text(String::new()))).is_err());
@@ -434,14 +435,19 @@ fn the_finances_ask_the_audit_trail_for_settlements_and_entries_in_full() {
     let settlement = of(SETTLEMENT);
     let bill_key = ravenrs_app::key_text(&key).expect("a key");
     assert!(
-        settlement.iter().any(|line| line.text("field") == "commitment_id" && line.text("new_value") == bill_key),
+        settlement
+            .iter()
+            .any(|line| line.text("field") == "commitment_id" && line.text("new_value") == bill_key),
         "the settlement names its bill: {settlement:?}"
     );
     assert!(settlement.iter().any(|line| line.text("field") == "entry_id"), "and its entry: {settlement:?}");
     assert!(of(LEDGER_ENTRY).iter().any(|line| line.text("field") == "amount"), "the entry in full");
     let bill_lines = of(COMMITMENT);
     assert!(!bill_lines.is_empty(), "the bill changed");
-    assert!(bill_lines.iter().all(|line| line.text("field").is_empty()), "and stays lightweight: {bill_lines:?}");
+    assert!(
+        bill_lines.iter().all(|line| line.text("field").is_empty()),
+        "and stays lightweight: {bill_lines:?}"
+    );
 }
 
 #[test]
@@ -453,8 +459,8 @@ fn the_bills_still_open_are_in_the_digest_of_what_falls_due() {
         let mut space = maker();
         settle(&mut *space, &paid, SettleInput::new(today(), 5_000), today()).expect("settled");
         let records = all(maker, COMMITMENT);
-        let digest =
-            digest_of(&finance::commitment(), &records, today(), 3, true, &DigestWords::english()).expect("one");
+        let digest = digest_of(&finance::commitment(), &records, today(), 3, true, &DigestWords::english())
+            .expect("one");
         assert_eq!(digest.keys, std::slice::from_ref(&open), "only the open bill");
         assert!(digest.body.contains("Luz"), "{}", digest.body);
     });

@@ -302,7 +302,11 @@ mod tests {
         let pt = ravenrs_criteria::Culture::pt_br();
         let read = |kind: &FieldKind, text: &str| parameter_of(kind, text, &pt);
         assert_eq!(read(&FieldKind::Money, "1.234,56"), Ok(Value::Number(123_456.0)));
-        assert_eq!(read(&FieldKind::Money, "1.000"), Ok(Value::Number(100_000.0)), "a thousand, as in a form");
+        assert_eq!(
+            read(&FieldKind::Money, "1.000"),
+            Ok(Value::Number(100_000.0)),
+            "a thousand, as in a form"
+        );
         assert_eq!(read(&FieldKind::Money, "-R$ 1,50"), Ok(Value::Number(-150.0)));
         assert!(read(&FieldKind::Money, "99999999999999999999").is_err(), "too large, not saturated");
         assert_eq!(read(&FieldKind::Integer, "12"), Ok(Value::Number(12.0)));
@@ -320,7 +324,10 @@ mod tests {
         let (pt, en) = (ravenrs_criteria::Culture::pt_br(), ravenrs_criteria::Culture::en_us());
         assert_eq!(parameter_of(&FieldKind::Money, "1,234.56", &en), Ok(Value::Number(123_456.0)));
         let refused = parameter_of(&FieldKind::Money, "abc", &pt).expect_err("not an amount");
-        assert!(refused.contains("\"abc\"") && refused.contains("1.234,56"), "names it and gives an example: {refused}");
+        assert!(
+            refused.contains("\"abc\"") && refused.contains("1.234,56"),
+            "names it and gives an example: {refused}"
+        );
         let refused = parameter_of(&FieldKind::Money, "abc", &en).expect_err("not an amount");
         assert!(refused.contains("1,234.56"), "the example of the culture: {refused}");
         let refused = parameter_of(&FieldKind::Money, "99999999999999999999", &pt).expect_err("too large");
