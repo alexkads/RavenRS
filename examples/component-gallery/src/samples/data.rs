@@ -463,13 +463,16 @@ fn receipt() -> impl View {
 }
 // end
 
-
 // sample: FlowInspector, 420
 fn flow_inspector() -> impl View {
     let graph = State::new(
         FlowGraph::new()
             .node(FlowNode::new("order", "step", "New order", 0.0, 0.0).port(FlowPort::output("out")))
-            .node(FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0).shape(FlowShape::Diamond).port(FlowPort::input("in")))
+            .node(
+                FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0)
+                    .shape(FlowShape::Diamond)
+                    .port(FlowPort::input("in")),
+            )
             .edge(FlowEdge::new("e1", FlowEndpoint::new("order", "out"), FlowEndpoint::new("paid", "in"))),
     );
     let selection = State::new(FlowSelection::default());
@@ -486,7 +489,11 @@ fn flow_layers() -> impl View {
     let graph = State::new(
         FlowGraph::new()
             .node(FlowNode::new("order", "step", "New order", 0.0, 0.0).port(FlowPort::output("out")))
-            .node(FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0).shape(FlowShape::Diamond).port(FlowPort::input("in")))
+            .node(
+                FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0)
+                    .shape(FlowShape::Diamond)
+                    .port(FlowPort::input("in")),
+            )
             .edge(FlowEdge::new("e1", FlowEndpoint::new("order", "out"), FlowEndpoint::new("paid", "in"))),
     );
     let selection = State::new(FlowSelection::default());
@@ -502,7 +509,11 @@ fn flow_library() -> impl View {
     let graph = State::new(
         FlowGraph::new()
             .node(FlowNode::new("order", "step", "New order", 0.0, 0.0).port(FlowPort::output("out")))
-            .node(FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0).shape(FlowShape::Diamond).port(FlowPort::input("in")))
+            .node(
+                FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0)
+                    .shape(FlowShape::Diamond)
+                    .port(FlowPort::input("in")),
+            )
             .edge(FlowEdge::new("e1", FlowEndpoint::new("order", "out"), FlowEndpoint::new("paid", "in"))),
     );
     let history = State::new(FlowHistory::new());
