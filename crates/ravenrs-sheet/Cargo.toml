@@ -16,9 +16,9 @@ keywords = ["spreadsheet", "xlsx", "excel", "formula", "wasm"]
 categories = ["parser-implementations", "encoding", "mathematics"]
 
 [dependencies]
+ravenrs-core.workspace = true
 image.workspace = true
 aes = { version = "0.9", default-features = false }
-chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
 log = "0.4"
 quick-xml = "0.41"
 ratex-font = "=0.1.14"

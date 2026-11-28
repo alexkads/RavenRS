@@ -18,13 +18,13 @@ categories = ["parser-implementations", "rendering", "encoding"]
 include = ["src/**", "assets/**", "build.rs", "README.md", "NOTICE", "LICENSES/**"]
 
 [dependencies]
+ravenrs-core.workspace = true
 aes = { version = "0.9", default-features = false }
 bitflags = { version = "2.10", default-features = false, features = ["std"] }
 brotli = { version = "8", default-features = false, features = ["alloc-stdlib", "std"] }
 brotli-decompressor = { version = "5.0", features = ["alloc-stdlib", "std"] }
 bytemuck = { version = "1.25.0", default-features = false, features = ["bytemuck_derive", "derive", "extern_crate_alloc", "min_const_generics"] }
 cbc = { version = "0.2", features = ["block-padding"] }
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 ecb = { version = "0.2", features = ["block-padding"] }
 encoding_rs = { version = "0.8", features = ["alloc"] }
 fax = { version = "0.2.7", default-features = false }

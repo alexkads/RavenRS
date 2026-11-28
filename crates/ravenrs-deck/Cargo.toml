@@ -17,7 +17,7 @@ categories = ["parser-implementations", "encoding", "rendering"]
 
 [dependencies]
 # DeckCraft's own crates.
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+ravenrs-core.workspace = true
 # Last-resort text face only (Ubuntu Light); no UI code.
 epaint_default_fonts = "0.37"
 harfrust = "0.13"
@@ -67,8 +67,8 @@ yoke = { version = "0.8.0", features = ["derive"] }
 zune-jpeg = "0.5.5"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-# The local clock for date fields (no clock on wasm: fields keep their saved text).
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+# The local clock for date fields (no clock on wasm: fields keep their saved text), as ravenrs-app reads it.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 # Off the web, krilla compresses on worker threads, the video decoders decode across threads and
 # the slide renderer rasterises in parallel.
 rayon = "1.10.0"

@@ -28,30 +28,21 @@ pub struct DateTime {
     pub weekday: u32,
 }
 
-/// Days since 1970-01-01 for a proleptic Gregorian date, exact for every `i32` year.
-///
-/// `NaiveDate` only covers about ±262143 years, but the Gregorian calendar repeats every 400
-/// years (146_097 days): chrono converts the year within its cycle and whole cycles are added
-/// back as days (an i128 so the i32 extremes can't overflow). 1970-01-01 is `num_days_from_ce`
-/// 719_163; the result matches the proleptic Gregorian count the old hand-rolled code gave.
+/// Days since 1970-01-01 for a proleptic Gregorian date, exact for every `i32` year; `0` for a
+/// date the calendar does not have, as before ([`ravenrs_core::civil`]).
 pub fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
-    let (cycles, year) = (i128::from(i64::from(y).div_euclid(400)), i64::from(y).rem_euclid(400));
-    i32::try_from(year)
-        .ok()
-        .and_then(|year| chrono::NaiveDate::from_ymd_opt(year, m, d))
-        .and_then(|date| {
-            let days = i128::from(chrono::Datelike::num_days_from_ce(&date)) - 719_163 + cycles * 146_097;
-            i64::try_from(days).ok()
-        })
-        .unwrap_or(0)
+    ravenrs_core::civil::days_from_civil(i64::from(y), m, d).unwrap_or(0)
 }
 
 /// Milliseconds since the Unix epoch (UTC) from the system clock; `None` when the clock is unavailable.
-/// Chrono uses the browser clock on wasm32, where the standard library clock methods trap.
+/// The standard library's clock traps on wasm32, so the browser's clock is read there.
 pub fn unix_now_ms() -> Option<f64> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        Some(chrono::Utc::now().timestamp_millis() as f64)
+        // Off wasm only, as clippy.toml asks: the browser's clock is read below.
+        #[allow(clippy::disallowed_methods)]
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        Some(since.map_or_else(|before| -(before.duration().as_millis() as f64), |after| after.as_millis() as f64))
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -73,23 +64,10 @@ pub fn serial_in_system(sys: DateSystem, serial_1900: f64) -> f64 {
 }
 
 /// Proleptic Gregorian `(year, month, day)` for a day count `z` since 1970-01-01 (the inverse of
-/// [`days_from_civil`]).
-///
-/// The calendar repeats every 400 years (146_097 days): chrono converts the day within its cycle
-/// and whole cycles go back into the year (an i128 so no `z` overflows), which matches the
-/// proleptic Gregorian answer the old hand-rolled code gave past `NaiveDate`'s ±262143 range.
-/// 1970-01-01 is `num_days_from_ce` 719_163.
+/// [`days_from_civil`]); a year past `i32` is clamped ([`ravenrs_core::civil`]).
 pub fn civil_from_days(z: i64) -> (i32, u32, u32) {
-    use chrono::Datelike;
-    let (cycles, rest) = (z.div_euclid(146_097), z.rem_euclid(146_097));
-    match i32::try_from(rest + 719_163).ok().and_then(chrono::NaiveDate::from_num_days_from_ce_opt) {
-        Some(d) => {
-            let y = i128::from(d.year()) + i128::from(cycles) * 400;
-            (i32::try_from(y).unwrap_or(if y < 0 { i32::MIN } else { i32::MAX }), d.month(), d.day())
-        }
-        // Unreachable: `rest + 719_163` is always a valid CE day.
-        None => (1970, 1, 1),
-    }
+    let (y, m, d) = ravenrs_core::civil::civil_from_days(z);
+    (i32::try_from(y).unwrap_or(if y < 0 { i32::MIN } else { i32::MAX }), m, d)
 }
 
 const UNIX_1899_12_30: i64 = -25569; // days_from_civil(1899, 12, 30)
@@ -97,27 +75,13 @@ const UNIX_1904_01_01: i64 = -24107;
 
 /// Whether `y` is a Gregorian leap year, for every `i32` year.
 pub fn is_leap(y: i32) -> bool {
-    // A year is a leap year iff 29 February exists in it. Leap years repeat every 400 years, so
-    // the year within its Gregorian cycle (`rem_euclid(400)`) decides it and always fits chrono.
-    let y = i64::from(y).rem_euclid(400) as i32;
-    chrono::NaiveDate::from_ymd_opt(y, 2, 29).is_some()
+    ravenrs_core::civil::is_leap_year(i64::from(y))
 }
 
 /// Number of days in month `m` of year `y` (1–31), or `0` for an invalid month number, for every
 /// `i32` year.
 pub fn days_in_month(y: i32, m: u32) -> u32 {
-    // The length of a month is the day before the first of the next month. Month lengths repeat
-    // every 400 years, so the year within its Gregorian cycle (`rem_euclid(400)`) is enough and
-    // always fits chrono (so December can't overflow `y + 1`). An invalid month keeps the old `0`.
-    if !(1..=12).contains(&m) {
-        return 0;
-    }
-    let y = i64::from(y).rem_euclid(400) as i32;
-    let first = |y: i32, m: u32| chrono::NaiveDate::from_ymd_opt(y, m, 1);
-    match (first(y, m), if m == 12 { first(y + 1, 1) } else { first(y, m + 1) }) {
-        (Some(a), Some(b)) => u32::try_from((b - a).num_days()).unwrap_or(0),
-        _ => 0,
-    }
+    ravenrs_core::civil::days_in_month(i64::from(y), m)
 }
 
 /// Days in a month of a date system's calendar: like [`days_in_month`], except that February

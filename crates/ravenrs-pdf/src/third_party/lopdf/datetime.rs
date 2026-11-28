@@ -1,66 +1,7 @@
 use super::Object;
 
-mod chrono_impl {
-    use crate::third_party::lopdf::{Object, datetime::convert_utc_offset};
-    use chrono::prelude::*;
-
-    impl From<DateTime<FixedOffset>> for Object {
-        fn from(date: DateTime<FixedOffset>) -> Self {
-            let mut timezone_str = date.format("D:%Y%m%d%H%M%S%:z'").to_string().into_bytes();
-            convert_utc_offset(&mut timezone_str);
-            Object::string_literal(timezone_str)
-        }
-    }
-
-    impl From<DateTime<Utc>> for Object {
-        fn from(date: DateTime<Utc>) -> Self {
-            Object::string_literal(date.format("D:%Y%m%d%H%M%SZ").to_string())
-        }
-    }
-
-    /// A PDF date states a fixed offset from UT and never a named zone
-    /// (ISO 32000-1, 7.9.4), so this is the conversion that keeps what the
-    /// file said. Re-expressing it in the machine's own zone is what the
-    /// `chrono-clock` feature adds.
-    impl TryFrom<super::DateTime> for DateTime<FixedOffset> {
-        type Error = chrono::format::ParseError;
-
-        fn try_from(value: super::DateTime) -> Result<DateTime<FixedOffset>, Self::Error> {
-            let from_date =
-                |date: NaiveDate| FixedOffset::east_opt(0).unwrap().from_utc_datetime(&date.and_time(NaiveTime::from_hms_opt(0, 0, 0).unwrap()));
-
-            DateTime::parse_from_str(&value.0, "%Y%m%d%H%M%S%#z")
-                .or_else(|_| DateTime::parse_from_str(&value.0, "%Y%m%d%H%M%#z"))
-                .or_else(|_| NaiveDate::parse_from_str(&value.0, "%Y%m%d").map(from_date))
-        }
-    }
-}
-
-/// The system-local conversions, kept apart from `chrono` because `Local`
-/// exists only with chrono's `clock` feature — which brings `iana-time-zone`
-/// and its per-platform chain. A PDF date never names a zone, so a consumer
-/// that does not want the reading machine's offset applied to someone else's
-/// document can have dates for `chrono` and `num-traits` alone.
-mod chrono_clock_impl {
-    use crate::third_party::lopdf::{Object, datetime::convert_utc_offset};
-    use chrono::prelude::*;
-
-    impl From<DateTime<Local>> for Object {
-        fn from(date: DateTime<Local>) -> Self {
-            let mut timezone_str = date.format("D:%Y%m%d%H%M%S%:z'").to_string().into_bytes();
-            convert_utc_offset(&mut timezone_str);
-            Object::string_literal(timezone_str)
-        }
-    }
-
-    impl TryFrom<super::DateTime> for DateTime<Local> {
-        type Error = chrono::format::ParseError;
-
-        fn try_from(value: super::DateTime) -> Result<DateTime<Local>, Self::Error> {
-            DateTime::<FixedOffset>::try_from(value).map(|date| date.with_timezone(&Local))
-        }
-    }
-}
+// The conversions to and from `chrono` types left with `chrono` (#1093): nothing used them,
+// and a PDF date is read as its text (`as_datetime`). The `jiff` and `time` ones below stay off.
 
 #[cfg(any())]
 mod jiff_impl {
