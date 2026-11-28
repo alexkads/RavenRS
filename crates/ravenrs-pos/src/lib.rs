@@ -399,7 +399,11 @@ mod tests {
         assert_eq!(partes.iter().sum::<Decimal>(), Decimal::ONE, "{partes:?}");
         assert!(partes.iter().zip(&carrinho.linhas).all(|(p, l)| *p <= l.total()));
         let cents = |text: &str| text.parse::<Decimal>().unwrap_or_default();
-        assert_eq!(partes, [cents("0.34"), cents("0.33"), cents("0.33")], "the cent left, by the framework's rule");
+        assert_eq!(
+            partes,
+            [cents("0.34"), cents("0.33"), cents("0.33")],
+            "the cent left, by the framework's rule"
+        );
     }
 
     #[test]
