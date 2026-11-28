@@ -121,14 +121,14 @@ fn ler_tempo(der: &Der<'_>) -> Option<Instante> {
         0x18 => (parte(0, 4)?, 4),
         _ => return None,
     };
-    Some(Instante::utc(
+    Instante::utc_lido(
         ano,
         parte(resto, resto + 2)?,
         parte(resto + 2, resto + 4)?,
         parte(resto + 4, resto + 6)?,
         parte(resto + 6, resto + 8)?,
         parte(resto + 8, resto + 10)?,
-    ))
+    )
 }
 
 /// A name with country, organization and common name.

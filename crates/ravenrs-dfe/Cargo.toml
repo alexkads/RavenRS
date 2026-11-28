@@ -20,6 +20,7 @@ include = ["src/**", "fixtures/laboratorio/*.pem", "README.md", "Cargo.toml"]
 http = ["dep:ureq", "dep:p12-keystore", "dep:zeroize"]
 
 [dependencies]
+ravenrs-core.workspace = true
 quick-xml = { version = "0.41", default-features = false }
 sha1 = { version = "0.10", default-features = false, features = ["std", "oid"] }
 # Without "std": it would bring a random source that WebAssembly does not have, and signing needs none.

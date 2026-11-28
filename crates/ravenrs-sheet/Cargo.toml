@@ -31,7 +31,6 @@ serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha1 = { version = "0.11", default-features = false }
 sha2 = { version = "0.11", default-features = false }
 thiserror = "2"
-web-time = "1.1.0"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
 # For the modules from craft-libs (see NOTICE): encrypted workbooks, compound files, .xls.
