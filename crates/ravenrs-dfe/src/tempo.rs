@@ -38,7 +38,14 @@ impl Instante {
 
     /// A moment from date and time in UTC as a file or certificate gives it: `None` for a date the
     /// calendar does not have or a time past 23:59:59.
-    pub(crate) fn utc_lido(ano: i64, mes: i64, dia: i64, hora: i64, minuto: i64, segundo: i64) -> Option<Self> {
+    pub(crate) fn utc_lido(
+        ano: i64,
+        mes: i64,
+        dia: i64,
+        hora: i64,
+        minuto: i64,
+        segundo: i64,
+    ) -> Option<Self> {
         if !(0..24).contains(&hora) || !(0..60).contains(&minuto) || !(0..60).contains(&segundo) {
             return None;
         }
