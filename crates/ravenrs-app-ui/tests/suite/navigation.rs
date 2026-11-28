@@ -380,5 +380,9 @@ fn a_count_with_a_tone_is_heard_in_its_own_words() {
         .expect("it puts together");
     let mut world = World::over(view);
     let offerings = world.named("Offerings").expect("the item");
-    assert_eq!(offerings.description.as_deref(), Some("2 overdue offerings"), "the words, not the bare number");
+    assert_eq!(
+        offerings.description.as_deref(),
+        Some("2 overdue offerings"),
+        "the words, not the bare number"
+    );
 }

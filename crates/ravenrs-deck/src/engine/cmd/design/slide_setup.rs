@@ -234,21 +234,9 @@ pub fn date_field_text(kind: &str) -> String {
     DateTime::now_local().and_then(|now| field_text(kind, None, now)).unwrap_or_default()
 }
 
-/// Days since 1970-01-01 → (year, month, day), exact for every `i64`.
+/// Days since 1970-01-01 → (year, month, day), exact for every `i64` ([`ravenrs_core::civil`]).
 pub fn civil(z: i64) -> (i64, u32, u32) {
-    use chrono::Datelike;
-    // `NaiveDate` covers only about ±262143 years, and the Gregorian calendar repeats every 400
-    // years (146_097 days). chrono converts the day within its cycle and whole cycles go back
-    // into the year (an i128 for i64::MAX/MIN). 1970-01-01 is `num_days_from_ce` 719_163, and
-    // 0..146_097 days from it always fits.
-    let (cycles, rest) = (z.div_euclid(146_097), z.rem_euclid(146_097));
-    match i32::try_from(rest + 719_163).ok().and_then(chrono::NaiveDate::from_num_days_from_ce_opt) {
-        Some(d) => {
-            let y = i128::from(d.year()) + i128::from(cycles) * 400;
-            (i64::try_from(y).unwrap_or(if y < 0 { i64::MIN } else { i64::MAX }), d.month(), d.day())
-        }
-        None => (1970, 1, 1),
-    }
+    ravenrs_core::civil::civil_from_days(z)
 }
 
 #[cfg(test)]

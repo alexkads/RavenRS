@@ -10,6 +10,7 @@
 
 mod access;
 pub mod cable;
+pub mod civil;
 mod color;
 pub mod csv;
 mod diagnostics;

@@ -118,7 +118,9 @@ fn danger_badges(situations: &[&str], model: Option<(&str, &str)>) -> usize {
         .field(FieldInfo::new("id", FieldKind::Integer).key())
         .field(FieldInfo::new("description", FieldKind::Text).default_property())
         .field(FieldInfo::new("situation", FieldKind::Text).badge())
-        .appearance(AppearanceRule::new("late", ["situation"]).criteria("[situation] = 'Vencida'").font(Tint::Danger));
+        .appearance(
+            AppearanceRule::new("late", ["situation"]).criteria("[situation] = 'Vencida'").font(Tint::Danger),
+        );
     let mut all = vec![bill.clone()];
     all.extend(security_entities());
     let database = MemoryDatabase::new(all).expect("valid");
@@ -182,8 +184,11 @@ fn the_model_says_which_field_goes_under_another() {
         ana.set("status", "active");
         space.save(ana).expect("waits");
         space.commit().expect("keeps");
-        let mut application =
-            Application::builder("Igreja").module(SystemModule::new()).entity(member()).build().expect("valid");
+        let mut application = Application::builder("Igreja")
+            .module(SystemModule::new())
+            .entity(member())
+            .build()
+            .expect("valid");
         application.layers_mut().set(
             &ModelLayer::User,
             &["Views", "Member_ListView", "Columns", "name"],

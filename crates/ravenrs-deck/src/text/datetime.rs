@@ -30,9 +30,16 @@ impl DateTime {
     pub fn now_local() -> Option<DateTime> {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            use chrono::{Datelike, Timelike};
-            let n = chrono::Local::now();
-            Some(DateTime::new(n.year(), n.month(), n.day(), n.hour(), n.minute(), n.second()))
+            let n = jiff::Zoned::now();
+            let unsigned = |v: i8| u32::try_from(v).unwrap_or(0);
+            Some(DateTime::new(
+                i32::from(n.year()),
+                unsigned(n.month()),
+                unsigned(n.day()),
+                unsigned(n.hour()),
+                unsigned(n.minute()),
+                unsigned(n.second()),
+            ))
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -42,17 +49,18 @@ impl DateTime {
 
     /// A real calendar date and time of day.
     fn is_valid(&self) -> bool {
-        let date_ok = (1..=9999).contains(&self.year) && chrono::NaiveDate::from_ymd_opt(self.year, self.month, self.day).is_some();
+        let date_ok = (1..=9999).contains(&self.year) && self.days().is_some();
         date_ok && self.hour < 24 && self.minute < 60 && self.second < 61
     }
 
     /// Day of the week, 0 = Sunday.
     fn weekday(&self) -> usize {
-        match chrono::NaiveDate::from_ymd_opt(self.year, self.month, self.day) {
-            // `chrono::Weekday::num_days_from_sunday` is 0 = Sunday.
-            Some(d) => chrono::Datelike::weekday(&d).num_days_from_sunday() as usize,
-            None => 0,
-        }
+        self.days().map_or(0, |days| ravenrs_core::civil::weekday(days) as usize)
+    }
+
+    /// Days since 1970-01-01, if the date is one the calendar has.
+    fn days(&self) -> Option<i64> {
+        ravenrs_core::civil::days_from_civil(i64::from(self.year), self.month, self.day)
     }
 }
 

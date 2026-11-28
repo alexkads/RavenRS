@@ -31,8 +31,8 @@
 //! ```
 
 use ravenrs_app::{
-    AuditMode, AuditSettings, DueDigest, EntityInfo, EnumOption, FieldInfo, FieldKind, Object, ObjectSpace, Query,
-    Seal, SpaceError, StateMachine, Value, key_text,
+    AuditMode, AuditSettings, DueDigest, EntityInfo, EnumOption, FieldInfo, FieldKind, Object, ObjectSpace,
+    Query, Seal, SpaceError, StateMachine, Value, key_text,
 };
 use ravenrs_criteria::{DateTime, Remainder, allocate};
 
