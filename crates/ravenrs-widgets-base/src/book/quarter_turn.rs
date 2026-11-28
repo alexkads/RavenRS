@@ -36,6 +36,6 @@ fn render(args: &Args) -> AnyView {
 
 impl ComponentBook for QuarterTurn<AnyView> {
     fn book() -> Meta {
-        Meta::new("Media/QuarterTurn", render).summary("QuarterTurn.").story("Example", Args::new())
+        Meta::new("Layout/QuarterTurn", render).summary("A view turned a quarter, with its box turned too.").story("Example", Args::new())
     }
 }
