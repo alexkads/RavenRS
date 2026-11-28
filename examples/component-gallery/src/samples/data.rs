@@ -9,6 +9,8 @@ samples! {
     "AreaChart" => area_chart, "Barcode" => barcode, "Timeline" => timeline, "PropertyRow" => property_row,
     "VirtualList" => virtual_list, "LogView" => log_view, "PagedDocumentView" => paged_document_view,
     "FileBrowser" => file_browser, "SortableList" => sortable_list, "Receipt" => receipt,
+    "FlowInspector" => flow_inspector, "FlowLayers" => flow_layers, "FlowLibrary" => flow_library,
+    "FlowToolbox" => flow_toolbox, "Chronology" => chronology,
 }
 
 // sample: TreeView, 260
@@ -458,5 +460,81 @@ fn receipt() -> impl View {
         .line(ReceiptLine::new("ALBUM 8X12 HARDCOVER", "189.90").detail("1 x 189.90"))
         .summary("SUBTOTAL (2 ITEMS)", "219.90")
         .total("TOTAL DUE", "$ 219.90")
+}
+// end
+
+
+// sample: FlowInspector, 420
+fn flow_inspector() -> impl View {
+    let graph = State::new(
+        FlowGraph::new()
+            .node(FlowNode::new("order", "step", "New order", 0.0, 0.0).port(FlowPort::output("out")))
+            .node(FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0).shape(FlowShape::Diamond).port(FlowPort::input("in")))
+            .edge(FlowEdge::new("e1", FlowEndpoint::new("order", "out"), FlowEndpoint::new("paid", "in"))),
+    );
+    let selection = State::new(FlowSelection::default());
+    let history = State::new(FlowHistory::new());
+    HStack::new((
+        FlowCanvas::new(graph.binding()).selection(selection.binding()).history(history.binding()),
+        FlowInspector::new(graph.binding(), selection.binding()).history(history.binding()),
+    ))
+}
+// end
+
+// sample: FlowLayers, 320
+fn flow_layers() -> impl View {
+    let graph = State::new(
+        FlowGraph::new()
+            .node(FlowNode::new("order", "step", "New order", 0.0, 0.0).port(FlowPort::output("out")))
+            .node(FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0).shape(FlowShape::Diamond).port(FlowPort::input("in")))
+            .edge(FlowEdge::new("e1", FlowEndpoint::new("order", "out"), FlowEndpoint::new("paid", "in"))),
+    );
+    let selection = State::new(FlowSelection::default());
+    HStack::new((
+        FlowLayers::new(graph.binding(), selection.binding()),
+        FlowCanvas::new(graph.binding()).selection(selection.binding()),
+    ))
+}
+// end
+
+// sample: FlowLibrary, 360
+fn flow_library() -> impl View {
+    let graph = State::new(
+        FlowGraph::new()
+            .node(FlowNode::new("order", "step", "New order", 0.0, 0.0).port(FlowPort::output("out")))
+            .node(FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0).shape(FlowShape::Diamond).port(FlowPort::input("in")))
+            .edge(FlowEdge::new("e1", FlowEndpoint::new("order", "out"), FlowEndpoint::new("paid", "in"))),
+    );
+    let history = State::new(FlowHistory::new());
+    HStack::new((
+        FlowLibrary::new(graph.binding()).history(history.binding()).starter("Empty", FlowGraph::new()),
+        FlowCanvas::new(graph.binding()).history(history.binding()),
+    ))
+}
+// end
+
+// sample: FlowToolbox, 360
+fn flow_toolbox() -> impl View {
+    let graph = State::new(FlowGraph::new());
+    let arrivals = State::new(None::<FlowNode>);
+    HStack::new((
+        FlowToolbox::new()
+            .group("Flow")
+            .model("Step", FlowNode::new("step", "step", "Step", 0.0, 0.0))
+            .model("Choice", FlowNode::new("choice", "choice", "Choice", 0.0, 0.0).shape(FlowShape::Diamond))
+            .arrivals(arrivals.binding()),
+        FlowCanvas::new(graph.binding()).arrivals(arrivals.binding()),
+    ))
+}
+// end
+
+// sample: Chronology, 240
+fn chronology() -> impl View {
+    Chronology::new(vec![
+        ChronologyItem::new(1, "03/02/2026", "Order placed").tone(Tone::Accent),
+        ChronologyItem::new(2, "03/04/2026", "Payment confirmed").detail("By card").badge("Paid"),
+        ChronologyItem::new(3, "03/09/2026", "Delivered").detail("Signed by the buyer").tone(Tone::Success),
+    ])
+    .label("Order 1024")
 }
 // end
