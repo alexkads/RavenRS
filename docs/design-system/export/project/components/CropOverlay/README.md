@@ -18,7 +18,7 @@ A crop with a veil, proportion and angle, returning the rectangle and the angle.
 
 ## Sizing
 
-Hugs its content: 400 × 280 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 314 pt.
+Hugs its content: 400 × 280 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 288 pt.
 
 ## Interaction
 

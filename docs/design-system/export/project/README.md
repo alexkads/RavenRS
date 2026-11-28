@@ -198,6 +198,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `CardView` | Records as cards, only those in sight are built | 3 |
 | Data | `List` | Bordered list with icons, titles and trailing text | 5 |
 | Data | `Table` | Simple table with a header, hover rows and numeric columns | 1 |
+| Data | `Chronology` | Moments down a line: a date, a mark joined to the next, a title, a detail and a badge | 6 |
 | Data | `DataInspector` | JSON items as a table, a tree, the JSON and a schema, with the field chosen kept between them | 1 |
 | Data | `LogView` | A build log as it comes: ANSI colors, follows the end, search, sections that fold and lines pointed at by number | 7 |
 | Data | `SortableList` | Rows put in order by a drag or with Alt and the arrows | 2 |
@@ -229,6 +230,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Layout | `Link` | Text that opens an address, or scrolls to an anchor | 2 |
 | Layout | `PageHeader` | Title, description, badges and actions at the top of a page | 3 |
 | Layout | `PropertyRow` | A label on the left and its value on the right | 3 |
+| Layout | `QuarterTurn` | A view turned a quarter, with its box turned too | 1 |
 | Layout | `ScrollLinked` | Fades, moves or scales its content by how far the page has scrolled | 1 |
 | Layout | `ScrollScene` | A section that holds its content on screen for a length of scrolling, for steps that change as you scroll | 1 |
 | Layout | `ScrollView` | Scrolling stack, vertical or horizontal | 2 |
@@ -268,7 +270,6 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Carousel` | Slides with buttons, position dots and optional autoplay | 2 |
 | Media | `Icon` | Vector icon from the built-in Lucide set | 2 |
 | Media | `Image` | Shows an image, with fit modes | 5 |
-| Media | `QuarterTurn` | QuarterTurn | 1 |
 | Media | `ZoomControl` | Fit, 1:1, the percentage and buttons that zoom in and out | 4 |
 | Media | `Filmstrip` | A strip of thumbnails of any length, whose cells come from the app | 3 |
 | Media | `PagedDocumentView` | A bar with page and zoom over pages built only when they show | 1 |
@@ -288,7 +289,6 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Ruler` | Horizontal or vertical ruler in your units, with a round step for any zoom | 1 |
 | Media | `TransformHandles` | Eight handles, a turn and a pivot over a box, returning its geometry | 2 |
 | Media | `ZoomPanView` | Zoom and pan with pinch, wheel, drag, keys and inertia, within limits | 1 |
-| Lists and trees | `Chronology` | Moments down a line: a date, a mark joined to the next, a title, a detail and a badge | 6 |
 | Application | `AppShell` | The window of an application made from its model: navigation by module, lists, forms and the theme menu | 6 |
 | Application | `EntityForm` | A form made from an entity of the model, in a window: each field with the editor its kind asks for, the rules checked on save | 5 |
 | Application | `MoviePlayer` | Plays a film of the app, drawn as vectors, with chapters, captions and the sound it computes | 2 |

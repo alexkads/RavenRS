@@ -2,7 +2,7 @@
 
 Moments down a line: a date, a mark joined to the next, a title, a detail and a badge.
 
-**Family:** Lists and trees · **Rust:** `ravenrs::prelude::Chronology`
+**Family:** Data · **Rust:** `ravenrs::prelude::Chronology`
 
 ## Settings
 
@@ -43,5 +43,18 @@ The pointer over the first control, the focus brought to it with Tab and the but
 ## API
 
 Builder methods: `label`, `new`, `on_open`.
+
+## Example
+
+```rust
+fn chronology() -> impl View {
+    Chronology::new(vec![
+        ChronologyItem::new(1, "03/02/2026", "Order placed").tone(Tone::Accent),
+        ChronologyItem::new(2, "03/04/2026", "Payment confirmed").detail("By card").badge("Paid"),
+        ChronologyItem::new(3, "03/09/2026", "Delivered").detail("Signed by the buyer").tone(Tone::Success),
+    ])
+    .label("Order 1024")
+}
+```
 
 Every number above is in `Chronology.json` beside this card.

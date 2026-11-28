@@ -14,12 +14,12 @@ A strip of content that keeps moving sideways, still under reduced motion.
 
 ## Stories
 
-- **Example**: 1033 × 30 pt, settings `{"gap":12.0,"reverse":false,"speed":40.0}`
-- **Reverse**: 1033 × 30 pt, settings `{"gap":12.0,"reverse":true,"speed":40.0}`
+- **Example**: 720 × 30 pt, settings `{"gap":12.0,"reverse":false,"speed":40.0}`
+- **Reverse**: 720 × 30 pt, settings `{"gap":12.0,"reverse":true,"speed":40.0}`
 
 ## Sizing
 
-Hugs its content: 1033 × 30 pt in a parent of 760 pt.
+Hugs its content: 720 × 30 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 280 pt.
 
 ## Behavior
 
@@ -39,7 +39,6 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Reverse | Label "Scheduler" | 63.0 × 16.0 | — | — | — | Inter 600 12.0px #a1b1f8 | — | 44.0 |
 | Reverse | Label "Ribbon" | 43.0 × 16.0 | — | — | — | Inter 600 12.0px mix(ink, ink-muted, 30) | — | 22.0 |
 | Reverse | Label "Chart" | 35.0 × 16.0 | — | — | — | Inter 600 12.0px mix(success, ink, 70) | — | 34.0 |
-| Reverse | Label "CommandPalette" | 106.0 × 16.0 | — | — | — | Inter 600 12.0px mix(ink, ink-muted, 30) | — | 62.0 |
 
 ## API
 

@@ -52,4 +52,21 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `arrivals`, `group`, `model`, `new`, `notation`, `searchable`, `title`, `width`.
 
+## Example
+
+```rust
+fn flow_toolbox() -> impl View {
+    let graph = State::new(FlowGraph::new());
+    let arrivals = State::new(None::<FlowNode>);
+    HStack::new((
+        FlowToolbox::new()
+            .group("Flow")
+            .model("Step", FlowNode::new("step", "step", "Step", 0.0, 0.0))
+            .model("Choice", FlowNode::new("choice", "choice", "Choice", 0.0, 0.0).shape(FlowShape::Diamond))
+            .arrivals(arrivals.binding()),
+        FlowCanvas::new(graph.binding()).arrivals(arrivals.binding()),
+    ))
+}
+```
+
 Every number above is in `FlowToolbox.json` beside this card.

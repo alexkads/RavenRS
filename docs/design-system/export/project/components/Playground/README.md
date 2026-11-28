@@ -20,7 +20,9 @@ Code beside what it makes, run as it is typed, with examples to start from.
 
 ## Sizing
 
-Hugs its content: 292 × 380 pt in a parent of 760 pt; in a parent that stretches its children, as a form column, it takes the whole width.
+Fills the width of its parent: 288, 292, 584 pt wide in parents of 320, 760, 1200 pt; never wider than 584 pt.
+
+- **With title**: Fills the width of its parent: 288, 292, 635 pt wide in parents of 320, 760, 1200 pt; never wider than 635 pt.
 
 ## Interaction
 

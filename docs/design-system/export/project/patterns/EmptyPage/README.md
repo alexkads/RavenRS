@@ -10,7 +10,7 @@ A page with nothing yet: what will be here, how to start and a way to learn more
 
 ## Sizing
 
-Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt; its height follows the width, as its content wraps.
+Fills the width of its parent: 308, 728, 1168 pt wide in parents of 320, 760, 1200 pt; in a parent of 320 pt it narrows to 308 pt; its height follows the width, as its content wraps.
 
 ## Behavior
 

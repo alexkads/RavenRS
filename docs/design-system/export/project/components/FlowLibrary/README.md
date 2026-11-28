@@ -54,4 +54,26 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `format`, `history`, `key`, `new`, `notation`, `selection`, `starter`, `storage`, `title`, `view`, `width`.
 
+## Example
+
+```rust
+fn flow_library() -> impl View {
+    let graph = State::new(
+        FlowGraph::new()
+            .node(FlowNode::new("order", "step", "New order", 0.0, 0.0).port(FlowPort::output("out")))
+            .node(
+                FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0)
+                    .shape(FlowShape::Diamond)
+                    .port(FlowPort::input("in")),
+            )
+            .edge(FlowEdge::new("e1", FlowEndpoint::new("order", "out"), FlowEndpoint::new("paid", "in"))),
+    );
+    let history = State::new(FlowHistory::new());
+    HStack::new((
+        FlowLibrary::new(graph.binding()).history(history.binding()).starter("Empty", FlowGraph::new()),
+        FlowCanvas::new(graph.binding()).history(history.binding()),
+    ))
+}
+```
+
 Every number above is in `FlowLibrary.json` beside this card.

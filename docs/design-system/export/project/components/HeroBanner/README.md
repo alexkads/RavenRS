@@ -22,7 +22,7 @@ Wide band in a strong color, readable from across the room.
 
 ## Sizing
 
-Hugs its content: 340 × 148 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 324 pt; in a parent that stretches its children, as a form column, it takes the whole width.
+Hugs its content: 340 × 148 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 288 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
 
 ## Behavior
 
