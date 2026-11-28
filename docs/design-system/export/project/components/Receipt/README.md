@@ -21,7 +21,7 @@ The receipt of a sale on the screen: its lines, the subtotal and the total in a 
 
 ## Sizing
 
-Hugs its content: 324 × 325 pt in a parent of 760 pt; in a parent that stretches its children, as a form column, it takes the whole width.
+Hugs its content: 324 × 325 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 288 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
 
 ## Behavior
 

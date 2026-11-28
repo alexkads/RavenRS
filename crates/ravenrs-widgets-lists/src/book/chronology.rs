@@ -52,7 +52,7 @@ fn render(args: &Args) -> AnyView {
 
 impl ComponentBook for Chronology {
     fn book() -> Meta {
-        Meta::new("Lists and trees/Chronology", render)
+        Meta::new("Data/Chronology", render)
             .summary("Moments down a line: a date, a mark joined to the next, a title, a detail and a badge.")
             .arg(ArgType::choice("tone", &["Neutral", "Accent", "Success", "Warning", "Danger"], "Accent"))
             .arg(ArgType::bool("badges", false).description("A badge beside each title."))

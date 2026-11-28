@@ -16,15 +16,13 @@ A month with its events inside each day.
 - **Month**: 486 × 602 pt, settings `{"events_per_day":3.0,"view":"Month"}`
 - **Week**: 565 × 666 pt, settings `{"events_per_day":3.0,"view":"Week"}`
 - **Day**: 498 × 666 pt, settings `{"events_per_day":3.0,"view":"Day"}`
-- **Agenda**: 794 × 210 pt, settings `{"events_per_day":3.0,"view":"Agenda"}`
+- **Agenda**: 728 × 222 pt, settings `{"events_per_day":3.0,"view":"Agenda"}`
 - **Year**: 622 × 890 pt, settings `{"events_per_day":3.0,"view":"Year"}`
 - **Season**: 670 × 228 pt, settings `{"events_per_day":3.0,"view":"Season"}`
 
 ## Sizing
 
-Hugs its content: 486 × 602 pt in a parent of 760 pt; in a parent that stretches its children, as a form column, it takes the whole width.
-
-- **Year**: Hugs its content: 622 × 890 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 609 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
+Hugs its content: 486 × 602 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 353 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
 
 ## Interaction
 
@@ -66,9 +64,10 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Month | Button "20 November 2026" | 66.0 × 104.0 | radius-sm | transparent | 1.0 border | Inter 600 12.0px ink | — | 7.0 |
 | Month | Button "1 December 2026" | 66.0 × 104.0 | radius-sm | ink@2 | 1.0 border | Inter 600 12.0px ink-muted | — | space-3 |
 | Month | Button "2 December 2026" | 66.0 × 104.0 | radius-sm | ink@2 | 1.0 border | Inter 600 12.0px ink-muted | — | 11.0 |
-| Agenda | Label "12 November 2026" | 794.0 × 18.0 | — | — | — | Inter 600 13.0px ink | — | 0.0 |
+| Agenda | Label "Nov 1, 2026 – Nov 30, 2026" | 160.0 × 48.0 | — | — | — | Inter 600 17.0px ink | — | 0.0 |
+| Agenda | Label "12 November 2026" | 728.0 × 18.0 | — | — | — | Inter 600 13.0px ink | — | 0.0 |
 | Agenda | Label "All day" | 43.0 × 16.0 | — | — | — | Inter 600 12.0px ink-muted | — | 0.0 |
-| Agenda | Label "16 November 2026" | 794.0 × 18.0 | — | — | — | Inter 600 13.0px accent | — | 0.0 |
+| Agenda | Label "16 November 2026" | 728.0 × 18.0 | — | — | — | Inter 600 13.0px accent | — | 0.0 |
 | Year | Button "1 January 2026" | 26.0 × 26.0 | radius-sm | transparent | — | Inter 600 12.0px ink | — | 10.0 |
 | Year | Button "2 January 2026" | 26.0 × 26.0 | radius-sm | transparent | — | Inter 600 12.0px ink | — | 9.0 |
 | Year | Button "10 January 2026" | 26.0 × 26.0 | radius-sm | transparent | — | Inter 600 12.0px ink | — | 6.0 |

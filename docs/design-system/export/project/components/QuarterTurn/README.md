@@ -1,8 +1,8 @@
 # QuarterTurn
 
-QuarterTurn.
+A view turned a quarter, with its box turned too.
 
-**Family:** Media · **Rust:** `ravenrs::prelude::QuarterTurn`
+**Family:** Layout · **Rust:** `ravenrs::prelude::QuarterTurn`
 
 ## Stories
 
@@ -10,7 +10,7 @@ QuarterTurn.
 
 ## Sizing
 
-Hugs its content: 514 × 53 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 64 pt.
+Hugs its content: 514 × 53 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 288 pt; its height follows the width, as its content wraps.
 
 ## Behavior
 

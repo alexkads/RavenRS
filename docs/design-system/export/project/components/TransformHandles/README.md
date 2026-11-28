@@ -18,7 +18,7 @@ Eight handles, a turn and a pivot over a box, returning its geometry.
 
 ## Sizing
 
-Hugs its content: 420 × 230 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 302 pt.
+Hugs its content: 420 × 230 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 290 pt.
 
 ## Interaction
 

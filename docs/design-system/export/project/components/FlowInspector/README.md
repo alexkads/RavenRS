@@ -64,4 +64,27 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `history`, `kind`, `new`, `notation`, `on_change`, `read_only`, `width`.
 
+## Example
+
+```rust
+fn flow_inspector() -> impl View {
+    let graph = State::new(
+        FlowGraph::new()
+            .node(FlowNode::new("order", "step", "New order", 0.0, 0.0).port(FlowPort::output("out")))
+            .node(
+                FlowNode::new("paid", "choice", "Paid?", 240.0, 0.0)
+                    .shape(FlowShape::Diamond)
+                    .port(FlowPort::input("in")),
+            )
+            .edge(FlowEdge::new("e1", FlowEndpoint::new("order", "out"), FlowEndpoint::new("paid", "in"))),
+    );
+    let selection = State::new(FlowSelection::default());
+    let history = State::new(FlowHistory::new());
+    HStack::new((
+        FlowCanvas::new(graph.binding()).selection(selection.binding()).history(history.binding()),
+        FlowInspector::new(graph.binding(), selection.binding()).history(history.binding()),
+    ))
+}
+```
+
 Every number above is in `FlowInspector.json` beside this card.

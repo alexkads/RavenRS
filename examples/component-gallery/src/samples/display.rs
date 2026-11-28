@@ -10,7 +10,7 @@ samples! {
     "Spinner" => spinner, "Skeleton" => skeleton, "Dot" => dot, "OverlayBadge" => overlay_badge,
     "IconTile" => icon_tile, "EmptyState" => empty_state, "HeroBanner" => hero_banner,
     "MultiProgress" => multi_progress, "ShimmerText" => shimmer_text, "DaySeparator" => day_separator,
-    "Icon" => icon,
+    "Icon" => icon, "DateTile" => date_tile,
 }
 
 // sample: RichText, 170
@@ -248,5 +248,18 @@ fn icon() -> impl View {
         Icon::new(IconName::Check).size(24.0).color(Semantic::Success),
     ))
     .spacing(12.0)
+}
+// end
+
+// sample: DateTile, 100
+fn date_tile() -> impl View {
+    let day = Date::new(2026, 11, 14).unwrap_or_else(|| Date::from_days(0));
+    HStack::new((
+        DateTile::new(day),
+        DateTile::new(day).tone(Tone::Accent),
+        DateTile::new(day).size(72.0).outlined(),
+    ))
+    .spacing(12.0)
+    .align(Align::Center)
 }
 // end

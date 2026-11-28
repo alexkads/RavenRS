@@ -309,6 +309,9 @@ project/components/List/List.json
 project/components/Table/README.md
 project/components/Table/preview.html
 project/components/Table/Table.json
+project/components/Chronology/README.md
+project/components/Chronology/preview.html
+project/components/Chronology/Chronology.json
 project/components/DataInspector/README.md
 project/components/DataInspector/preview.html
 project/components/DataInspector/DataInspector.json
@@ -402,6 +405,9 @@ project/components/PageHeader/PageHeader.json
 project/components/PropertyRow/README.md
 project/components/PropertyRow/preview.html
 project/components/PropertyRow/PropertyRow.json
+project/components/QuarterTurn/README.md
+project/components/QuarterTurn/preview.html
+project/components/QuarterTurn/QuarterTurn.json
 project/components/ScrollLinked/README.md
 project/components/ScrollLinked/preview.html
 project/components/ScrollLinked/ScrollLinked.json
@@ -519,9 +525,6 @@ project/components/Icon/Icon.json
 project/components/Image/README.md
 project/components/Image/preview.html
 project/components/Image/Image.json
-project/components/QuarterTurn/README.md
-project/components/QuarterTurn/preview.html
-project/components/QuarterTurn/QuarterTurn.json
 project/components/ZoomControl/README.md
 project/components/ZoomControl/preview.html
 project/components/ZoomControl/ZoomControl.json
@@ -579,9 +582,6 @@ project/components/TransformHandles/TransformHandles.json
 project/components/ZoomPanView/README.md
 project/components/ZoomPanView/preview.html
 project/components/ZoomPanView/ZoomPanView.json
-project/components/Chronology/README.md
-project/components/Chronology/preview.html
-project/components/Chronology/Chronology.json
 project/components/AppShell/README.md
 project/components/AppShell/preview.html
 project/components/AppShell/AppShell.json

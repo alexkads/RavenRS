@@ -22,14 +22,17 @@ Timeline of resources: drag, resize and draw events, zoom the time axis.
 
 ## Stories
 
-- **Example**: 1392 × 244 pt, settings `{"avatars":false,"axis":"Days","card":false,"compact":false,"fill_rows":false,"legend":"","read_only":false,"resource_width":200.0,"resources_title":"","toolbar":true,"unavailable":false}`
-- **Read only**: 1392 × 244 pt, settings `{"avatars":false,"axis":"Days","card":false,"compact":false,"fill_rows":false,"legend":"","read_only":true,"resource_width":200.0,"resources_title":"","toolbar":true,"unavailable":false}`
+- **Example**: 728 × 244 pt, settings `{"avatars":false,"axis":"Days","card":false,"compact":false,"fill_rows":false,"legend":"","read_only":false,"resource_width":200.0,"resources_title":"","toolbar":true,"unavailable":false}`
+- **Read only**: 728 × 244 pt, settings `{"avatars":false,"axis":"Days","card":false,"compact":false,"fill_rows":false,"legend":"","read_only":true,"resource_width":200.0,"resources_title":"","toolbar":true,"unavailable":false}`
 - **Agents at a glance**: 680 × 236 pt, settings `{"avatars":false,"axis":"Quarter hours","card":false,"compact":true,"fill_rows":false,"legend":"The vertical line is now","read_only":true,"resource_width":200.0,"resources_title":"AGENTS","toolbar":true,"unavailable":true}`
 - **Quarter hours**: 680 × 284 pt, settings `{"avatars":false,"axis":"Quarter hours","card":false,"compact":false,"fill_rows":false,"legend":"","read_only":true,"resource_width":200.0,"resources_title":"","toolbar":true,"unavailable":true}`
 
 ## Sizing
 
-Hugs its content: 1392 × 244 pt in a parent of 760 pt; its height follows the width, as its content wraps.
+Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt; its height follows the width, as its content wraps.
+
+- **Agents at a glance**: Hugs its content: 680 × 236 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 288 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
+- **Quarter hours**: Hugs its content: 680 × 284 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 288 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
 
 ## Interaction
 
@@ -55,7 +58,8 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Button "Previous month" | 32.0 × 32.0 | radius-md | transparent | — | — | chevron-left 14.0px ink | 9.0 |
 | Example | Button "Next month" | 32.0 × 32.0 | radius-md | transparent | — | — | chevron-right 14.0px ink | 9.0 |
 | Example | Label "Nov 1, 2026 – Nov 30, 2026" | 226.0 × 24.0 | — | — | — | Inter 600 17.0px ink | — | 0.0 |
-| Example | Button "Zoom out" | 32.0 × 32.0 | — | — | — | — | — | — |
+| Example | Button "Zoom out" | 32.0 × 32.0 | radius-md | transparent | — | — | zoom-out 14.0px ink | 9.0 |
+| Example | Button "Zoom in" | 32.0 × 32.0 | radius-md | transparent | — | — | zoom-in 14.0px ink | 9.0 |
 | Example | Label "Resources" | 65.0 × 16.0 | — | — | — | Inter 600 12.0px ink-muted | — | 0.0 |
 | Example | Label "November 2026" | 100.0 × 16.0 | — | — | — | Inter 600 12.0px ink | — | 0.0 |
 | Example | Label "16" | 14.0 × 16.0 | — | — | — | — | — | — |
@@ -68,8 +72,6 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Agents at a glance | Label "The vertical line is now" | 141.0 × 18.0 | — | — | — | Inter 400 13.0px ink-muted | — | 0.0 |
 | Agents at a glance | Button "site #56" | 68.0 × 26.0 | radius-sm | ink-muted@16 | — | Inter 600 12.0px ink | check 12.0px ink-muted | space-2 |
 | Quarter hours | Button "Today" | 63.0 × 32.0 | radius-md | transparent | — | Inter 600 13.0px ink | — | space-3 |
-| Quarter hours | Button "Zoom out" | 32.0 × 32.0 | radius-md | transparent | — | — | zoom-out 14.0px ink | 9.0 |
-| Quarter hours | Button "Zoom in" | 32.0 × 32.0 | radius-md | transparent | — | — | zoom-in 14.0px ink | 9.0 |
 | Quarter hours | Row "oficina-1" | 200.0 × 46.0 | — | — | — | Inter 400 13.0px ink | — | 10.0 |
 
 ## API

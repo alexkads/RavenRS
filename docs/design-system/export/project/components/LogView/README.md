@@ -21,20 +21,20 @@ A build log as it comes: ANSI colors, follows the end, search, sections that fol
 
 ## Stories
 
-- **Example**: 448 × 260 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":false}`
-- **No numbers**: 414 × 260 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":false,"only_section":"","searchable":true,"stages":false}`
-- **No search**: 448 × 250 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":false,"stages":false}`
-- **Lines only**: 400 × 220 pt, settings `{"controls":false,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":false,"only_section":"","searchable":true,"stages":false}`
-- **From the top**: 448 × 260 pt, settings `{"controls":true,"download":false,"follow_end":false,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":false}`
-- **Build stages**: 760 × 300 pt, settings `{"controls":true,"download":true,"follow_end":true,"height":260.0,"keywords":true,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":true}`
-- **One section alone**: 760 × 260 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":true,"label":"Build log","line_numbers":true,"only_section":"Testes","searchable":true,"stages":true}`
+- **Example**: 728 × 260 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":false}`
+- **No numbers**: 728 × 260 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":false,"only_section":"","searchable":true,"stages":false}`
+- **No search**: 728 × 250 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":false,"stages":false}`
+- **Lines only**: 728 × 220 pt, settings `{"controls":false,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":false,"only_section":"","searchable":true,"stages":false}`
+- **From the top**: 728 × 260 pt, settings `{"controls":true,"download":false,"follow_end":false,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":false}`
+- **Build stages**: 728 × 300 pt, settings `{"controls":true,"download":true,"follow_end":true,"height":260.0,"keywords":true,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":true}`
+- **One section alone**: 728 × 260 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":true,"label":"Build log","line_numbers":true,"only_section":"Testes","searchable":true,"stages":true}`
 
 ## Sizing
 
-Hugs its content: 448 × 260 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 414 pt; in a parent that stretches its children, as a form column, it takes the whole width.
+Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt; its height follows the width, as its content wraps.
 
-- **No numbers**: Hugs its content: 414 × 260 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 361 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
-- **One section alone**: Hugs its content: 760 × 260 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 588 pt; its height follows the width, as its content wraps.
+- **No search**: Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt.
+- **Lines only**: Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt.
 
 ## Interaction
 
@@ -59,9 +59,9 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 |---|---|---|---|---|---|---|---|---|
 | Example | TextInput "Search the log" | 260.0 × 32.0 | radius-md | bg-300 | 1.0 control-border | Inter 400 13.0px ink-muted | search 16.0px ink-muted | space-2 |
 | Example | Switch "Follow the end" | 146.0 × 22.0 | — | — | — | Inter 400 15.0px ink | — | 42.0 |
-| Example | Button "Checkout" | 760.0 × 20.0 | 0.0 | bg-300@60 | — | Fira 500 13.0px ink | chevron-down 14.0px ink-muted | space-2 |
+| Example | Button "Checkout" | 728.0 × 20.0 | 0.0 | bg-300@60 | — | Fira 500 13.0px ink | chevron-down 14.0px ink-muted | space-2 |
 | Example | Button "Point at line 1" | 48.0 × 18.0 | — | — | — | Fira 500 13.0px ink-muted | — | 0.0 |
-| Example | Button "Testes" | 760.0 × 20.0 | 0.0 | bg-300@60 | — | Fira 500 13.0px ink | chevron-down 14.0px ink-muted | space-2 |
+| Example | Button "Testes" | 728.0 × 20.0 | 0.0 | bg-300@60 | — | Fira 500 13.0px ink | chevron-down 14.0px ink-muted | space-2 |
 | Example | Button "Point at line 3" | 48.0 × 18.0 | — | — | — | Fira 500 13.0px ink-muted | — | 0.0 |
 | Build stages | Button "Download log" | 132.0 × 32.0 | radius-md | transparent | — | Inter 600 13.0px ink | download 14.0px ink | space-3 |
 | One section alone | Label "Only Testes" | 84.0 × 22.0 | — | — | — | Inter 400 15.0px ink-muted | — | 0.0 |

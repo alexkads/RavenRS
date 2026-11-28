@@ -10,7 +10,7 @@ Changes the tokens of the theme on screen, with live contrast and JSON to copy a
 
 ## Sizing
 
-Hugs its content: 572 × 1458 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 529 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
+Hugs its content: 572 × 1458 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 455 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
 
 ## Interaction
 
