@@ -80,6 +80,12 @@ pub struct ObjectSettings {
     pub checks_on_leave: bool,
     /// `list_editable`.
     pub list_editable: bool,
+    /// `variant_chips`: the ways to see its list as chips above it.
+    pub variant_chips: bool,
+    /// `open_caption = "..."`, the button on each row that opens the record, for whom may change it.
+    pub open_caption: Option<LitStr>,
+    /// `open_read_caption = "..."`, the same button for whom may only read; `open_caption` if not given.
+    pub open_read_caption: Option<LitStr>,
     /// `data_access = "client" | "server" | "data_view"`.
     pub data_access: Option<DataAccessSpec>,
     /// `form_actions = "..."`, as many as given.
@@ -504,6 +510,12 @@ fn object_settings(input: &DeriveInput) -> Result<(ObjectSettings, Option<LitStr
                 attrs.checks_on_leave = true;
             } else if meta.path.is_ident("list_editable") {
                 attrs.list_editable = true;
+            } else if meta.path.is_ident("variant_chips") {
+                attrs.variant_chips = true;
+            } else if meta.path.is_ident("open_caption") {
+                attrs.open_caption = Some(meta.value()?.parse()?);
+            } else if meta.path.is_ident("open_read_caption") {
+                attrs.open_read_caption = Some(meta.value()?.parse()?);
             } else if meta.path.is_ident("data_access") {
                 let text: LitStr = meta.value()?.parse()?;
                 attrs.data_access = Some(match text.value().as_str() {
@@ -519,7 +531,8 @@ fn object_settings(input: &DeriveInput) -> Result<(ObjectSettings, Option<LitStr
             } else {
                 return Err(meta.error(
                     "unknown setting: use caption, navigation, icon, empty_text, empty_hint, list_criteria, form_columns, cloneable, \
-                     singleton, transient, checks_on_leave, list_editable, data_access, form_actions or focus_order",
+                     singleton, transient, checks_on_leave, list_editable, variant_chips, open_caption, open_read_caption, \
+                     data_access, form_actions or focus_order",
                 ));
             }
             Ok(())

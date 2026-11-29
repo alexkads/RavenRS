@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use ravenrs_app::{
     ActionCategory, ActionInput, AppearanceTarget, CONTEXT_SAVE, Criteria, DataAccess, EntityInfo, FieldInfo,
-    FieldKind, Frame, Message, MessageKind, ModelNode, Object, Query, Severity, Value, ViewInfo,
+    FieldKind, Frame, Message, MessageKind, ModelNode, Object, Operation, Query, Severity, Value, ViewInfo,
     validate_in_place,
 };
 use ravenrs_grid_export::export;
@@ -15,7 +15,7 @@ use ravenrs_widgets::grid::{GridQuery, Row, Value as Cell, to_table};
 use ravenrs_widgets::{
     AnyView, BuildCx, Button, Card, CellEdit, DataGrid, EmptyState, GridCellStyle, GridColumn, GridCurrent,
     GridData, GridPage, GridRequest, GridResponder, GridRowAction, GridTable, HStack, IconName, Keyed,
-    NodeId, RemoteRows, SelectionMode, SortDirection, Stat, Text, VStack, View, ViewExt,
+    NodeId, RemoteRows, SelectionMode, SortDirection, Stat, Text, ToggleButton, VStack, View, ViewExt,
 };
 
 use crate::session::Session;
@@ -857,6 +857,10 @@ impl View for ListView {
             Some(column) => grid.name_column(column),
             None => grid,
         };
+        let grid = match open_row(session, &entity, node, key_at, self.on_open.clone()) {
+            Some(open) => grid.row_action(open),
+            None => grid,
+        };
         let grid = self.row_actions.iter().cloned().fold(grid, DataGrid::row_action);
         let grid = self.in_row(&entity, &objects, key_at).into_iter().fold(grid, DataGrid::row_action);
         let grid = if in_place {
@@ -882,6 +886,9 @@ impl View for ListView {
         };
         let narrow = cx.viewport().width < STACKED_BELOW;
         let strip = if self.compact { None } else { indicator_strip(session, &entity, node, narrow) };
+        let chips = if self.compact { None } else { variant_chips(session, &self.view.id, node) };
+        // The numbers, then the ways to see the list, above it, empty or not.
+        let mut above: Vec<AnyView> = [strip, chips].into_iter().flatten().collect();
         // Nothing yet, and whoever looks may create: the next step, with the button that takes it.
         if !self.compact
             && access != DataAccess::Server
@@ -897,23 +904,87 @@ impl View for ListView {
                 }
             });
             let empty = EmptyState::new(title).description(hint).action(new);
-            return match strip {
-                Some(strip) => cx.child(&VStack::new((strip, empty)).spacing(12.0).align(Align::Stretch)),
-                None => cx.child(&empty),
-            };
+            // No grid is drawn, so what it showed before is not what is on screen: the report of
+            // the list reads the records again, which are none.
+            session.keep_shown_list(&self.view.id, Rc::new(|| None));
+            if above.is_empty() {
+                return cx.child(&empty);
+            }
+            above.push(Box::new(empty));
+            return cx.child(&VStack::new(above).spacing(12.0).align(Align::Stretch));
         }
         // Another set of columns starts over, since the grid keeps what it knows by position.
-        match (only, strip) {
-            (Some(names), Some(strip)) => cx.child(
-                &VStack::new((strip, Keyed::new(hash_of(&names.join(",")), grid)))
-                    .spacing(12.0)
-                    .align(Align::Stretch),
-            ),
-            (Some(names), None) => cx.child(&Keyed::new(hash_of(&names.join(",")), grid)),
-            (None, Some(strip)) => cx.child(&VStack::new((strip, grid)).spacing(12.0).align(Align::Stretch)),
-            (None, None) => cx.child(&grid),
+        let body: AnyView = match only {
+            Some(names) => Box::new(Keyed::new(hash_of(&names.join(",")), grid)),
+            None => Box::new(grid),
+        };
+        if above.is_empty() {
+            return cx.child(body.as_ref());
         }
+        above.push(body);
+        cx.child(&VStack::new(above).spacing(12.0).align(Align::Stretch))
     }
+}
+
+/// The ways to see a list as chips, when its model says `VariantsShown = "Chips"` and there are two
+/// or more: the one picked is on, and a click picks another as the menu `ViewVariants` does.
+fn variant_chips(session: &Session, view: &str, node: &ModelNode) -> Option<AnyView> {
+    if node.text("VariantsShown") != Some("Chips") {
+        return None;
+    }
+    let all = node.get("Variants")?.in_order();
+    if all.len() < 2 {
+        return None;
+    }
+    let current = session.chosen_variant(view);
+    let chips: Vec<AnyView> = all
+        .iter()
+        .map(|item| {
+            let id = item.id.clone();
+            let on = current.as_deref() == Some(id.as_str());
+            let caption = item.text("Caption").unwrap_or(&item.id).to_owned();
+            let (session, view) = (session.clone(), view.to_owned());
+            let pick = Binding::new(
+                move || on,
+                move |_| {
+                    if let Err(error) = session.choose(&view, "Variants", &id) {
+                        session.set_error(Some(error));
+                    }
+                },
+            );
+            Box::new(ToggleButton::new(pick, caption).pill()) as AnyView
+        })
+        .collect();
+    Some(Box::new(HStack::new(chips).spacing(8.0).wrap()))
+}
+
+/// The button at the end of each row that opens its record, when the model gives its words:
+/// `OpenCaption` for whom may change the records, `OpenReadCaption` for whom may only read them.
+fn open_row(
+    session: &Session,
+    entity: &EntityInfo,
+    node: &ModelNode,
+    key_at: usize,
+    on_open: Option<OpenHandler>,
+) -> Option<GridRowAction> {
+    let write = node.text("OpenCaption")?;
+    let read = node.text("OpenReadCaption").unwrap_or(write);
+    let may_write = session
+        .frame()
+        .security()
+        .is_none_or(|security| security.with(|p| p.can(Operation::Write, &entity.name, None)));
+    let (caption, icon) = if may_write { (write, IconName::Pencil) } else { (read, IconName::ArrowRight) };
+    let (opener, named) = (session.clone(), entity.clone());
+    let open = GridRowAction::new(caption.to_owned(), icon, move |row| {
+        if let Some(cell) = row.get(key_at) {
+            let key = key_from_text(&named, &cell.key_text());
+            match &on_open {
+                Some(on_open) => on_open(&key),
+                None => opener.open_detail(&named.name, &key),
+            }
+        }
+    });
+    Some(open.show_text())
 }
 
 /// Whether the person signed in may create a record of this entity.

@@ -338,6 +338,13 @@ fn appearance_follows_the_record() {
     c.open_list("AppearanceRules");
     assert!(c.says("EM ATRASO") && c.says("Pintados de vermelho"), "{:?}", c.texts());
     assert!(c.says("R$ 410,00"), "{:?}", c.texts());
+    // variant_chips: the ways to see the list as chips; one click picks another.
+    assert!(c.says("Bloqueado"), "every record first: {:?}", c.texts());
+    c.press("Só atrasados");
+    assert!(c.says("Atrasado") && !c.says("Bloqueado"), "{:?}", c.texts());
+    // open_caption: the button on the row, in the words of whom may change it, opens the record.
+    c.press("Abrir registro Atrasado");
+    assert!(c.says("Vencido há dias"), "the record opened: {:?}", c.texts());
 }
 
 #[test]

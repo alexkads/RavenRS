@@ -97,6 +97,13 @@ fn entity(
     if settings.list_editable {
         info = info.list_editable();
     }
+    if settings.variant_chips {
+        info = info.variant_chips();
+    }
+    if let Some(write) = &settings.open_caption {
+        let read = settings.open_read_caption.as_ref().unwrap_or(write);
+        info = info.open_caption(write.value(), read.value());
+    }
     if let Some(access) = settings.data_access {
         info = info.data_access(match access {
             DataAccessSpec::Client => DataAccess::Client,

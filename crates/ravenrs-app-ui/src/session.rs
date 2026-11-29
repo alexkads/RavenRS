@@ -674,6 +674,11 @@ impl Session {
         Self::chosen(&model, view, "Variants").and_then(|item| item.text("EditorType").map(str::to_owned))
     }
 
+    /// The id of the way picked to see this list, or the first there is.
+    pub(crate) fn chosen_variant(&self, view: &str) -> Option<String> {
+        Self::chosen(&self.model(), view, "Variants").map(|item| item.id)
+    }
+
     /// The fields the way picked to see this list shows, if it says.
     pub(crate) fn variant_columns(&self, view: &str) -> Option<Vec<String>> {
         let item = Self::chosen(&self.model(), view, "Variants")?;

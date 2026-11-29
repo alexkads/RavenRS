@@ -741,6 +741,11 @@ pub struct EntityInfo {
     pub empty_hint: Option<String>,
     /// The numbers above its list.
     pub indicators: Vec<ListIndicator>,
+    /// Its list shows the ways to see it as chips above the records, not in a menu.
+    pub variant_chips: bool,
+    /// The button at the end of each row of its list that opens the record: the words for whom
+    /// may change it and for whom may only read it.
+    pub open_caption: Option<(String, String)>,
     /// The states its records go through.
     pub state_machines: Vec<crate::StateMachine>,
     /// When to remind people of a record.
@@ -800,6 +805,8 @@ impl EntityInfo {
             empty_text: None,
             empty_hint: None,
             indicators: Vec::new(),
+            variant_chips: false,
+            open_caption: None,
             state_machines: Vec::new(),
             actions: Vec::new(),
             reminder: None,
@@ -950,6 +957,39 @@ impl EntityInfo {
     /// A number above its list, in the order given. It lands on the list view under `Indicators`.
     pub fn indicator(mut self, indicator: ListIndicator) -> Self {
         self.indicators.push(indicator);
+        self
+    }
+
+    /// Shows the ways to see its list as chips above the records, in place of the menu: one click
+    /// picks one, as the menu does. It lands on the list view as `VariantsShown = "Chips"`.
+    ///
+    /// ```
+    /// use ravenrs_app::{EntityInfo, ViewVariant};
+    ///
+    /// let bills = EntityInfo::new("Bill")
+    ///     .variant(ViewVariant::new("all", "All"))
+    ///     .variant(ViewVariant::new("open", "Open").filter("[status] = 'open'"))
+    ///     .variant_chips();
+    /// assert!(bills.variant_chips);
+    /// ```
+    pub fn variant_chips(mut self) -> Self {
+        self.variant_chips = true;
+        self
+    }
+
+    /// Puts a button at the end of each row of its list that opens the record: `write` for whom
+    /// may change it ("Open bill"), `read` for whom may only read it ("See bill"). Screen readers
+    /// hear the words and the name of the record. It lands on the list view as `OpenCaption` and
+    /// `OpenReadCaption`.
+    ///
+    /// ```
+    /// use ravenrs_app::EntityInfo;
+    ///
+    /// let bills = EntityInfo::new("Bill").open_caption("Open bill", "See bill");
+    /// assert_eq!(bills.open_caption, Some(("Open bill".into(), "See bill".into())));
+    /// ```
+    pub fn open_caption(mut self, write: impl Into<String>, read: impl Into<String>) -> Self {
+        self.open_caption = Some((write.into(), read.into()));
         self
     }
 

@@ -228,8 +228,14 @@ impl ViewController for ChoicesController {
         let enough = frame.view().zip(frame.model()).is_some_and(|(view, model)| {
             model.at(&["Views", &view.id, self.part]).is_some_and(|all| all.children.len() >= self.fewest)
         });
+        // Ways to see a list shown as chips above it are not offered again in the menu.
+        let chips = self.part == "Variants"
+            && frame.view().zip(frame.model()).is_some_and(|(view, model)| {
+                model.at(&["Views", &view.id]).and_then(|node| node.text("VariantsShown")) == Some("Chips")
+            });
         if let Some(action) = frame.action(self.action) {
             action.set_active("choices", enough);
+            action.set_active("chips", !chips);
         }
     }
 }

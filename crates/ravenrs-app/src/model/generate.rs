@@ -67,6 +67,13 @@ fn list_view(entity: &EntityInfo, id: String, shown: impl Fn(&FieldInfo) -> bool
         Some(text) => node.with("EmptyHint", text.as_str()),
         None => node,
     };
+    let node = if entity.variant_chips { node.with("VariantsShown", "Chips") } else { node };
+    let node = match &entity.open_caption {
+        Some((write, read)) => {
+            node.with("OpenCaption", write.as_str()).with("OpenReadCaption", read.as_str())
+        }
+        None => node,
+    };
     let node = if entity.indicators.is_empty() {
         node
     } else {
