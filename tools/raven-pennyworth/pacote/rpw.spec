@@ -132,6 +132,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.12-1
+- The panel stays beside the clock: the queue of tasks on its icon, the menu and the system's notices
+
 * Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.11-1
 - The vault opens the records the Raven CI sealed again
 

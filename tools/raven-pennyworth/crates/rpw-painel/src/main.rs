@@ -31,7 +31,17 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
         .or_else(|| rpw_plugin_api::legado::var("RPW_SERVIDOR").ok())
         .unwrap_or_else(|| DEFAULT_SERVER.to_owned());
     let asked = after("--abrir").or_else(|| pasted.cloned());
-    let mut painel = rpw_painel::Painel::new(rpw_painel::RemoteClient::http(server), true);
+    let bandeja = bandeja();
+    let tray = ravenrs::native::SystemTray::new("Raven Pennyworth")
+        .open("Abrir o painel")
+        .quit("Sair do painel")
+        .always_visible()
+        .menu(bandeja.menu().clone())
+        .on_select({
+            let escolher = bandeja.escolhedor();
+            move |id| escolher(id)
+        });
+    let mut painel = rpw_painel::Painel::new(rpw_painel::RemoteClient::http(server), true).bandeja(bandeja);
     if let Some(asked) = asked {
         match rpw_painel::Pagina::from_path(&asked) {
             Some(page) => painel = painel.abrir(page),
@@ -39,8 +49,49 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
         }
     }
     let options = ravenrs::native::WindowOptions::new("Raven Pennyworth").size(1440.0, 900.0);
+    // Closing the window keeps the panel beside the clock (#1163), and its icon stays there with
+    // the window open too: it says how the queue of tasks is.
     let identity = ravenrs::native::AppIdentity::new("rpw-painel")
         .labels(ravenrs::prelude::Labels::pt_br())
-        .new_issue_url("https://github.com/alexkads/RavenRS/issues/new");
+        .new_issue_url("https://github.com/alexkads/RavenRS/issues/new")
+        .close_to_tray(tray);
+    let identity = match rpw_painel::bandeja::icones::icone_do_app(256) {
+        Some(icon) => identity.icon(icon),
+        None => identity,
+    };
     ravenrs::native::run_as(rpw_painel::app_of(painel), options, identity)
+}
+
+/// The link between the panel and the icon beside the clock, with the system's notices: a click
+/// on one, or on its "Ver", opens the task; "Repetir" runs it again.
+fn bandeja() -> rpw_painel::Bandeja {
+    use rpw_painel::bandeja::{self as tray, Aviso};
+    let link = rpw_painel::Bandeja::new(ravenrs::core::TrayMenu::default());
+    let escolher = link.escolhedor();
+    let notifier = ravenrs::native::SystemNotifier::new("Raven Pennyworth")
+        .bundle_id("dev.ravenrs.rpw")
+        .opens_window("rpw-painel")
+        .on_action(move |choice| {
+            let Some(task) = choice.payload else { return };
+            let id = match choice.action.as_deref() {
+                Some(tray::REPETIR) => format!("{}{task}", tray::ids::REPETIR),
+                _ => format!("{}{task}", tray::ids::BUILD),
+            };
+            escolher(&id);
+        });
+    link.com_avisos(move |aviso: &Aviso| {
+        let mut notice = ravenrs::native::SystemNotice::new(&aviso.titulo, &aviso.corpo)
+            .id(&aviso.job)
+            .payload(tray::chave(&aviso.job, aviso.numero));
+        for (id, label) in &aviso.acoes {
+            notice = notice.action(id, label);
+        }
+        let notifier = notifier.clone();
+        // The system answers slowly: away from the thread of the interface.
+        std::thread::spawn(move || {
+            if let Err(why) = notifier.show(&notice) {
+                eprintln!("a notificação não saiu: {why}");
+            }
+        });
+    })
 }

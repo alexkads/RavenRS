@@ -1,16 +1,19 @@
 {
-  "versao": "0.1.11",
-  "titulo": "As credenciais do Raven CI voltam a abrir no Raven Pennyworth.",
-  "importante": true,
+  "versao": "0.1.12",
+  "titulo": "O painel fica ao lado do relógio, com a fila de tarefas no ícone e as notificações do sistema.",
+  "importante": false,
   "novidades": [
-    "Corrigido: na 0.1.10, as credenciais cadastradas no Raven CI apareciam na lista, mas um job que as usava falhava com \"não há o segredo\". Os registros do cofre voltam a abrir, sem cadastrar nada de novo.",
-    "O banco próprio de um plugin que vem do Raven CI guarda as migrações já aplicadas, em vez de aplicá-las de novo."
+    "O painel de desktop ganha um ícone ao lado do relógio que fica lá com a janela aberta ou fechada. O desenho da gravata diz o estado: ocioso, rodando (com o número da fila ao lado), falhou ou instável sem ninguém ter visto, e servidor fora do ar.",
+    "O menu do ícone diz a tarefa que está rodando e em que estágio, a fila com o motivo de cada espera, as últimas tarefas de cada job e como terminaram; dispara um job (os que têm parâmetros abrem o Disparar do painel) e repete a que falhou.",
+    "Fechar a janela deixa o painel no ícone, ouvindo o servidor pelo canal ao vivo: o menu muda na hora, sem consultar de tempo em tempo.",
+    "Notificações do sistema (macOS, Windows e Linux): a tarefa que falhou, com Ver e Repetir; a que ficou instável; a que voltou a passar; e a que você mesmo pediu e passou. Clicar abre a tarefa no painel. Dá para desligar no menu.",
+    "Com uma chave de Leitores, Disparar e Repetir aparecem desligados, dizendo por quê."
   ],
-  "por_que_atualizar": "Quem atualizou do Raven CI para a 0.1.10 tem os jobs com credenciais falhando até instalar esta.",
+  "por_que_atualizar": "Para acompanhar a fila de tarefas sem abrir o painel e saber na hora quando uma tarefa falha.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1150
+    1163
   ]
 }

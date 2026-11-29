@@ -46,7 +46,7 @@ use winit::window::{Icon, Window, WindowAttributes, WindowId};
 
 pub use diagnostics::diagnose;
 pub use files::{OpenDialog, SaveDialog, open_url, open_with_system};
-pub use notice::SystemNotifier;
+pub use notice::{MOST_ACTIONS, NoticeChoice, SystemNotice, SystemNotifier};
 pub use ravenrs_core::{TrayEntry, TrayMenu};
 pub use tray::SystemTray;
 
@@ -420,7 +420,9 @@ fn run_window(
         screen_window,
         tray,
         tray_notify,
-        in_tray: None,
+        tray_icon: None,
+        in_tray: false,
+        system_dark: false,
         away_in_tray: false,
         place: None,
         maximized: false,
@@ -475,8 +477,13 @@ struct App {
     screen_window: ScreenWindow,
     tray: Option<SystemTray>,
     tray_notify: tray::Notify,
-    /// The icon on screen, while the window is closed behind it.
-    in_tray: Option<tray::Shown>,
+    /// The icon on screen: while the window is closed behind it, and all the time for a
+    /// [`SystemTray::always_visible`].
+    tray_icon: Option<tray::Shown>,
+    /// The window is closed behind the icon.
+    in_tray: bool,
+    /// The system's appearance is dark, for the picture of the icon.
+    system_dark: bool,
     /// The app was seen in the background since it went to the icon, so coming to the
     /// front now is someone asking for it, as with a click on the Dock.
     away_in_tray: bool,
@@ -565,7 +572,8 @@ impl App {
         self.access = Some(Access { adapter, active: false, last: None });
         *self.screen_window.borrow_mut() = Arc::downgrade(&window);
         if let Some(theme) = window.theme() {
-            self.ui.set_system_dark(theme == winit::window::Theme::Dark);
+            self.system_dark = theme == winit::window::Theme::Dark;
+            self.ui.set_system_dark(self.system_dark);
         }
         self.init_gpu(window)
     }
@@ -580,14 +588,17 @@ impl App {
         let (Some(tray), Some(icon), Some(state)) = (&self.tray, &self.icon, &self.window) else {
             return false;
         };
-        let id = self.app_id.as_deref().unwrap_or_default();
-        match tray::show(tray, id, icon, self.tray_notify.clone()) {
-            Ok(shown) => self.in_tray = Some(shown),
-            Err(e) => {
-                tracing::info!(error = %e, "no icon beside the clock, so closing the window closes the app");
-                return false;
+        if self.tray_icon.is_none() {
+            let id = self.app_id.as_deref().unwrap_or_default();
+            match tray::show(tray, id, icon, self.system_dark, self.tray_notify.clone()) {
+                Ok(shown) => self.tray_icon = Some(shown),
+                Err(e) => {
+                    tracing::info!(error = %e, "no icon beside the clock, so closing the window closes the app");
+                    return false;
+                }
             }
         }
+        self.in_tray = true;
         let window = &state.window;
         if !self.on_wayland() {
             window.set_visible(false);
@@ -606,6 +617,28 @@ impl App {
         self.pointer = None;
         self.window = None;
         true
+    }
+
+    /// Puts the icon beside the clock for good, for a [`SystemTray::always_visible`]. Where the
+    /// system shows none, the window stays as the only way in, as without the icon.
+    fn show_tray_icon_always(&mut self) {
+        let (Some(tray), Some(icon)) = (&self.tray, &self.icon) else { return };
+        if !tray.is_always_visible() || self.tray_icon.is_some() {
+            return;
+        }
+        let id = self.app_id.as_deref().unwrap_or_default();
+        match tray::show(tray, id, icon, self.system_dark, self.tray_notify.clone()) {
+            Ok(shown) => self.tray_icon = Some(shown),
+            Err(e) => tracing::info!(error = %e, "no icon beside the clock; the window stays the way in"),
+        }
+    }
+
+    /// Draws the icon again: its menu, its picture or its words changed, or the bar turned dark
+    /// or light.
+    fn refresh_tray_icon(&mut self) {
+        if let (Some(shown), Some(tray)) = (&mut self.tray_icon, &self.tray) {
+            shown.refresh(tray, self.system_dark);
+        }
     }
 
     /// Brings the window back, or to the front if it never left.
@@ -629,7 +662,10 @@ impl App {
     }
 
     fn open_window(&mut self, event_loop: &ActiveEventLoop) {
-        self.in_tray = None;
+        self.in_tray = false;
+        if !self.tray.as_ref().is_some_and(SystemTray::is_always_visible) {
+            self.tray_icon = None;
+        }
         if let Some(state) = &self.window {
             state.window.set_visible(true);
             state.window.set_minimized(false);
@@ -652,6 +688,7 @@ impl App {
     fn show_window(&mut self, state: WindowState) {
         let window = state.window.clone();
         self.window = Some(state);
+        self.show_tray_icon_always();
         if cfg!(target_os = "macos") {
             self.redraw();
         }
@@ -759,7 +796,7 @@ impl App {
 
     fn redraw(&mut self) {
         // Some systems still ask for frames of a hidden window. Coming back draws what changed.
-        if self.in_tray.is_some() {
+        if self.in_tray {
             return;
         }
         let lost = self.window.as_ref().is_some_and(|s| s.device_lost.load(Ordering::SeqCst));
@@ -997,7 +1034,7 @@ impl ApplicationHandler<UserEvent> for App {
             event_loop.exit();
             return;
         }
-        if self.in_tray.is_some()
+        if self.in_tray
             && let Some(active) = tray::app_is_active()
         {
             if !active {
@@ -1006,7 +1043,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.open_window(event_loop);
             }
         }
-        match self.ui.next_wake().filter(|_| self.in_tray.is_none()) {
+        match self.ui.next_wake().filter(|_| !self.in_tray) {
             Some(at) => {
                 // The interface's clock may run behind the real one while a driver holds it.
                 let behind = self.started.elapsed().as_secs_f64() - self.clock();
@@ -1043,9 +1080,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Tray(tray::TrayAction::Quit) => return event_loop.exit(),
             UserEvent::Tray(tray::TrayAction::Select(id)) => return self.tray_choice(event_loop, &id),
             UserEvent::TrayMenu => {
-                if let (Some(shown), Some(tray)) = (&self.in_tray, &self.tray) {
-                    shown.refresh(tray);
-                }
+                self.refresh_tray_icon();
                 return;
             }
             UserEvent::Pinch(delta) => {
@@ -1057,7 +1092,7 @@ impl ApplicationHandler<UserEvent> for App {
             UserEvent::Drive => return self.drive_turn(event_loop),
             UserEvent::Wake => {
                 tracing::trace!("woken from another thread");
-                if self.in_tray.is_some() {
+                if self.in_tray {
                     // A hidden window draws nothing, but the screen still builds: what it reads
                     // (an update that finished, a run that ended) reaches the menu of the icon.
                     let clock = self.clock();
@@ -1123,7 +1158,9 @@ impl ApplicationHandler<UserEvent> for App {
         }
         match event {
             WindowEvent::ThemeChanged(theme) => {
-                self.ui.set_system_dark(theme == winit::window::Theme::Dark);
+                self.system_dark = theme == winit::window::Theme::Dark;
+                self.ui.set_system_dark(self.system_dark);
+                self.refresh_tray_icon();
                 if let Some(state) = &self.window {
                     state.window.request_redraw();
                 }

@@ -13,6 +13,7 @@ use crate::Endereco;
 use serde_json::{Value as Json, json};
 
 mod admin;
+mod bandeja;
 mod build;
 mod casca;
 mod config;
@@ -151,6 +152,14 @@ pub(crate) struct S {
     new_user: State<String>,
     new_password: State<String>,
     new_role: State<usize>,
+    // The icon beside the clock (#1163).
+    bandeja: RefCell<Option<crate::Bandeja>>,
+    tray_started: Cell<bool>,
+    tray_queue: State<Json>,
+    tray_seen: RefCell<BTreeSet<String>>,
+    tray_notices: Cell<bool>,
+    tray_before: RefCell<Json>,
+    tray_down_since: RefCell<Option<f64>>,
 }
 
 /// The whole panel.
@@ -250,8 +259,23 @@ impl Painel {
             new_user: State::new(String::new()),
             new_password: State::new(String::new()),
             new_role: State::new(2),
+            bandeja: RefCell::new(None),
+            tray_started: Cell::new(false),
+            tray_queue: State::new(bandeja::empty_queue()),
+            tray_seen: RefCell::new(BTreeSet::new()),
+            tray_notices: Cell::new(true),
+            tray_before: RefCell::new(Json::Null),
+            tray_down_since: RefCell::new(None),
         };
         Self { s: Rc::new(s) }
+    }
+
+    /// The panel keeping the icon beside the clock: its menu, its state and the notices of what
+    /// ended (#1163).
+    #[must_use]
+    pub fn bandeja(self, link: crate::Bandeja) -> Self {
+        *self.s.bandeja.borrow_mut() = Some(link);
+        self
     }
 
     /// The panel opening on `page` instead of the jobs: what an address asked for. Not signed
@@ -520,13 +544,17 @@ impl S {
             self.load_shell();
         }
         if builds || plugins || all {
-            // The count of the queue in the menu comes from the overview, whatever the page.
-            if !matches!(
-                self.page.get(),
-                Pagina::Jobs | Pagina::Fila | Pagina::Configuracao | Pagina::Plugins
-            ) {
+            // The count of the queue in the menu comes from the overview, whatever the page; the
+            // icon beside the clock reads it on every page.
+            if self.bandeja.borrow().is_some()
+                || !matches!(
+                    self.page.get(),
+                    Pagina::Jobs | Pagina::Fila | Pagina::Configuracao | Pagina::Plugins
+                )
+            {
                 self.load_overview();
             }
+            self.load_queue_for_tray();
             match self.page.get() {
                 Pagina::Build(job, number) => self.reload_build(&job, number),
                 Pagina::Plugins if plugins => self.go(Pagina::Plugins),
@@ -561,6 +589,7 @@ impl View for Painel {
         }
         s.listen();
         s.hear();
+        s.keep_tray(cx);
         S::poll_without_live(s, cx);
         s.fit_to(cx.viewport().width);
         let page = s.page.get();
