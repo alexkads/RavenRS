@@ -1,0 +1,24 @@
+[package]
+name = "rpw-plugin-format-jenkinsfile"
+description = "The plugin format-jenkinsfile of Raven Pennyworth: reads a declarative Jenkinsfile, or converts it into .rpw.toml with rpw converter, listing on its line every part it does not convert."
+version = "0.1.0"
+edition.workspace = true
+# rpw-plugin-format-toml needs 1.89.
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+# Makes the flow from the converted TOML, so both formats run a pipeline the same way.
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+ravenrs-app.workspace = true
+# The route of the converter answers JSON (#919).
+serde_json.workspace = true
+
+[dev-dependencies]
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+
+[lints]
+workspace = true

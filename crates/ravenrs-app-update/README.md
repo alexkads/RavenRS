@@ -126,7 +126,7 @@ What it is made of, for an app that needs something else:
 
 ## An app that is a server: a service of the system
 
-A server (Raven CI) runs with no window and no one watching it, so the system's own manager of
+A server (Raven Pennyworth) runs with no window and no one watching it, so the system's own manager of
 services starts it with the machine and again when it falls. `ServiceSpec` says what to run
 (binary, arguments, environment, `memory_max`, folder of logs, user or whole system) and
 `ServiceManager` writes the file each manager reads and asks it to start, stop or say how it is:

@@ -126,7 +126,7 @@ pub struct KeptCopy {
 }
 
 /// What a [`Backups`] copies: a database of this library, or a bare connection of an application
-/// that keeps its own tables (Raven CI's core, #917).
+/// that keeps its own tables (Raven Pennyworth's core, #917).
 #[derive(Clone)]
 enum Source {
     Database(SqliteDatabase),
