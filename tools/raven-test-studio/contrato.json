@@ -1468,6 +1468,14 @@
   },
   {
    "crate": "ravenrs-widgets-charts",
+   "tipo": "ParticleField",
+   "rts": {
+    "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-charts",
    "tipo": "SankeyChart",
    "rts": {
     "ids": [],

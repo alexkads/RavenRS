@@ -36,6 +36,8 @@ mod flow_library;
 #[cfg(feature = "flow")]
 mod flow_toolbox;
 #[cfg(feature = "charts")]
+mod particle_field;
+#[cfg(feature = "charts")]
 mod sankey_chart;
 #[allow(unused_imports)]
 use ravenrs_widgets_base::AnyView;
@@ -68,6 +70,8 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::FlowLibrary as ravenrs_widgets_base::book::ComponentBook>::book());
     #[cfg(feature = "flow")]
     all.push(<crate::FlowToolbox as ravenrs_widgets_base::book::ComponentBook>::book());
+    #[cfg(feature = "charts")]
+    all.push(<crate::ParticleField as ravenrs_widgets_base::book::ComponentBook>::book());
     #[cfg(feature = "charts")]
     all.push(<crate::SankeyChart as ravenrs_widgets_base::book::ComponentBook>::book());
     all
