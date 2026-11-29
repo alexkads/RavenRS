@@ -221,6 +221,7 @@
  "widgets.flow_run_stop": "Stop",
  "widgets.flow_run_stuck": "{0} waits for ways that never come",
  "widgets.flow_running": "Running",
+ "widgets.timeline_planned": "Planned",
  "widgets.led_at_limit": "At the limit",
  "widgets.flow_shape_names.0": "Card",
  "widgets.flow_shape_names.1": "Rectangle",

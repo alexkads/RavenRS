@@ -160,7 +160,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `EventCalendar` | A month with its events inside each day | 6 |
 | Forms | `RecurrenceEditor` | Edits how something repeats: how often, on which days, until when | 1 |
 | Forms | `Scheduler` | Timeline of resources: drag, resize and draw events, zoom the time axis | 4 |
-| Forms | `Timeline` | Blocks along time on named tracks | 1 |
+| Forms | `Timeline` | Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress and shaded ranges | 5 |
 | Forms | `AttachmentStrip` | Files about to go with a message, with size, how to send each one and a way to take it out | 1 |
 | Forms | `AudioPlayerButton` | Plays and stops a recording, with progress and a transcript to open | 2 |
 | Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 3 |
