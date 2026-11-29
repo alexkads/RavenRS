@@ -7,9 +7,12 @@
 //! o `LedBar`, a poeira do Zen o `ParticleField` e os mostradores do painel de bordo o
 //! `Speedometer`. Nenhuma cor literal e nenhuma pintura à mão.
 
+pub mod argumentos;
 pub mod endereco;
 pub mod foto;
 mod layouts;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod versao;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -92,8 +95,15 @@ fn agora_ms() -> f64 {
 /// De onde vêm os dados.
 #[derive(Clone, Debug)]
 pub enum Fonte {
-    /// A pasta onde o mod grava; uma thread a vigia.
+    /// A pasta onde o mod grava; uma thread a vigia e mostra a sessão viva mais recente.
     Pasta(PathBuf),
+    /// Uma sessão da pasta, pelo id (`--sessao <id>`, #1185); uma thread vigia o arquivo dela.
+    Sessao {
+        /// A pasta onde o mod grava.
+        pasta: PathBuf,
+        /// O id da sessão, o nome do arquivo sem `.json`.
+        id: String,
+    },
     /// Um retrato fixo (demonstração e testes).
     Fixa(Foto),
     /// No navegador: o retrato que a página lê do servidor estático, pedido a cada segundo.
@@ -123,14 +133,18 @@ struct Cockpit {
     inicial: usize,
 }
 
-/// Vigia a pasta: relê o retrato mais recente quando muda e acorda a interface.
-fn vigiar(pasta: PathBuf, waker: UiWaker) -> Receiver<Option<Foto>> {
+/// Vigia a pasta: relê o retrato (o da sessão `id`, ou o mais recente) quando muda e acorda a
+/// interface.
+fn vigiar(pasta: PathBuf, id: Option<String>, waker: UiWaker) -> Receiver<Option<Foto>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let mut ultimo: Option<Foto> = None;
         let mut primeira = true;
         loop {
-            let atual = foto::mais_recente(&pasta);
+            let atual = match &id {
+                Some(id) => foto::da_sessao(&pasta, id),
+                None => foto::mais_recente(&pasta),
+            };
             if primeira || atual != ultimo {
                 primeira = false;
                 ultimo = atual.clone();
@@ -148,12 +162,13 @@ fn vigiar(pasta: PathBuf, waker: UiWaker) -> Receiver<Option<Foto>> {
 impl View for Cockpit {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let waker = cx.ui_waker();
-        let pasta = match &self.fonte {
-            Fonte::Pasta(p) => Some(p.clone()),
+        let vigiada = match &self.fonte {
+            Fonte::Pasta(p) => Some((p.clone(), None)),
+            Fonte::Sessao { pasta, id } => Some((pasta.clone(), Some(id.clone()))),
             _ => None,
         };
         let vigia = waker.clone();
-        let rx = cx.use_state(move || pasta.map(|p| Rc::new(vigiar(p, vigia)))).get();
+        let rx = cx.use_state(move || vigiada.map(|(p, id)| Rc::new(vigiar(p, id, vigia)))).get();
         let inicial = match &self.fonte {
             Fonte::Fixa(f) => Some(f.clone()),
             _ => None,
@@ -178,7 +193,7 @@ impl View for Cockpit {
         let t = cx.now();
         cx.wake_at(t + 1.0);
         // O layout escolhido: barra no topo, atalhos 1 a 8, e a escolha guardada.
-        let guardar = matches!(self.fonte, Fonte::Pasta(_));
+        let guardar = matches!(self.fonte, Fonte::Pasta(_) | Fonte::Sessao { .. });
         let inicial = self.inicial;
         let aba = cx.use_state(move || if guardar { layout_guardado() } else { inicial });
         let salvo = cx.use_state(move || None::<usize>);

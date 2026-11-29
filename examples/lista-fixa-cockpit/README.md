@@ -6,7 +6,26 @@ The F1 cockpit of a Claude Code session, drawn on the GPU by RavenRS. The [lista
 cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml
 ```
 
-`--demo` shows a sample session; `--demo --layout N` (1 to 8) opens it in one layout.
+`--sessao <id>` shows that session instead of the most recent one: the file `<id>.json` of the folder, watched the same way. `--demo` shows a sample session; `--demo --layout N` (1 to 8) opens it in one layout. `--versao` prints the app's version.
+
+## Installed as a macOS app
+
+The app has the installer every RavenRS app has (`install.cmd`, made from `crates/ravenrs-app-update/install.cmd.in`). It compiles the code of the main branch on this computer and puts **Lista Fixa Cockpit** in `/Applications` (or `~/Applications`), with its icon (`assets/`) and the bundle id `dev.ravenrs.lista-fixa-cockpit` (#1185):
+
+```bash
+sh examples/lista-fixa-cockpit/install.cmd
+```
+
+The Cockpit button of the lista-fixa mod opens it on its own session:
+
+```bash
+open -a "Lista Fixa Cockpit" --args --sessao <id>
+```
+
+- Without `--sessao`, the window shows the most recent live session.
+- An id that could leave the folder (`../`, `/`, a dot) is refused, and the window falls back to the most recent session. The value of `--sessao` never becomes the snapshot folder.
+- macOS sends the arguments only to a new copy: with the app already open, `open -a` brings it to the front and keeps the session it shows. `open -n -a "Lista Fixa Cockpit" --args --sessao <id>` opens a second window on the other session.
+- `LC_FONTE` installs from another `.tar.gz` of the code (a branch, say), `LC_DESTINO` from another folder; the rest of the options are at the top of `install.cmd`.
 
 ## Inside the Claude Desktop
 

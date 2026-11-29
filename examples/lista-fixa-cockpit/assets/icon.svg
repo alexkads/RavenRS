@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="#141824"/>
+  <!-- As luzes de troca: verdes, vermelhas e azuis. -->
+  <g>
+    <circle cx="68" cy="62" r="9" fill="#3ccf7c"/>
+    <circle cx="98" cy="62" r="9" fill="#3ccf7c"/>
+    <circle cx="128" cy="62" r="9" fill="#f04d5a"/>
+    <circle cx="158" cy="62" r="9" fill="#f04d5a"/>
+    <circle cx="188" cy="62" r="9" fill="#4c66ee"/>
+  </g>
+  <!-- A pista: um laço com uma chicane, a trajetória feita em roxo e o resto em branco. -->
+  <path d="M64 168c0-26 18-40 44-40h40c22 0 30-14 44-14s20 12 20 28c0 26-18 44-48 44H92c-18 0-28-6-28-18z"
+        fill="none" stroke="#2a3040" stroke-width="26" stroke-linejoin="round"/>
+  <path d="M64 168c0-26 18-40 44-40h40c22 0 30-14 44-14s20 12 20 28c0 26-18 44-48 44H92c-18 0-28-6-28-18z"
+        fill="none" stroke="#ffffff" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M64 168c0-26 18-40 44-40h40c22 0 30-14 44-14"
+        fill="none" stroke="#8b7cf6" stroke-width="8" stroke-linecap="round"/>
+  <!-- O carro, onde o trabalho está. -->
+  <circle cx="192" cy="114" r="13" fill="#f04d5a" stroke="#141824" stroke-width="5"/>
+</svg>
