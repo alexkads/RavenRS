@@ -1,6 +1,6 @@
 # ravenrs-schedule
 
-Decides when a job runs, for RavenRS apps and servers. It has no runtime of its own: the report server calls it from a tokio timer, an app from `cx.wake_at`, and a test with a fixed time. The report server uses it today. The app framework's scheduled tasks (#66), the Raven Flows triggers (#537) and the Raven CI `cron` plugin (#803) are to use the same engine instead of copying it.
+Decides when a job runs, for RavenRS apps and servers. It has no runtime of its own: the report server calls it from a tokio timer, an app from `cx.wake_at`, and a test with a fixed time. The report server uses it today. The app framework's scheduled tasks (#66), the Raven Flows triggers (#537) and the Raven Pennyworth `cron` plugin (#803) are to use the same engine instead of copying it.
 
 ## What it does
 
