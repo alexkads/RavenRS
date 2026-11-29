@@ -6,7 +6,7 @@ The F1 cockpit of a Claude Code session, drawn on the GPU by RavenRS. The [lista
 cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml
 ```
 
-`--sessao <id>` shows that session instead of the most recent one: the file `<id>.json` of the folder, watched the same way. `--demo` shows a sample session; `--demo --layout N` (1 to 8) opens it in one layout. `--versao` prints the app's version.
+The window follows the session on screen in the Claude Desktop (#1187): the mod writes `cockpit/atual.json` (`{"versao":1,"sessao":"<id>"}`) whenever a session gains the screen and when the Cockpit button is clicked, and the window switches to that session within a second. `--sessao <id>` picks the first session shown, until `atual.json` changes; without either, the window shows the most recent live session. An `atual.json` of another version, with an id that could leave the folder, or gone, switches nothing. `--demo` shows a sample session; `--demo --layout N` (1 to 8) opens it in one layout. `--versao` prints the app's version.
 
 ## Installed as a macOS app
 
@@ -22,9 +22,9 @@ The Cockpit button of the lista-fixa mod opens it on its own session:
 open -a "Lista Fixa Cockpit" --args --sessao <id>
 ```
 
-- Without `--sessao`, the window shows the most recent live session.
+- Without `--sessao`, the window shows the session `atual.json` points to, or the most recent live one.
 - An id that could leave the folder (`../`, `/`, a dot) is refused, and the window falls back to the most recent session. The value of `--sessao` never becomes the snapshot folder.
-- macOS sends the arguments only to a new copy: with the app already open, `open -a` brings it to the front and keeps the session it shows. `open -n -a "Lista Fixa Cockpit" --args --sessao <id>` opens a second window on the other session.
+- macOS sends the arguments only to a new copy: with the app already open, `open -a` brings it to the front. The window still changes session, because it follows `atual.json`, which the mod writes before calling `open`.
 - `LC_FONTE` installs from another `.tar.gz` of the code (a branch, say), `LC_DESTINO` from another folder; the rest of the options are at the top of `install.cmd`.
 
 ## Inside the Claude Desktop
@@ -52,7 +52,7 @@ The Claude Desktop side panel runs only the app's elements, but its built-in bro
 Then open it in the Browser pane:
 
 - `http://127.0.0.1:4873/?sessao=<id>` shows that session: the page reads `/cockpit/<id>.json`. The id is the name of the file the mod writes, the Claude Code session id.
-- `http://127.0.0.1:4873/` shows the session `cockpit/atual.json` points to (`{"versao":1,"sessao":"<id>"}`, written by the mod).
+- `http://127.0.0.1:4873/` shows the session `cockpit/atual.json` points to (`{"versao":1,"sessao":"<id>"}`, written by the mod), and switches when the file changes, without reloading.
 - `http://127.0.0.1:4873/?demo` shows the sample session without the mod.
 - An id that could leave the folder (`../`, `/`, a dot) is ignored, and the page falls back to `atual.json`. A missing file (404) or one that is not a snapshot of the mod shows "Sem sinal do carro". If the server stops, the last snapshot stays on screen and the page keeps trying.
 - The page asks for the snapshot once a second, with no cache, riding on the cockpit's own one-second redraw: no timer of its own, and the UI is woken only when the snapshot changes.

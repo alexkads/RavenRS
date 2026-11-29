@@ -2,7 +2,7 @@
 name = "lista-fixa-cockpit"
 description = "O cockpit de F1 da sessão do Claude Code: lê o retrato que o mod lista-fixa grava e o desenha na GPU."
 # The app's own version, read by its news and by the installer (`--versao`), as Raven Flows does.
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
