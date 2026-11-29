@@ -43,6 +43,7 @@ Area, bar, line, pie, doughnut, radar and radial charts in the patterns of the s
 - **With target line**: 732 × 260 pt, settings `{"align_axis_ends":false,"alt":"","animate_changes":false,"concentric":false,"dots":false,"gradient":false,"grid_dashed":false,"height":260.0,"hide_category_axis":false,"hide_legend":false,"hide_tooltip":false,"horizontal":false,"label_guides":false,"labels_at_zero":false,"legend_at":"Bottom","lines_only":false,"no_appear":false,"no_hover_focus":false,"no_hover_motion":false,"no_separator":false,"no_spokes":false,"polar_fill":false,"radius_axis":false,"show_value_axis":false,"tight_scale":false,"title":"Sales","tracks":false,"vary_colors":false}`
 - **Legend at: Top**: 728 × 265 pt, settings `{"align_axis_ends":false,"alt":"","animate_changes":false,"concentric":false,"dots":false,"gradient":false,"grid_dashed":false,"height":260.0,"hide_category_axis":false,"hide_legend":false,"hide_tooltip":false,"horizontal":false,"label_guides":false,"labels_at_zero":false,"legend_at":"Top","lines_only":false,"no_appear":false,"no_hover_focus":false,"no_hover_motion":false,"no_separator":false,"no_spokes":false,"polar_fill":false,"radius_axis":false,"show_value_axis":false,"tight_scale":false,"title":"Sales","tracks":false,"vary_colors":false}`
 - **Sparkline**: 120 × 24 pt, settings `{"align_axis_ends":false,"alt":"","animate_changes":false,"concentric":false,"dots":false,"gradient":false,"grid_dashed":false,"height":260.0,"hide_category_axis":false,"hide_legend":false,"hide_tooltip":false,"horizontal":false,"label_guides":false,"labels_at_zero":false,"legend_at":"Bottom","lines_only":false,"no_appear":false,"no_hover_focus":false,"no_hover_motion":false,"no_separator":false,"no_spokes":false,"polar_fill":false,"radius_axis":false,"show_value_axis":false,"tight_scale":false,"title":"Sales","tracks":false,"vary_colors":false}`
+- **Stacked progress (3 + 1 of 6)**: 180 × 180 pt, settings `{"align_axis_ends":false,"alt":"","animate_changes":false,"concentric":false,"dots":false,"gradient":false,"grid_dashed":false,"height":260.0,"hide_category_axis":false,"hide_legend":false,"hide_tooltip":false,"horizontal":false,"label_guides":false,"labels_at_zero":false,"legend_at":"Bottom","lines_only":false,"no_appear":false,"no_hover_focus":false,"no_hover_motion":false,"no_separator":false,"no_spokes":false,"polar_fill":false,"radius_axis":false,"show_value_axis":false,"tight_scale":false,"title":"Sales","tracks":false,"vary_colors":false}`
 
 ## Sizing
 
@@ -50,6 +51,7 @@ Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 12
 
 - **With target line**: Hugs its content: 732 × 260 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 292 pt.
 - **Sparkline**: Hugs its content: 120 × 24 pt in a parent of 760 pt.
+- **Stacked progress (3 + 1 of 6)**: Hugs its content: 180 × 180 pt in a parent of 760 pt.
 
 ## Interaction
 
@@ -77,6 +79,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Label "2025" | 32.0 × 16.0 | — | — | — | Inter 600 12.0px ink-muted | — | 0.0 |
 | With target line | Image "Jan: 12, Feb: 18, Mar: 15, Apr: 21, May: 19, Jun: 24" | 728.0 × 260.0 | — | — | — | Inter 400 12.0px ink-muted | — | 7.0 |
 | Sparkline | Image "Duration of the last builds" | 120.0 × 24.0 | — | — | — | — | — | — |
+| Stacked progress (3 + 1 of 6) | Image "4 of 6 steps" | 180.0 × 156.0 | — | — | — | — | — | — |
 
 ## API
 

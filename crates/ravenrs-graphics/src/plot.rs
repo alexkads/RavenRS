@@ -2056,6 +2056,21 @@ fn radial(data: &ChartData, rect: Rect, style: &PlotStyle, plot: &mut Plot) {
         if total <= 0.0 {
             return;
         }
+        // With a domain, the full ring is its length: 3 of 6 is half a ring. Without one, the
+        // pieces share the ring by their sum. What goes past the domain is cut at its end.
+        let domain =
+            style.domain.filter(|(a, b)| a.is_finite() && b.is_finite() && b > a).map(|(a, b)| b - a);
+        if let Some(full) = domain
+            && total > full
+        {
+            tracing::debug!(
+                total,
+                full,
+                "a stacked radial bar adds up past its domain; the ring stops at its end"
+            );
+        }
+        let total = domain.unwrap_or(total);
+        let end_of_ring = start + sweep;
         let mut angle = start;
         // Each round end reaches into the next piece, and the first one is on top.
         let pieces: Vec<(usize, f32, f32, Color)> = data
@@ -2064,7 +2079,7 @@ fn radial(data: &ChartData, rect: Rect, style: &PlotStyle, plot: &mut Plot) {
             .enumerate()
             .map(|(s, series)| {
                 let value = series.values.first().copied().filter(|v| v.is_finite()).unwrap_or(0.0);
-                let end = angle + (value / total) as f32 * sweep;
+                let end = (angle + (value.max(0.0) / total) as f32 * sweep).min(end_of_ring);
                 let piece = (
                     s,
                     angle,
@@ -2826,6 +2841,32 @@ mod tests {
         let (long, short) = (plot.marks[0], plot.marks[1]);
         // A half circle clockwise from the top ends at the bottom.
         assert!(long.at.y > short.at.y);
+    }
+
+    #[test]
+    fn a_stacked_ring_with_a_domain_shows_its_share_of_it() {
+        let degrees =
+            |plot: &Plot| -> Vec<f32> { plot.sectors.iter().map(|s| (s.to - s.from).to_degrees()).collect() };
+        let mut style = PlotStyle::new(ChartKind::RadialBar);
+        style.stack = Stack::Normal;
+        style.domain = Some((0.0, 6.0));
+        // 3 done and 1 running of 6: half the ring and a sixth.
+        let plot = draw(&data(&[("done", &[3.0]), ("now", &[1.0])]), AREA, &style);
+        let arcs = degrees(&plot);
+        assert!((arcs[0] - 180.0).abs() < 0.01 && (arcs[1] - 60.0).abs() < 0.01, "{arcs:?}");
+        // Past the domain, the ring closes and stops.
+        let plot = draw(&data(&[("a", &[5.0]), ("b", &[3.0])]), AREA, &style);
+        let arcs = degrees(&plot);
+        assert!((arcs.iter().sum::<f32>() - 360.0).abs() < 0.01, "{arcs:?}");
+        // Without a domain, as before: the sum is the ring.
+        style.domain = None;
+        let plot = draw(&data(&[("done", &[3.0]), ("now", &[1.0])]), AREA, &style);
+        let arcs = degrees(&plot);
+        assert!((arcs[0] - 270.0).abs() < 0.01 && (arcs[1] - 90.0).abs() < 0.01, "{arcs:?}");
+        // An empty domain is no domain.
+        style.domain = Some((6.0, 6.0));
+        let plot = draw(&data(&[("done", &[3.0]), ("now", &[1.0])]), AREA, &style);
+        assert!((degrees(&plot).iter().sum::<f32>() - 360.0).abs() < 0.01);
     }
 
     #[test]

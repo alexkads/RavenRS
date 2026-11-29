@@ -210,7 +210,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `AreaChart` | Smooth area chart of evenly spaced values | 1 |
 | Data | `BarChart` | Bar chart with labels and faint gridlines | 1 |
 | Data | `Barcode` | QR Code and linear barcodes that scanners can read | 2 |
-| Data | `Chart` | Area, bar, line, pie, doughnut, radar and radial charts in the patterns of the shadcn/ui catalog, with tooltips, keyboard, a focus that glides between categories, lines of reference and a fixed axis; scatter, sparklines and candlesticks too | 4 |
+| Data | `Chart` | Area, bar, line, pie, doughnut, radar and radial charts in the patterns of the shadcn/ui catalog, with tooltips, keyboard, a focus that glides between categories, lines of reference and a fixed axis; scatter, sparklines and candlesticks too | 5 |
 | Data | `ChartCard` | A chart's card: title, description, what changes it, tabs with totals, and how it trends | 2 |
 | Data | `FlowCanvas` | Nodes joined by connections on an endless surface: pan, zoom, ports that check what connects, a map and keys for everything | 8 |
 | Data | `FlowInspector` | The settings of the node or connection selected on a FlowCanvas | 3 |
