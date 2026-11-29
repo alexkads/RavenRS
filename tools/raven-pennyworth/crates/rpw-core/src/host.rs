@@ -175,6 +175,25 @@ impl PluginHost {
         self.require(Permission::Disk, "aplicar as migrações do banco próprio")?;
         let path = self.database()?;
         let mut conn = Connection::open(&path).map_err(crate::store::db)?;
+        // The table had the name of Raven CI before #1140: it keeps what was applied under it.
+        let old: bool = conn
+            .query_row(
+                "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'raven_ci_migrations'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(crate::store::db)?;
+        let new: bool = conn
+            .query_row(
+                "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'rpw_migrations'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(crate::store::db)?;
+        if old && !new {
+            conn.execute_batch("ALTER TABLE raven_ci_migrations RENAME TO rpw_migrations")
+                .map_err(crate::store::db)?;
+        }
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS rpw_migrations (id TEXT PRIMARY KEY, applied_ms INTEGER NOT NULL)",
         )

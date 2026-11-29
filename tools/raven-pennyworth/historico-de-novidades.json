@@ -1,5 +1,22 @@
 [
   {
+    "versao": "0.1.11",
+    "data": "2026-11-29",
+    "titulo": "As credenciais do Raven CI voltam a abrir no Raven Pennyworth.",
+    "importante": true,
+    "novidades": [
+      "Corrigido: na 0.1.10, as credenciais cadastradas no Raven CI apareciam na lista, mas um job que as usava falhava com \"não há o segredo\". Os registros do cofre voltam a abrir, sem cadastrar nada de novo.",
+      "O banco próprio de um plugin que vem do Raven CI guarda as migrações já aplicadas, em vez de aplicá-las de novo."
+    ],
+    "por_que_atualizar": "Quem atualizou do Raven CI para a 0.1.10 tem os jobs com credenciais falhando até instalar esta.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1150
+    ]
+  },
+  {
     "versao": "0.1.10",
     "data": "2026-11-29",
     "titulo": "O Raven CI agora se chama Raven Pennyworth (RPW), com um laço de mordomo como marca.",

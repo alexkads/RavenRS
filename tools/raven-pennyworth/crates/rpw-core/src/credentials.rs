@@ -37,8 +37,9 @@ pub const VAULT_DIR: &str = "cofre";
 pub const KEY_FILE: &str = "cofre.chave";
 /// The variable that holds the key instead, as 64 hexadecimal digits.
 pub const KEY_VARIABLE: &str = "RPW_CHAVE";
-/// Who the core is to the vault.
-const OWNER: &str = "rpw";
+/// Who the core is to the vault. It is written into every record the vault keeps, so it stays the
+/// name of before #1140: a vault made by Raven CI would no longer open its records under a new one.
+const OWNER: &str = "raven-ci";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS ci_credentials (
@@ -285,5 +286,15 @@ impl Secrets for Either {
         let mut hidden = self.vault.as_ref().map(|vault| vault.hidden(name)).unwrap_or_default();
         hidden.extend(self.given.hidden(name));
         hidden
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_owner_of_the_records_never_follows_the_name_of_the_product() {
+        // The vaults in use were sealed under this owner; changing it makes every secret unreadable
+        // ("não há o segredo", 0.1.10 in production).
+        assert_eq!(super::OWNER, "raven-ci");
     }
 }

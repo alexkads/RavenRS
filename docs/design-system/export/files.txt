@@ -303,6 +303,9 @@ project/components/Receipt/Receipt.json
 project/components/CardView/README.md
 project/components/CardView/preview.html
 project/components/CardView/CardView.json
+project/components/LedBar/README.md
+project/components/LedBar/preview.html
+project/components/LedBar/LedBar.json
 project/components/List/README.md
 project/components/List/preview.html
 project/components/List/List.json

@@ -316,6 +316,239 @@ fn kept(space: &mut dyn ObjectSpace) -> Result<(), SpaceError> {
     space.commit().inspect_err(|_| space.rollback())
 }
 
+/// The words of what the finances write in the records they make: the entry of a settlement,
+/// the entry of a reversal and each installment of a split. Each is a model where `{bill}` is the
+/// description of the bill, `{key}` its key, `{entry}` the description of the entry reversed,
+/// `{n}` the number of the installment and `{of}` how many there are.
+///
+/// ```
+/// use ravenrs_app_library::finance::FinanceWords;
+///
+/// let words = FinanceWords::pt_br().installment("{bill} ({n} de {of})");
+/// # let _ = words;
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FinanceWords {
+    settlement: String,
+    reversal: String,
+    installment: String,
+}
+
+impl Default for FinanceWords {
+    fn default() -> Self {
+        Self::english()
+    }
+}
+
+impl FinanceWords {
+    /// "Settlement of Light", "Reversal of Settlement of Light", "Light (1/3)": what the finances
+    /// write when nothing else is said.
+    pub fn english() -> Self {
+        Self {
+            settlement: "Settlement of {bill}".into(),
+            reversal: "Reversal of {entry}".into(),
+            installment: "{bill} ({n}/{of})".into(),
+        }
+    }
+
+    /// "Luz · baixa da conta #7", "Estorno · Luz · baixa da conta #7", "Luz · parcela 1/3".
+    pub fn pt_br() -> Self {
+        Self {
+            settlement: "{bill} · baixa da conta #{key}".into(),
+            reversal: "Estorno · {entry}".into(),
+            installment: "{bill} · parcela {n}/{of}".into(),
+        }
+    }
+
+    /// The model of the entry of a settlement, with `{bill}` and `{key}`.
+    pub fn settlement(mut self, model: impl Into<String>) -> Self {
+        self.settlement = model.into();
+        self
+    }
+
+    /// The model of the entry of a reversal, with `{entry}`.
+    pub fn reversal(mut self, model: impl Into<String>) -> Self {
+        self.reversal = model.into();
+        self
+    }
+
+    /// The model of each installment of a split, with `{bill}`, `{n}` and `{of}`.
+    pub fn installment(mut self, model: impl Into<String>) -> Self {
+        self.installment = model.into();
+        self
+    }
+
+    fn settled(&self, bill: &str, key: &Value) -> String {
+        self.settlement.replace("{key}", &key_text(key).unwrap_or_default()).replace("{bill}", bill)
+    }
+
+    fn reversed(&self, entry: &str) -> String {
+        self.reversal.replace("{entry}", entry)
+    }
+
+    fn part(&self, bill: &str, n: usize, of: u32) -> String {
+        self.installment
+            .replace("{n}", &n.to_string())
+            .replace("{of}", &of.to_string())
+            .replace("{bill}", bill)
+    }
+}
+
+/// How the finances settle, reverse, split and cancel: the same as the functions of this module,
+/// with the words of the records they write. What the application added to the entities goes
+/// along: a settlement gives its entry the fields the bill and the entry both have and the module
+/// does not declare (the congregation of a church, say), a split gives them to each installment,
+/// and a reversal to the entry that takes the first back.
+///
+/// ```
+/// use ravenrs_app::{MemoryDatabase, ObjectSpace};
+/// use ravenrs_app_library::finance::{self, Finance, FinanceWords, SettleInput};
+/// use ravenrs_criteria::DateTime;
+///
+/// let database = MemoryDatabase::new(finance::entities())?;
+/// let mut space = database.space();
+/// let mut bill = space.new_object(finance::COMMITMENT)?;
+/// bill.set("description", "Luz");
+/// bill.set("kind", "payable");
+/// bill.set("amount", 10_000.0);
+/// let key = bill.get("id");
+/// space.insert(bill)?;
+/// space.commit()?;
+/// let today = DateTime::from_ymd(2026, 11, 21).expect("a date");
+/// let finance = Finance::new().words(FinanceWords::pt_br());
+/// let settlement = finance.settle(&mut space, &key, SettleInput::new(today, 10_000), today)?;
+/// let entry = space.find(finance::LEDGER_ENTRY, &settlement.get("entry_id"))?.expect("the entry");
+/// assert_eq!(entry.text("description"), "Luz · baixa da conta #1");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Finance {
+    words: FinanceWords,
+}
+
+impl Finance {
+    /// With the words in English.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The words of the records it writes.
+    pub fn words(mut self, words: FinanceWords) -> Self {
+        self.words = words;
+        self
+    }
+
+    /// Settles a bill, or part of it: the settlement, the cash book entry of the total and the
+    /// new status of the bill, in one commit. A date after `today`, an amount below zero, a
+    /// discount that leaves nothing or more than what is open are refused, and nothing is
+    /// written. Gives the settlement.
+    pub fn settle(
+        &self,
+        space: &mut dyn ObjectSpace,
+        bill: &Value,
+        input: SettleInput,
+        today: DateTime,
+    ) -> Result<Object, SpaceError> {
+        settle_with(self, space, bill, input, today)
+    }
+
+    /// Reverses a settlement, with a reason: an entry of the opposite sign that points to the
+    /// first, the settlement marked reversed and the bill open again for what it settled, in one
+    /// commit. Nothing is deleted.
+    pub fn reverse(
+        &self,
+        space: &mut dyn ObjectSpace,
+        settlement: &Value,
+        reason: &str,
+        today: DateTime,
+    ) -> Result<(), SpaceError> {
+        reverse_with(self, space, settlement, reason, today)
+    }
+
+    /// Splits an open bill with nothing settled in installments from `first_due`, one a month,
+    /// as [`plan`] gives them; the bill becomes split and leaves what is open. Gives the
+    /// installments.
+    pub fn split(
+        &self,
+        space: &mut dyn ObjectSpace,
+        bill: &Value,
+        installments: u32,
+        first_due: DateTime,
+    ) -> Result<Vec<Object>, SpaceError> {
+        split_with(self, space, bill, installments, first_due)
+    }
+
+    /// Cancels a bill with nothing settled; one that was split takes its installments still open
+    /// with it, and leaves the others as they are. In one commit.
+    pub fn cancel(&self, space: &mut dyn ObjectSpace, bill: &Value) -> Result<(), SpaceError> {
+        cancel_with(space, bill)
+    }
+}
+
+/// [`Finance::settle`] with the words in English.
+pub fn settle(
+    space: &mut dyn ObjectSpace,
+    bill: &Value,
+    input: SettleInput,
+    today: DateTime,
+) -> Result<Object, SpaceError> {
+    Finance::default().settle(space, bill, input, today)
+}
+
+/// [`Finance::reverse`] with the words in English.
+pub fn reverse(
+    space: &mut dyn ObjectSpace,
+    settlement: &Value,
+    reason: &str,
+    today: DateTime,
+) -> Result<(), SpaceError> {
+    Finance::default().reverse(space, settlement, reason, today)
+}
+
+/// [`Finance::split`] with the words in English.
+pub fn split(
+    space: &mut dyn ObjectSpace,
+    bill: &Value,
+    installments: u32,
+    first_due: DateTime,
+) -> Result<Vec<Object>, SpaceError> {
+    Finance::default().split(space, bill, installments, first_due)
+}
+
+/// [`Finance::cancel`].
+pub fn cancel(space: &mut dyn ObjectSpace, bill: &Value) -> Result<(), SpaceError> {
+    Finance::default().cancel(space, bill)
+}
+
+/// The fields of an entity as this module declares it.
+fn declared(entity: &str) -> Vec<String> {
+    let info = match entity {
+        COMMITMENT => commitment(),
+        LEDGER_ENTRY => ledger_entry(),
+        SETTLEMENT => settlement(),
+        FINANCE_CATEGORY => finance_category(),
+        _ => return Vec::new(),
+    };
+    info.fields.into_iter().map(|field| field.name).collect()
+}
+
+/// Gives `to` what the application added both to its entity and to that of `from`: the fields of
+/// the same name that this module does not declare, keeping the key, calculated fields and
+/// collections out.
+fn carry(space: &dyn ObjectSpace, from: &Object, to: &mut Object) {
+    let entities = space.entities();
+    let info = |name: &str| entities.iter().find(|entity| entity.name == name);
+    let (Some(source), Some(target)) = (info(from.entity()), info(to.entity())) else { return };
+    let own: Vec<String> = declared(from.entity()).into_iter().chain(declared(to.entity())).collect();
+    for field in &target.fields {
+        let stored =
+            field.calculated.is_none() && !field.is_key && !matches!(field.kind, FieldKind::Collection(_));
+        if stored && !own.contains(&field.name) && source.field_named(&field.name).is_some() {
+            to.set(&field.name, from.get(&field.name));
+        }
+    }
+}
+
 fn status_after(settled: i64, amount: i64) -> &'static str {
     if settled <= 0 {
         "open"
@@ -330,7 +563,8 @@ fn status_after(settled: i64, amount: i64) -> &'static str {
 /// status of the bill, in one commit. A date after `today`, an amount below zero, a discount that
 /// leaves nothing or more than what is open are refused, and nothing is written. Gives the
 /// settlement.
-pub fn settle(
+fn settle_with(
+    finance: &Finance,
     space: &mut dyn ObjectSpace,
     bill: &Value,
     input: SettleInput,
@@ -368,12 +602,13 @@ pub fn settle(
     settlement.set("discount", input.discount as f64);
     settlement.set("entry_id", entry.get("id"));
     entry.set("on", Value::Date(input.on));
-    entry.set("description", format!("Settlement of {}", commitment.text("description")));
+    entry.set("description", finance.words.settled(&commitment.text("description"), bill));
     let kind = if commitment.text("kind") == "receivable" { "income" } else { "expense" };
     entry.set("kind", kind);
     entry.set("category_id", commitment.get("category_id"));
     entry.set("amount", input.total() as f64);
     entry.set("settlement_id", settlement.get("id"));
+    carry(&*space, &commitment, &mut entry);
     let now_settled = settled + input.principal;
     commitment.set("settled", now_settled as f64);
     commitment.set("status", status_after(now_settled, amount));
@@ -391,7 +626,8 @@ pub fn settle(
 /// Reverses a settlement, with a reason: an entry of the opposite sign that points to the first,
 /// the settlement marked reversed and the bill open again for what it settled, in one commit.
 /// Nothing is deleted.
-pub fn reverse(
+fn reverse_with(
+    finance: &Finance,
     space: &mut dyn ObjectSpace,
     settlement: &Value,
     reason: &str,
@@ -409,12 +645,13 @@ pub fn reverse(
     let mut commitment = found(space, COMMITMENT, &bill)?;
     let mut back = space.new_object(LEDGER_ENTRY)?;
     back.set("on", Value::Date(today));
-    back.set("description", format!("Reversal of {}", original.text("description")));
+    back.set("description", finance.words.reversed(&original.text("description")));
     back.set("kind", original.get("kind"));
     back.set("category_id", original.get("category_id"));
     back.set("amount", -(cents(&original, "amount") as f64));
     back.set("settlement_id", settlement.clone());
     back.set("reverses_id", original.get("id"));
+    carry(&*space, &original, &mut back);
     kept_settlement.set("reversed_on", Value::Date(today));
     kept_settlement.set("reverse_reason", reason.trim());
     let now_settled = cents(&commitment, "settled") - cents(&kept_settlement, "principal");
@@ -452,7 +689,8 @@ pub fn plan(amount: i64, installments: u32, first_due: DateTime) -> Vec<(DateTim
 
 /// Splits an open bill with nothing settled in installments from `first_due`, one a month, as
 /// [`plan`] gives them; the bill becomes split and leaves what is open. Gives the installments.
-pub fn split(
+fn split_with(
+    finance: &Finance,
     space: &mut dyn ObjectSpace,
     bill: &Value,
     installments: u32,
@@ -470,7 +708,7 @@ pub fn split(
     for (at, (due, cents)) in plan(cents(&origin, "amount"), installments, first_due).into_iter().enumerate()
     {
         let mut part = space.new_object(COMMITMENT)?;
-        part.set("description", format!("{description} ({}/{installments})", at + 1));
+        part.set("description", finance.words.part(&description, at + 1, installments));
         part.set("kind", origin.get("kind"));
         part.set("category_id", origin.get("category_id"));
         part.set("counterparty", origin.get("counterparty"));
@@ -481,6 +719,7 @@ pub fn split(
         part.set("origin_id", bill.clone());
         part.set("installment", (at + 1) as f64);
         part.set("installments", f64::from(installments));
+        carry(&*space, &origin, &mut part);
         made.push(part);
     }
     origin.set("status", "split");
@@ -497,7 +736,7 @@ pub fn split(
 
 /// Cancels a bill with nothing settled; one that was split takes its installments still open
 /// with it, and leaves the others as they are. In one commit.
-pub fn cancel(space: &mut dyn ObjectSpace, bill: &Value) -> Result<(), SpaceError> {
+fn cancel_with(space: &mut dyn ObjectSpace, bill: &Value) -> Result<(), SpaceError> {
     let mut origin = found(space, COMMITMENT, bill)?;
     let was = origin.text("status");
     origin.set("status", "cancelled");
@@ -778,7 +1017,16 @@ pub const REVERSE_SETTLEMENT: &str = "ReverseSettlement";
 /// The actions on the forms and lists of bills and settlements, each needing `Write` and with an
 /// id of its own, for permissions by role.
 #[derive(Debug, Default)]
-pub struct FinanceActions;
+pub struct FinanceActions {
+    finance: Finance,
+}
+
+impl FinanceActions {
+    /// The actions, settling, splitting and reversing as `finance` does.
+    pub fn new(finance: Finance) -> Self {
+        Self { finance }
+    }
+}
 
 impl ravenrs_app::ViewController for FinanceActions {
     fn id(&self) -> &str {
@@ -792,6 +1040,8 @@ impl ravenrs_app::ViewController for FinanceActions {
             let now = ravenrs_app::local_now();
             DateTime { days: now.days, seconds: 0 }
         };
+        let (settling, splitting, reversing) =
+            (self.finance.clone(), self.finance.clone(), self.finance.clone());
         vec![
             // A window to check the date and what is added or taken off, then OK settles it.
             Action::popup(SETTLE_BILL, "Settle", format!("{SETTLE_REVIEW}_DetailView"))
@@ -824,7 +1074,8 @@ impl ravenrs_app::ViewController for FinanceActions {
                         .fine(cents(review, "fine"))
                         .discount(cents(review, "discount"));
                     let mut space = cx.space.borrow_mut();
-                    settle(&mut *space, &bill.get("id"), input, today())
+                    settling
+                        .settle(&mut *space, &bill.get("id"), input, today())
                         .map(|_| ())
                         .map_err(|e| e.to_string())
                 }),
@@ -860,7 +1111,10 @@ impl ravenrs_app::ViewController for FinanceActions {
                         _ => return Err("say when the first installment is due".to_owned()),
                     };
                     let mut space = cx.space.borrow_mut();
-                    split(&mut *space, &bill.get("id"), parts, first).map(|_| ()).map_err(|e| e.to_string())
+                    splitting
+                        .split(&mut *space, &bill.get("id"), parts, first)
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
                 }),
             Action::parametrized(REVERSE_SETTLEMENT, "Reverse", FieldKind::LongText)
                 .category(ActionCategory::Edit)
@@ -876,7 +1130,9 @@ impl ravenrs_app::ViewController for FinanceActions {
                         _ => String::new(),
                     };
                     let mut space = cx.space.borrow_mut();
-                    reverse(&mut *space, &settlement.get("id"), &reason, today()).map_err(|e| e.to_string())
+                    reversing
+                        .reverse(&mut *space, &settlement.get("id"), &reason, today())
+                        .map_err(|e| e.to_string())
                 }),
         ]
     }
