@@ -132,6 +132,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.11-1
+- The vault opens the records the Raven CI sealed again
+
 * Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.10-1
 - Raven CI is now Raven Pennyworth (rpw): it obsoletes raven-ci and moves /var/lib/raven-ci to /var/lib/rpw
 

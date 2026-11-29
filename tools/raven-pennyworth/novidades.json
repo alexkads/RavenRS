@@ -1,18 +1,16 @@
 {
-  "versao": "0.1.10",
-  "titulo": "O Raven CI agora se chama Raven Pennyworth (RPW), com um laço de mordomo como marca.",
+  "versao": "0.1.11",
+  "titulo": "As credenciais do Raven CI voltam a abrir no Raven Pennyworth.",
   "importante": true,
   "novidades": [
-    "O nome mudou: Raven Pennyworth, de sigla RPW. O comando é rpw (e rpw-agent, rpw-explicador), as variáveis são RPW_*, a pasta de dados é ~/.rpw e o pipeline de um repositório é .rpw.toml.",
-    "O que já estava instalado segue funcionando: as variáveis RAVEN_CI_* valem quando a RPW_* correspondente não existe, a pasta ~/.raven-ci é usada se a ~/.rpw não existir, o raven-ci.sqlite vira rpw.sqlite na primeira abertura e um repositório com só .raven-ci.toml tem esse arquivo lido.",
-    "Ícone novo: um laço cujas asas são as etapas do pipeline e cujo nó toma o estado do build. O painel ganhou favicon com o laço.",
-    "Mudaram também, sem nome antigo aceito: as métricas (rpw_*), os cabeçalhos do webhook de saída (X-Rpw-Signature, X-Rpw-Event), o serviço systemd e o usuário do RPM (rpw, em /var/lib/rpw) e o servidor MCP (rpw)."
+    "Corrigido: na 0.1.10, as credenciais cadastradas no Raven CI apareciam na lista, mas um job que as usava falhava com \"não há o segredo\". Os registros do cofre voltam a abrir, sem cadastrar nada de novo.",
+    "O banco próprio de um plugin que vem do Raven CI guarda as migrações já aplicadas, em vez de aplicá-las de novo."
   ],
-  "por_que_atualizar": "Para ter o nome e o ícone novos. Quem lê as métricas ou recebe o webhook de saída precisa trocar raven_ci por rpw e X-Raven-CI por X-Rpw.",
+  "por_que_atualizar": "Quem atualizou do Raven CI para a 0.1.10 tem os jobs com credenciais falhando até instalar esta.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1140
+    1150
   ]
 }
