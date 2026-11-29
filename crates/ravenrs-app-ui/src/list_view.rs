@@ -904,6 +904,9 @@ impl View for ListView {
                 }
             });
             let empty = EmptyState::new(title).description(hint).action(new);
+            // No grid is drawn, so what it showed before is not what is on screen: the report of
+            // the list reads the records again, which are none.
+            session.keep_shown_list(&self.view.id, Rc::new(|| None));
             if above.is_empty() {
                 return cx.child(&empty);
             }

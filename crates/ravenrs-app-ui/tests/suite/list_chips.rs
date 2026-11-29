@@ -142,6 +142,29 @@ fn the_ways_to_see_a_list_are_chips_in_the_order_of_the_model_and_one_picks_anot
 }
 
 #[test]
+fn a_way_with_no_records_shows_the_empty_list_and_its_report_has_no_rows() {
+    let entity = bill(true, false)
+        .variant(ViewVariant::new("cancelled", "Cancelled").filter("[status] = 'cancelled'"))
+        .empty_hint("Cadastre a primeira conta.");
+    let mut world = world(entity, None);
+    let rows = |world: &mut World| {
+        let view = world.session.frame().view().expect("a view");
+        world.session.list_table(&view).map(|table| table.rows.len())
+    };
+    let chip = |world: &mut World, name: &str| {
+        world.chips().into_iter().find(|(_, found, _)| found == name).map(|(id, ..)| id).expect("there")
+    };
+    let open = chip(&mut world, "Open");
+    world.click(open);
+    assert_eq!(rows(&mut world), Some(1), "Rent is open");
+    let cancelled = chip(&mut world, "Cancelled");
+    world.click(cancelled);
+    assert!(world.says("Cadastre a primeira conta."), "the empty list, with the next step");
+    assert!(!world.chips().is_empty(), "the chips stay, to go back to another way");
+    assert_eq!(rows(&mut world), Some(0), "the report of the list keeps the rows of before");
+}
+
+#[test]
 fn with_chips_the_menu_does_not_offer_the_same_choice_again() {
     let mut with = world(bill(true, false), None);
     with.settle();
