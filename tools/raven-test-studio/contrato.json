@@ -1483,6 +1483,17 @@
    }
   },
   {
+   "crate": "ravenrs-widgets-charts",
+   "tipo": "TrackMap",
+   "rts": {
+    "ids": [],
+    "acoes": [
+     "Click",
+     "Focus"
+    ]
+   }
+  },
+  {
    "crate": "ravenrs-widgets-chat",
    "tipo": "AttachmentStrip",
    "rts": {

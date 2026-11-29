@@ -39,6 +39,8 @@ mod flow_toolbox;
 mod particle_field;
 #[cfg(feature = "charts")]
 mod sankey_chart;
+#[cfg(feature = "charts")]
+mod track_map;
 #[allow(unused_imports)]
 use ravenrs_widgets_base::AnyView;
 
@@ -74,6 +76,8 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::ParticleField as ravenrs_widgets_base::book::ComponentBook>::book());
     #[cfg(feature = "charts")]
     all.push(<crate::SankeyChart as ravenrs_widgets_base::book::ComponentBook>::book());
+    #[cfg(feature = "charts")]
+    all.push(<crate::TrackMap as ravenrs_widgets_base::book::ComponentBook>::book());
     all
 }
 // rcb-scaffold: end

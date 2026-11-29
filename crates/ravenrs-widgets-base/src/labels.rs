@@ -829,6 +829,10 @@ pub struct Labels {
     pub flow_library_count: String,
     /// A `FlowCanvas` node running now, for screen readers.
     pub flow_running: String,
+    /// What screen readers call a `TrackMap` with no label of its own.
+    pub track: String,
+    /// A sector of a `TrackMap`, before its number ("Sector 2/6").
+    pub track_sector: String,
     /// A `Timeline` block that is only planned, not done, for screen readers.
     pub timeline_planned: String,
     /// A `LedBar` past its alarm, for screen readers.
@@ -1756,6 +1760,8 @@ impl Labels {
             flow_library_saved: texts.get("widgets.flow_library_saved"),
             flow_library_count: texts.get("widgets.flow_library_count"),
             flow_running: texts.get("widgets.flow_running"),
+            track: texts.get("widgets.track"),
+            track_sector: texts.get("widgets.track_sector"),
             timeline_planned: texts.get("widgets.timeline_planned"),
             led_at_limit: texts.get("widgets.led_at_limit"),
             flow_done: texts.get("widgets.flow_done"),

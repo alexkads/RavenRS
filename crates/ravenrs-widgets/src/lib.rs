@@ -131,6 +131,10 @@ use ravenrs_widgets_charts::particle;
 #[cfg(feature = "charts")]
 #[allow(unused_imports)]
 use ravenrs_widgets_charts::sankey;
+#[cfg(feature = "charts")]
+use ravenrs_widgets_charts::track_geometry;
+#[cfg(feature = "charts")]
+use ravenrs_widgets_charts::track_map;
 
 // The chat family lives in its own crate, and keeps its module names here.
 #[allow(unused_imports)]
@@ -159,7 +163,7 @@ use ravenrs_widgets_base::{
 use ravenrs_widgets_kit::{
     commands, counter, data, diagnostics, editors, expression_editor, files, filter_builder, form_layout,
     lookup, model_picker, nav, parameter_form, quad_field, quick_edit, receipt, release_notes, shortcuts,
-    status, tag_box, theme, tiles, wizard,
+    speedometer, status, tag_box, theme, tiles, wizard,
 };
 
 #[cfg(feature = "live")]
@@ -320,6 +324,7 @@ pub use scroll_scene::{ScrollLinked, ScrollScene, Sticky};
 pub use selection_mode::SelectionMode;
 pub use shortcuts::{ShortcutHintBar, ShortcutSheet};
 pub use sound::{Silence, Sound, SoundClip, SoundProvider};
+pub use speedometer::{Speedometer, SpeedometerStyle, needle_angle};
 pub use stack::{
     Footer, Grid, HStack, PageHeader, PropertyRow, ScrollEdgeArrow, ScrollView, Spacer, StatusBar, TitleBar,
     ToolRail, ToolRailItem, VStack, ZStack,
@@ -339,6 +344,12 @@ pub use time_link::TimeLink;
 pub use timeline::{
     TimeUnit, Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineRange, TimelineTrack,
 };
+#[cfg(feature = "charts")]
+pub use track_geometry::{
+    SegmentState, TRACK_FRAME, TRACK_HALF_WIDTH, TrackGeometry, TrackSample, TrackSegment, track_layout,
+};
+#[cfg(feature = "charts")]
+pub use track_map::{Flag, MarkerShape, TrackCamera, TrackCorner, TrackMap, TrackView, Weather};
 pub use tree::{TreeNode, TreeView};
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};

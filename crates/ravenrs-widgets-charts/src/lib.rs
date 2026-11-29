@@ -46,6 +46,12 @@ mod particle_font;
 pub mod sankey;
 #[cfg(feature = "testing")]
 pub mod testing;
+#[cfg(feature = "charts")]
+#[doc(hidden)]
+pub mod track_geometry;
+#[cfg(feature = "charts")]
+#[doc(hidden)]
+pub mod track_map;
 
 #[cfg(feature = "charts")]
 pub use chart::{
@@ -78,3 +84,9 @@ pub use particle::{
 };
 #[cfg(feature = "charts")]
 pub use sankey::{SankeyAlign, SankeyChart};
+#[cfg(feature = "charts")]
+pub use track_geometry::{
+    SegmentState, TRACK_FRAME, TRACK_HALF_WIDTH, TrackGeometry, TrackSample, TrackSegment, track_layout,
+};
+#[cfg(feature = "charts")]
+pub use track_map::{Flag, MarkerShape, TrackCamera, TrackCorner, TrackMap, TrackView, Weather};

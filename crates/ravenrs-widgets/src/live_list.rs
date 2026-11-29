@@ -859,6 +859,36 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::SankeyChart::__live_expose(registry);
     #[cfg(feature = "charts")]
     crate::SankeyChart::__live_expose_part1(registry);
+    #[cfg(feature = "charts")]
+    crate::SegmentState::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackSegment::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackSegment::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackSample::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackGeometry::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackGeometry::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackView::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackView::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackCamera::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::MarkerShape::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::Flag::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::Weather::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackCorner::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackMap::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackMap::__live_expose(registry);
     crate::ContentSpace::__live_expose_variants(registry);
     crate::ContentSpace::__live_expose(registry);
     crate::CompositionGuide::__live_expose_variants(registry);
@@ -1302,6 +1332,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::ToolRail>(registry);
     crate::live::view::<crate::Toolbar>(registry);
     crate::live::view::<crate::Tooltip<crate::AnyView>>(registry);
+    #[cfg(feature = "charts")]
+    crate::live::view::<crate::TrackMap>(registry);
     crate::live::view::<crate::TransformHandles>(registry);
     crate::live::view::<crate::TreeView>(registry);
     crate::live::view::<crate::ValueSlider>(registry);
