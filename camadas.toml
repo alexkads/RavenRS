@@ -140,20 +140,20 @@ separada = true
 um_workspace_por_pacote = true
 pacotes = ["raven-feature-center", "component-gallery", "raven-component-book"]
 
-[raven-ci]
+[rpw]
 rotulo = "W16"
 separada = true
-pasta = "tools/raven-ci"
+pasta = "tools/raven-pennyworth"
 pacotes = [
-    "raven-ci", "raven-ci-agent", "raven-ci-core", "raven-ci-explicador", "raven-ci-painel",
-    "raven-ci-plugin-agent-local", "raven-ci-plugin-agent-remote", "raven-ci-plugin-api-trigger",
-    "raven-ci-plugin-api", "raven-ci-plugin-artifacts", "raven-ci-plugin-azure-devops",
-    "raven-ci-plugin-cargo", "raven-ci-plugin-credentials", "raven-ci-plugin-cron", "raven-ci-plugin-docker",
-    "raven-ci-plugin-email", "raven-ci-plugin-explain", "raven-ci-plugin-format-jenkinsfile",
-    "raven-ci-plugin-format-toml", "raven-ci-plugin-git", "raven-ci-plugin-github", "raven-ci-plugin-junit",
-    "raven-ci-plugin-kubernetes", "raven-ci-plugin-lock", "raven-ci-plugin-metrics", "raven-ci-plugin-shell",
-    "raven-ci-plugin-webhook-github", "raven-ci-plugin-webhook-out", "raven-ci-plugin-workspace",
-    "raven-ci-exemplo-rust",
+    "rpw", "rpw-agent", "rpw-core", "rpw-explicador", "rpw-painel",
+    "rpw-plugin-agent-local", "rpw-plugin-agent-remote", "rpw-plugin-api-trigger",
+    "rpw-plugin-api", "rpw-plugin-artifacts", "rpw-plugin-azure-devops",
+    "rpw-plugin-cargo", "rpw-plugin-credentials", "rpw-plugin-cron", "rpw-plugin-docker",
+    "rpw-plugin-email", "rpw-plugin-explain", "rpw-plugin-format-jenkinsfile",
+    "rpw-plugin-format-toml", "rpw-plugin-git", "rpw-plugin-github", "rpw-plugin-junit",
+    "rpw-plugin-kubernetes", "rpw-plugin-lock", "rpw-plugin-metrics", "rpw-plugin-shell",
+    "rpw-plugin-webhook-github", "rpw-plugin-webhook-out", "rpw-plugin-workspace",
+    "rpw-exemplo-rust",
 ]
 
 [apps]

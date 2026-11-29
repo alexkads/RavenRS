@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 676032e1202e7c6d54b43947354886867bcedbf18fcbaeee93c21a494eb72696 # shrinks to stretches = [(0.1, 0.0, 0), (4.2045646, 0.6530721, 0)], closed = true
+cc 119b85f84b6e1ea81d30627cf298de78e252bbd2492e626987d50fc05f912fed # shrinks to stretches = [(0.1, 0.0, 0), (2.87814, 0.0, 0), (0.1, 0.0, 0), (0.1, 0.0, 0), (0.1, 0.0, 0)], closed = false

@@ -144,6 +144,20 @@
         "8123"
       ],
       "port": 8123
+    },
+    {
+      "name": "lista-fixa-cockpit-web",
+      "runtimeExecutable": "cargo",
+      "runtimeArgs": [
+        "run",
+        "-q",
+        "--manifest-path",
+        "examples/lista-fixa-cockpit/Cargo.toml",
+        "--",
+        "--serve",
+        "4873"
+      ],
+      "port": 4873
     }
   ]
 }

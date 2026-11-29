@@ -80,10 +80,30 @@ fn motion_frame(c: &mut Criterion) {
     });
 }
 
+/// 5 000 points of a `ParticleField` in a dot-matrix word, with halos, twinkle and the pointer
+/// over them: only its paint runs each frame (#1115, budget under 1 ms).
+fn particles_frame(c: &mut Criterion) {
+    let field = ParticleField::new(ParticleShape::text("RAVEN")).count(5_000).bloom(0.8).twinkle(0.4);
+    let mut ui = Ui::new(field, Theme::raven_dark());
+    ui.set_viewport(Size::new(1280.0, 400.0), 2.0);
+    let mut time = 0.0;
+    ui.set_time(time);
+    ui.update();
+    ui.handle_event(&ravenrs_core::Event::PointerMove { position: ravenrs_core::Point::new(640.0, 200.0) });
+    c.bench_function("frame_particles_5000_motion_only", |b| {
+        b.iter(|| {
+            time += 1.0 / 60.0;
+            ui.set_time(time);
+            ui.update().primitives().len()
+        })
+    });
+}
+
 fn bench(c: &mut Criterion) {
     frame(c, "frame_form_40_cards", form());
     frame(c, "frame_datagrid_100k", grid());
     motion_frame(c);
+    particles_frame(c);
 }
 
 criterion_group!(benches, bench);
