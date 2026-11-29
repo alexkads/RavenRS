@@ -35,6 +35,15 @@ impl View for TooltipsPage {
                 ))
                 .spacing(12.0)
                 .align(Align::Center),
+                // Dicas em peças que dividem a linha: cada uma toma a parte que a linha lhe dá.
+                HStack::new((
+                    Tooltip::new(Button::new("Rascunho").style(ButtonStyle::Secondary), "Abre os rascunhos")
+                        .fill(),
+                    Tooltip::new(Button::new("Enviados").style(ButtonStyle::Secondary), "Abre os enviados")
+                        .fill(),
+                ))
+                .spacing(8.0)
+                .width(320.0),
                 Text::new(format!("Salvo {} vezes", saved.get())),
             ))
             .spacing(16.0)

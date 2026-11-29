@@ -44,6 +44,14 @@ impl View for ChoicesPage {
                         [(IconName::List, "Compacta"), (IconName::LayoutDashboard, "Confortável")],
                     )
                     .label("Densidade"),
+                    // Só ícones, cada um com o nome que o leitor de tela fala e a dica diz, dividindo
+                    // a largura da coluna: a barra de modos de um painel estreito.
+                    SegmentedControl::icons(
+                        density.binding(),
+                        [(IconName::List, "Compacta"), (IconName::LayoutDashboard, "Confortável")],
+                    )
+                    .fill()
+                    .label("Densidade em ícones"),
                     SegmentedControl::new(view.binding(), VISOES).label("Visão travada").read_only(true),
                     SegmentedControl::new(view.binding(), VISOES).label("Visão desligada").disabled(true),
                 ))
