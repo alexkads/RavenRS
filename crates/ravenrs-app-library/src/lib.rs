@@ -287,7 +287,7 @@ impl Module for LibraryModule {
     fn view_controllers(&self) -> Vec<Box<dyn ravenrs_app::ViewController>> {
         #[cfg(feature = "finance")]
         if self.entities.iter().any(|entity| entity.name == finance::COMMITMENT) {
-            return vec![Box::new(finance::FinanceActions)];
+            return vec![Box::new(finance::FinanceActions::default())];
         }
         Vec::new()
     }
