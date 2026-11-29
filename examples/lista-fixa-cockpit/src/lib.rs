@@ -3,14 +3,12 @@
 //! O mod lista-fixa grava um retrato da sessão em `~/.claude/lista-fixa/cockpit/<sessão>.json`
 //! a cada mudança; este app o lê numa thread, acorda a interface e redesenha.
 //!
-//! Tudo é componente do RavenRS com os tokens do tema. O que o RavenRS ainda não tem (as luzes
-//! de troca, a poeira do Zen e a pista) fica em [`provisorio`] e em `pista`, cada peça com a
-//! issue que a substitui.
+//! Tudo é componente do RavenRS com os tokens do tema: a pista é o `TrackMap`, as luzes de troca
+//! o `LedBar`, a poeira do Zen o `ParticleField` e os mostradores do painel de bordo o
+//! `Speedometer`. Nenhuma cor literal e nenhuma pintura à mão.
 
 pub mod foto;
 mod layouts;
-mod pista;
-mod provisorio;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod servidor;
 #[cfg(target_arch = "wasm32")]
@@ -25,7 +23,7 @@ use std::time::Duration;
 
 use ravenrs::prelude::*;
 
-use crate::foto::{Foto, Painel, Tom, painel, relogio};
+use crate::foto::{Foto, Painel, Setor, Tom, painel, relogio};
 
 /// The scenarios of Raven Test Studio the app brings, one per file of `tests/e2e/`.
 pub const SCENARIOS: [&str; 1] = [include_str!("../tests/e2e/abrir.raventest")];
@@ -199,26 +197,39 @@ impl View for Cockpit {
             cx.shortcut(ravenrs::core::Key::Character((i + 1).to_string()), false, Rc::new(move || a.set(i)));
         }
         let layout = Layout::TODOS.get(aba.get()).copied().unwrap_or(Layout::Cockpit);
+        // Fixar a janela por cima das outras: o mesmo botão no Mac, no Linux e no Windows.
+        let pino = cx.window_pin();
+        let fixada = pino.is_pinned();
         let barra = VStack::new((
-            SegmentedControl::with_icons(aba.binding(), Layout::TODOS.iter().map(|l| (l.icone(), "")))
+            SegmentedControl::icons(aba.binding(), Layout::TODOS.iter().map(|l| (l.icone(), l.nome())))
+                .fill()
                 .label("Layout do painel"),
             HStack::new((
                 rotulo(&layout.nome().to_uppercase()).foreground(Semantic::Ink),
                 Spacer::new(),
                 Text::new("teclas 1–8").style(TextStyle::Caption).foreground(Semantic::InkMuted),
-            )),
+                IconButton::new(if fixada { IconName::PinOff } else { IconName::Pin })
+                    .label(if fixada { "Soltar a janela" } else { "Manter a janela por cima" })
+                    .selected(fixada)
+                    .on_click(move || pino.toggle()),
+            ))
+            .spacing(8.0)
+            .align(Align::Center),
         ))
         .spacing(6.0)
         .align(Align::Stretch)
         .padding(Insets { top: 12.0, right: 16.0, bottom: 0.0, left: 16.0 });
         let agora = agora_ms();
+        // A câmera e a inclinação da pista, escolhidas nos botões sobre ela.
+        let perseguir = cx.use_state(|| false);
+        let inclinada = cx.use_state(|| true);
         // O tema vale para o gráfico do Foco, que só aceita `Color` nas séries.
         let tema = *cx.theme();
         let corpo: Box<dyn View> = match dados.get() {
             Some(f) => {
                 let p = painel(&f, agora);
                 match layout {
-                    Layout::Cockpit => Box::new(tela_cockpit(&f, agora)),
+                    Layout::Cockpit => Box::new(tela_cockpit(&f, agora, &perseguir, &inclinada)),
                     Layout::Linha => layouts::linha(&f, &p),
                     Layout::Foco => layouts::foco(&f, &p, &tema),
                     Layout::Compacto => layouts::compacto(&f, &p),
@@ -236,12 +247,7 @@ impl View for Cockpit {
             .max_width(LARGURA + 32.0)
             .grow(1.0);
         // Uma coluna no meio da janela, do tamanho que a janela tiver.
-        let raiz = VStack::new((tela,))
-            .align(Align::Center)
-            .padding(0.0)
-            .grow(1.0)
-            .background(Semantic::Canvas)
-            .grow(1.0);
+        let raiz = VStack::new((tela,)).align(Align::Center).grow(1.0).background(Semantic::Canvas);
         cx.child(&raiz)
     }
 }
@@ -266,12 +272,21 @@ fn tela_vazia() -> impl View {
     .grow(1.0)
 }
 
-/// A largura da coluna. A janela tem 444 pt porque o `SegmentedControl` só de ícones dá a cada
-/// segmento a largura de um segmento com texto (alexkads/RavenRS#1119).
-const LARGURA: f32 = 412.0;
+/// A largura da coluna, numa janela de 400 pt.
+const LARGURA: f32 = 368.0;
 
-/// A tabela dos setores: tom no ícone, "S1" e o nome no título, o tempo no fim.
-fn linha_setor(i: usize, s: &foto::Setor, atual: bool) -> ListItem {
+/// O tom do tempo de um setor, para o tempo no fim da linha: roxo o mais rápido, verde abaixo da
+/// média, amarelo acima.
+pub(crate) fn tom_do_tempo(tom: Tom) -> Option<Tone> {
+    match tom {
+        Tom::Roxo | Tom::Verde | Tom::Amarelo => Some(tom_do(cor_do_tom(tom))),
+        Tom::Agora | Tom::Futuro => None,
+    }
+}
+
+/// A tabela dos setores: "S1" na etiqueta, o tom no ícone, o nome no título e o tempo no fim,
+/// na cor do tempo.
+fn linha_setor(i: usize, s: &Setor, atual: bool) -> ListItem {
     let tempo = match (s.tom, s.minutos) {
         (Tom::Futuro, _) => "—".to_owned(),
         (_, Some(m)) => relogio(m),
@@ -282,16 +297,109 @@ fn linha_setor(i: usize, s: &foto::Setor, atual: bool) -> ListItem {
         Tom::Agora => IconName::LoaderCircle,
         _ => IconName::Flag,
     };
-    // O `ListItem` não tem lugar para uma etiqueta antes do título: o "S1" entra no título.
-    ListItem::new(format!("S{} · {}", i + 1, s.titulo))
+    let mut linha = ListItem::new(s.titulo.clone())
+        .tag(format!("S{}", i + 1))
         .icon(icone)
         .tone(tom_do(cor_do_tom(s.tom)))
         .trailing(tempo)
-        .selected(atual)
+        .selected(atual);
+    if let Some(tom) = tom_do_tempo(s.tom) {
+        linha = linha.trailing_tone(tom);
+    }
+    if s.tom == Tom::Futuro {
+        linha = linha.muted();
+    }
+    linha
+}
+
+/// O estado de um setor na pista.
+fn estado(tom: Tom) -> SegmentState {
+    match tom {
+        Tom::Agora => SegmentState::Current,
+        Tom::Futuro => SegmentState::Upcoming,
+        _ => SegmentState::Done,
+    }
+}
+
+/// A pista da sessão: um setor por passo, do tamanho do tempo dele, mais sinuoso quanto mais
+/// difícil; o carro onde o trabalho está, as bandeiras pela saúde e o box quando o rádio chama.
+fn pista(
+    f: &Foto,
+    p: &Painel,
+    carro: f32,
+    perseguir: &State<bool>,
+    inclinada: &State<bool>,
+) -> impl View + use<> {
+    let segmentos: Vec<TrackSegment> = foto::trechos(f, p)
+        .into_iter()
+        .zip(&p.setores)
+        .enumerate()
+        .map(|(i, (t, s))| {
+            TrackSegment::new(t.peso)
+                .difficulty(t.dificuldade)
+                .seed(t.semente)
+                .tone(tom_do(cor_do_tom(t.tom)))
+                .label(format!("S{}", i + 1))
+                .detail(s.titulo.clone())
+                .state(estado(t.tom))
+        })
+        .collect();
+    let setores = segmentos.len().max(1);
+    let setor = (carro.max(0.0) as usize).min(setores - 1);
+    let fracao = (carro - setor as f32).clamp(0.0, 0.999);
+    let concluida = f.lista.concluida;
+    let bandeira = match (concluida, p.nivel) {
+        (true, _) => Flag::Checkered,
+        (_, 2) => Flag::Red,
+        (_, 1) => Flag::Yellow,
+        _ => Flag::Green,
+    };
+    let box_chamado = p.radio.0 == "BOX, BOX";
+    let mapa = TrackMap::new(segmentos)
+        .perspective(if inclinada.get() { TrackView::tilted() } else { TrackView::Flat })
+        .camera(if perseguir.get() { TrackCamera::Chase } else { TrackCamera::Overview })
+        .marker(setor, fracao)
+        .marker_shape(MarkerShape::Car)
+        .flag(bandeira)
+        .pit_lane(true)
+        .marker_in_pit(box_chamado)
+        .drs_zones(true)
+        .celebrate(concluida)
+        .width(LARGURA - 20.0)
+        .height(150.0)
+        .label("Pista da sessão");
+    let (c, t) = (perseguir.clone(), inclinada.clone());
+    let botoes = HStack::new((
+        IconButton::new(IconName::Map).label("Pista inteira").selected(!perseguir.get()).on_click({
+            let c = c.clone();
+            move || c.set(false)
+        }),
+        IconButton::new(IconName::Navigation)
+            .label("Câmera atrás do carro")
+            .selected(perseguir.get())
+            .on_click(move || c.set(true)),
+        Spacer::new(),
+        IconButton::new(IconName::Eye)
+            .label("Pista inclinada")
+            .selected(inclinada.get())
+            .on_click(move || t.set(!t.get())),
+    ))
+    .spacing(4.0)
+    .align(Align::Center);
+    VStack::new((botoes, mapa)).spacing(4.0).align(Align::Stretch)
 }
 
 fn telemetria(titulo: &str, valor: String, nota: String, tom: Tone) -> impl View + use<> {
     Card::new(Stat::new(titulo, valor).caption(nota).value_tone(tom)).padding(10.0).grow(1.0)
+}
+
+/// As 15 luzes de troca: 5 verdes, 5 vermelhas e 5 azuis, acesas conforme o contexto gasto; no
+/// nível crítico, todas acendem e piscam.
+fn luzes(leds: usize, nivel: u8) -> LedBar {
+    let barra = LedBar::new(15)
+        .zones(vec![(1.0 / 3.0, Semantic::Success), (2.0 / 3.0, Semantic::Danger), (1.0, Semantic::Accent)])
+        .label("Luzes de troca");
+    if nivel == 2 { barra.value(1.0).alarm(1.0) } else { barra.value(leds.min(15) as f32 / 15.0) }
 }
 
 /// A legenda das cores da trajetória.
@@ -304,7 +412,7 @@ fn legenda(tom: Tom, s: &str) -> impl View + use<> {
     .align(Align::Center)
 }
 
-fn tela_cockpit(f: &Foto, agora: f64) -> impl View + use<> {
+fn tela_cockpit(f: &Foto, agora: f64, perseguir: &State<bool>, inclinada: &State<bool>) -> impl View + use<> {
     let p: Painel = painel(f, agora);
     let total = f.lista.passos.len().max(1);
     let volta = (p.feitos + 1).min(total);
@@ -323,7 +431,6 @@ fn tela_cockpit(f: &Foto, agora: f64) -> impl View + use<> {
         };
         ((p.feitos as f64 + frac) / total as f64) as f32
     };
-    let trechos = foto::trechos(f, &p);
     let combustivel = p.combustivel.unwrap_or(100.0);
     let tom_comb = match p.nivel {
         0 => Tone::Success,
@@ -362,10 +469,10 @@ fn tela_cockpit(f: &Foto, agora: f64) -> impl View + use<> {
             .align(Align::End),
         ))
         .align(Align::Center),
-        provisorio::luzes(LARGURA, p.leds, p.nivel),
+        luzes(p.leds, p.nivel),
         Card::new(
             VStack::new((
-                pista::circuito(LARGURA - 20.0, 120.0, trechos, progresso * total as f32),
+                pista(f, &p, progresso * total as f32, perseguir, inclinada),
                 HStack::new((
                     legenda(Tom::Roxo, "mais rápido"),
                     legenda(Tom::Verde, "abaixo da média"),
