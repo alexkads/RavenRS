@@ -144,6 +144,20 @@
         "8123"
       ],
       "port": 8123
+    },
+    {
+      "name": "lista-fixa-cockpit-web",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "4875",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "examples/lista-fixa-cockpit/web"
+      ],
+      "port": 4875
     }
   ]
 }

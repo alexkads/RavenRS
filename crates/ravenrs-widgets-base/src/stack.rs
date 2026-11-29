@@ -443,6 +443,19 @@ impl View for PageHeader {
 }
 
 /// Flexible empty space that pushes its siblings apart inside a stack.
+///
+/// It takes the room its stack has to spare, so the stack needs room to spare: at the root of a
+/// screen, give the column `.grow(1.0)` and the footer goes to the bottom, with or without a
+/// `.background(..)` or `.padding(..)` after it.
+///
+/// ```
+/// use ravenrs_style::Semantic;
+/// use ravenrs_widgets::{Spacer, Text, VStack, ViewExt};
+///
+/// let screen = VStack::new((Text::new("Content"), Spacer::new(), Text::new("Footer")))
+///     .grow(1.0)
+///     .background(Semantic::Canvas);
+/// ```
 #[derive(Clone, Copy, Debug, Default)]
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct Spacer {

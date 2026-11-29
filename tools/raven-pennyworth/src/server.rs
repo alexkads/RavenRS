@@ -22,6 +22,13 @@ pub const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
 const HTTP_WORKERS: usize = 2;
 /// How often an idle executor looks at the queue.
 const POLL: Duration = Duration::from_millis(500);
+/// How long a server told to stop waits for its builds before it interrupts them (#1153): under
+/// the 20 s launchd gives by default (`ExitTimeOut`) and the 30 s `TimeoutStopSec` of the unit,
+/// with room to stop the steps, so they are stopped by the server and never left behind when the
+/// service manager kills it (#1172).
+const STOP_GRACE: Duration = Duration::from_secs(15);
+/// How often the server writes the report of its drain for `rpw drenar --local`.
+const REPORT_EVERY: Duration = Duration::from_secs(1);
 /// How often the live channel looks at what changed.
 const LIVE_EVERY: Duration = Duration::from_millis(300);
 
@@ -64,7 +71,7 @@ fn stopping() -> Result<impl std::future::Future<Output = ()>, CiError> {
 }
 
 /// `rpw servir [--endereco HOST:PORTA] [--executores N] [--config ARQUIVO] [--painel PASTA]
-/// [--tolerancia-agente SEGUNDOS] [--url-agentes URL]`. With `--executores 0` the server runs no
+/// [--tolerancia-agente SEGUNDOS] [--url-agentes URL] [--prazo-parada 15s]`. With `--executores 0` the server runs no
 /// build itself: agents do. With `--painel`, the panel for the browser (`cargo xtask web
 /// rpw`) is served at `/painel/`.
 pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
@@ -82,6 +89,17 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
         ci.set_agent_grace(Duration::from_secs(seconds));
     }
     let agents_url = flag(args, "--url-agentes")?.map(str::to_owned);
+    let stop_grace = match flag(args, "--prazo-parada")? {
+        Some(text) => crate::drenar::limit(text)
+            .ok_or_else(|| CiError::settings("--prazo-parada", "é um prazo: 15s, 5m"))?,
+        None => STOP_GRACE,
+    };
+    // A drain belongs to the server that was asked: a new start runs the queue again (#1153). The
+    // `%pre` of an upgrade drains the old server, and the new one starts with the queue moving.
+    if ci.draining() {
+        ci.set_draining(false)?;
+        eprintln!("a marca de drenagem de antes ficou: o servidor novo volta a pegar builds");
+    }
     // The log of the server to its output, which systemd keeps: what went wrong with an agent or a
     // plugin is read with `journalctl -u rpw`, with no panel.
     ci.log().echo(true);
@@ -118,6 +136,7 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
         writeln!(out, "aviso: {problem}").map_err(failed)?;
     }
     let running = Executors::start(ci.clone(), executors, POLL);
+    let reporting = DrainReports::start(ci.clone(), data);
     let runtime =
         tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(failed)?;
     let users = api::users_file(data);
@@ -153,15 +172,73 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
             () = stop => Ok(()),
         }
     });
+    // Told to stop (#1153, #1172): no build starts from here, the ones running get `stop_grace` to
+    // end, and past it they are interrupted, their steps stopped with what they started, before
+    // the server goes: nothing of a build outlives the server.
+    let _ = ci.set_draining(true);
     ci.unwatch_triggers();
     watching.stop();
+    let interrupted = running.stop_within(&ci, stop_grace);
+    if interrupted > 0 {
+        ci.log().write(&format!(
+            "{interrupted} build(s) interrompido(s): o servidor parou antes de terminarem ({} s de prazo)",
+            stop_grace.as_secs()
+        ));
+    }
     ci.stop_launched_agents();
-    running.stop();
+    reporting.stop();
+    // The mark of this stop goes with it; a drain someone asked for stays only while it runs.
+    let _ = ci.set_draining(false);
     runtime.shutdown_timeout(Duration::from_secs(5));
     served?;
     // Whoever started it may have stopped reading; stopping well does not depend on this line.
     let _ = writeln!(out, "Raven Pennyworth parou");
     Ok(0)
+}
+
+/// The thread that writes `<dados>/drenando.json` every second while the server drains, for
+/// `rpw drenar --local`, and removes it when it stops draining.
+struct DrainReports {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl DrainReports {
+    fn start(ci: Arc<Ci>, data: &Path) -> Self {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let file = data.join(crate::drenar::REPORT_FILE);
+        let stopping = stop.clone();
+        let thread = std::thread::Builder::new()
+            .name("drenagem".to_owned())
+            .spawn(move || {
+                while !stopping.load(std::sync::atomic::Ordering::SeqCst) {
+                    if ci.draining() {
+                        if let Ok(report) = ci.drain_report()
+                            && let Ok(text) = serde_json::to_vec(&report)
+                        {
+                            // Written beside and renamed, so a reader never sees half of it.
+                            let partial = file.with_extension("json.parcial");
+                            if std::fs::write(&partial, text).is_ok() {
+                                let _ = std::fs::rename(&partial, &file);
+                            }
+                        }
+                    } else if file.exists() {
+                        let _ = std::fs::remove_file(&file);
+                    }
+                    std::thread::sleep(REPORT_EVERY);
+                }
+                let _ = std::fs::remove_file(&file);
+            })
+            .ok();
+        Self { stop, thread }
+    }
+
+    fn stop(mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
 }
 
 /// `rpw usuario criar NOME [--papel PAPEL]`, with the password on the first line of `input`.

@@ -71,6 +71,16 @@ impl BuildContext {
         name.push(".segredos");
         PathBuf::from(name)
     }
+
+    /// Where each running step notes its process group (#1172): beside its folder,
+    /// `<pasta>.grupos`, one file per step, removed when the step ends. A server or agent that died
+    /// in the middle leaves the note, and whoever resumes the build reads it and stops what the
+    /// step left running before running it again.
+    pub fn groups_dir(&self) -> PathBuf {
+        let mut name = self.workspace.as_os_str().to_owned();
+        name.push(".grupos");
+        PathBuf::from(name)
+    }
 }
 
 /// Where the lines of a build's log go. The core's log hides every secret before it keeps a

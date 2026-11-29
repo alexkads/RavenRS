@@ -1002,6 +1002,7 @@ field UiStats::shapes
 field ZoomPanPaint::frame
 field ZoomPanPaint::placed
 field ZoomPanPaint::scale
+field ZoomPanPaint::time
 field ZoomView::center
 field ZoomView::fit
 field ZoomView::scale
@@ -1368,6 +1369,7 @@ impl Clone for Value
 impl Clone for Weather
 impl Clone for WidgetId
 impl Clone for WindowCloser
+impl Clone for WindowPin
 impl Clone for ZoomPanPaint
 impl Clone for ZoomView
 impl Clone for grid::CellAlign
@@ -2136,6 +2138,7 @@ impl Debug for VirtualList
 impl Debug for Weather
 impl Debug for WidgetId
 impl Debug for WindowCloser
+impl Debug for WindowPin
 impl Debug for Wizard
 impl Debug for WizardStep
 impl Debug for YearView
@@ -2308,6 +2311,7 @@ impl Default for UiWaker
 impl Default for Value
 impl Default for Weather
 impl Default for WindowCloser
+impl Default for WindowPin
 impl Default for ZoomView
 impl Default for grid::CellAlign
 impl Default for grid::ColumnLayout
@@ -3090,6 +3094,7 @@ method BuildCx::wake_at
 method BuildCx::wheel_scrolls_sideways
 method BuildCx::widget_id
 method BuildCx::window_closer
+method BuildCx::window_pin
 method BuildCx::with_foreground
 method BusySignal::is_busy
 method BusySignal::new
@@ -4134,13 +4139,18 @@ method List::compact
 method List::new
 method ListItem::action
 method ListItem::avatar
+method ListItem::done
 method ListItem::icon
+method ListItem::muted
 method ListItem::new
 method ListItem::on_click
 method ListItem::selected
 method ListItem::subtitle
+method ListItem::tag
+method ListItem::tag_tone
 method ListItem::tone
 method ListItem::trailing
+method ListItem::trailing_tone
 method LiveRunner::new
 method LiveRunner::with_registry
 method Localized::new
@@ -4607,6 +4617,8 @@ method Section::description
 method Section::new
 method SegmentedControl::disable_option
 method SegmentedControl::disabled
+method SegmentedControl::fill
+method SegmentedControl::icons
 method SegmentedControl::label
 method SegmentedControl::new
 method SegmentedControl::read_only
@@ -5052,6 +5064,7 @@ method ToolbarAction::new
 method ToolbarAction::on_click
 method ToolbarAction::style
 method Tooltip::close_delay
+method Tooltip::fill
 method Tooltip::new
 method Tooltip::open_delay
 method Tooltip::shortcut
@@ -5196,6 +5209,7 @@ method Ui::ui_waker
 method Ui::update
 method Ui::view_costs
 method Ui::viewport
+method Ui::window_pin
 method UiWaker::wake
 method VStack::align
 method VStack::grow
@@ -5238,6 +5252,9 @@ method VirtualList::scroll_to
 method VirtualList::selection
 method VirtualList::spacing
 method WindowCloser::close
+method WindowPin::is_pinned
+method WindowPin::pin
+method WindowPin::toggle
 method Wizard::finish_label
 method Wizard::new
 method Wizard::on_cancel
@@ -5260,6 +5277,7 @@ method ZoomControl::label
 method ZoomControl::new
 method ZoomControl::range
 method ZoomControl::size
+method ZoomPanView::animated
 method ZoomPanView::custom
 method ZoomPanView::grow
 method ZoomPanView::image
@@ -5815,6 +5833,7 @@ struct ValueSlider
 struct VirtualList
 struct WidgetId
 struct WindowCloser
+struct WindowPin
 struct Wizard
 struct WizardStep
 struct YearView

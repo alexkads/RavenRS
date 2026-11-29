@@ -3,13 +3,13 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A versão do arquivo que este app entende.
 pub const VERSAO: u32 = 1;
 
 /// Um passo da lista de atividades.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Passo {
     /// O texto do passo.
     pub titulo: String,
@@ -24,7 +24,7 @@ pub struct Passo {
 }
 
 /// A lista da sessão.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Lista {
     /// Os passos, em ordem.
     #[serde(default)]
@@ -44,7 +44,7 @@ pub struct Lista {
 }
 
 /// Contexto, custo e disco.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Saude {
     /// Percentual do contexto usado.
     #[serde(default)]
@@ -58,7 +58,7 @@ pub struct Saude {
 }
 
 /// O arquivo inteiro.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Foto {
     /// A versão do formato.
     #[serde(default)]
@@ -95,6 +95,16 @@ pub fn ler(texto: &str) -> Option<Foto> {
 /// A pasta onde o mod grava: `$HOME/.claude/lista-fixa/cockpit`.
 pub fn pasta_padrao() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| Path::new(&home).join(".claude/lista-fixa/cockpit"))
+}
+
+/// O retrato da sessão `id` na pasta, ou nada se o id não puder virar nome de arquivo, o arquivo
+/// não existir ou não for um retrato desta versão.
+pub fn da_sessao(pasta: &Path, id: &str) -> Option<Foto> {
+    // O id vira nome de arquivo: só o que não pode sair da pasta (#1185).
+    if !crate::endereco::id_valido(id) {
+        return None;
+    }
+    ler(&std::fs::read_to_string(pasta.join(format!("{id}.json"))).ok()?)
 }
 
 /// O retrato mais recente da pasta, deixando de lado as sessões encerradas quando há outra viva.
@@ -400,6 +410,28 @@ mod tests {
         assert_eq!(foto.pasta, "app");
         assert_eq!(foto.saude.disco_gb, Some(58.0));
         assert_eq!(ler(&texto.replace("\"versao\":1", "\"versao\":2")), None);
+    }
+
+    #[test]
+    fn abre_a_sessao_pedida_pelo_id_e_recusa_id_que_sai_da_pasta() {
+        let pasta = std::env::temp_dir().join(format!("cockpit-sessao-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&pasta);
+        let texto = r#"{"versao":1,"sessao":"abc-1","pasta":"app","escrito":5,"encerrada":false,
+            "lista":{"passos":[],"comecou":0,"rodando":true,"concluida":false,"espera":null},
+            "saude":{}}"#;
+        let _ = std::fs::write(pasta.join("abc-1.json"), texto);
+        // Outra sessão mais nova na mesma pasta: o --sessao escolhe a pedida, não a mais recente.
+        let _ = std::fs::write(
+            pasta.join("xyz-2.json"),
+            texto.replace("abc-1", "xyz-2").replace("\"escrito\":5", "\"escrito\":9"),
+        );
+        assert_eq!(da_sessao(&pasta, "abc-1").map(|f| f.sessao), Some("abc-1".to_owned()));
+        assert_eq!(mais_recente(&pasta).map(|f| f.sessao), Some("xyz-2".to_owned()));
+        assert_eq!(da_sessao(&pasta, "nao-existe"), None);
+        for ruim in ["../abc-1", "a/b", "abc-1.json", ""] {
+            assert_eq!(da_sessao(&pasta, ruim), None, "{ruim}");
+        }
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 
     #[test]

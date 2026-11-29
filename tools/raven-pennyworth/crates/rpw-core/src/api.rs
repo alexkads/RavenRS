@@ -129,6 +129,9 @@ fn answer(ci: &Ci, request: &ApiRequest, who: &mut dyn FnMut() -> Option<Caller>
             ));
         }
     }
+    if path.as_slice() == ["api", "ci", "drain"] {
+        return Some(drain(ci, request, who));
+    }
     if path.as_slice() == ["api", "ci", "credentials"] {
         return Some(credentials(ci, request, who));
     }
@@ -183,6 +186,39 @@ fn write(ci: &Ci, what: &str, request: &ApiRequest, who: &mut dyn FnMut() -> Opt
             .map(|changes| json!({ "changes": changes }))
     };
     done.map_or_else(|e| from_error(&e), |body| json(200, &body))
+}
+
+/// `/api/ci/drain` (#1153): `GET` says where the drain is ([`Ci::drain_report`]); `POST` with
+/// `{"on": true}` starts draining and `{"on": false}` stops it, only for administrators (403
+/// `sem_permissao` otherwise).
+fn drain(ci: &Ci, request: &ApiRequest, who: &mut dyn FnMut() -> Option<Caller>) -> ApiResponse {
+    let Some(caller) = who() else { return unauthorized() };
+    if request.method == "POST" {
+        if !caller.administrator {
+            return json(
+                403,
+                &json!({ "error": "sem_permissao", "message": "só administradores drenam o servidor" }),
+            );
+        }
+        let on = serde_json::from_slice::<Json>(&request.body)
+            .ok()
+            .and_then(|body| body.get("on").and_then(Json::as_bool))
+            .unwrap_or(true);
+        if let Err(e) = ci.set_draining(on) {
+            return from_error(&e);
+        }
+        if on {
+            ci.log().write(&format!("{} pediu para drenar: nenhum build novo começa", caller.name));
+        } else {
+            ci.log().write(&format!("{} parou de drenar: a fila volta a andar", caller.name));
+        }
+    } else if request.method != "GET" {
+        return from_error(&CiError::settings(
+            "método",
+            format!("{} não serve aqui: GET ou POST", request.method),
+        ));
+    }
+    ci.drain_report().map_or_else(|e| from_error(&e), |report| json(200, &to_json(&report)))
 }
 
 /// What `POST /api/ci/credentials` takes: the fields go in the body, never in the address.

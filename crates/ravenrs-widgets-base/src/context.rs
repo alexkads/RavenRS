@@ -813,6 +813,9 @@ pub struct BuildCx<'a> {
     /// Set by a [`WindowCloser`](crate::WindowCloser), read by the platform.
     #[doc(hidden)]
     pub closer: crate::WindowCloser,
+    /// Set by a [`WindowPin`](crate::WindowPin), read by the platform.
+    #[doc(hidden)]
+    pub pin: crate::WindowPin,
     #[doc(hidden)]
     pub activity: Vec<ActivityObserver>,
     #[doc(hidden)]
@@ -912,6 +915,7 @@ impl<'a> BuildCx<'a> {
             shortcuts: Vec::new(),
             close_guards: Vec::new(),
             closer: crate::WindowCloser::default(),
+            pin: crate::WindowPin::default(),
             activity: Vec::new(),
             access_tree_asked: false,
             wake: None,
@@ -971,6 +975,13 @@ impl<'a> BuildCx<'a> {
     /// is answered.
     pub fn window_closer(&self) -> crate::WindowCloser {
         self.closer.clone()
+    }
+
+    /// A handle that keeps the window above the others, or lets it go, while it is open; the
+    /// window opens as `WindowOptions::always_on_top` says. On the web and on Wayland it does
+    /// nothing.
+    pub fn window_pin(&self) -> crate::WindowPin {
+        self.pin.clone()
     }
 
     /// A handle that asks for a rebuild from another thread; see [`UiWaker`](crate::UiWaker).
@@ -1227,6 +1238,13 @@ impl<'a> BuildCx<'a> {
         element.children = children.to_vec();
         element.paint = paint;
         self.push(element)
+    }
+
+    /// How much of the free space `node` takes in its stack and whether it stretches across it,
+    /// for a wrapper that should fill its place as the view inside it does.
+    #[doc(hidden)]
+    pub fn fill_of(&self, node: NodeId) -> (f32, bool) {
+        self.elements.get(node.0 as usize).map_or((0.0, false), |e| self.layout.fill_of(e.layout))
     }
 
     /// Creates a text leaf that wraps to the width its parent offers.

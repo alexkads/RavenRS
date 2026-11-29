@@ -183,6 +183,9 @@ struct Agent {
     watching: Arc<limits::Watching>,
     doorbell: Arc<Doorbell>,
     stopping: Arc<AtomicBool>,
+    /// Set by the first `SIGTERM` (#1153): no build is taken from here, the ones running end and
+    /// send their result, and then the agent stops.
+    finishing: Arc<AtomicBool>,
 }
 
 fn say(name: &str, text: &str) {
@@ -315,7 +318,7 @@ impl Agent {
 
     /// Takes builds while there are, as one executor.
     fn take_builds(self: &Arc<Self>) {
-        while !self.stopping.load(Ordering::SeqCst) {
+        while !self.stopping.load(Ordering::SeqCst) && !self.finishing.load(Ordering::SeqCst) {
             let free = {
                 let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
                 running.len() < self.config.executors as usize
@@ -464,6 +467,16 @@ fn size_of(dir: &std::path::Path) -> u64 {
 
 /// Runs the agent of `config` until `stopping` is set.
 pub fn run(config: Config, stopping: Arc<AtomicBool>) -> Result<(), String> {
+    run_finishing(config, stopping, Arc::new(AtomicBool::new(false)))
+}
+
+/// [`run`], and when `finishing` is set (the first `SIGTERM` of a service manager, #1153) it takes
+/// no build more, lets the ones running end and send their result, and then stops by itself.
+pub fn run_finishing(
+    config: Config,
+    stopping: Arc<AtomicBool>,
+    finishing: Arc<AtomicBool>,
+) -> Result<(), String> {
     std::fs::create_dir_all(&config.dir).map_err(|e| format!("{}: {e}", config.dir.display()))?;
     let dir = std::path::absolute(&config.dir).unwrap_or_else(|_| config.dir.clone());
     let config = Config { dir, ..config };
@@ -499,6 +512,7 @@ pub fn run(config: Config, stopping: Arc<AtomicBool>) -> Result<(), String> {
         watching: Arc::default(),
         doorbell: Arc::new(Doorbell::default()),
         stopping: stopping.clone(),
+        finishing: finishing.clone(),
     });
     for line in limits {
         say(&agent.config.name, &line);
@@ -519,19 +533,37 @@ pub fn run(config: Config, stopping: Arc<AtomicBool>) -> Result<(), String> {
     }));
     let listening = agent.clone();
     threads.push(std::thread::spawn(move || listen(&listening)));
+    let mut executors = Vec::new();
     for _ in 0..agent.config.executors {
         let executor = agent.clone();
-        threads.push(std::thread::spawn(move || {
-            while !executor.stopping.load(Ordering::SeqCst) {
+        executors.push(std::thread::spawn(move || {
+            while !executor.stopping.load(Ordering::SeqCst) && !executor.finishing.load(Ordering::SeqCst) {
                 executor.take_builds();
                 executor.doorbell.wait(Duration::from_millis(HELLO_MS));
             }
         }));
     }
     agent.doorbell.ring();
+    let mut said = false;
     while !stopping.load(Ordering::SeqCst) {
+        if finishing.load(Ordering::SeqCst) {
+            if !said {
+                say(
+                    &agent.config.name,
+                    "parando: nenhum build novo; os que rodam terminam e mandam o resultado",
+                );
+                said = true;
+                agent.doorbell.ring();
+            }
+            // A build runs on its executor's thread: once they all left their loop, none runs.
+            if executors.iter().all(std::thread::JoinHandle::is_finished) {
+                stopping.store(true, Ordering::SeqCst);
+                break;
+            }
+        }
         std::thread::sleep(Duration::from_millis(100));
     }
+    threads.extend(executors);
     agent.doorbell.ring();
     for thread in threads {
         let _ = thread.join();

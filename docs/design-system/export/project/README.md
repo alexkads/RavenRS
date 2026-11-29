@@ -99,7 +99,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 |---|---|---|---|
 | Actions and inputs | `Button` | Clickable, focusable button with styles, sizes, icons, loading and selected states | 9 |
 | Actions and inputs | `IconButton` | Square, icon-only button for toolbars; its label is read aloud and shown as a tooltip | 6 |
-| Actions and inputs | `SegmentedControl` | Picks one of a few options laid side by side on a track | 2 |
+| Actions and inputs | `SegmentedControl` | Picks one of a few options laid side by side on a track | 4 |
 | Actions and inputs | `Checkbox` | Check box with its label; clicking the label toggles it | 6 |
 | Actions and inputs | `Toggle` | On and off switch for a setting that applies at once | 6 |
 | Actions and inputs | `Slider` | Picks a number in a range by dragging, with keys and an optional value at the side | 2 |
@@ -197,7 +197,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `Receipt` | The receipt of a sale on the screen: its lines, the subtotal and the total in a band | 3 |
 | Data | `CardView` | Records as cards, only those in sight are built | 3 |
 | Data | `LedBar` | A row of lights that come on with a value, in zones of color, and all blink at a limit: shift lights, a load meter, a level meter | 6 |
-| Data | `List` | Bordered list with icons, titles and trailing text | 5 |
+| Data | `List` | Bordered list with icons, titles and trailing text | 6 |
 | Data | `Speedometer` | A dial with a scale, colored zones, a red line and a needle that springs to the value: a classic speedometer, a rev counter, an arc or a digital number | 8 |
 | Data | `Table` | Simple table with a header, hover rows and numeric columns | 1 |
 | Data | `Chronology` | Moments down a line: a date, a mark joined to the next, a title, a detail and a badge | 6 |
@@ -210,7 +210,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `AreaChart` | Smooth area chart of evenly spaced values | 1 |
 | Data | `BarChart` | Bar chart with labels and faint gridlines | 1 |
 | Data | `Barcode` | QR Code and linear barcodes that scanners can read | 2 |
-| Data | `Chart` | Area, bar, line, pie, doughnut, radar and radial charts in the patterns of the shadcn/ui catalog, with tooltips, keyboard, a focus that glides between categories, lines of reference and a fixed axis; scatter, sparklines and candlesticks too | 4 |
+| Data | `Chart` | Area, bar, line, pie, doughnut, radar and radial charts in the patterns of the shadcn/ui catalog, with tooltips, keyboard, a focus that glides between categories, lines of reference and a fixed axis; scatter, sparklines and candlesticks too | 5 |
 | Data | `ChartCard` | A chart's card: title, description, what changes it, tabs with totals, and how it trends | 2 |
 | Data | `FlowCanvas` | Nodes joined by connections on an endless surface: pan, zoom, ports that check what connects, a map and keys for everything | 8 |
 | Data | `FlowInspector` | The settings of the node or connection selected on a FlowCanvas | 3 |
@@ -292,7 +292,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `RuleOfThirdsGrid` | Composition lines over a picture: thirds, divisions, squares or the golden ratio | 2 |
 | Media | `Ruler` | Horizontal or vertical ruler in your units, with a round step for any zoom | 1 |
 | Media | `TransformHandles` | Eight handles, a turn and a pivot over a box, returning its geometry | 2 |
-| Media | `ZoomPanView` | Zoom and pan with pinch, wheel, drag, keys and inertia, within limits | 1 |
+| Media | `ZoomPanView` | Zoom and pan with pinch, wheel, drag, keys and inertia, within limits | 2 |
 | Application | `AppShell` | The window of an application made from its model: navigation by module, lists, forms and the theme menu | 7 |
 | Application | `EntityForm` | A form made from an entity of the model, in a window: each field with the editor its kind asks for, the rules checked on save | 5 |
 | Application | `MoviePlayer` | Plays a film of the app, drawn as vectors, with chapters, captions and the sound it computes | 2 |

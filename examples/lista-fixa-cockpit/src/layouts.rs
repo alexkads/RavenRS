@@ -4,7 +4,7 @@
 use ravenrs::prelude::*;
 
 use crate::foto::{Foto, Painel, Tom, relogio};
-use crate::{LARGURA, cor_do_nivel, cor_do_tom, rotulo, tom_do};
+use crate::{Tela, colunas, cor_do_nivel, cor_do_tom, rotulo, tom_do, tom_do_tempo};
 
 /// Um layout do painel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,7 +132,8 @@ fn tempo_do(s: &crate::foto::Setor) -> String {
     }
 }
 
-/// Uma linha de passo: o ícone na cor do tom, o nome, o tempo no fim; o atual selecionado.
+/// Uma linha de passo: o ícone na cor do tom, o nome, o tempo no fim na cor do tempo; o atual
+/// selecionado e os que ainda não começaram em tom quieto.
 fn item(s: &crate::foto::Setor, titulo: String) -> ListItem {
     let mut item = ListItem::new(titulo)
         .icon(icone(s.tom))
@@ -141,6 +142,12 @@ fn item(s: &crate::foto::Setor, titulo: String) -> ListItem {
     let tempo = tempo_do(s);
     if !tempo.is_empty() {
         item = item.trailing(tempo);
+        if let Some(tom) = tom_do_tempo(s.tom) {
+            item = item.trailing_tone(tom);
+        }
+    }
+    if s.tom == Tom::Futuro {
+        item = item.muted();
     }
     item
 }
@@ -173,7 +180,7 @@ pub(crate) fn linha(f: &Foto, p: &Painel) -> Box<dyn View> {
 }
 
 /// Foco no agora: o anel, o passo atual em letras grandes e o que vem depois.
-pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme) -> Box<dyn View> {
+pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme, tela: Tela) -> Box<dyn View> {
     let total = f.lista.passos.len();
     let tempo = match (decorrido(p), p.media) {
         (Some(d), Some(m)) => format!("há {} · média {}", relogio(d), relogio(m)),
@@ -186,45 +193,32 @@ pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme) -> Box<dyn View> {
     } else {
         Box::new(List::new(proximos).compact())
     };
+    let agora = HStack::new((
+        Chart::new(ChartKind::RadialBar)
+            .categories(["Passos"])
+            .series_color("Feitos", tema.color(Semantic::Success), [p.feitos as f64])
+            .series_color("Agora", tema.color(Semantic::Accent), [f64::from(u8::from(p.atual.is_some()))])
+            // O trilho mostra o que falta: o anel vai de 0 ao total de passos.
+            .stack(ChartStack::Normal)
+            .value_domain(0.0, total.max(1) as f64)
+            .angles(0.0, 360.0)
+            .hole(0.72)
+            .tracks()
+            .center_text(format!("{}/{}", p.feitos, total), "passos")
+            .hide_legend()
+            .size(150.0, 150.0)
+            .alt(format!("{} de {} passos feitos", p.feitos, total)),
+        VStack::new((rotulo("AGORA"), Text::new(titulo_atual(f, p)).style(TextStyle::Title), legenda(tempo)))
+            .spacing(6.0)
+            .grow(1.0),
+    ))
+    .spacing(16.0)
+    .align(Align::Center);
+    let seguintes = VStack::new((rotulo("DEPOIS"), depois)).spacing(14.0).align(Align::Stretch);
     Box::new(
         VStack::new((
-            HStack::new((
-                Chart::new(ChartKind::RadialBar)
-                    .categories(["Passos"])
-                    .series_color("Feitos", tema.color(Semantic::Success), [p.feitos as f64])
-                    .series_color(
-                        "Agora",
-                        tema.color(Semantic::Accent),
-                        [f64::from(u8::from(p.atual.is_some()))],
-                    )
-                    // Empilhado, o RadialBar enche o anel com a soma e ignora o `value_domain`:
-                    // o que falta vira uma série na cor do trilho (alexkads/RavenRS#1118).
-                    .series_color(
-                        "Faltam",
-                        tema.color(Semantic::Control),
-                        [total.saturating_sub(p.feitos + usize::from(p.atual.is_some())) as f64],
-                    )
-                    .stack(ChartStack::Normal)
-                    .value_domain(0.0, total.max(1) as f64)
-                    .angles(0.0, 360.0)
-                    .hole(0.72)
-                    .tracks()
-                    .center_text(format!("{}/{}", p.feitos, total), "passos")
-                    .hide_legend()
-                    .size(150.0, 150.0)
-                    .alt(format!("{} de {} passos feitos", p.feitos, total)),
-                VStack::new((
-                    rotulo("AGORA"),
-                    Text::new(titulo_atual(f, p)).style(TextStyle::Title),
-                    legenda(tempo),
-                ))
-                .spacing(6.0)
-                .grow(1.0),
-            ))
-            .spacing(16.0)
-            .align(Align::Center),
-            rotulo("DEPOIS"),
-            depois,
+            // Em janela larga, o passo atual de um lado e o que vem depois do outro.
+            colunas(tela, agora, seguintes),
             legenda(format!("{} passos feitos", p.feitos)),
             Spacer::new(),
             linha_saude(f, p),
@@ -236,11 +230,14 @@ pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme) -> Box<dyn View> {
     )
 }
 
-/// Compacto: uma linha por passo, numerada, sem enfeite. O número vai no título até o `ListItem`
-/// ganhar a etiqueta (alexkads/RavenRS#1121).
+/// Compacto: uma linha por passo, numerada, sem enfeite.
 pub(crate) fn compacto(f: &Foto, p: &Painel) -> Box<dyn View> {
-    let linhas: Vec<_> =
-        p.setores.iter().enumerate().map(|(i, s)| item(s, format!("{:02} · {}", i + 1, s.titulo))).collect();
+    let linhas: Vec<_> = p
+        .setores
+        .iter()
+        .enumerate()
+        .map(|(i, s)| item(s, s.titulo.clone()).tag(format!("{:02}", i + 1)))
+        .collect();
     Box::new(
         VStack::new((
             cabecalho(f, p, "Atividades"),
@@ -331,7 +328,7 @@ fn cartao<V: View + 'static>(v: V) -> impl View + use<V> {
 }
 
 /// Painel de bordo: os números da sessão em cartões, a lista embaixo.
-pub(crate) fn bordo(f: &Foto, p: &Painel) -> Box<dyn View> {
+pub(crate) fn bordo(f: &Foto, p: &Painel, tela: Tela) -> Box<dyn View> {
     let total = f.lista.passos.len().max(1);
     let ctx = f.saude.contexto.unwrap_or(0.0);
     let disco = f.saude.disco_gb;
@@ -341,8 +338,9 @@ pub(crate) fn bordo(f: &Foto, p: &Painel) -> Box<dyn View> {
         if restantes.is_empty() { Box::new(Spacer::new()) } else { Box::new(List::new(restantes).compact()) };
     Box::new(
         VStack::new((
+            // Os quatro cartões em duas colunas; numa janela larga, todos numa linha.
             Grid::new(
-                2,
+                if tela.larga() { 4 } else { 2 },
                 (
                     cartao(
                         VStack::new((
@@ -442,8 +440,11 @@ pub(crate) fn checklist(f: &Foto, p: &Painel) -> Box<dyn View> {
 }
 
 /// Zen: só o passo atual, no meio, e um fio de progresso, sobre a poeira de luz.
-pub(crate) fn zen(f: &Foto, p: &Painel) -> Box<dyn View> {
+pub(crate) fn zen(f: &Foto, p: &Painel, tela: Tela) -> Box<dyn View> {
     let total = f.lista.passos.len().max(1);
+    // A poeira ocupa a largura da janela e, numa janela grande, a altura que sobra da barra.
+    // Provisório até o `ParticleField` ter `grow` na altura (alexkads/RavenRS#1179).
+    let altura = if tela.larga() { (tela.altura - 110.0).max(520.0) } else { 520.0 };
     Box::new(
         ZStack::new((
             ParticleField::new(ParticleShape::cloud())
@@ -453,20 +454,27 @@ pub(crate) fn zen(f: &Foto, p: &Painel) -> Box<dyn View> {
                 .drift(0.004, -0.02)
                 .twinkle(0.6)
                 .physics(ParticlePhysics::gentle())
-                .width(LARGURA)
-                .height(520.0),
+                .height(altura),
+            // A pilha tem a altura da poeira, para os espaçadores porem o bloco no meio; o bloco
+            // tem a largura do título, e a barra a acompanha.
             VStack::new((
                 Spacer::new(),
-                Text::new(titulo_atual(f, p)).style(TextStyle::Title).align(TextAlign::Center),
-                legenda(format!("{} de {}", p.feitos + usize::from(p.atual.is_some()), total)),
-                ProgressBar::new(p.feitos as f32 / total as f32).tone(Tone::Accent).height(2.0),
+                VStack::new((
+                    Text::new(titulo_atual(f, p)).style(TextStyle::Title).align(TextAlign::Center),
+                    legenda(format!("{} de {}", p.feitos + usize::from(p.atual.is_some()), total))
+                        .align(TextAlign::Center),
+                    ProgressBar::new(p.feitos as f32 / total as f32).tone(Tone::Accent).height(2.0),
+                ))
+                .spacing(12.0)
+                .align(Align::Stretch),
                 Spacer::new(),
             ))
-            .spacing(12.0)
             .padding(32.0)
+            .height(altura)
             .align(Align::Center),
         ))
-        .align(Align::Center)
+        // Esticados na largura: a poeira ocupa a janela toda.
+        .align(Align::Stretch)
         .grow(1.0),
     )
 }

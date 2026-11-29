@@ -96,6 +96,97 @@ pub struct WindowOptions {
     pub theme: Theme,
     /// Whether the theme follows the system between Raven Dark and Raven Light.
     pub follow_system_theme: bool,
+    /// Whether the window stays above the others; a view can change it later with a
+    /// `WindowPin`.
+    pub always_on_top: bool,
+    /// Where the window opens the first time, in logical pixels from the top left of the
+    /// desktop. A place the window was moved to wins over it.
+    pub position: Option<(f32, f32)>,
+    /// Which edge of the main screen the window opens against, instead of a place.
+    pub anchor: Option<ScreenEdge>,
+    /// The room left between the window and the edge it opens against, in logical pixels.
+    pub anchor_margin: f32,
+    /// Whether the window has the system's title bar and borders.
+    pub decorations: bool,
+}
+
+/// An edge or a corner of the screen a window opens against; see [`WindowOptions::anchor`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ScreenEdge {
+    /// The left edge, in the middle of its height.
+    Left,
+    /// The right edge, in the middle of its height: a companion window beside another app.
+    Right,
+    /// The top edge, in the middle of its width.
+    Top,
+    /// The bottom edge, in the middle of its width.
+    Bottom,
+    /// The top left corner.
+    TopLeft,
+    /// The top right corner.
+    TopRight,
+    /// The bottom left corner.
+    BottomLeft,
+    /// The bottom right corner.
+    BottomRight,
+}
+
+/// A screen, in logical pixels: where it starts on the desktop and how large it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[doc(hidden)]
+pub struct Screen {
+    /// Its top left corner on the desktop.
+    pub origin: (f32, f32),
+    /// Its size.
+    pub size: Size,
+}
+
+/// Where a window of `size` opens, in logical pixels: against `anchor` of the first screen (the
+/// main one) when there is one, else at `position` when some screen shows at least a corner of
+/// it, else in the middle of the main screen. `None` when there is neither, or no screen is
+/// known: the system decides.
+#[doc(hidden)]
+pub fn initial_position(
+    position: Option<(f32, f32)>,
+    anchor: Option<ScreenEdge>,
+    margin: f32,
+    size: Size,
+    screens: &[Screen],
+) -> Option<(f32, f32)> {
+    let main = screens.first()?;
+    let (x0, y0) = main.origin;
+    let (w, h) = (main.size.width, main.size.height);
+    let margin = margin.max(0.0);
+    let centered = (x0 + (w - size.width) / 2.0, y0 + (h - size.height) / 2.0);
+    if let Some(edge) = anchor {
+        let (left, right) = (x0 + margin, x0 + w - size.width - margin);
+        let (top, bottom) = (y0 + margin, y0 + h - size.height - margin);
+        let (x, y) = match edge {
+            ScreenEdge::Left => (left, centered.1),
+            ScreenEdge::Right => (right, centered.1),
+            ScreenEdge::Top => (centered.0, top),
+            ScreenEdge::Bottom => (centered.0, bottom),
+            ScreenEdge::TopLeft => (left, top),
+            ScreenEdge::TopRight => (right, top),
+            ScreenEdge::BottomLeft => (left, bottom),
+            ScreenEdge::BottomRight => (right, bottom),
+        };
+        // A window taller or wider than the screen starts at its top or left.
+        return Some((x.max(x0), y.max(y0)));
+    }
+    let (x, y) = position?;
+    let seen = screens.iter().any(|s| {
+        x + size.width > s.origin.0
+            && x < s.origin.0 + s.size.width
+            && y + size.height > s.origin.1
+            && y < s.origin.1 + s.size.height
+    });
+    Some(if seen && x.is_finite() && y.is_finite() {
+        (x, y)
+    } else {
+        (centered.0.max(x0), centered.1.max(y0))
+    })
 }
 
 impl Default for WindowOptions {
@@ -106,6 +197,11 @@ impl Default for WindowOptions {
             min_size: Some(Size::new(320.0, 240.0)),
             theme: Theme::default(),
             follow_system_theme: false,
+            always_on_top: false,
+            position: None,
+            anchor: None,
+            anchor_margin: 16.0,
+            decorations: true,
         }
     }
 }
@@ -140,6 +236,55 @@ impl WindowOptions {
     /// whenever the system does, until someone chooses a theme by hand.
     pub fn follow_system_theme(mut self) -> Self {
         self.follow_system_theme = true;
+        self
+    }
+
+    /// Sets the smallest inner size the person can resize the window to, in logical pixels.
+    pub fn min_size(mut self, width: f32, height: f32) -> Self {
+        self.min_size = Some(Size::new(width, height));
+        self
+    }
+
+    /// Keeps the window above the others, for a companion window beside another app (a monitor,
+    /// a timer). A view lets it go, or pins it again, with `BuildCx::window_pin`. Wayland lets
+    /// the compositor decide, and says so once in the log.
+    ///
+    /// ```
+    /// use ravenrs_platform_native::{ScreenEdge, WindowOptions};
+    ///
+    /// let companion = WindowOptions::new("Cockpit").size(400.0, 860.0).always_on_top(true).anchor(ScreenEdge::Right);
+    /// assert!(companion.always_on_top);
+    /// ```
+    pub fn always_on_top(mut self, on_top: bool) -> Self {
+        self.always_on_top = on_top;
+        self
+    }
+
+    /// Opens the window here the first time, in logical pixels from the top left of the desktop.
+    /// Where the person moved it wins afterwards; a place no screen shows falls back to the
+    /// middle of the main screen.
+    pub fn position(mut self, x: f32, y: f32) -> Self {
+        self.position = Some((x, y));
+        self
+    }
+
+    /// Opens the window against an edge or a corner of the main screen, `anchor_margin` away
+    /// from it (16 by default), instead of at a place.
+    pub fn anchor(mut self, edge: ScreenEdge) -> Self {
+        self.anchor = Some(edge);
+        self
+    }
+
+    /// The room between the window and the edge it opens against, in logical pixels.
+    pub fn anchor_margin(mut self, margin: f32) -> Self {
+        self.anchor_margin = margin;
+        self
+    }
+
+    /// Whether the window has the system's title bar and borders (it does by default). Without
+    /// them, a `TitleBar` in the view moves the window.
+    pub fn decorations(mut self, decorations: bool) -> Self {
+        self.decorations = decorations;
         self
     }
 }
@@ -549,9 +694,46 @@ impl App {
             .with_visible(false)
             .with_title(self.options.title.clone())
             .with_inner_size(LogicalSize::new(self.options.size.width, self.options.size.height));
+        let wayland = self.on_wayland();
+        if wayland
+            && (self.options.always_on_top
+                || self.options.position.is_some()
+                || self.options.anchor.is_some())
+        {
+            tracing::info!(
+                "on Wayland the compositor places windows and keeps them on top or not; the window opens as it decides"
+            );
+        }
         if let Some(place) = self.place {
             attributes = attributes.with_position(place);
+        } else if !wayland {
+            let screens: Vec<Screen> = event_loop
+                .primary_monitor()
+                .into_iter()
+                .chain(event_loop.available_monitors())
+                .map(|monitor| {
+                    let scale = monitor.scale_factor();
+                    let origin = monitor.position().to_logical::<f32>(scale);
+                    let size = monitor.size().to_logical::<f32>(scale);
+                    Screen { origin: (origin.x, origin.y), size: Size::new(size.width, size.height) }
+                })
+                .collect();
+            let options = &self.options;
+            if let Some((x, y)) = initial_position(
+                options.position,
+                options.anchor,
+                options.anchor_margin,
+                options.size,
+                &screens,
+            ) {
+                attributes = attributes.with_position(winit::dpi::LogicalPosition::new(x, y));
+            }
         }
+        if self.options.always_on_top && !wayland {
+            attributes = attributes.with_window_level(winit::window::WindowLevel::AlwaysOnTop);
+        }
+        attributes = attributes.with_decorations(self.options.decorations);
+        self.ui.window_pin().opened(self.options.always_on_top);
         attributes = attributes.with_maximized(self.maximized);
         if let Some(min) = self.options.min_size {
             attributes = attributes.with_min_inner_size(LogicalSize::new(min.width, min.height));
@@ -1034,6 +1216,18 @@ impl ApplicationHandler<UserEvent> for App {
             event_loop.exit();
             return;
         }
+        // A view pinned the window on top, or let it go.
+        if let Some(on_top) = self.ui.window_pin().take() {
+            self.options.always_on_top = on_top;
+            if let Some(state) = &self.window {
+                let level = if on_top {
+                    winit::window::WindowLevel::AlwaysOnTop
+                } else {
+                    winit::window::WindowLevel::Normal
+                };
+                state.window.set_window_level(level);
+            }
+        }
         if self.in_tray
             && let Some(active) = tray::app_is_active()
         {
@@ -1326,6 +1520,55 @@ impl ravenrs_widgets::LinkOpener for SystemLinks {
         if let Err(e) = files::open_url(url) {
             tracing::warn!(url, error = %e, "the address did not open");
         }
+    }
+}
+
+#[cfg(test)]
+mod window_place_tests {
+    use super::*;
+
+    const MAC: Screen = Screen { origin: (0.0, 0.0), size: Size::new(1512.0, 982.0) };
+
+    #[test]
+    fn against_the_right_edge_it_leaves_the_margin() {
+        let at = initial_position(None, Some(ScreenEdge::Right), 16.0, Size::new(400.0, 860.0), &[MAC]);
+        assert_eq!(at, Some((1512.0 - 400.0 - 16.0, (982.0 - 860.0) / 2.0)));
+        let corner =
+            initial_position(None, Some(ScreenEdge::BottomLeft), 10.0, Size::new(300.0, 200.0), &[MAC]);
+        assert_eq!(corner, Some((10.0, 982.0 - 200.0 - 10.0)));
+    }
+
+    #[test]
+    fn a_place_is_kept_where_a_screen_shows_it_and_moved_home_where_none_does() {
+        let size = Size::new(400.0, 300.0);
+        assert_eq!(initial_position(Some((100.0, 80.0)), None, 16.0, size, &[MAC]), Some((100.0, 80.0)));
+        assert_eq!(
+            initial_position(Some((9_000.0, -5_000.0)), None, 16.0, size, &[MAC]),
+            Some((556.0, 341.0))
+        );
+        let second = Screen { origin: (1512.0, 0.0), size: Size::new(1920.0, 1080.0) };
+        assert_eq!(
+            initial_position(Some((2_000.0, 100.0)), None, 16.0, size, &[MAC, second]),
+            Some((2_000.0, 100.0))
+        );
+        assert_eq!(initial_position(None, None, 16.0, size, &[MAC]), None, "the system decides");
+        assert_eq!(initial_position(Some((1.0, 1.0)), None, 16.0, size, &[]), None, "no screen known");
+    }
+
+    #[test]
+    fn options_say_what_was_asked() {
+        let options = WindowOptions::new("x")
+            .always_on_top(true)
+            .position(100.0, 80.0)
+            .decorations(false)
+            .min_size(200.0, 100.0);
+        assert!(options.always_on_top && !options.decorations);
+        assert_eq!(options.position, Some((100.0, 80.0)));
+        assert_eq!(options.min_size, Some(Size::new(200.0, 100.0)));
+        let plain = WindowOptions::default();
+        assert!(
+            !plain.always_on_top && plain.decorations && plain.position.is_none() && plain.anchor.is_none()
+        );
     }
 }
 

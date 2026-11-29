@@ -1098,6 +1098,8 @@ pub struct SegmentedControl {
     label: Option<String>,
     state: util::EditorState,
     unavailable: Vec<usize>,
+    icons_only: bool,
+    fill: bool,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -1110,6 +1112,8 @@ impl SegmentedControl {
             label: None,
             state: util::EditorState::default(),
             unavailable: Vec::new(),
+            icons_only: false,
+            fill: false,
         }
     }
 
@@ -1124,7 +1128,33 @@ impl SegmentedControl {
             label: None,
             state: util::EditorState::default(),
             unavailable: Vec::new(),
+            icons_only: false,
+            fill: false,
         }
+    }
+
+    /// Segments of an icon each and no label, for a bar of modes in a narrow panel: each takes
+    /// only its icon's room, and its `name` is what screen readers hear, what tests find it by
+    /// (`option:<name>`) and what its tooltip says.
+    ///
+    /// ```
+    /// use ravenrs_reactive::State;
+    /// use ravenrs_widgets::{IconName, SegmentedControl};
+    ///
+    /// let view = State::new(0_usize);
+    /// let modes = SegmentedControl::icons(view.binding(), [(IconName::LayoutDashboard, "Grid"), (IconName::List, "List")]);
+    /// ```
+    pub fn icons(
+        selected: Binding<usize>,
+        options: impl IntoIterator<Item = (IconName, impl Into<String>)>,
+    ) -> Self {
+        Self { icons_only: true, ..Self::with_icons(selected, options) }
+    }
+
+    /// The segments share the width of the parent, instead of each taking its content's.
+    pub fn fill(mut self) -> Self {
+        self.fill = true;
+        self
     }
 
     /// The name screen readers announce for the group, such as "Density".
@@ -1159,6 +1189,8 @@ struct Segment {
     choice: ChoiceOption,
     icon: Option<IconName>,
     label: String,
+    icon_only: bool,
+    grow: bool,
 }
 
 impl View for Segment {
@@ -1176,15 +1208,18 @@ impl View for Segment {
         if let Some(icon) = self.icon {
             children.push(util::icon(cx, icon, 14.0, color));
         }
-        let label = util::label(cx, &self.label, TextStyle::Callout, Some(Weight::SEMIBOLD), color);
-        motion::control(cx, label);
-        children.push(label);
+        if !self.icon_only {
+            let label = util::label(cx, &self.label, TextStyle::Callout, Some(Weight::SEMIBOLD), color);
+            motion::control(cx, label);
+            children.push(label);
+        }
         let style = LayoutStyle {
-            padding: Insets::symmetric(0.0, 14.0),
+            padding: Insets::symmetric(0.0, if self.icon_only { 8.0 } else { 14.0 }),
             height: Some(30.0),
             spacing: 6.0,
             align: Align::Center,
             justify: Justify::Center,
+            grow: if self.grow { 1.0 } else { 0.0 },
             ..LayoutStyle::stack(Axis::Horizontal)
         };
         let paint = if on {
@@ -1209,7 +1244,11 @@ impl View for Segment {
                 Motion::new().shared_layout(self.scope, 0, theme.motion.snappy).shape_only().underlay(),
             );
         }
-        cx.semantics(node, state.semantics(Semantics::new(Role::RadioButton).selected(on).toggled(on)));
+        let mut semantics = Semantics::new(Role::RadioButton).selected(on).toggled(on);
+        if self.icon_only {
+            semantics = semantics.name(self.label.clone());
+        }
+        cx.semantics(node, state.semantics(semantics));
         // Found by its label, which stays with it when the segments change order.
         cx.test_id(node, &format!("option:{}", self.label));
         self.choice.wire(cx, node, 7.0);
@@ -1236,13 +1275,27 @@ impl View for SegmentedControl {
                     state: self.state,
                     available: available.clone(),
                 };
-                cx.child(&Segment { scope, choice, icon: *icon, label: label.clone() })
+                let segment = Segment {
+                    scope,
+                    choice,
+                    icon: *icon,
+                    label: label.clone(),
+                    icon_only: self.icons_only,
+                    grow: self.fill,
+                };
+                if self.icons_only {
+                    // Its name, shown under the pointer, since no label says it.
+                    let tip = crate::Tooltip::new(segment, label.clone()).open_delay(0.4);
+                    cx.child(&if self.fill { tip.fill() } else { tip })
+                } else {
+                    cx.child(&segment)
+                }
             })
             .collect();
         let style = LayoutStyle {
             padding: Insets::uniform(3.0),
             spacing: 2.0,
-            align_self: Some(Align::Fit),
+            align_self: Some(if self.fill { Align::Stretch } else { Align::Fit }),
             ..LayoutStyle::stack(Axis::Horizontal)
         };
         let paint =

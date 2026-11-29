@@ -6,25 +6,27 @@
 //! Tudo é componente do RavenRS com os tokens do tema: a pista é o `TrackMap`, as luzes de troca
 //! o `LedBar`, a poeira do Zen o `ParticleField` e os mostradores do painel de bordo o
 //! `Speedometer`. Nenhuma cor literal e nenhuma pintura à mão.
-//!
-//! Ainda há contornos, cada um com a issue do RavenRS que o desfaz quando o PR dela entrar: a
-//! barra só de ícones mais larga (#1119), o "S1 · " no título do setor (#1121), a série "Faltam"
-//! do anel do Foco (#1118), a janela comum, sem ficar por cima (#1116), e o `grow` repetido na
-//! raiz (#1125).
 
+pub mod argumentos;
+pub mod endereco;
 pub mod foto;
 mod layouts;
+pub mod seguir;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod versao;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 pub use layouts::Layout;
 
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use ravenrs::prelude::*;
 
-use crate::foto::{Foto, Painel, Tom, painel, relogio};
+use crate::foto::{Foto, Painel, Setor, Tom, painel, relogio};
 
 /// The scenarios of Raven Test Studio the app brings, one per file of `tests/e2e/`.
 pub const SCENARIOS: [&str; 1] = [include_str!("../tests/e2e/abrir.raventest")];
@@ -79,17 +81,35 @@ fn guardar_layout(i: usize) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn agora_ms() -> f64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+/// No navegador o `SystemTime` não existe: o relógio é o do JavaScript.
+#[cfg(target_arch = "wasm32")]
+fn agora_ms() -> f64 {
+    js_sys::Date::now()
 }
 
 /// De onde vêm os dados.
 #[derive(Clone, Debug)]
 pub enum Fonte {
-    /// A pasta onde o mod grava; uma thread a vigia.
+    /// A pasta onde o mod grava; uma thread a vigia e mostra a sessão viva mais recente.
     Pasta(PathBuf),
+    /// Uma sessão da pasta, pelo id (`--sessao <id>`, #1185); uma thread vigia o arquivo dela.
+    Sessao {
+        /// A pasta onde o mod grava.
+        pasta: PathBuf,
+        /// O id da sessão, o nome do arquivo sem `.json`.
+        id: String,
+    },
     /// Um retrato fixo (demonstração e testes).
     Fixa(Foto),
+    /// No navegador: o retrato que a página lê do servidor estático, pedido a cada segundo.
+    #[cfg(target_arch = "wasm32")]
+    Web(endereco::Alvo),
 }
 
 /// O app inteiro.
@@ -114,14 +134,16 @@ struct Cockpit {
     inicial: usize,
 }
 
-/// Vigia a pasta: relê o retrato mais recente quando muda e acorda a interface.
-fn vigiar(pasta: PathBuf, waker: UiWaker) -> Receiver<Option<Foto>> {
+/// Vigia a pasta: relê o retrato da sessão que está na tela do Claude Desktop (o `atual.json`; na
+/// primeira leitura, a sessão `id` pedida) e acorda a interface quando ele muda (#1187).
+fn vigiar(pasta: PathBuf, id: Option<String>, waker: UiWaker) -> Receiver<Option<Foto>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let mut ultimo: Option<Foto> = None;
         let mut primeira = true;
+        let mut seguidor = seguir::Seguidor::novo(id);
         loop {
-            let atual = foto::mais_recente(&pasta);
+            let atual = seguir::ler(&pasta, &mut seguidor);
             if primeira || atual != ultimo {
                 primeira = false;
                 ultimo = atual.clone();
@@ -139,14 +161,16 @@ fn vigiar(pasta: PathBuf, waker: UiWaker) -> Receiver<Option<Foto>> {
 impl View for Cockpit {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let waker = cx.ui_waker();
-        let pasta = match &self.fonte {
-            Fonte::Pasta(p) => Some(p.clone()),
-            Fonte::Fixa(_) => None,
+        let vigiada = match &self.fonte {
+            Fonte::Pasta(p) => Some((p.clone(), None)),
+            Fonte::Sessao { pasta, id } => Some((pasta.clone(), Some(id.clone()))),
+            _ => None,
         };
-        let rx = cx.use_state(move || pasta.map(|p| Rc::new(vigiar(p, waker)))).get();
+        let vigia = waker.clone();
+        let rx = cx.use_state(move || vigiada.map(|(p, id)| Rc::new(vigiar(p, id, vigia)))).get();
         let inicial = match &self.fonte {
             Fonte::Fixa(f) => Some(f.clone()),
-            Fonte::Pasta(_) => None,
+            _ => None,
         };
         let dados = cx.use_state(move || inicial);
         if let Some(rx) = rx {
@@ -154,11 +178,21 @@ impl View for Cockpit {
                 dados.set(f);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        if let Fonte::Web(alvo) = &self.fonte {
+            let sondagem = cx.use_state(web::Sondagem::default).get();
+            if let Some(f) = sondagem.tomar() {
+                dados.set(f);
+            }
+            sondagem.pedir(alvo, agora_ms(), waker);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        drop(waker);
         // O relógio do setor anda a cada segundo.
         let t = cx.now();
         cx.wake_at(t + 1.0);
         // O layout escolhido: barra no topo, atalhos 1 a 8, e a escolha guardada.
-        let guardar = matches!(self.fonte, Fonte::Pasta(_));
+        let guardar = matches!(self.fonte, Fonte::Pasta(_) | Fonte::Sessao { .. });
         let inicial = self.inicial;
         let aba = cx.use_state(move || if guardar { layout_guardado() } else { inicial });
         let salvo = cx.use_state(move || None::<usize>);
@@ -173,19 +207,31 @@ impl View for Cockpit {
             cx.shortcut(ravenrs::core::Key::Character((i + 1).to_string()), false, Rc::new(move || a.set(i)));
         }
         let layout = Layout::TODOS.get(aba.get()).copied().unwrap_or(Layout::Cockpit);
+        // Fixar a janela por cima das outras: o mesmo botão no Mac, no Linux e no Windows.
+        let pino = cx.window_pin();
+        let fixada = pino.is_pinned();
         let barra = VStack::new((
-            SegmentedControl::with_icons(aba.binding(), Layout::TODOS.iter().map(|l| (l.icone(), "")))
+            SegmentedControl::icons(aba.binding(), Layout::TODOS.iter().map(|l| (l.icone(), l.nome())))
+                .fill()
                 .label("Layout do painel"),
             HStack::new((
                 rotulo(&layout.nome().to_uppercase()).foreground(Semantic::Ink),
                 Spacer::new(),
                 Text::new("teclas 1–8").style(TextStyle::Caption).foreground(Semantic::InkMuted),
-            )),
+                IconButton::new(if fixada { IconName::PinOff } else { IconName::Pin })
+                    .label(if fixada { "Soltar a janela" } else { "Manter a janela por cima" })
+                    .selected(fixada)
+                    .on_click(move || pino.toggle()),
+            ))
+            .spacing(8.0)
+            .align(Align::Center),
         ))
         .spacing(6.0)
         .align(Align::Stretch)
         .padding(Insets { top: 12.0, right: 16.0, bottom: 0.0, left: 16.0 });
         let agora = agora_ms();
+        // O tamanho da janela decide entre uma coluna e duas, e quanto a pista e o Zen crescem.
+        let tela_tam = Tela::de(cx.viewport());
         // A câmera e a inclinação da pista, escolhidas nos botões sobre ela.
         let perseguir = cx.use_state(|| false);
         let inclinada = cx.use_state(|| true);
@@ -195,30 +241,21 @@ impl View for Cockpit {
             Some(f) => {
                 let p = painel(&f, agora);
                 match layout {
-                    Layout::Cockpit => Box::new(tela_cockpit(&f, agora, &perseguir, &inclinada)),
+                    Layout::Cockpit => tela_cockpit(&f, agora, &perseguir, &inclinada, tela_tam),
                     Layout::Linha => layouts::linha(&f, &p),
-                    Layout::Foco => layouts::foco(&f, &p, &tema),
+                    Layout::Foco => layouts::foco(&f, &p, &tema, tela_tam),
                     Layout::Compacto => layouts::compacto(&f, &p),
                     Layout::Tempo => layouts::tempo(&f, &p, agora),
-                    Layout::Bordo => layouts::bordo(&f, &p),
+                    Layout::Bordo => layouts::bordo(&f, &p, tela_tam),
                     Layout::Checklist => layouts::checklist(&f, &p),
-                    Layout::Zen => layouts::zen(&f, &p),
+                    Layout::Zen => layouts::zen(&f, &p, tela_tam),
                 }
             }
             None => Box::new(tela_vazia()),
         };
-        let tela = VStack::new((barra, corpo))
-            .spacing(0.0)
-            .align(Align::Stretch)
-            .max_width(LARGURA + 32.0)
-            .grow(1.0);
-        // Uma coluna no meio da janela, do tamanho que a janela tiver.
-        let raiz = VStack::new((tela,))
-            .align(Align::Center)
-            .padding(0.0)
-            .grow(1.0)
-            .background(Semantic::Canvas)
-            .grow(1.0);
+        // A tela ocupa a janela inteira, com a margem lateral que cada layout já põe.
+        let tela = VStack::new((barra, corpo)).spacing(0.0).align(Align::Stretch).grow(1.0);
+        let raiz = VStack::new((tela,)).align(Align::Stretch).grow(1.0).background(Semantic::Canvas);
         cx.child(&raiz)
     }
 }
@@ -243,12 +280,71 @@ fn tela_vazia() -> impl View {
     .grow(1.0)
 }
 
-/// A largura da coluna. A janela tem 444 pt porque o `SegmentedControl` só de ícones dá a cada
-/// segmento a largura de um segmento com texto (alexkads/RavenRS#1119).
-const LARGURA: f32 = 412.0;
+/// A partir desta largura de janela, os layouts usam duas colunas.
+///
+/// Provisório: o tema do RavenRS ainda não tem token de breakpoint (alexkads/RavenRS#1179).
+/// Quando tiver, a troca passa a ser pela classe de tamanho do tema.
+const DUAS_COLUNAS: f32 = 720.0;
 
-/// A tabela dos setores: tom no ícone, "S1" e o nome no título, o tempo no fim.
-fn linha_setor(i: usize, s: &foto::Setor, atual: bool) -> ListItem {
+/// A margem de cada lado da tela, a mesma do `padding(16.0)` dos layouts.
+const MARGEM: f32 = 16.0;
+
+/// O espaço entre as duas colunas.
+const ENTRE_COLUNAS: f32 = 16.0;
+
+/// O tamanho da janela, lido no `build`, e o que ele decide.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Tela {
+    /// Largura da janela, em pontos.
+    pub(crate) largura: f32,
+    /// Altura da janela, em pontos.
+    pub(crate) altura: f32,
+}
+
+impl Tela {
+    fn de(tamanho: Size) -> Self {
+        Self { largura: tamanho.width, altura: tamanho.height }
+    }
+
+    /// Duas colunas em vez de uma.
+    pub(crate) fn larga(self) -> bool {
+        self.largura >= DUAS_COLUNAS
+    }
+
+    /// A largura de uma coluna de conteúdo: a janela menos as margens, dividida por duas quando
+    /// a tela é larga.
+    pub(crate) fn coluna(self) -> f32 {
+        let util = (self.largura - 2.0 * MARGEM).max(0.0);
+        if self.larga() { (util - ENTRE_COLUNAS) / 2.0 } else { util }
+    }
+}
+
+/// Uma coluna ou duas, conforme a tela: em janela larga, `esquerda` e `direita` lado a lado com a
+/// mesma largura; em janela estreita, uma embaixo da outra.
+pub(crate) fn colunas(
+    tela: Tela,
+    esquerda: impl View + 'static,
+    direita: impl View + 'static,
+) -> Box<dyn View> {
+    if tela.larga() {
+        Box::new(Grid::new(2, (esquerda, direita)).spacing(ENTRE_COLUNAS))
+    } else {
+        Box::new(VStack::new((esquerda, direita)).spacing(8.0).align(Align::Stretch))
+    }
+}
+
+/// O tom do tempo de um setor, para o tempo no fim da linha: roxo o mais rápido, verde abaixo da
+/// média, amarelo acima.
+pub(crate) fn tom_do_tempo(tom: Tom) -> Option<Tone> {
+    match tom {
+        Tom::Roxo | Tom::Verde | Tom::Amarelo => Some(tom_do(cor_do_tom(tom))),
+        Tom::Agora | Tom::Futuro => None,
+    }
+}
+
+/// A tabela dos setores: "S1" na etiqueta, o tom no ícone, o nome no título e o tempo no fim,
+/// na cor do tempo.
+fn linha_setor(i: usize, s: &Setor, atual: bool) -> ListItem {
     let tempo = match (s.tom, s.minutos) {
         (Tom::Futuro, _) => "—".to_owned(),
         (_, Some(m)) => relogio(m),
@@ -259,26 +355,19 @@ fn linha_setor(i: usize, s: &foto::Setor, atual: bool) -> ListItem {
         Tom::Agora => IconName::LoaderCircle,
         _ => IconName::Flag,
     };
-    // O `ListItem` não tem lugar para uma etiqueta antes do título: o "S1" entra no título.
-    ListItem::new(format!("S{} · {}", i + 1, s.titulo))
+    let mut linha = ListItem::new(s.titulo.clone())
+        .tag(format!("S{}", i + 1))
         .icon(icone)
         .tone(tom_do(cor_do_tom(s.tom)))
         .trailing(tempo)
-        .selected(atual)
-}
-
-fn telemetria(titulo: &str, valor: String, nota: String, tom: Tone) -> impl View + use<> {
-    Card::new(Stat::new(titulo, valor).caption(nota).value_tone(tom)).padding(10.0).grow(1.0)
-}
-
-/// A legenda das cores da trajetória.
-fn legenda(tom: Tom, s: &str) -> impl View + use<> {
-    HStack::new((
-        Dot::new().tone(tom_do(cor_do_tom(tom))),
-        Text::new(s).style(TextStyle::Caption).foreground(Semantic::InkMuted),
-    ))
-    .spacing(4.0)
-    .align(Align::Center)
+        .selected(atual);
+    if let Some(tom) = tom_do_tempo(s.tom) {
+        linha = linha.trailing_tone(tom);
+    }
+    if s.tom == Tom::Futuro {
+        linha = linha.muted();
+    }
+    linha
 }
 
 /// O estado de um setor na pista.
@@ -298,6 +387,7 @@ fn pista(
     carro: f32,
     perseguir: &State<bool>,
     inclinada: &State<bool>,
+    altura: f32,
 ) -> impl View + use<> {
     let segmentos: Vec<TrackSegment> = foto::trechos(f, p)
         .into_iter()
@@ -334,28 +424,31 @@ fn pista(
         .marker_in_pit(box_chamado)
         .drs_zones(true)
         .celebrate(concluida)
-        .width(LARGURA - 20.0)
-        .height(150.0)
+        .height(altura)
         .label("Pista da sessão");
-    let (visao, perto, inclina) = (perseguir.clone(), perseguir.clone(), inclinada.clone());
+    let (c, t) = (perseguir.clone(), inclinada.clone());
     let botoes = HStack::new((
-        IconButton::new(IconName::Map)
-            .label("Pista inteira")
-            .selected(!perseguir.get())
-            .on_click(move || visao.set(false)),
+        IconButton::new(IconName::Map).label("Pista inteira").selected(!perseguir.get()).on_click({
+            let c = c.clone();
+            move || c.set(false)
+        }),
         IconButton::new(IconName::Navigation)
             .label("Câmera atrás do carro")
             .selected(perseguir.get())
-            .on_click(move || perto.set(true)),
+            .on_click(move || c.set(true)),
         Spacer::new(),
         IconButton::new(IconName::Eye)
             .label("Pista inclinada")
             .selected(inclinada.get())
-            .on_click(move || inclina.set(!inclina.get())),
+            .on_click(move || t.set(!t.get())),
     ))
     .spacing(4.0)
     .align(Align::Center);
     VStack::new((botoes, mapa)).spacing(4.0).align(Align::Stretch)
+}
+
+fn telemetria(titulo: &str, valor: String, nota: String, tom: Tone) -> impl View + use<> {
+    Card::new(Stat::new(titulo, valor).caption(nota).value_tone(tom)).padding(10.0).grow(1.0)
 }
 
 /// As 15 luzes de troca: 5 verdes, 5 vermelhas e 5 azuis, acesas conforme o contexto gasto; no
@@ -367,7 +460,23 @@ fn luzes(leds: usize, nivel: u8) -> LedBar {
     if nivel == 2 { barra.value(1.0).alarm(1.0) } else { barra.value(leds.min(15) as f32 / 15.0) }
 }
 
-fn tela_cockpit(f: &Foto, agora: f64, perseguir: &State<bool>, inclinada: &State<bool>) -> impl View + use<> {
+/// A legenda das cores da trajetória.
+fn legenda(tom: Tom, s: &str) -> impl View + use<> {
+    HStack::new((
+        Dot::new().tone(tom_do(cor_do_tom(tom))),
+        Text::new(s).style(TextStyle::Caption).foreground(Semantic::InkMuted),
+    ))
+    .spacing(4.0)
+    .align(Align::Center)
+}
+
+fn tela_cockpit(
+    f: &Foto,
+    agora: f64,
+    perseguir: &State<bool>,
+    inclinada: &State<bool>,
+    tela: Tela,
+) -> Box<dyn View> {
     let p: Painel = painel(f, agora);
     let total = f.lista.passos.len().max(1);
     let volta = (p.feitos + 1).min(total);
@@ -408,57 +517,107 @@ fn tela_cockpit(f: &Foto, agora: f64, perseguir: &State<bool>, inclinada: &State
         p.setores.iter().enumerate().map(|(i, s)| linha_setor(i, s, Some(i) == p.atual)).collect();
     let custo = f.saude.custo.map_or_else(|| "—".to_owned(), |c| format!("US$ {c:.2}").replace('.', ","));
 
-    // Numa janela baixa, o cockpit rola em vez de cortar o rádio.
-    ScrollView::new((
-        HStack::new((
-            Stat::new("Volta", format!("{volta}/{total}")).large(),
-            Spacer::new(),
-            VStack::new((
-                Badge::new(delta_txt).tone(delta_tom),
-                Text::new(format!("{chegada} · {versao}"))
-                    .style(TextStyle::Caption)
-                    .foreground(Semantic::InkMuted),
-                Text::new(f.pasta.clone()).style(TextStyle::Caption).foreground(Semantic::InkMuted),
-            ))
-            .spacing(4.0)
-            .align(Align::End),
+    // A pista acompanha a largura da coluna: 150 de altura na janela de 400 pt, até 360 numa tela
+    // larga. O card tira 20 de borda e de recuo.
+    let altura_pista = ((tela.coluna() - 20.0) * 0.42).clamp(150.0, 360.0);
+    let placar = HStack::new((
+        Stat::new("Volta", format!("{volta}/{total}")).large(),
+        Spacer::new(),
+        VStack::new((
+            Badge::new(delta_txt).tone(delta_tom),
+            Text::new(format!("{chegada} · {versao}"))
+                .style(TextStyle::Caption)
+                .foreground(Semantic::InkMuted),
+            Text::new(f.pasta.clone()).style(TextStyle::Caption).foreground(Semantic::InkMuted),
         ))
-        .align(Align::Center),
-        luzes(p.leds, p.nivel),
-        Card::new(
-            VStack::new((
-                pista(f, &p, progresso * total as f32, perseguir, inclinada),
-                HStack::new((
-                    legenda(Tom::Roxo, "mais rápido"),
-                    legenda(Tom::Verde, "abaixo da média"),
-                    legenda(Tom::Amarelo, "acima"),
-                ))
-                .spacing(12.0),
-            ))
-            .spacing(6.0)
-            .align(Align::Center),
-        )
-        .padding(8.0),
-        List::new(setores).compact(),
-        HStack::new((
-            telemetria("Combustível", format!("{combustivel:.0}%"), "contexto livre".to_owned(), tom_comb),
-            telemetria(
-                "Ritmo",
-                p.media.map_or_else(|| "—".to_owned(), relogio),
-                "por setor".to_owned(),
-                Tone::Neutral,
-            ),
-            telemetria(
-                "Disco",
-                disco.map_or_else(|| "—".to_owned(), |d| format!("{d:.0} GB")),
-                custo,
-                tom_disco,
-            ),
-        ))
-        .spacing(6.0),
-        Alert::new(radio_t, radio_m).tone(radio_tom),
+        .spacing(4.0)
+        .align(Align::End),
     ))
-    .spacing(8.0)
-    .padding(16.0)
-    .grow(1.0)
+    .align(Align::Center);
+    let mapa = Card::new(
+        VStack::new((
+            pista(f, &p, progresso * total as f32, perseguir, inclinada, altura_pista),
+            // A legenda no meio; a pista estica na largura do card.
+            HStack::new((
+                Spacer::new(),
+                legenda(Tom::Roxo, "mais rápido"),
+                legenda(Tom::Verde, "abaixo da média"),
+                legenda(Tom::Amarelo, "acima"),
+                Spacer::new(),
+            ))
+            .spacing(12.0),
+        ))
+        .spacing(6.0)
+        .align(Align::Stretch),
+    )
+    .padding(8.0);
+    let telemetria = HStack::new((
+        telemetria("Combustível", format!("{combustivel:.0}%"), "contexto livre".to_owned(), tom_comb),
+        telemetria(
+            "Ritmo",
+            p.media.map_or_else(|| "—".to_owned(), relogio),
+            "por setor".to_owned(),
+            Tone::Neutral,
+        ),
+        telemetria("Disco", disco.map_or_else(|| "—".to_owned(), |d| format!("{d:.0} GB")), custo, tom_disco),
+    ))
+    .spacing(6.0);
+    let radio = Alert::new(radio_t, radio_m).tone(radio_tom);
+    let lista = List::new(setores).compact();
+    // Numa janela baixa, o cockpit rola em vez de cortar o rádio.
+    if tela.larga() {
+        // À esquerda o carro (placar, luzes, pista e telemetria); à direita os setores e o rádio.
+        let esquerda = VStack::new((placar, luzes(p.leds, p.nivel), mapa, telemetria))
+            .spacing(8.0)
+            .align(Align::Stretch);
+        let direita = VStack::new((lista, radio)).spacing(8.0).align(Align::Stretch);
+        Box::new(ScrollView::new((colunas(tela, esquerda, direita),)).spacing(8.0).padding(MARGEM).grow(1.0))
+    } else {
+        Box::new(
+            ScrollView::new((placar, luzes(p.leds, p.nivel), mapa, lista, telemetria, radio))
+                .spacing(8.0)
+                .padding(MARGEM)
+                .grow(1.0),
+        )
+    }
+}
+
+/// A entrada do navegador: o cockpit no `<canvas id="raven-canvas">`, com o retrato vindo do
+/// servidor estático (`web/cockpit/<id>.json`, #1183). Com `?demo` na URL, mostra a sessão de
+/// exemplo; com `?sessao=<id>`, aquela sessão; sem nada, a que `cockpit/atual.json` apontar.
+#[cfg(target_arch = "wasm32")]
+mod web_entry {
+    use std::cell::RefCell;
+
+    use wasm_bindgen::prelude::*;
+
+    thread_local! {
+        static APP: RefCell<Option<ravenrs::web::WebApp>> = const { RefCell::new(None) };
+    }
+
+    /// Roda sozinha quando o módulo é instanciado.
+    #[wasm_bindgen(start)]
+    pub fn start() {
+        console_error_panic_hook::set_once();
+        let busca = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
+        let fonte = if busca.contains("demo") {
+            super::Fonte::Fixa(super::foto::demo(super::agora_ms()))
+        } else {
+            super::Fonte::Web(super::endereco::alvo(&busca))
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            let opcoes =
+                ravenrs::web::WebOptions::new("raven-canvas").theme(ravenrs::prelude::Theme::raven_dark());
+            match ravenrs::web::start(super::app(fonte), opcoes).await {
+                Ok(app) => APP.with(|a| *a.borrow_mut() = Some(app)),
+                Err(e) => web_sys::console::error_1(&e.to_string().into()),
+            }
+        });
+    }
+
+    /// Desmonta o app e solta os ouvintes e a GPU.
+    #[wasm_bindgen]
+    pub fn stop() {
+        APP.with(|a| a.borrow_mut().take());
+    }
 }

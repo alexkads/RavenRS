@@ -342,6 +342,15 @@ impl<C> LayoutTree<C> {
         Ok(id)
     }
 
+    /// How much of the free space `node` takes in its parent stack (its `grow`), and whether it
+    /// stretches across it: what a wrapper around it passes on, so that wrapping a view does not
+    /// change how it fills its place.
+    pub fn fill_of(&self, node: LayoutId) -> (f32, bool) {
+        self.taffy.style(node).map_or((0.0, false), |style| {
+            (style.flex_grow, style.align_self == Some(taffy::AlignItems::STRETCH))
+        })
+    }
+
     /// Adds a leaf whose size comes from the measure callback given to [`Self::compute`].
     pub fn measured_leaf(&mut self, style: LayoutStyle, context: C) -> Result<LayoutId, LayoutError> {
         Ok(self.taffy.new_leaf_with_context(style.to_taffy(), context)?)

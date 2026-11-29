@@ -51,6 +51,11 @@ fn start(name: &str) -> Running {
 /// The server on a free port, with `prepare` run on its folder of data before it starts (to keep
 /// jobs there, as the configuration as code of O-02 will).
 pub(crate) fn start_with(name: &str, prepare: impl FnOnce(&std::path::Path)) -> Running {
+    start_args(name, &[], prepare)
+}
+
+/// [`start_with`], with more words after `servir`.
+pub(crate) fn start_args(name: &str, more: &[&str], prepare: impl FnOnce(&std::path::Path)) -> Running {
     let dir = std::env::temp_dir().join(format!("rpw-servir-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a folder");
@@ -58,6 +63,7 @@ pub(crate) fn start_with(name: &str, prepare: impl FnOnce(&std::path::Path)) -> 
     assert!(create_user(&dir, "ana", "Leitores").contains("Administradores"), "the first is an admin");
     let mut child = raven(&dir)
         .args(["servir", "--endereco", "127.0.0.1:0"])
+        .args(more)
         .stdout(Stdio::piped())
         .spawn()
         .expect("the server starts");
@@ -160,4 +166,218 @@ fn a_credential_is_made_on_the_command_line_listed_only_to_administrators_and_ne
     assert!(!list.to_string().contains("ghp_do_teste"), "{list}");
     let bia = token(&running, "bia");
     assert_eq!(get(&running, "/api/ci/credentials", Some(&bia)).0, 403);
+}
+
+/// The server of `start_with` with a job `longo` that sleeps `seconds` and is asked by the API,
+/// plus `rapido`, which echoes.
+#[cfg(unix)]
+fn with_slow_job(seconds: u32) -> impl FnOnce(&std::path::Path) {
+    move |dir| {
+        let ci = rpw_core::Ci::open(dir).expect("a core");
+        let settings = json!({ "triggers": [{ "id": "api" }] });
+        let longo = format!(
+            "[[stages]]\nname = \"Dorme\"\nsteps = [\"echo comecou; sleep {seconds}; echo acabou\"]\n"
+        );
+        ci.save_job(rpw_core::JobSpec::new("longo", "toml", longo).settings(settings.clone()))
+            .expect("longo");
+        let rapido = "[[stages]]\nname = \"Fala\"\nsteps = [\"echo rapido\"]\n";
+        ci.save_job(rpw_core::JobSpec::new("rapido", "toml", rapido).settings(settings)).expect("rapido");
+    }
+}
+
+#[cfg(unix)]
+fn post(running: &Running, path: &str, token: &str, body: &Value) -> (u16, Value) {
+    let mut answer = agent()
+        .post(&format!("http://{}{path}", running.address))
+        .header("Content-Type", "application/json")
+        .header("Authorization", &format!("Bearer {token}"))
+        .send(body.to_string())
+        .expect("answered");
+    let status = answer.status().as_u16();
+    let text = answer.body_mut().read_to_string().unwrap_or_default();
+    (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+}
+
+#[cfg(unix)]
+fn status_of(running: &Running, token: &str, job: &str, number: u64) -> String {
+    let (_, body) = get(running, &format!("/api/ci/build?job={job}&number={number}"), Some(token));
+    body["build"]["status"].as_str().unwrap_or_default().to_owned()
+}
+
+#[cfg(unix)]
+fn wait_for(what: &str, limit: Duration, mut done: impl FnMut() -> bool) {
+    let began = Instant::now();
+    while !done() {
+        assert!(began.elapsed() < limit, "{what}: not within {limit:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// How many `sleep 300` of this test still run.
+#[cfg(unix)]
+fn sleeps(marker: &str) -> usize {
+    let out = Command::new("pgrep").args(["-f", marker]).output().expect("pgrep");
+    String::from_utf8_lossy(&out.stdout).lines().count()
+}
+
+#[test]
+#[cfg(unix)]
+fn a_drain_lets_the_build_running_end_and_starts_none_until_it_is_cancelled() {
+    let running = start_with("drenar", with_slow_job(3));
+    let ana = token(&running, "ana");
+    assert_eq!(post(&running, "/api/ci/run", &ana, &json!({ "job": "longo" })).0, 201);
+    wait_for("longo runs", Duration::from_secs(20), || status_of(&running, &ana, "longo", 1) == "running");
+    let (status, report) = post(&running, "/api/ci/drain", &ana, &json!({ "on": true }));
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["draining"], true);
+    assert_eq!(
+        post(&running, "/api/ci/run", &ana, &json!({ "job": "rapido" })).0,
+        201,
+        "the queue takes requests"
+    );
+    // The command waits for the build running and ends well.
+    let drained = raven(&running.dir)
+        .args(["drenar", "--prazo", "60s", "--servidor", &format!("http://{}", running.address)])
+        .env("RPW_TOKEN", &ana)
+        .output()
+        .expect("runs");
+    let said = String::from_utf8_lossy(&drained.stdout);
+    assert_eq!(drained.status.code(), Some(0), "{said}");
+    assert!(said.contains("drenando: 1 build(s) rodando (longo #1"), "{said}");
+    assert_eq!(status_of(&running, &ana, "longo", 1), "succeeded");
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(status_of(&running, &ana, "rapido", 1), "queued", "nothing new starts while it drains");
+    let summary = raven(&running.dir)
+        .args(["resumo", "--servidor", &format!("http://{}", running.address)])
+        .env("RPW_TOKEN", &ana)
+        .output()
+        .expect("runs");
+    assert!(String::from_utf8_lossy(&summary.stdout).contains("drenando"), "the summary says it drains");
+    let back = raven(&running.dir)
+        .args(["drenar", "--cancelar", "--servidor", &format!("http://{}", running.address)])
+        .env("RPW_TOKEN", &ana)
+        .output()
+        .expect("runs");
+    assert_eq!(back.status.code(), Some(0));
+    wait_for("rapido runs", Duration::from_secs(20), || {
+        status_of(&running, &ana, "rapido", 1) == "succeeded"
+    });
+}
+
+#[test]
+#[cfg(unix)]
+fn a_drain_past_its_time_limit_ends_with_an_error_and_only_administrators_drain() {
+    let running = start_with("drenar-prazo", with_slow_job(30));
+    assert!(create_user(&running.dir, "bia", "Executores").contains("Executores"));
+    let ana = token(&running, "ana");
+    let bia = token(&running, "bia");
+    assert_eq!(post(&running, "/api/ci/drain", &bia, &json!({ "on": true })).0, 403);
+    let denied = raven(&running.dir)
+        .args(["drenar", "--servidor", &format!("http://{}", running.address)])
+        .env("RPW_TOKEN", &bia)
+        .output()
+        .expect("runs");
+    assert_eq!(denied.status.code(), Some(4), "{}", String::from_utf8_lossy(&denied.stdout));
+    assert_eq!(post(&running, "/api/ci/run", &ana, &json!({ "job": "longo" })).0, 201);
+    wait_for("longo runs", Duration::from_secs(20), || status_of(&running, &ana, "longo", 1) == "running");
+    let late = raven(&running.dir)
+        .args(["drenar", "--prazo", "2s", "--servidor", &format!("http://{}", running.address)])
+        .env("RPW_TOKEN", &ana)
+        .output()
+        .expect("runs");
+    let said = String::from_utf8_lossy(&late.stdout);
+    assert_ne!(late.status.code(), Some(0), "{said}");
+    assert!(said.contains("longo #1"), "it names the build still running: {said}");
+    assert_eq!(status_of(&running, &ana, "longo", 1), "running", "the build goes on");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_drain_on_the_machine_needs_no_token() {
+    let running = start_with("drenar-local", with_slow_job(2));
+    let ana = token(&running, "ana");
+    assert_eq!(post(&running, "/api/ci/run", &ana, &json!({ "job": "longo" })).0, 201);
+    wait_for("longo runs", Duration::from_secs(20), || status_of(&running, &ana, "longo", 1) == "running");
+    let drained = raven(&running.dir)
+        .args(["drenar", "--local", "--prazo", "60s"])
+        .env_remove("RPW_TOKEN")
+        .output()
+        .expect("runs");
+    assert_eq!(drained.status.code(), Some(0), "{}", String::from_utf8_lossy(&drained.stdout));
+    assert_eq!(status_of(&running, &ana, "longo", 1), "succeeded");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_sigterm_past_the_stop_time_limit_stops_the_step_before_the_server_goes() {
+    let marker = format!("sleep 30{}", std::process::id() % 10);
+    let marker2 = marker.clone();
+    let mut running = start_args("parar-passo", &["--prazo-parada", "1s"], move |dir| {
+        let ci = rpw_core::Ci::open(dir).expect("a core");
+        let settings = json!({ "triggers": [{ "id": "api" }] });
+        let longo = format!("[[stages]]\nname = \"Dorme\"\nsteps = [\"{marker2}\"]\n");
+        ci.save_job(rpw_core::JobSpec::new("longo", "toml", longo).settings(settings)).expect("longo");
+    });
+    let ana = token(&running, "ana");
+    assert_eq!(post(&running, "/api/ci/run", &ana, &json!({ "job": "longo" })).0, 201);
+    wait_for("the sleep runs", Duration::from_secs(20), || sleeps(&marker) == 1);
+    let pid = running.child.id().to_string();
+    assert!(Command::new("kill").args(["-TERM", &pid]).status().expect("kill").success());
+    let began = Instant::now();
+    loop {
+        if let Some(status) = running.child.try_wait().expect("waits") {
+            assert!(status.success(), "{status:?}");
+            break;
+        }
+        assert!(began.elapsed() < Duration::from_secs(15), "it did not stop");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(sleeps(&marker), 0, "the step died before the server went");
+    let ci = rpw_core::Ci::open(&running.dir).expect("the core");
+    assert_eq!(ci.build("longo", 1).expect("the build").status, rpw_plugin_api::BuildStatus::Interrupted);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_server_killed_in_the_middle_of_a_step_leaves_it_to_the_next_one_to_stop() {
+    let marker = format!("sleep 31{}", std::process::id() % 10);
+    let marker2 = marker.clone();
+    let prepare = move |dir: &std::path::Path| {
+        let ci = rpw_core::Ci::open(dir).expect("a core");
+        let settings = json!({ "triggers": [{ "id": "api" }] });
+        let longo = format!("[[stages]]\nname = \"Dorme\"\nsteps = [\"{marker2}\"]\n");
+        ci.save_job(rpw_core::JobSpec::new("longo", "toml", longo).settings(settings)).expect("longo");
+    };
+    let mut first = start_args("orfao", &[], prepare);
+    let ana = token(&first, "ana");
+    assert_eq!(post(&first, "/api/ci/run", &ana, &json!({ "job": "longo" })).0, 201);
+    wait_for("the sleep runs", Duration::from_secs(20), || sleeps(&marker) == 1);
+    // As launchd or the OOM killer: no chance to stop anything.
+    let _ = first.child.kill();
+    let _ = first.child.wait();
+    assert_eq!(sleeps(&marker), 1, "the step outlives the server, in a group of its own");
+    let dir = first.dir.clone();
+    // The folder stays for the next server: the first one's Drop would remove it.
+    std::mem::forget(first);
+    let mut second = raven(&dir)
+        .args(["servir", "--endereco", "127.0.0.1:0"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the server starts again");
+    wait_for(
+        "the next server stops the old step and runs one (after the 60 s lease)",
+        Duration::from_secs(90),
+        || {
+            sleeps(&marker) == 1
+                && rpw_core::Ci::open(&dir).ok().and_then(|ci| ci.build_log("longo", 1, 0).ok()).is_some_and(
+                    |lines| lines.iter().any(|l| l.text.contains("encerrei o que sobrou do passo")),
+                )
+        },
+    );
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(sleeps(&marker), 1, "only one copy of the step runs");
+    let _ = second.kill();
+    let _ = second.wait();
+    let _ = Command::new("pkill").args(["-f", &marker]).status();
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -25,25 +25,26 @@ Thousands of points of light that form a shape, morph into another, flow along a
 | `drift` | number -0.5–0.5 by 0.005 | `0` |  |
 | `scatter` | number 0–2 by 0.05 | `0` |  |
 | `physics` | Lively · Gentle · Fluid · None | `Lively` |  |
+| `label` | text | `` | Empty: decoration, hidden from screen readers. |
 
 ## Stories
 
-- **Logo in particles**: 721 × 228 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Accent","count":2000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Text","spin":0.0,"trail":0.0,"twinkle":0.0}`
-- **Morph between two shapes**: 619 × 288 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Accent","count":2000.0,"drift":0.0,"flow":0.0,"from":"Circle","height":280.0,"marker":-1.0,"physics":"Lively","pitch":0.55,"progress":0.5,"scatter":0.0,"shape":"Grid","spin":0.0,"trail":0.0,"twinkle":0.0}`
-- **Flow along a path with sectors**: 672 × 242 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Sectors","count":2000.0,"drift":0.0,"flow":0.04,"from":"Cloud","height":280.0,"marker":0.42,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Path","spin":0.0,"trail":0.4,"twinkle":0.0}`
-- **Dust**: 723 × 277 pt, settings `{"bloom":0.4,"camera":"Flat","colors":"Accent","count":400.0,"drift":0.02,"flow":0.0,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"Gentle","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Cloud","spin":0.0,"trail":0.0,"twinkle":0.6}`
-- **Race track**: 682 × 249 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Accent","count":2000.0,"drift":0.0,"flow":0.05,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Racetrack","spin":0.0,"trail":0.3,"twinkle":0.0}`
-- **Track on rolling ground**: 512 × 277 pt, settings `{"bloom":0.5,"camera":"Orbit","colors":"Height","count":9000.0,"drift":0.0,"flow":0.04,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Track on terrain","spin":0.0,"trail":0.0,"twinkle":0.0}`
-- **Tesseract**: 454 × 232 pt, settings `{"bloom":0.8,"camera":"Orbit","colors":"Gradient","count":4000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"Lively","pitch":0.3,"progress":1.0,"scatter":0.0,"shape":"Tesseract","spin":0.03,"trail":0.0,"twinkle":0.0}`
-- **Runner sprite**: 496 × 274 pt, settings `{"bloom":1.0,"camera":"Flat","colors":"Accent","count":1200.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Runner","spin":0.0,"trail":0.0,"twinkle":0.0}`
-- **Sphere**: 493 × 271 pt, settings `{"bloom":0.8,"camera":"Orbit","colors":"Gradient","count":3000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"Lively","pitch":0.25,"progress":1.0,"scatter":0.0,"shape":"Sphere","spin":0.02,"trail":0.0,"twinkle":0.0}`
-- **Rolling terrain**: 512 × 274 pt, settings `{"bloom":0.8,"camera":"Orbit","colors":"Height","count":6000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Terrain","spin":0.0,"trail":0.0,"twinkle":0.0}`
-- **Ring in a palette**: 493 × 270 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Palette","count":2000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"None","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Circle","spin":0.0,"trail":0.0,"twinkle":0.0}`
-- **Fluid pointer**: 706 × 268 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Gradient","count":5000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"marker":-1.0,"physics":"Fluid","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Grid","spin":0.0,"trail":0.5,"twinkle":0.0}`
+- **Logo in particles**: 728 × 280 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Accent","count":1000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"RavenRS in points of light","marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Text","spin":0.0,"trail":0.0,"twinkle":0.0}`
+- **Morph between two shapes**: 619 × 288 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Accent","count":2000.0,"drift":0.0,"flow":0.0,"from":"Circle","height":280.0,"label":"","marker":-1.0,"physics":"Lively","pitch":0.55,"progress":0.5,"scatter":0.0,"shape":"Grid","spin":0.0,"trail":0.0,"twinkle":0.0}`
+- **Flow along a path with sectors**: 672 × 242 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Sectors","count":2000.0,"drift":0.0,"flow":0.04,"from":"Cloud","height":280.0,"label":"","marker":0.42,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Path","spin":0.0,"trail":0.4,"twinkle":0.0}`
+- **Dust**: 723 × 277 pt, settings `{"bloom":0.4,"camera":"Flat","colors":"Accent","count":400.0,"drift":0.02,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Gentle","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Cloud","spin":0.0,"trail":0.0,"twinkle":0.6}`
+- **Race track**: 682 × 249 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Accent","count":2000.0,"drift":0.0,"flow":0.05,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Racetrack","spin":0.0,"trail":0.3,"twinkle":0.0}`
+- **Track on rolling ground**: 512 × 277 pt, settings `{"bloom":0.5,"camera":"Orbit","colors":"Height","count":9000.0,"drift":0.0,"flow":0.04,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Track on terrain","spin":0.0,"trail":0.0,"twinkle":0.0}`
+- **Tesseract**: 454 × 232 pt, settings `{"bloom":0.8,"camera":"Orbit","colors":"Gradient","count":4000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Lively","pitch":0.3,"progress":1.0,"scatter":0.0,"shape":"Tesseract","spin":0.03,"trail":0.0,"twinkle":0.0}`
+- **Runner sprite**: 496 × 274 pt, settings `{"bloom":1.0,"camera":"Flat","colors":"Accent","count":1200.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Runner","spin":0.0,"trail":0.0,"twinkle":0.0}`
+- **Sphere**: 493 × 271 pt, settings `{"bloom":0.8,"camera":"Orbit","colors":"Gradient","count":3000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Lively","pitch":0.25,"progress":1.0,"scatter":0.0,"shape":"Sphere","spin":0.02,"trail":0.0,"twinkle":0.0}`
+- **Rolling terrain**: 512 × 274 pt, settings `{"bloom":0.8,"camera":"Orbit","colors":"Height","count":6000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Terrain","spin":0.0,"trail":0.0,"twinkle":0.0}`
+- **Ring in a palette**: 493 × 270 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Palette","count":2000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"None","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Circle","spin":0.0,"trail":0.0,"twinkle":0.0}`
+- **Fluid pointer**: 706 × 268 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Gradient","count":5000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Fluid","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Grid","spin":0.0,"trail":0.5,"twinkle":0.0}`
 
 ## Sizing
 
-Hugs its content: 721 × 228 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 284 pt; its height follows the width, as its content wraps.
+Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt.
 
 - **Morph between two shapes**: Hugs its content: 619 × 288 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 295 pt.
 - **Flow along a path with sectors**: Hugs its content: 672 × 242 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 264 pt.
@@ -56,6 +57,18 @@ Hugs its content: 721 × 228 pt in a parent of 760 pt; in a parent of 320 pt it 
 - **Rolling terrain**: Hugs its content: 512 × 274 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 292 pt.
 - **Ring in a palette**: Hugs its content: 493 × 270 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 273 pt.
 - **Fluid pointer**: Hugs its content: 706 × 268 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 279 pt.
+
+## Behavior
+
+- **Accessibility**: role `Image` "RavenRS in points of light".
+
+## Anatomy (Raven Dark, every story)
+
+Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is the token at N% opacity. Parts that measure the same are listed once, with the story they come from.
+
+| Story | Part | Size | Radius | Fill | Border | Text | Icon | Left padding |
+|---|---|---|---|---|---|---|---|---|
+| Logo in particles | Image "RavenRS in points of light" | 728.0 × 280.0 | — | — | — | — | — | — |
 
 ## API
 

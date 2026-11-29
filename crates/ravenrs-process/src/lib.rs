@@ -135,6 +135,7 @@ pub struct Spec {
     line_limit: usize,
     user: Option<String>,
     leftovers: bool,
+    record: Option<PathBuf>,
 }
 
 impl Spec {
@@ -149,6 +150,7 @@ impl Spec {
             vars: BTreeMap::new(),
             stdin: false,
             leftovers: false,
+            record: None,
             timeout: None,
             line_limit: LINE_LIMIT,
             user: None,
@@ -226,6 +228,16 @@ impl Spec {
         self
     }
 
+    /// Keeps a note of the child's process group in `path` while it runs ([`GroupNote`]): its id,
+    /// when its leader started and the id of this process, removed when the child ends. Whoever
+    /// comes after a process that died without stopping its children (a server killed, an agent
+    /// restarted) reads it with [`stop_noted_group`] and stops what was left, never another
+    /// program that got the same id since. On Windows nothing is noted.
+    pub fn note_group(mut self, path: impl Into<PathBuf>) -> Self {
+        self.record = Some(path.into());
+        self
+    }
+
     /// Cuts lines longer than `limit` bytes into lines of that length.
     pub fn line_limit(mut self, limit: usize) -> Self {
         self.line_limit = limit.max(1);
@@ -268,6 +280,8 @@ impl Spec {
     pub fn spawn(self) -> Result<Running, ProcessError> {
         let mut child = self.command()?.spawn().map_err(|e| ProcessError::Start(e.to_string()))?;
         let pid = child.id();
+        let noted =
+            self.record.as_deref().and_then(|path| GroupNote::write(path, pid).then(|| path.to_owned()));
         let (send, events) = channel();
         let control = Control {
             pid,
@@ -286,7 +300,7 @@ impl Spec {
         let watching = control.clone();
         std::thread::Builder::new()
             .name(format!("ravenrs-process-{pid}"))
-            .spawn(move || watch(child, deadline, watching, readers, send))
+            .spawn(move || watch(child, deadline, watching, readers, send, noted))
             .map_err(|e| ProcessError::Start(e.to_string()))?;
         Ok(Running { events, control })
     }
@@ -401,6 +415,7 @@ fn watch(
     control: Control,
     readers: Vec<std::thread::JoinHandle<()>>,
     send: Sender<Event>,
+    noted: Option<PathBuf>,
 ) {
     let mut forced: Option<End> = None;
     let status = loop {
@@ -438,6 +453,10 @@ fn watch(
         },
         None => End::Code(-1),
     });
+    // The note of its group goes before it is said to have ended, so whoever waited never sees it.
+    if let Some(path) = noted {
+        let _ = std::fs::remove_file(path);
+    }
     let _ = send.send(Event::Ended(end));
 }
 
@@ -520,6 +539,104 @@ pub fn stop_group(pid: u32) -> Vec<String> {
         signal("-KILL");
     }
     names
+}
+
+/// The note [`Spec::note_group`] keeps of a running child's process group.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupNote {
+    /// The id of the group, the same as its leader's process id.
+    pub group: u32,
+    /// When the leader started, as the system says it ([`started`]): how a later reader knows the
+    /// id is still the same program.
+    pub started: String,
+    /// The process that started it.
+    pub by: u32,
+}
+
+impl GroupNote {
+    /// Writes the note of the group led by `pid` to `path`; false when it could not.
+    fn write(path: &Path, pid: u32) -> bool {
+        if !cfg!(unix) {
+            return false;
+        }
+        let Some(started) = started(pid) else { return false };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        std::fs::write(path, format!("{pid}\n{started}\n{}\n", std::process::id())).is_ok()
+    }
+
+    /// The note in `path`, when it is one.
+    pub fn read(path: &Path) -> Option<Self> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let mut lines = text.lines();
+        let group = lines.next()?.trim().parse().ok()?;
+        let started = lines.next()?.trim().to_owned();
+        let by = lines.next().and_then(|by| by.trim().parse().ok()).unwrap_or(0);
+        Some(Self { group, started, by })
+    }
+}
+
+/// What [`stop_noted_group`] did with a note.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Noted {
+    /// The group was still there and was stopped: the names of its processes.
+    Stopped(GroupNote, Vec<String>),
+    /// The group had ended: nothing to stop.
+    Gone(GroupNote),
+    /// The id is now of another program (its leader started at another time): left alone.
+    Reused(GroupNote),
+}
+
+/// When the process `pid` started, as `ps -o lstart=` says it, or `None` when it is not running
+/// (or on Windows).
+#[cfg(unix)]
+pub fn started(pid: u32) -> Option<String> {
+    let out = Command::new("ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .env("LC_ALL", "C")
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (out.status.success() && !text.is_empty()).then_some(text)
+}
+
+/// On Windows the start of a process is not read here.
+#[cfg(not(unix))]
+pub fn started(_pid: u32) -> Option<String> {
+    None
+}
+
+/// Reads the note [`Spec::note_group`] left in `path`, stops the group it names when it is still
+/// the same one, and removes the note; `None` when there is no note there.
+///
+/// The same group is the one whose leader started when the note says. With the leader gone and
+/// the group still alive, its id cannot have been given to another group (an id stays taken while
+/// a group has it), so it is stopped too. A leader that started at another time is another
+/// program: it stays.
+pub fn stop_noted_group(path: &Path) -> Option<Noted> {
+    let note = GroupNote::read(path)?;
+    let done = match started(note.group) {
+        Some(now) if now != note.started => Noted::Reused(note),
+        _ if !group_running(note.group) => Noted::Gone(note),
+        _ => {
+            let names = stop_group(note.group);
+            Noted::Stopped(note, names)
+        }
+    };
+    let _ = std::fs::remove_file(path);
+    Some(done)
+}
+
+#[cfg(unix)]
+fn group_running(pid: u32) -> bool {
+    group_alive(pid)
+}
+
+#[cfg(not(unix))]
+fn group_running(_pid: u32) -> bool {
+    false
 }
 
 /// On Windows the tree of a child that ended is not kept: nothing to stop.
