@@ -23,8 +23,8 @@ use std::rc::Rc;
 
 use ravenrs_app::{
     Change, ChangeSet, EntityInfo, FieldInfo, FieldKind, Object, ObjectSpace, Query, SpaceError, SpaceEvent,
-    SpaceWatcher, Value, check_query, check_transitions, exact_decimals, key_of, key_text, run_query,
-    value_to_json,
+    SpaceWatcher, Value, check_query, check_transitions, exact_decimals, key_of, key_text, next_version,
+    run_query, value_to_json,
 };
 pub use ravenrs_app_sql::SqlWords;
 use ravenrs_criteria::{DateTime, Environment};
@@ -311,6 +311,7 @@ struct Refusal {
     code: String,
     message: String,
     details: String,
+    hint: String,
     /// PostgREST always answers in JSON. Anything else came from something in front of it.
     from_postgrest: bool,
 }
@@ -323,6 +324,7 @@ fn refusal(response: &HttpResponse) -> Refusal {
         code: text("code"),
         message: text("message"),
         details: text("details"),
+        hint: text("hint"),
         from_postgrest: body.is_object(),
     }
 }
@@ -413,6 +415,18 @@ impl PostgrestObjectSpace {
             }
             "23503" => SpaceError::Refused(words.in_use.clone()),
             _ if code.starts_with("23") => SpaceError::Refused(words.rule.clone()),
+            // Someone kept it again after it was read: SERVER_SQL says who and at which versions.
+            "PT409" if refusal.hint == "outdated" => {
+                let detail: Json = serde_json::from_str(&refusal.details).unwrap_or(Json::Null);
+                let text =
+                    |name: &str| detail.get(name).and_then(Json::as_str).unwrap_or_default().to_owned();
+                SpaceError::Outdated {
+                    entity: text("entity"),
+                    key: text("key"),
+                    read: detail.get("read").and_then(Json::as_i64).unwrap_or_default(),
+                    stored: detail.get("stored").and_then(Json::as_i64),
+                }
+            }
             "PT409" => SpaceError::Conflict(said),
             "42501" => SpaceError::Denied(said),
             "PGRST202" => SpaceError::Unavailable(format!(
@@ -584,12 +598,21 @@ impl PostgrestObjectSpace {
         let entity = self.entity(name)?;
         let key_field = entity.info.key_field().ok_or_else(|| SpaceError::MissingKey(name.to_owned()))?;
         let key_column = entity.map.column_of(&key_field.name);
-        let (key, values) = match change {
-            Change::New(object) => (object.get(&key_field.name), Json::Object(entity.values(object, true)?)),
-            Change::Updated(object) => {
-                (object.get(&key_field.name), Json::Object(entity.values(object, false)?))
+        // A record kept is one version on, and a change or a delete is only at the version it was
+        // read at, as SERVER_SQL checks.
+        let (key, values, read) = match change {
+            Change::New(object) => {
+                let mut object = object.clone();
+                next_version(&entity.info, &mut object, true);
+                (object.get(&key_field.name), Json::Object(entity.values(&object, true)?), None)
             }
-            Change::Deleted { key, .. } => (key.clone(), Json::Object(Map::new())),
+            Change::Updated(object) => {
+                let read = entity.info.version_of(object);
+                let mut object = object.clone();
+                next_version(&entity.info, &mut object, false);
+                (object.get(&key_field.name), Json::Object(entity.values(&object, false)?), read)
+            }
+            Change::Deleted { key, version, .. } => (key.clone(), Json::Object(Map::new()), *version),
             _ => return Ok(None),
         };
         if let Change::New(new) | Change::Updated(new) = change
@@ -598,13 +621,19 @@ impl PostgrestObjectSpace {
             let stored = self.by_key(entity, &key)?;
             check_transitions(&entity.info, stored.as_ref(), new)?;
         }
-        Ok(Some(json!({
+        let mut said = json!({
             "op": op,
+            "entity": entity.info.name,
             "resource": entity.map.resource,
             "key_column": key_column,
             "key": value_to_json(&key),
             "values": values,
-        })))
+        });
+        if let Some((field, read)) = entity.info.row_version_field().zip(read) {
+            said["version_column"] = json!(entity.map.column_of(&field.name));
+            said["version"] = json!(read);
+        }
+        Ok(Some(said))
     }
 
     fn tell(&mut self, event: SpaceEvent<'_>) -> Result<(), SpaceError> {
@@ -721,7 +750,16 @@ impl ObjectSpace for PostgrestObjectSpace {
         let entity = self.entity(name)?;
         let info = entity.info.clone();
         let exists = self.exists(entity, key);
-        self.changes.delete(&info, key, exists);
+        self.changes.delete(&info, key, None, exists);
+        Ok(())
+    }
+
+    fn delete_read(&mut self, object: &Object) -> Result<(), SpaceError> {
+        let entity = self.entity(object.entity())?;
+        let info = entity.info.clone();
+        let key = ravenrs_app::key_value(&info, object)?;
+        let exists = self.exists(entity, &key);
+        self.changes.delete(&info, &key, ravenrs_app::read_version(&info, object), exists);
         Ok(())
     }
 

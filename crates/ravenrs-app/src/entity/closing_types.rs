@@ -208,7 +208,9 @@ fn record_after(
             {
                 return Ok(Some(object.clone()));
             }
-            Change::Deleted { entity: name, key: gone } if *name == entity.name && key_text(gone) == text => {
+            Change::Deleted { entity: name, key: gone, .. }
+                if *name == entity.name && key_text(gone) == text =>
+            {
                 return Ok(None);
             }
             _ => {}
@@ -303,7 +305,7 @@ fn holds_open(
                 Change::New(waiting) | Change::Updated(waiting) => {
                     waiting.entity() == entity.name && key_text(&key_value(entity, waiting)) == key
                 }
-                Change::Deleted { entity: gone, key: deleted } => {
+                Change::Deleted { entity: gone, key: deleted, .. } => {
                     *gone == entity.name && key_text(deleted) == key
                 }
             })

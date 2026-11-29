@@ -424,6 +424,9 @@ fn deleting_goes_by_the_record_and_save_over_a_key_is_a_write() {
     let role = Role::new("r").object_permission("Order", "[owner] = 'ana'", [Read, Delete], Access::Allow);
     let mut space = world.secured(vec![role]);
     denied(space.delete("Order", &Value::Number(2.0)));
+    // As it was read, too: the permission is asked before anything waits for the commit.
+    denied(space.delete_read(&world.stored(2.0)));
+    assert!(space.changes().is_empty(), "nothing waits after a refusal");
     space.delete("Order", &Value::Number(1.0)).expect("deleted");
     space.commit().expect("committed");
     assert!(world.database.space().find("Order", &Value::Number(1.0)).expect("reads").is_none());

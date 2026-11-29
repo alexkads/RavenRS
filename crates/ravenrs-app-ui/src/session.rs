@@ -1567,8 +1567,11 @@ impl Session {
             let mut result = Ok(());
             for object in objects {
                 let Some(entity) = self.entity(object.entity()) else { continue };
-                let Some(field) = entity.key_field() else { continue };
-                result = result.and_then(|()| space.delete(&entity.name, &object.get(&field.name)));
+                if entity.key_field().is_none() {
+                    continue;
+                }
+                // As it was read: what someone else kept since is not deleted with it.
+                result = result.and_then(|()| space.delete_read(object));
             }
             result.and_then(|()| space.commit())
         };
@@ -1586,7 +1589,15 @@ impl Session {
             }
             Err(error) => {
                 space.borrow_mut().rollback();
-                let message = error.to_string();
+                // Someone kept it again after it was read: it stays, said in the form's words.
+                let message = if matches!(error, SpaceError::Outdated { .. }) {
+                    let words = self.words();
+                    let message = format!("{}. {}", words.conflict_question, words.conflict_reload_detail);
+                    self.0.announcer.assertive(message.clone());
+                    message
+                } else {
+                    error.to_string()
+                };
                 self.0.error.set(Some(message.clone()));
                 Err(message)
             }

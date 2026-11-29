@@ -510,11 +510,18 @@ impl RemoteObjectSpace {
                         touched.insert(entity.name.clone());
                     }
                 }
-                Change::Deleted { entity, key } => {
+                Change::Deleted { entity, key, version } => {
+                    let info = self.database.entity(entity)?;
+                    // As it was read, so that the server refuses it over someone else's keeping.
+                    let mut body = Map::new();
+                    if let Some((field, read)) = info.row_version_field().zip(*version) {
+                        body.insert(field.name.clone(), json!(read));
+                    }
                     operations.push(json!({
                         "method": "DELETE",
                         "entity": entity,
                         "key": value_to_json(key),
+                        "body": body,
                     }));
                     touched.insert(entity.clone());
                 }
@@ -552,6 +559,10 @@ impl ObjectSpace for RemoteObjectSpace {
 
     fn delete(&mut self, entity: &str, key: &Value) -> Result<(), SpaceError> {
         self.inner.delete(entity, key)
+    }
+
+    fn delete_read(&mut self, object: &Object) -> Result<(), SpaceError> {
+        self.inner.delete_read(object)
     }
 
     fn changes(&self) -> Vec<Change> {

@@ -585,7 +585,9 @@ impl ApiService {
             ("DELETE", ["api", "data", entity, key]) => {
                 let info = self.entity(entity)?;
                 let key = key_from_path(&info, key)?;
-                self.remove(&mut *space, &info, &key)?;
+                // No body deletes whatever is there; one with the version deletes it as it was read.
+                let sent = if request.body.is_empty() { Map::new() } else { body_of(request)? };
+                self.remove(&mut *space, &info, &key, &sent)?;
                 space.commit()?;
                 Ok((200, json!({})))
             }
@@ -1039,11 +1041,29 @@ impl ApiService {
         self.seen(&*space, info, key, &object)
     }
 
-    fn remove(&self, space: &mut dyn ObjectSpace, info: &EntityInfo, key: &Value) -> Result<(), Failure> {
-        space.find(&info.name, key)?.ok_or_else(Failure::not_found)?;
+    /// Deletes a record. With its [row version](ravenrs_app::FieldInfo::row_version) in `sent`, by
+    /// the field's name, as it was read: someone else's keeping since is refused with 409 `outdated`.
+    fn remove(
+        &self,
+        space: &mut dyn ObjectSpace,
+        info: &EntityInfo,
+        key: &Value,
+        sent: &Map<String, Json>,
+    ) -> Result<(), Failure> {
+        let mut read = space.find(&info.name, key)?.ok_or_else(Failure::not_found)?;
         let whole = (self.space)().find(&info.name, key)?.ok_or_else(Failure::not_found)?;
         self.refuse_broken_rules(info, &whole, CONTEXT_DELETE)?;
-        space.delete(&info.name, key)?;
+        if let Some(name) = sent.keys().find(|name| info.row_version_field().is_none_or(|f| f.name != **name))
+        {
+            return Err(Failure::bad_request(format!("deleting takes only the version, not {name}")));
+        }
+        match info.row_version_field().and_then(|field| Some((field, sent.get(&field.name)?))) {
+            Some((field, version)) => {
+                read.set(&field.name, from_json(field, version)?);
+                space.delete_read(&read)?;
+            }
+            None => space.delete(&info.name, key)?,
+        }
         Ok(())
     }
 
@@ -1088,7 +1108,7 @@ impl ApiService {
                 if let Some(gone) = item.get("$delete") {
                     let gone = from_json(&child_key, gone)?;
                     mine(&*space, &gone)?;
-                    self.remove(space, &child, &gone)?;
+                    self.remove(space, &child, &gone, &Map::new())?;
                 } else if let Some(existing) = item.get(&child_key.name) {
                     let existing = from_json(&child_key, existing)?;
                     mine(&*space, &existing)?;
@@ -1177,7 +1197,7 @@ impl ApiService {
             Some("POST") => self.create(space, entity, body, 0),
             Some("PATCH") => self.change(space, &info, &key()?, body, 0),
             Some("DELETE") => {
-                self.remove(space, &info, &key()?)?;
+                self.remove(space, &info, &key()?, body)?;
                 Ok(json!({}))
             }
             _ => Err(Failure::bad_request("An operation is POST, PATCH or DELETE.")),

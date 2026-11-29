@@ -266,8 +266,19 @@ fn keeping_over_what_someone_else_kept_on_the_server_is_refused_as_outdated() {
         read: 1,
         stored: Some(2),
     };
-    assert_eq!(space.commit(), Err(expected));
+    assert_eq!(space.commit(), Err(expected.clone()));
     assert_eq!(stored.space().find("Order", &key).unwrap().unwrap().get("name"), Value::Text("Dela".into()));
+    // Deleting it as it was read is refused the same way, and it stays.
+    let read = by_name(&database, "Da bia");
+    let mut theirs = other.find("Order", &key).unwrap().unwrap();
+    theirs.set("name", "Dela de novo");
+    other.save(theirs).unwrap();
+    other.commit().unwrap();
+    let mut space = database.space();
+    space.delete_read(&read).unwrap();
+    let refused = space.commit().unwrap_err();
+    assert!(matches!(refused, SpaceError::Outdated { stored: Some(3), .. }), "{refused:?}");
+    assert!(stored.space().find("Order", &key).unwrap().is_some(), "it stays");
 }
 
 #[test]

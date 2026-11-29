@@ -348,6 +348,17 @@ fn keeping_over_what_someone_else_kept_after_reading_is_refused() {
     let new = ApiRequest::new("POST", "/api/data/Order").bearer(&ana);
     let answer = api.send(new.json(&json!({ "name": "Novo", "version": 7 })));
     assert_eq!(answer.status, 400, "a new record starts at one: {answer:?}");
+    // Deleting as it was read: someone else's keeping since leaves it there.
+    let stale = ApiRequest::new("DELETE", "/api/data/Order/1").bearer(&ana);
+    let answer = api.send(stale.json(&json!({ "version": 1 })));
+    assert_eq!(answer.status, 409, "{answer:?}");
+    assert_eq!(answer.body["outdated"], json!({ "entity": "Order", "key": "1", "read": 1, "stored": 3 }));
+    assert_eq!(api.stored("Order", 1.0, "name"), Value::Text("Sem versão".into()), "it stays");
+    let other = ApiRequest::new("DELETE", "/api/data/Order/1").bearer(&ana);
+    assert_eq!(api.send(other.json(&json!({ "name": "x" }))).status, 400, "deleting takes only the version");
+    let fresh = ApiRequest::new("DELETE", "/api/data/Order/1").bearer(&ana);
+    assert_eq!(api.send(fresh.json(&json!({ "version": 3 }))).status, 200, "read at the version kept");
+    assert_eq!(api.send(ApiRequest::new("GET", "/api/data/Order/1").bearer(&ana)).status, 404);
 }
 
 #[test]

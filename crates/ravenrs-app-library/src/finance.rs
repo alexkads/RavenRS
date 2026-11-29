@@ -756,7 +756,9 @@ pub fn category_guard(stored: ravenrs_app::SpaceMaker) -> ravenrs_app::SpaceWatc
                         return Err(format!("{} has movements of the other kind", object.text("name")));
                     }
                 }
-                Change::Deleted { entity, key } if entity == FINANCE_CATEGORY && !in_use(key).is_empty() => {
+                Change::Deleted { entity, key, .. }
+                    if entity == FINANCE_CATEGORY && !in_use(key).is_empty() =>
+                {
                     return Err("a category in use is not deleted".to_owned());
                 }
                 _ => {}
