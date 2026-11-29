@@ -197,7 +197,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `Receipt` | The receipt of a sale on the screen: its lines, the subtotal and the total in a band | 3 |
 | Data | `CardView` | Records as cards, only those in sight are built | 3 |
 | Data | `LedBar` | A row of lights that come on with a value, in zones of color, and all blink at a limit: shift lights, a load meter, a level meter | 6 |
-| Data | `List` | Bordered list with icons, titles and trailing text | 5 |
+| Data | `List` | Bordered list with icons, titles and trailing text | 6 |
 | Data | `Speedometer` | A dial with a scale, colored zones, a red line and a needle that springs to the value: a classic speedometer, a rev counter, an arc or a digital number | 8 |
 | Data | `Table` | Simple table with a header, hover rows and numeric columns | 1 |
 | Data | `Chronology` | Moments down a line: a date, a mark joined to the next, a title, a detail and a badge | 6 |

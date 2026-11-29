@@ -21,6 +21,7 @@ Bordered list with icons, titles and trailing text.
 - **Compact**: 181 × 246 pt, settings `{"action":false,"compact":true,"items":5.0,"subtitles":false,"tones":true}`
 - **Compact queue**: 319 × 99 pt, settings `{"action":true,"compact":true,"items":2.0,"subtitles":true,"tones":true}`
 - **With an avatar**: 257 × 70 pt, settings `{"action":false,"compact":false,"items":2.0,"subtitles":true,"tones":false}`
+- **Steps (done, now, next)**: 308 × 197 pt, settings `{"action":false,"compact":false,"items":2.0,"subtitles":true,"tones":false}`
 
 ## Sizing
 
