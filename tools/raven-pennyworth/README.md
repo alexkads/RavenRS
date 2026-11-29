@@ -351,8 +351,14 @@ sistema" of that page explains it, and [plugins/exemplo-rust](plugins/exemplo-ru
   one, so a burst of pushes does not queue ten equal builds.
 - **A pull request built as it will be**: merged onto its target, with the status on its own
   commit.
-- **A server that stops cleanly**: `SIGTERM` (systemd, `docker stop`, Ctrl+C) lets the builds go
-  and waits for the agents it launched to be gone.
+- **A server that stops cleanly**: `SIGTERM` (systemd, `docker stop`, Ctrl+C) starts no build
+  more and waits for the ones running up to `--prazo-parada` (15 s unless said); past it, it
+  interrupts them, stopping their steps with everything they started, and only then goes. A
+  server that was killed with no chance to do it leaves a note of each step's process group, and
+  the next one stops what was left before it resumes the build (#1172).
+- **Updates that wait for the builds**: `rpw drenar` (or the `%pre` of the RPM) stops handing out
+  builds and waits for the ones running to end, so an upgrade never kills one in the middle
+  (#1153).
 - **The terminal and the agents of AI**: every command takes `--format json`, and `rpw rodar
   --esperar` ends with the result of the build as its code.
 

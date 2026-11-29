@@ -222,8 +222,28 @@ drop-in `/usr/share/rpw/agentes-de-outro-usuario.conf` (`NoNewPrivileges=false`,
 
 ## Updating
 
-- **RPM**: `sudo dnf install <url of the new release>`. The service starts again with the new
-  binary, and the data stays.
+Drain first (#1153): `rpw drenar` stops handing out builds, to the server's executors and to its
+agents, and waits for the ones running to end, saying what is left (`drenando: 1 build(s) rodando
+(termostato/varredura #9, há 2m10s), 4 na fila`). The queue keeps taking requests.
+
+- `rpw drenar --servidor URL` with `RPW_TOKEN` of an administrator (403, exit 4, otherwise);
+  `rpw --dados PASTA drenar --local` on the machine, as the owner of the data or root, with no
+  token: it writes the mark `<dados>/drenando`, and follows the report the server writes beside it
+  (`drenando.json`) every second.
+- `--prazo 30m` (30 minutes unless said): past it the command ends with an error naming the builds
+  still running. They go on, and the server stays draining.
+- `rpw drenar --cancelar` sends the queue on again. A server that starts drops a mark left
+  behind: a drain belongs to the server that was asked.
+- `rpw resumo` says `drenando` while it drains; `GET /api/ci/drain` gives the same in JSON.
+
+Then:
+
+- **RPM**: `sudo dnf install <url of the new release>`. On an upgrade, the `%pre` drains the
+  running server (`rpw drenar --local --prazo ${RPW_PRAZO_DRENAR:-30m}`) before the package
+  changes, and fails the upgrade if the time runs out, saying why: the build that was running ends
+  as passed, not interrupted. `RPW_ATUALIZAR_SEM_DRENAR=1 sudo -E dnf install …` skips it in an
+  emergency. An installed version before 0.1.12 does not know `drenar` and is not waited for. The
+  service then starts again with the new binary, and the data stays.
 - **Service of the installer**: the installer with `RCI_SERVICO=1` replaces the binary and starts
   the service again.
 - **Container**: build the image again with the new RPM and `docker compose up -d --build`; the
@@ -232,6 +252,24 @@ drop-in `/usr/share/rpw/agentes-de-outro-usuario.conf` (`NoNewPrivileges=false`,
 An agent started by hand (a service of a user, as `rpw-agente-oficina`) keeps the old
 binary loaded after the package is replaced: restart it too (`systemctl --user restart
 rpw-agente-oficina`), or what runs on it (fetching artifacts, the steps) stays as it was.
+
+### What happens to the builds when the server restarts
+
+- **Told to stop** (`systemctl stop`, `launchctl kickstart -k`, Ctrl+C): no build starts from that
+  moment. The ones running get `--prazo-parada` (15 s unless said) to end. Past it, they are
+  interrupted: their steps are stopped with everything they started, and the build ends as
+  `interrompido`. Only then the server goes. The unit says `KillMode=mixed` and
+  `TimeoutStopSec=30`, so systemd sends the TERM to the server alone and kills what is left only
+  after the 30 s. launchd kills a job 20 s after its TERM unless its plist says another `ExitTimeOut`: the 15 s fit under it.
+- **Killed with no chance** (`SIGKILL`, the OOM killer, a crash): a step runs in a process group of
+  its own, so it outlives the server. Each step keeps a note of its group beside the build's
+  folder (`<pasta>.grupos/<passo>`: the group, when its leader started, the server's pid). The next
+  server (or agent) that takes the build up stops what is left before running it again, and the
+  build's log says `encerrei o que sobrou do passo X do servidor anterior (pid N) (grupo G: …)`. A
+  group whose id is now of another program (its leader started at another time) is left alone. The
+  build is taken up again when its lease ends (60 s).
+- **On Windows** the notes are not written (no process groups there): a server killed in the middle
+  of a step leaves the step running until it ends by itself.
 
 The database moves to a new version by itself when the server opens it. Going back to an older
 version after that is not guaranteed: `rpw backup criar` before updating.

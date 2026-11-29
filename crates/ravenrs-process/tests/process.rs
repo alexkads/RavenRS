@@ -216,3 +216,59 @@ fn what_a_child_left_in_the_background_is_stopped_with_its_group() {
     assert!(!alive(control.pid()));
     assert!(ravenrs_process::stop_group(control.pid()).is_empty(), "a group that ended gives nothing");
 }
+
+/// Whether a process of the group `group` still runs.
+#[cfg(unix)]
+fn group_lives(group: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", "--", &format!("-{group}")])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_noted_group_left_by_a_process_that_died_is_stopped_by_whoever_reads_the_note() {
+    use ravenrs_process::{GroupNote, Noted, stop_noted_group};
+    let dir = std::env::temp_dir().join(format!("ravenrs-process-nota-{}", std::process::id()));
+    let note = dir.join("passo");
+    let running = Spec::new("sh").args(["-c", "sleep 300"]).note_group(&note).spawn().expect("runs");
+    let group = running.control().pid();
+    let read = GroupNote::read(&note).expect("the note is written when it starts");
+    assert_eq!(read.group, group);
+    assert_eq!(read.by, std::process::id());
+    // The watcher of this process is still there; whoever comes after reads only the note.
+    let copy = dir.join("copia");
+    std::fs::copy(&note, &copy).expect("copied");
+    match stop_noted_group(&copy) {
+        Some(Noted::Stopped(_, names)) => assert!(!names.is_empty(), "it says what it stopped"),
+        other => panic!("the group was running: {other:?}"),
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    while group_lives(group) && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!group_lives(group), "the sleep is gone");
+    assert!(!copy.exists(), "the note read goes");
+    let _ = running.wait();
+    assert!(!note.exists(), "the note of a child that ended goes");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_noted_id_now_of_another_program_is_left_alone() {
+    use ravenrs_process::{Noted, stop_noted_group};
+    let dir = std::env::temp_dir().join(format!("ravenrs-process-reuso-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("made");
+    let running = Spec::new("sh").args(["-c", "sleep 300"]).spawn().expect("runs");
+    let group = running.control().pid();
+    let note = dir.join("passo");
+    std::fs::write(&note, format!("{group}\nMon Jan  1 00:00:00 2001\n1\n")).expect("written");
+    assert!(matches!(stop_noted_group(&note), Some(Noted::Reused(_))));
+    assert!(group_lives(group), "another start time is another program: it stays");
+    running.control().stop();
+    let _ = running.wait();
+    let _ = std::fs::remove_dir_all(&dir);
+}

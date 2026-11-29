@@ -156,6 +156,12 @@ pub fn watch(
     log: &dyn Fn(&str),
     on_stop: &dyn Fn(),
 ) -> Result<Watched, NodeError> {
+    // The group is noted while it runs (#1172): a server that dies here leaves the note, and the
+    // one that resumes the build stops what is left before running the step again.
+    let spec = match BuildScope::of(cx) {
+        Ok(build) => spec.note_group(build.context().groups_dir().join(note_name(&cx.node().id))),
+        Err(_) => spec,
+    };
     let running = spec.spawn().map_err(|e| NodeError::new(format!("o comando não começou: {e}")))?;
     let control = running.control();
     let mut errors: std::collections::VecDeque<String> = std::collections::VecDeque::new();
@@ -186,6 +192,12 @@ pub fn watch(
         Some(why) => Err(why),
         None => Ok(Watched { end, errors: errors.into(), leftovers: control.leftovers() }),
     }
+}
+
+/// The name of the note of the step `id`: its letters, with anything that is not a letter, a
+/// digit, `-` or `_` as `_`, so a step's name never leaves the folder of the notes.
+fn note_name(id: &str) -> String {
+    id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
 }
 
 /// How `end` reads as the end of a step: code 0 is fine; any other code fails with "o comando

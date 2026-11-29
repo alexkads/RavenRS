@@ -30,6 +30,7 @@ mod chave;
 mod cli;
 mod cliente;
 mod compilar;
+mod drenar;
 mod ia;
 mod mcp;
 mod no_servidor;

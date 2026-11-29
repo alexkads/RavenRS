@@ -78,6 +78,35 @@ pub use store::{AuditEntry, PluginRow, Store};
 /// The name of the core's file in its folder of data.
 pub const DATABASE_FILE: &str = "rpw.sqlite";
 
+/// The mark of a server draining, in its folder of data (#1153): see [`Ci::draining`].
+pub const DRAIN_FILE: &str = "drenando";
+
+/// Where a drain is: [`Ci::drain_report`].
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct DrainReport {
+    /// Whether no build starts now.
+    pub draining: bool,
+    /// The builds still running.
+    pub running: Vec<DrainRunning>,
+    /// How many builds wait in the queue.
+    pub queued: usize,
+    /// The core's clock when it was read, so whoever shows it says how long each one runs.
+    pub now_ms: i64,
+}
+
+/// A build that runs while the server drains.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct DrainRunning {
+    /// Its job.
+    pub job: String,
+    /// Its number.
+    pub number: u64,
+    /// Who runs it: `executor-1` or `agente/<nome>`.
+    pub worker: Option<String>,
+    /// When it began.
+    pub since_ms: i64,
+}
+
 /// The folder, in the folder of data, where each plugin gets a folder of its own (its files and
 /// its database). External plugins are found apart, in `plugins/` and the folders given.
 pub const PLUGIN_DATA_DIR: &str = "dados-dos-plugins";
@@ -139,6 +168,12 @@ pub struct Ci {
     shared: OnceLock<Weak<Ci>>,
     /// The build agents it knows.
     agents: agents::Agents,
+    /// The mark of a server draining (#1153), `<dados>/drenando`: while it is there no build
+    /// starts, neither on the executors nor on agents, and the queue keeps taking requests. A file,
+    /// so `rpw drenar` on the machine (the `%pre` of an upgrade, as root) sets it without a token.
+    /// A core in memory keeps it in [`Ci::drain_memory`].
+    drain_file: Option<PathBuf>,
+    drain_memory: AtomicBool,
 }
 
 impl Drop for Ci {
@@ -230,6 +265,8 @@ impl Ci {
             requests: Mutex::default(),
             temporary,
             workspaces,
+            drain_file: options.data_dir.as_deref().map(|dir| dir.join(DRAIN_FILE)),
+            drain_memory: AtomicBool::new(false),
             credentials,
             shared: OnceLock::new(),
             agents,
@@ -525,6 +562,73 @@ impl Ci {
         }
         used.retain(|name| !name.is_empty());
         Ok(used.into_iter().collect())
+    }
+
+    /// Whether the server drains (#1153): no build starts until it stops draining.
+    pub fn draining(&self) -> bool {
+        match &self.drain_file {
+            Some(file) => file.exists(),
+            None => self.drain_memory.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Starts (`true`) or stops draining: see [`Ci::draining`].
+    pub fn set_draining(&self, on: bool) -> Result<(), CiError> {
+        match &self.drain_file {
+            Some(file) if on => std::fs::write(file, b"drenando\n")
+                .map_err(|e| CiError::failed(format!("{}: {e}", file.display()))),
+            Some(file) => match std::fs::remove_file(file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(CiError::failed(format!("{}: {e}", file.display())))
+                }
+                _ => Ok(()),
+            },
+            None => {
+                self.drain_memory.store(on, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+    }
+
+    /// Where the drain is: whether it drains, the builds running (job, number, who runs them, since
+    /// when) and how many wait in the queue. What `GET /api/ci/drain` and `rpw drenar` show.
+    pub fn drain_report(&self) -> Result<DrainReport, CiError> {
+        let mut running = Vec::new();
+        // The queue holds what waits; what runs is read from the builds of each job.
+        let queued = self.queue()?.len();
+        // The names first: the database's lock goes before each job's builds are read.
+        let names = model::job_names(&self.db())?;
+        for name in names {
+            for build in self.builds(&name)? {
+                if build.status != BuildStatus::Running || build.worker.is_none() {
+                    continue;
+                }
+                let since = self.build_log(&build.job, build.number, 0)?.first().map(|line| line.at_ms);
+                running.push(DrainRunning {
+                    job: build.job,
+                    number: build.number,
+                    worker: build.worker,
+                    since_ms: since.unwrap_or(build.created_ms),
+                });
+            }
+        }
+        Ok(DrainReport { draining: self.draining(), running, queued, now_ms: self.store.now_ms() })
+    }
+
+    /// Interrupts the builds the executors `workers` of this server run, saying `reason`: their
+    /// steps are stopped with what they started, as a cancel does, and the build ends as
+    /// interrupted. What the server does when it is told to stop and its drain ran out of time
+    /// (#1172, #1153). How many.
+    pub fn interrupt_local(&self, workers: &[String], reason: &str) -> Result<usize, CiError> {
+        let runtime = self.runtime();
+        let mut stopped = 0;
+        for worker in workers {
+            for run in runtime.held_by(worker).map_err(runtime_error)? {
+                runtime.cancel(&run, &format!("{} {reason}", model::INTERRUPTED)).map_err(runtime_error)?;
+                stopped += 1;
+            }
+        }
+        Ok(stopped)
     }
 
     /// Cancels the build `number` of `job`, saying `reason`; where it is after.
@@ -932,6 +1036,7 @@ impl Clock for ClockOf {
 pub struct Executors {
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
+    names: Vec<String>,
 }
 
 impl std::fmt::Debug for Executors {
@@ -945,6 +1050,7 @@ impl Executors {
     /// the server runs no build itself and leaves every one to its agents.
     pub fn start(ci: Arc<Ci>, count: usize, poll: Duration) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
+        let names: Vec<String> = (1..=count).map(|n| format!("executor-{n}")).collect();
         let threads = (1..=count)
             .filter_map(|n| {
                 let (ci, stop) = (ci.clone(), stop.clone());
@@ -966,7 +1072,31 @@ impl Executors {
                     .ok()
             })
             .collect();
-        Self { stop, threads }
+        Self { stop, threads, names }
+    }
+
+    /// Stops taking builds and waits up to `grace` for the ones running to end; past it, they are
+    /// interrupted on `ci` (their steps stopped with what they started, #1172) and it waits for
+    /// them to end so. How many it interrupted.
+    pub fn stop_within(self, ci: &Ci, grace: Duration) -> usize {
+        self.stop.store(true, Ordering::SeqCst);
+        let until = std::time::Instant::now() + grace;
+        while std::time::Instant::now() < until && self.threads.iter().any(|t| !t.is_finished()) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mut interrupted = 0;
+        if self.threads.iter().any(|t| !t.is_finished()) {
+            interrupted = ci
+                .interrupt_local(&self.names, "o servidor parou antes de o build terminar")
+                .unwrap_or_else(|e| {
+                    ci.log().write(&format!("interromper os builds ao parar: {e}"));
+                    0
+                });
+        }
+        for thread in self.threads {
+            let _ = thread.join();
+        }
+        interrupted
     }
 
     /// Stops taking builds and waits for the ones running to end.
