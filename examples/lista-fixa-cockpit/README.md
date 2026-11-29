@@ -10,23 +10,36 @@ cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml
 
 ## Inside the Claude Desktop
 
-The Claude Desktop side panel runs only the app's elements, but its built-in browser (the Browser pane) runs RavenRS on the web. Build the page once, start the server, and open it there:
+The Claude Desktop side panel runs only the app's elements, but its built-in browser (the Browser pane) runs RavenRS on the web. The page is plain files: any static server serves it, and it reads the session's snapshot straight from the mod's folder (#1183).
 
-```bash
-cargo xtask web lista-fixa-cockpit
-```
+1. Build the page once (and again after each change):
 
-```bash
-cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml -- --serve
-```
+   ```bash
+   cargo xtask web lista-fixa-cockpit
+   ```
 
-Then open `http://127.0.0.1:4873` in the Browser pane: ask Claude to "open http://127.0.0.1:4873 in the browser pane", or use the `lista-fixa-cockpit-web` entry of `.claude/launch.json` with `preview_start`, which runs both the server and the pane.
+2. Link the mod's folder into the page, so the server reaches the snapshots at `/cockpit/<id>.json`:
 
-- `--serve [port]` (default 4873) serves `web/` and, at `/sessao.json`, the most recent live session of `~/.claude/lista-fixa/cockpit` by the same rule as the native app (`null` when there is none). `--web <folder>` serves another page folder; a folder argument changes where the snapshots are read.
-- It listens on `127.0.0.1` only, refuses any other address, and answers only requests whose `Host` is this computer, so a page elsewhere cannot read the session through DNS rebinding.
-- The page asks for `/sessao.json` once a second, riding on the cockpit's own one-second redraw: no timer of its own, and the UI is woken only when the snapshot changes. If the server stops, the last snapshot stays on screen and the page keeps trying.
+   ```bash
+   ln -s ~/.claude/lista-fixa/cockpit examples/lista-fixa-cockpit/web/cockpit
+   ```
+
+3. Serve `web/` with any static server, on this computer only:
+
+   ```bash
+   python3 -m http.server 4873 --bind 127.0.0.1 --directory examples/lista-fixa-cockpit/web
+   ```
+
+Then open it in the Browser pane:
+
+- `http://127.0.0.1:4873/?sessao=<id>` shows that session: the page reads `/cockpit/<id>.json`. The id is the name of the file the mod writes, the Claude Code session id.
+- `http://127.0.0.1:4873/` shows the session `cockpit/atual.json` points to (`{"versao":1,"sessao":"<id>"}`, written by the mod).
 - `http://127.0.0.1:4873/?demo` shows the sample session without the mod.
+- An id that could leave the folder (`../`, `/`, a dot) is ignored, and the page falls back to `atual.json`. A missing file (404) or one that is not a snapshot of the mod shows "Sem sinal do carro". If the server stops, the last snapshot stays on screen and the page keeps trying.
+- The page asks for the snapshot once a second, with no cache, riding on the cockpit's own one-second redraw: no timer of its own, and the UI is woken only when the snapshot changes.
 - Keys 1 to 8 work once the canvas has focus (click it). On the web the chosen layout is not kept between visits yet.
+
+`.claude/launch.json` has `lista-fixa-cockpit-web`, which serves the page the same way on port 4875 for `preview_start`, so it does not take the port of an installed server. The `web/cockpit` link is ignored by git: each one makes their own.
 
 ## Layouts
 

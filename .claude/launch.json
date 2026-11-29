@@ -147,17 +147,17 @@
     },
     {
       "name": "lista-fixa-cockpit-web",
-      "runtimeExecutable": "cargo",
+      "runtimeExecutable": "python3",
       "runtimeArgs": [
-        "run",
-        "-q",
-        "--manifest-path",
-        "examples/lista-fixa-cockpit/Cargo.toml",
-        "--",
-        "--serve",
-        "4873"
+        "-m",
+        "http.server",
+        "4875",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "examples/lista-fixa-cockpit/web"
       ],
-      "port": 4873
+      "port": 4875
     }
   ]
 }

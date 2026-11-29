@@ -7,10 +7,9 @@
 //! o `LedBar`, a poeira do Zen o `ParticleField` e os mostradores do painel de bordo o
 //! `Speedometer`. Nenhuma cor literal e nenhuma pintura à mão.
 
+pub mod endereco;
 pub mod foto;
 mod layouts;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod servidor;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -97,13 +96,10 @@ pub enum Fonte {
     Pasta(PathBuf),
     /// Um retrato fixo (demonstração e testes).
     Fixa(Foto),
-    /// No navegador: o endereço do retrato no `lista-fixa-cockpit --serve`, pedido a cada segundo.
+    /// No navegador: o retrato que a página lê do servidor estático, pedido a cada segundo.
     #[cfg(target_arch = "wasm32")]
-    Endereco(String),
+    Web(endereco::Alvo),
 }
-
-/// Onde a página web pede o retrato: a rota do `lista-fixa-cockpit --serve`.
-pub const ROTA_RETRATO: &str = "/sessao.json";
 
 /// O app inteiro.
 pub fn app(fonte: Fonte) -> impl View {
@@ -169,12 +165,12 @@ impl View for Cockpit {
             }
         }
         #[cfg(target_arch = "wasm32")]
-        if let Fonte::Endereco(endereco) = &self.fonte {
+        if let Fonte::Web(alvo) = &self.fonte {
             let sondagem = cx.use_state(web::Sondagem::default).get();
             if let Some(f) = sondagem.tomar() {
                 dados.set(f);
             }
-            sondagem.pedir(endereco, agora_ms(), waker);
+            sondagem.pedir(alvo, agora_ms(), waker);
         }
         #[cfg(not(target_arch = "wasm32"))]
         drop(waker);
@@ -573,7 +569,8 @@ fn tela_cockpit(
 }
 
 /// A entrada do navegador: o cockpit no `<canvas id="raven-canvas">`, com o retrato vindo do
-/// `lista-fixa-cockpit --serve`. Com `?demo` na URL, mostra a sessão de exemplo.
+/// servidor estático (`web/cockpit/<id>.json`, #1183). Com `?demo` na URL, mostra a sessão de
+/// exemplo; com `?sessao=<id>`, aquela sessão; sem nada, a que `cockpit/atual.json` apontar.
 #[cfg(target_arch = "wasm32")]
 mod web_entry {
     use std::cell::RefCell;
@@ -592,7 +589,7 @@ mod web_entry {
         let fonte = if busca.contains("demo") {
             super::Fonte::Fixa(super::foto::demo(super::agora_ms()))
         } else {
-            super::Fonte::Endereco(super::ROTA_RETRATO.to_owned())
+            super::Fonte::Web(super::endereco::alvo(&busca))
         };
         wasm_bindgen_futures::spawn_local(async move {
             let opcoes =
