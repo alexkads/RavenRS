@@ -284,6 +284,9 @@ impl Ci {
             workspace: workspace.clone(),
             run: order.run.clone(),
         };
+        // What a server or agent that died in the middle left running is stopped first (#1172),
+        // whether the build resumes here or starts again: never two copies of a step at once.
+        stop_leftover_groups(&context.groups_dir(), log.as_ref());
         let resumed = Resume::read(&workspace).filter(|resume| resume.run == order.run);
         let commit = if let Some(resume) = &resumed {
             core(
@@ -678,12 +681,48 @@ impl Ci {
 
 /// Removes the build's folder, unless the job keeps it, and each folder above it that is left
 /// empty, up to `root` (the folder of every build), which stays.
+/// Stops the process groups the notes in `dir` name, left by the steps of a server or agent that
+/// died without stopping them (#1172), saying each in the build's log; the notes go.
+fn stop_leftover_groups(dir: &Path, log: &dyn BuildLog) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let step = entry.file_name().to_string_lossy().into_owned();
+        let by = |note: &ravenrs_process::GroupNote| {
+            if note.by == 0 { String::new() } else { format!(" do servidor anterior (pid {})", note.by) }
+        };
+        match ravenrs_process::stop_noted_group(&entry.path()) {
+            Some(ravenrs_process::Noted::Stopped(note, names)) => core(
+                log,
+                &format!(
+                    "encerrei o que sobrou do passo {step}{} (grupo {}: {})",
+                    by(&note),
+                    note.group,
+                    names.join(", ")
+                ),
+            ),
+            Some(ravenrs_process::Noted::Reused(note)) => core(
+                log,
+                &format!(
+                    "o grupo {} do passo {step}{} é hoje de outro programa: fica como está",
+                    note.group,
+                    by(&note)
+                ),
+            ),
+            Some(ravenrs_process::Noted::Gone(_)) | None => {}
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
+}
+
 fn finish(root: &Path, workspace: &Path, keep: bool, log: &dyn BuildLog) {
     Resume::forget(workspace);
     // The secret files of the steps go however the build ended, and even when the folder stays.
     let mut secrets = workspace.as_os_str().to_owned();
     secrets.push(".segredos");
     let _ = std::fs::remove_dir_all(PathBuf::from(secrets));
+    let mut groups = workspace.as_os_str().to_owned();
+    groups.push(".grupos");
+    let _ = std::fs::remove_dir_all(PathBuf::from(groups));
     if keep {
         core(log, &format!("a pasta {} fica, como o job pede", workspace.display()));
         return;

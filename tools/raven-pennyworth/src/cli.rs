@@ -55,6 +55,9 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   status JOB [NUMERO]     o build (o último, sem número): estado, etapas e anexos
   log JOB NUMERO [--seguir]
                           o log do build; --seguir até ele acabar
+  drenar [--prazo 30m] [--local] [--cancelar]
+                          nenhum build novo começa, e espera os que rodam terminarem; com
+                          --local, pela pasta de dados, sem token; --cancelar volta ao normal
   resumo                  cada job com o último build, e a fila
   resumo JOB [NUMERO] [--format json|md]
                           o resumo de um build para ler pouco: o que falhou, as últimas
@@ -133,6 +136,10 @@ impl Invocation {
 
     /// Runs it, writing to `out`; the exit code.
     pub fn run(&self, out: &mut dyn Write) -> Result<i32, CiError> {
+        // `drenar` speaks to the server, or to its folder with --local (#1153): no core either.
+        if self.words.first().is_some_and(|w| w == "drenar") {
+            return crate::drenar::run(&self.data, &self.words[1..], self.json, out);
+        }
         // The commands that speak to a server open no core on this disk.
         if let Some(said) = crate::remote::run(&self.words, self.json, out) {
             return said;

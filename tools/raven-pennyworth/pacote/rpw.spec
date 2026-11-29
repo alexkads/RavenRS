@@ -78,6 +78,18 @@ install -dm 0750 %{buildroot}%{_sharedstatedir}/rpw-explicador
 
 %pre
 %sysusers_create_compat %{SOURCE3}
+# On an upgrade (#1153), the server running drains before the package changes: no build starts,
+# and the ones running end, so the restart of %postun never kills one in the middle. The rpw on
+# the disk is still the old one: one that does not know `drenar` is not waited for.
+# RPW_ATUALIZAR_SEM_DRENAR=1 skips it in an emergency.
+if [ $1 -ge 2 ] && [ -z "${RPW_ATUALIZAR_SEM_DRENAR:-}" ] && [ -x %{_bindir}/rpw ] \
+    && grep -aq 'drenar --local' %{_bindir}/rpw; then
+    if ! %{_bindir}/rpw --dados %{_sharedstatedir}/rpw drenar --local --prazo "${RPW_PRAZO_DRENAR:-30m}"; then
+        echo "rpw: a drenagem não terminou no prazo; os builds seguem rodando e o servidor continua drenando." >&2
+        echo "rpw: espere e tente de novo, ou RPW_ATUALIZAR_SEM_DRENAR=1 para atualizar mesmo assim." >&2
+        exit 1
+    fi
+fi
 # From Raven CI (#1140): its data and models move to the new folders, owned by the new user,
 # with its service stopped first. The core renames raven-ci.sqlite to rpw.sqlite when it opens.
 if [ -d /var/lib/raven-ci ] && [ ! -e /var/lib/rpw ]; then
@@ -132,6 +144,10 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.12-1
+- The upgrade drains the server first, so a build running is never killed (#1153)
+- What a server that died left of a step is stopped before the build resumes (#1172)
+
 * Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.11-1
 - The vault opens the records the Raven CI sealed again
 

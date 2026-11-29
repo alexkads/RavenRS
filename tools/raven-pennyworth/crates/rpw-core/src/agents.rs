@@ -815,6 +815,10 @@ impl Ci {
                 return self.task_of(&runtime, name, &run).map(Some);
             }
         }
+        // Draining (#1153): an agent finishes what it held, and takes nothing new.
+        if self.draining() {
+            return Ok(None);
+        }
         for run in runtime.due().map_err(runtime_error)? {
             let Some(row) = model::build_by_run(&self.db(), &run)? else { continue };
             let record = runtime.get(&run).map_err(runtime_error)?;
@@ -1156,6 +1160,10 @@ impl Ci {
     /// Takes the build due first that the server's own executors may run, for `worker`: one that
     /// names no agent, and is not held by an agent that went quiet. What [`Ci::work_once`] does.
     pub(crate) fn claim_local(&self, runtime: &Runtime, worker: &str) -> Result<Option<String>, CiError> {
+        // Draining (#1153): nothing new starts here.
+        if self.draining() {
+            return Ok(None);
+        }
         for run in runtime.due().map_err(runtime_error)? {
             let record = runtime.get(&run).map_err(runtime_error)?;
             if record.status == RunStatus::Running

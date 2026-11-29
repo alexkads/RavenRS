@@ -117,6 +117,14 @@ RPW_AGENT_TOKEN=rva_… rpw-agent --servidor https://ci.local \
     --nome linux-1 --rotulos linux,x64 --executores 2 --pasta /var/lib/rpw-agente
 ```
 
+## When an agent is told to stop
+
+The first `SIGTERM` (or Ctrl+C) of `rpw-agent` (#1153): it takes no build more, lets the steps
+running end, sends their log and result to the server, and then goes by itself. `systemctl --user
+stop` of an agent in the middle of a step leaves the build passed or failed, never "rodando". A
+second `SIGTERM` stops it at once. While the server drains (`rpw drenar`), an agent takes no new
+build either, and still gets back the ones it held before it fell.
+
 ## When an agent falls
 
 The builds of an agent are held in the queue by the worker `agente/<name>`. While it says hello,

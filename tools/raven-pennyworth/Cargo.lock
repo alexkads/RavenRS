@@ -4114,6 +4114,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tiny-skia",
+ "tracing",
 ]
 
 [[package]]
@@ -4727,7 +4728,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.11"
+version = "0.1.12"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",

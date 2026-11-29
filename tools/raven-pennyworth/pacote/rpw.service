@@ -15,6 +15,11 @@ ExecStart=/usr/bin/rpw --dados /var/lib/rpw servir --endereco 127.0.0.1:8090 --e
 WorkingDirectory=/var/lib/rpw
 Restart=on-failure
 RestartSec=5
+# A stop (#1153, #1172): the TERM goes to the server only, which waits for its builds up to its
+# --prazo-parada (15 s) and then stops their steps itself; what is left of the group gets KILL only
+# when this time passes.
+KillMode=mixed
+TimeoutStopSec=30
 # Its goal is 60 MB; the limit leaves room for the builds the server runs itself.
 MemoryMax=256M
 # The machine is protected by weight, not by Nice: a Nice=10 here passes to every build and agent

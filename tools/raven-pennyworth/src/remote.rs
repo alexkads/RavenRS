@@ -426,6 +426,8 @@ fn explicar(server: &Server, job: &str, number: Option<&str>, args: &Args, out: 
 fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
     let jobs = server.get("/api/ci/jobs", &[])?;
     let queue = server.get("/api/ci/queue", &[])?;
+    // A server before #1153 has no drain: read as not draining.
+    let drain = server.get("/api/ci/drain", &[]).unwrap_or(Value::Null);
     let mut rows = Vec::new();
     for job in jobs.as_array().into_iter().flatten() {
         let name = job.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -441,7 +443,7 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
         }));
     }
     if args.json {
-        write_json(out, &json!({ "jobs": rows, "queue": queue }))?;
+        write_json(out, &json!({ "jobs": rows, "queue": queue, "drain": drain }))?;
         return Ok(0);
     }
     if rows.is_empty() {
@@ -466,6 +468,9 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
     }
     let waiting = queue.as_array().map_or(0, Vec::len);
     writeln!(out, "na fila: {waiting}")?;
+    if drain.get("draining").and_then(Value::as_bool) == Some(true) {
+        writeln!(out, "{}", crate::drenar::line(&drain))?;
+    }
     Ok(0)
 }
 

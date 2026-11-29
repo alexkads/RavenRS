@@ -42,6 +42,8 @@ ravenrs-process.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+# The first SIGTERM lets the builds running end (#1153).
+tokio = { workspace = true, features = ["signal"] }
 uuid.workspace = true
 
 [[test]]

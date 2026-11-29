@@ -1,5 +1,26 @@
 [
   {
+    "versao": "0.1.12",
+    "data": "2026-11-29",
+    "titulo": "Atualizar ou reiniciar o servidor não mata mais um build no meio.",
+    "importante": true,
+    "novidades": [
+      "rpw drenar: o servidor para de começar builds, espera os que rodam terminarem e diz o que falta (\"drenando: 1 build rodando (termostato/varredura #9, há 2m10s), 4 na fila\"). --prazo 30m limita a espera, --local funciona pela pasta de dados sem token e --cancelar volta ao normal. Pela API, POST /api/ci/drain, só para administradores.",
+      "A atualização pelo RPM drena antes de trocar o pacote: o build que roda termina como \"passou\", não como \"interrompido\". RPW_ATUALIZAR_SEM_DRENAR=1 pula a espera numa emergência.",
+      "Ao receber SIGTERM, o servidor espera os builds até o --prazo-parada (15 s se nada for dito) e, passado o prazo, os interrompe, encerrando os passos com tudo o que eles abriram, antes de sair.",
+      "O servidor que sobe depois de um que morreu no meio de um passo encerra o que sobrou dele antes de retomar o build e diz isso no log. Nunca ficam duas cópias do mesmo passo disputando a máquina, e um pid reaproveitado por outro programa não é tocado.",
+      "O rpw-agent, ao receber SIGTERM, não pega build novo, termina o passo que roda e manda o resultado antes de sair. Um segundo SIGTERM sai na hora."
+    ],
+    "por_que_atualizar": "Na 0.1.11, uma atualização com um build rodando matava o build e podia deixar o passo antigo vivo, órfão, disputando a máquina com o novo.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1153,
+      1172
+    ]
+  },
+  {
     "versao": "0.1.11",
     "data": "2026-11-29",
     "titulo": "As credenciais do Raven CI voltam a abrir no Raven Pennyworth.",
