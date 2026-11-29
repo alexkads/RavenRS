@@ -4,7 +4,7 @@ Sending email from a [RavenRS](https://github.com/alexkads/RavenRS) service: a m
 
 ## Role
 
-A service that tells people something by email needs the same few things: a message whose subject cannot turn into another header, attachments, and a connection to a mail server over TLS. This crate is only that. It knows nothing of where the message comes from. `ravenrs-report-server` sends scheduled reports with it, and the plugin `email` of Raven CI tells when a build fails.
+A service that tells people something by email needs the same few things: a message whose subject cannot turn into another header, attachments, and a connection to a mail server over TLS. This crate is only that. It knows nothing of where the message comes from. `ravenrs-report-server` sends scheduled reports with it, and the plugin `email` of Raven Pennyworth tells when a build fails.
 
 ## How it works
 

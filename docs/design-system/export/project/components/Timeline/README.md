@@ -1,6 +1,6 @@
 # Timeline
 
-Blocks along time on named tracks.
+Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress and shaded ranges.
 
 **Family:** Forms · **Rust:** `ravenrs::prelude::Timeline`
 
@@ -8,13 +8,24 @@ Blocks along time on named tracks.
 
 | Setting | Control | Default | What it does |
 |---|---|---|---|
-| `position_ms` | number 0–16000 by 1 | `4000` |  |
+| `sample` | Video · Session · Work day | `Video` |  |
+| `unit` | Seconds · Minutes · Millis | `Seconds` |  |
+| `fit` | on/off | `false` | Fits from the start to the end in the width it gets. |
+| `position_ms` | number -1–36000000 by 1 | `-1` | -1 takes the sample's own. |
 | `heads_width` | number 0–448 by 1 | `112` |  |
-| `pixels_per_second` | number 0–112 by 1 | `28` |  |
+| `pixels_per_second` | number 0–112 by 0.01 | `28` |  |
+| `grid` | on/off | `false` |  |
+| `striped` | on/off | `false` |  |
+| `playhead` | on/off | `true` |  |
+| `playhead_label` | on/off | `false` |  |
 
 ## Stories
 
-- **Example**: 728 × 138 pt, settings `{"heads_width":112.0,"pixels_per_second":28.0,"position_ms":4000.0}`
+- **Example**: 728 × 138 pt, settings `{"fit":false,"grid":false,"heads_width":112.0,"pixels_per_second":28.0,"playhead":true,"playhead_label":false,"position_ms":-1.0,"sample":"Video","striped":false,"unit":"Seconds"}`
+- **Session of 1 h (fit)**: 728 × 206 pt, settings `{"fit":true,"grid":true,"heads_width":168.0,"pixels_per_second":28.0,"playhead":true,"playhead_label":true,"position_ms":-1.0,"sample":"Session","striped":false,"unit":"Minutes"}`
+- **Work day (minutes)**: 728 × 128 pt, settings `{"fit":true,"grid":true,"heads_width":112.0,"pixels_per_second":28.0,"playhead":true,"playhead_label":false,"position_ms":-1.0,"sample":"Work day","striped":true,"unit":"Minutes"}`
+- **Planned**: 728 × 206 pt, settings `{"fit":true,"grid":false,"heads_width":168.0,"pixels_per_second":28.0,"playhead":true,"playhead_label":false,"position_ms":-1.0,"sample":"Session","striped":false,"unit":"Minutes"}`
+- **Audio in milliseconds**: 728 × 138 pt, settings `{"fit":false,"grid":false,"heads_width":112.0,"pixels_per_second":112.0,"playhead":true,"playhead_label":false,"position_ms":-1.0,"sample":"Video","striped":false,"unit":"Millis"}`
 
 ## Sizing
 
@@ -36,10 +47,23 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Button "Zoom" | 110.0 × 26.0 | radius-sm | success@18 | 1.0 success | Inter 600 12.0px ink | — | 10.0 |
 | Example | Button "Take 1" | 390.0 × 36.0 | radius-sm | #8196f92e | 1.0 mix(accent, focus-ring, 35) | Inter 600 12.0px ink | — | 10.0 |
 | Example | Button "Chapter two" | 10.0 × 10.0 | radius-full | warning | — | — | — | — |
+| Session of 1 h (fit) | Button "4:00" | 32.0 × 22.0 | radius-sm | success@18 | 1.0 success | — | — | — |
+| Session of 1 h (fit) | Button "19:00" | 160.0 × 22.0 | radius-sm | warning@18 | 1.0 warning | Inter 600 12.0px ink | — | 10.0 |
+| Session of 1 h (fit) | Button "6:00" | 49.0 × 22.0 | radius-sm | success@18 | 1.0 success | Inter 600 12.0px ink | — | 10.0 |
+| Session of 1 h (fit) | Button "18:03" | 152.0 × 22.0 | radius-sm | #8196f957 | 2.0 focus-ring | Inter 600 12.0px ink | — | 10.0 |
+| Session of 1 h (fit) | Button "~9:40" | 74.0 × 22.0 | — | — | — | Inter 600 12.0px ink | — | 10.0 |
+| Session of 1 h (fit) | Label "0:47" | 41.0 × 18.0 | radius-full | danger | — | Inter 400 13.0px ink-muted | — | space-8 |
+| Work day (minutes) | Label "Lunch" | 76.0 × 3.0 | 0.0 | ink-muted@70 | — | — | — | — |
+| Work day (minutes) | Button "Stand-up" | 36.0 × 26.0 | radius-sm | #8196f92e | 1.0 mix(accent, focus-ring, 35) | — | — | — |
+| Work day (minutes) | Button "Review" | 74.0 × 26.0 | radius-sm | #8196f92e | 1.0 mix(accent, focus-ring, 35) | Inter 600 12.0px ink | — | 10.0 |
+| Work day (minutes) | Button "Reports engine" | 150.0 × 26.0 | radius-sm | focus-ring@18 | 1.0 focus-ring | Inter 600 12.0px ink | — | 10.0 |
+| Work day (minutes) | Button "Release notes" | 112.0 × 26.0 | — | — | — | Inter 600 12.0px ink | — | 10.0 |
+| Work day (minutes) | Button "Tickets" | 30.0 × 26.0 | radius-sm | warning@18 | 1.0 warning | — | — | — |
+| Audio in milliseconds | Button "Zoom" | 446.0 × 26.0 | radius-sm | success@18 | 1.0 success | — | — | — |
 
 ## API
 
-Builder methods: `heads_width`, `markers`, `new`, `on_edit`, `on_seek`, `on_select`, `pixels_per_second`, `position_ms`, `total_height`.
+Builder methods: `fit`, `grid`, `heads_width`, `markers`, `new`, `on_edit`, `on_seek`, `on_select`, `pixels_per_second`, `playhead`, `playhead_label`, `position_ms`, `ranges`, `striped`, `total_height`, `unit`, `until_ms`.
 
 `TimelineEdit`: `Began`, `Moved`, `TrimmedEnd`, `TrimmedStart`.
 

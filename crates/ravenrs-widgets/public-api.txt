@@ -5,7 +5,10 @@ const EXPRESSION_KEY
 const FIELD_DRAG
 const FLOW_NODE_DRAG
 const HOLD_TO_CARRY
+const MAX_PARTICLES
 const SAMPLE
+const TRACK_FRAME
+const TRACK_HALF_WIDTH
 enum AnchorPoint
 enum AvatarShape
 enum BoxHandle
@@ -39,15 +42,19 @@ enum Driving
 enum FileSortColumn
 enum Fill
 enum FilterFieldKind
+enum Flag
 enum FloatingCorner
 enum FlowChange
 enum Frequency
+enum GradientAxis
 enum GridExportFormat
 enum GridTableKind
 enum Hemisphere
 enum HistogramScale
 enum IconName
 enum JackFlow
+enum LedShape
+enum MarkerShape
 enum ModelStatus
 enum Paint
 enum ParamKind
@@ -57,21 +64,28 @@ enum Placement
 enum RecurrenceEnd
 enum RibbonSize
 enum ScrollRange
+enum SegmentState
 enum SelectionMode
 enum Side
 enum SidebarCollapse
 enum SidebarVariant
 enum SortDirection
+enum SpeedometerStyle
 enum StepState
 enum Summary
 enum TabsVariant
 enum TimeScale
+enum TimeUnit
 enum TimelineEdit
 enum ToastPosition
 enum Tone
+enum TrackCamera
+enum TrackCorner
+enum TrackView
 enum Turn
 enum UiActivity
 enum Value
+enum Weather
 enum grid::CellAlign
 enum grid::GridExportFormat
 enum grid::GridTableKind
@@ -653,6 +667,7 @@ field Labels::inspector_table
 field Labels::inspector_text
 field Labels::inspector_tree
 field Labels::invalid_email
+field Labels::led_at_limit
 field Labels::lightbox
 field Labels::lightbox_counter
 field Labels::lightbox_next
@@ -802,6 +817,7 @@ field Labels::short_date
 field Labels::shortcut_sheet
 field Labels::sortable_hint
 field Labels::sortable_name
+field Labels::speedometer_redline
 field Labels::split_collapse
 field Labels::split_expand
 field Labels::split_pane
@@ -833,9 +849,12 @@ field Labels::theme_text
 field Labels::tile_move
 field Labels::tile_resize
 field Labels::time_out_of_range
+field Labels::timeline_planned
 field Labels::today
 field Labels::toggle_sidebar
 field Labels::tomorrow
+field Labels::track
+field Labels::track_sector
 field Labels::transform
 field Labels::tree_name
 field Labels::unsaved
@@ -901,6 +920,20 @@ field ParamField::name
 field ParamField::required
 field ParamField::shown_when
 field ParamValues::0
+field ParticleCamera::distance
+field ParticleCamera::perspective
+field ParticleCamera::pitch
+field ParticleCamera::spin
+field ParticleCamera::yaw
+field ParticleCamera::zoom
+field ParticlePhysics::damping
+field ParticlePhysics::radius
+field ParticlePhysics::reach
+field ParticlePhysics::repulsion
+field ParticlePhysics::stiffness
+field ParticlePhysics::swirl
+field ParticlePhysics::wake
+field ParticlePhysics::wake_fade
 field PatchLink::from
 field PatchLink::to
 field PickedFile::bytes
@@ -952,6 +985,14 @@ field TimeAxis::start
 field TimeAxis::tick_width
 field TimelineMarker::at_ms
 field TimelineMarker::title
+field TimelineRange::from_ms
+field TimelineRange::title
+field TimelineRange::to_ms
+field TimelineRange::tone
+field TrackSample::curvature
+field TrackSample::direction
+field TrackSample::point
+field TrackSample::segment
 field UiStats::builds
 field UiStats::causes
 field UiStats::layouts
@@ -1067,10 +1108,12 @@ fn highlight_rust
 fn is_leap_year
 fn line_and_column
 fn live_registry
+fn needle_angle
 fn offset_of
 fn parse_exceptions
 fn responsive
 fn set_apple_keys
+fn track_layout
 fn validate::email
 fn validate::min_length
 fn validate::required
@@ -1165,6 +1208,7 @@ impl Clone for FilmstripCell
 impl Clone for FilterField
 impl Clone for FilterFieldKind
 impl Clone for FilterLayout
+impl Clone for Flag
 impl Clone for FloatingCorner
 impl Clone for FlowChange
 impl Clone for FlowFileFormat
@@ -1175,6 +1219,7 @@ impl Clone for FlowSelection
 impl Clone for FlowViewport
 impl Clone for Frequency
 impl Clone for FullScreen
+impl Clone for GradientAxis
 impl Clone for GridCellStyle
 impl Clone for GridColumn
 impl Clone for GridCurrent
@@ -1206,6 +1251,8 @@ impl Clone for JackFlow
 impl Clone for Kbd
 impl Clone for Label
 impl Clone for Labels
+impl Clone for LedBar
+impl Clone for LedShape
 impl Clone for LightboxItem
 impl Clone for Links
 impl Clone for LiveRunner
@@ -1214,6 +1261,7 @@ impl Clone for LookupItem
 impl Clone for LookupRequest
 impl Clone for LookupResponder
 impl Clone for Lottie
+impl Clone for MarkerShape
 impl Clone for ModelChoice
 impl Clone for ModelPickerLabels
 impl Clone for ModelStatus
@@ -1226,6 +1274,10 @@ impl Clone for ParamField
 impl Clone for ParamKind
 impl Clone for ParamOptions
 impl Clone for ParamValues
+impl Clone for ParticleCamera
+impl Clone for ParticleField
+impl Clone for ParticlePhysics
+impl Clone for ParticleShape
 impl Clone for PatchLink
 impl Clone for PatchPanel
 impl Clone for PathStep
@@ -1252,6 +1304,7 @@ impl Clone for SchedulerEvent
 impl Clone for SchedulerRange
 impl Clone for ScrollLink
 impl Clone for ScrollRange
+impl Clone for SegmentState
 impl Clone for SelectionMode
 impl Clone for Semantics
 impl Clone for ShimmerText
@@ -1269,6 +1322,8 @@ impl Clone for SortLayout
 impl Clone for Sound
 impl Clone for SoundClip
 impl Clone for Spacer
+impl Clone for Speedometer
+impl Clone for SpeedometerStyle
 impl Clone for Spinner
 impl Clone for Stat
 impl Clone for StepBadge
@@ -1287,22 +1342,33 @@ impl Clone for TimeAxis
 impl Clone for TimeLink
 impl Clone for TimePoint
 impl Clone for TimeScale
+impl Clone for TimeUnit
 impl Clone for TimelineEdit
 impl Clone for TimelineMarker
+impl Clone for TimelineRange
 impl Clone for Toast
 impl Clone for ToastExtras
 impl Clone for ToastPosition
 impl Clone for Toasts
 impl Clone for Tone
 impl Clone for ToolRailItem
+impl Clone for TrackCamera
+impl Clone for TrackCorner
+impl Clone for TrackGeometry
+impl Clone for TrackMap
+impl Clone for TrackSample
+impl Clone for TrackSegment
+impl Clone for TrackView
 impl Clone for TreeNode
 impl Clone for Turn
 impl Clone for UiActivity
 impl Clone for UiStats
 impl Clone for UiWaker
 impl Clone for Value
+impl Clone for Weather
 impl Clone for WidgetId
 impl Clone for WindowCloser
+impl Clone for WindowPin
 impl Clone for ZoomPanPaint
 impl Clone for ZoomView
 impl Clone for grid::CellAlign
@@ -1432,6 +1498,7 @@ impl ComponentBook for InputOtp
 impl ComponentBook for Kbd
 impl ComponentBook for KeyBar
 impl ComponentBook for Label
+impl ComponentBook for LedBar
 impl ComponentBook for Link
 impl ComponentBook for List
 impl ComponentBook for LogView
@@ -1450,6 +1517,7 @@ impl ComponentBook for PageHeader
 impl ComponentBook for PagedDocumentView
 impl ComponentBook for Pagination
 impl ComponentBook for ParameterForm
+impl ComponentBook for ParticleField
 impl ComponentBook for PatchPanel
 impl ComponentBook for Playground
 impl ComponentBook for Popover
@@ -1489,6 +1557,7 @@ impl ComponentBook for Skeleton
 impl ComponentBook for Slider
 impl ComponentBook for SortableList
 impl ComponentBook for Spacer
+impl ComponentBook for Speedometer
 impl ComponentBook for Spinner
 impl ComponentBook for SplashScreen
 impl ComponentBook for SplitButton
@@ -1523,6 +1592,7 @@ impl ComponentBook for ToggleGroup
 impl ComponentBook for ToolRail
 impl ComponentBook for Toolbar
 impl ComponentBook for Tooltip
+impl ComponentBook for TrackMap
 impl ComponentBook for TransformHandles
 impl ComponentBook for TreeView
 impl ComponentBook for VStack
@@ -1571,9 +1641,11 @@ impl Copy for FileSortColumn
 impl Copy for Fill
 impl Copy for FilmstripCell
 impl Copy for FilterFieldKind
+impl Copy for Flag
 impl Copy for FloatingCorner
 impl Copy for FlowViewport
 impl Copy for Frequency
+impl Copy for GradientAxis
 impl Copy for GridCellStyle
 impl Copy for GridExportFormat
 impl Copy for Hemisphere
@@ -1582,10 +1654,13 @@ impl Copy for HueSaturation
 impl Copy for Icon
 impl Copy for IconName
 impl Copy for JackFlow
+impl Copy for LedShape
 impl Copy for ModelStatus
 impl Copy for Motion
 impl Copy for NoFilePicker
 impl Copy for NodeId
+impl Copy for ParticleCamera
+impl Copy for ParticlePhysics
 impl Copy for Placement
 impl Copy for QuadPaint
 impl Copy for RecurrenceEnd
@@ -1593,6 +1668,7 @@ impl Copy for RecurrenceRule
 impl Copy for RibbonSize
 impl Copy for SchedulerChange
 impl Copy for ScrollRange
+impl Copy for SegmentState
 impl Copy for SelectionMode
 impl Copy for Side
 impl Copy for SidebarCollapse
@@ -1601,6 +1677,7 @@ impl Copy for SidebarVariant
 impl Copy for Skeleton
 impl Copy for SortDirection
 impl Copy for Spacer
+impl Copy for SpeedometerStyle
 impl Copy for Spinner
 impl Copy for StepBadge
 impl Copy for StepState
@@ -1610,12 +1687,18 @@ impl Copy for Time
 impl Copy for TimeAxis
 impl Copy for TimePoint
 impl Copy for TimeScale
+impl Copy for TimeUnit
 impl Copy for TimelineEdit
 impl Copy for ToastPosition
 impl Copy for Tone
+impl Copy for TrackCamera
+impl Copy for TrackCorner
+impl Copy for TrackSample
+impl Copy for TrackView
 impl Copy for Turn
 impl Copy for UiActivity
 impl Copy for UiStats
+impl Copy for Weather
 impl Copy for WidgetId
 impl Copy for ZoomPanPaint
 impl Copy for ZoomView
@@ -1769,6 +1852,7 @@ impl Debug for FilterBuilder
 impl Debug for FilterField
 impl Debug for FilterFieldKind
 impl Debug for FilterLayout
+impl Debug for Flag
 impl Debug for FloatingCorner
 impl Debug for FloatingPanel
 impl Debug for FloatingToolbar
@@ -1792,6 +1876,7 @@ impl Debug for FormLayout
 impl Debug for Frequency
 impl Debug for FullScreen
 impl Debug for GlassCard
+impl Debug for GradientAxis
 impl Debug for Grid
 impl Debug for GridCellStyle
 impl Debug for GridColumn
@@ -1835,6 +1920,8 @@ impl Debug for KeyBarItem
 impl Debug for Keyed
 impl Debug for Label
 impl Debug for Labels
+impl Debug for LedBar
+impl Debug for LedShape
 impl Debug for LightboxItem
 impl Debug for Link
 impl Debug for Links
@@ -1849,6 +1936,7 @@ impl Debug for LookupItem
 impl Debug for LookupRequest
 impl Debug for LookupResponder
 impl Debug for Lottie
+impl Debug for MarkerShape
 impl Debug for Marquee
 impl Debug for MaskedField
 impl Debug for MemoryClipboard
@@ -1877,6 +1965,10 @@ impl Debug for ParamKind
 impl Debug for ParamOptions
 impl Debug for ParamValues
 impl Debug for ParameterForm
+impl Debug for ParticleCamera
+impl Debug for ParticleField
+impl Debug for ParticlePhysics
+impl Debug for ParticleShape
 impl Debug for PatchLink
 impl Debug for PatchPanel
 impl Debug for PathStep
@@ -1927,6 +2019,7 @@ impl Debug for ScrollRange
 impl Debug for ScrollScene
 impl Debug for ScrollView
 impl Debug for Section
+impl Debug for SegmentState
 impl Debug for SegmentedControl
 impl Debug for Select
 impl Debug for SelectionBar
@@ -1958,6 +2051,8 @@ impl Debug for SortableList
 impl Debug for Sound
 impl Debug for SoundClip
 impl Debug for Spacer
+impl Debug for Speedometer
+impl Debug for SpeedometerStyle
 impl Debug for Spinner
 impl Debug for SplashScreen
 impl Debug for SplitButton
@@ -1998,10 +2093,12 @@ impl Debug for TimeLink
 impl Debug for TimePicker
 impl Debug for TimePoint
 impl Debug for TimeScale
+impl Debug for TimeUnit
 impl Debug for Timeline
 impl Debug for TimelineEdit
 impl Debug for TimelineItem
 impl Debug for TimelineMarker
+impl Debug for TimelineRange
 impl Debug for TimelineTrack
 impl Debug for TitleBar
 impl Debug for Toast
@@ -2018,6 +2115,13 @@ impl Debug for ToolRailItem
 impl Debug for Toolbar
 impl Debug for ToolbarAction
 impl Debug for Tooltip
+impl Debug for TrackCamera
+impl Debug for TrackCorner
+impl Debug for TrackGeometry
+impl Debug for TrackMap
+impl Debug for TrackSample
+impl Debug for TrackSegment
+impl Debug for TrackView
 impl Debug for TransformHandles
 impl Debug for TreeNode
 impl Debug for TreeView
@@ -2030,8 +2134,10 @@ impl Debug for VStack
 impl Debug for Value
 impl Debug for ValueSlider
 impl Debug for VirtualList
+impl Debug for Weather
 impl Debug for WidgetId
 impl Debug for WindowCloser
+impl Debug for WindowPin
 impl Debug for Wizard
 impl Debug for WizardStep
 impl Debug for YearView
@@ -2130,6 +2236,7 @@ impl Default for FormGroup
 impl Default for FormLayout
 impl Default for Frequency
 impl Default for FullScreen
+impl Default for GradientAxis
 impl Default for GridCellStyle
 impl Default for GridCurrent
 impl Default for GridLayout
@@ -2139,9 +2246,11 @@ impl Default for HistogramScale
 impl Default for HueSaturation
 impl Default for KeyBar
 impl Default for Labels
+impl Default for LedShape
 impl Default for Links
 impl Default for LiveRunner
 impl Default for LogBuffer
+impl Default for MarkerShape
 impl Default for MemoryClipboard
 impl Default for Menubar
 impl Default for ModelPickerLabels
@@ -2151,6 +2260,8 @@ impl Default for NoFilePicker
 impl Default for NumberFormat
 impl Default for Paint
 impl Default for ParamValues
+impl Default for ParticleCamera
+impl Default for ParticlePhysics
 impl Default for Receipt
 impl Default for RecurrenceEnd
 impl Default for RecurrenceRule
@@ -2161,6 +2272,7 @@ impl Default for RuleOfThirdsGrid
 impl Default for RunOutput
 impl Default for SankeyChart
 impl Default for ScrollRange
+impl Default for SegmentState
 impl Default for SelectionMode
 impl Default for ShortcutHintBar
 impl Default for Side
@@ -2171,6 +2283,7 @@ impl Default for Silence
 impl Default for SortLayout
 impl Default for Sound
 impl Default for Spacer
+impl Default for SpeedometerStyle
 impl Default for Spinner
 impl Default for StatusBar
 impl Default for StepState
@@ -2183,16 +2296,21 @@ impl Default for ThemeSwitcher
 impl Default for Time
 impl Default for TimePoint
 impl Default for TimeScale
+impl Default for TimeUnit
 impl Default for ToastExtras
 impl Default for ToastPosition
 impl Default for Toasts
 impl Default for Tone
 impl Default for Toolbar
+impl Default for TrackCamera
+impl Default for TrackCorner
 impl Default for Turn
 impl Default for UiStats
 impl Default for UiWaker
 impl Default for Value
+impl Default for Weather
 impl Default for WindowCloser
+impl Default for WindowPin
 impl Default for ZoomView
 impl Default for grid::CellAlign
 impl Default for grid::ColumnLayout
@@ -2272,11 +2390,13 @@ impl Eq for FilmstripCell
 impl Eq for FilterField
 impl Eq for FilterFieldKind
 impl Eq for FilterLayout
+impl Eq for Flag
 impl Eq for FloatingCorner
 impl Eq for FlowChange
 impl Eq for FlowIssue
 impl Eq for FlowSelection
 impl Eq for Frequency
+impl Eq for GradientAxis
 impl Eq for GridCellStyle
 impl Eq for GridExportFormat
 impl Eq for Hemisphere
@@ -2284,6 +2404,7 @@ impl Eq for HistogramScale
 impl Eq for Hotkey
 impl Eq for IconName
 impl Eq for JackFlow
+impl Eq for LedShape
 impl Eq for LookupItem
 impl Eq for LookupRequest
 impl Eq for NodeId
@@ -2301,12 +2422,14 @@ impl Eq for SchedulerChange
 impl Eq for SchedulerEvent
 impl Eq for SchedulerRange
 impl Eq for ScrollRange
+impl Eq for SegmentState
 impl Eq for SelectionMode
 impl Eq for Side
 impl Eq for SidebarCollapse
 impl Eq for SidebarVariant
 impl Eq for SortDirection
 impl Eq for SortLayout
+impl Eq for SpeedometerStyle
 impl Eq for StepState
 impl Eq for Summary
 impl Eq for TabsVariant
@@ -2315,11 +2438,15 @@ impl Eq for TileSpot
 impl Eq for Time
 impl Eq for TimePoint
 impl Eq for TimeScale
+impl Eq for TimeUnit
 impl Eq for TimelineEdit
 impl Eq for ToastPosition
 impl Eq for Tone
+impl Eq for TrackCamera
+impl Eq for TrackCorner
 impl Eq for Turn
 impl Eq for UiStats
+impl Eq for Weather
 impl Eq for WidgetId
 impl Eq for grid::CellAlign
 impl Eq for grid::FilterLayout
@@ -2428,6 +2555,7 @@ impl PartialEq for FilmstripCell
 impl PartialEq for FilterField
 impl PartialEq for FilterFieldKind
 impl PartialEq for FilterLayout
+impl PartialEq for Flag
 impl PartialEq for FloatingCorner
 impl PartialEq for FlowChange
 impl PartialEq for FlowIssue
@@ -2435,6 +2563,7 @@ impl PartialEq for FlowKind
 impl PartialEq for FlowSelection
 impl PartialEq for FlowViewport
 impl PartialEq for Frequency
+impl PartialEq for GradientAxis
 impl PartialEq for GridCellStyle
 impl PartialEq for GridExportFormat
 impl PartialEq for GridLayout
@@ -2452,8 +2581,10 @@ impl PartialEq for HueSaturation
 impl PartialEq for IconName
 impl PartialEq for Jack
 impl PartialEq for JackFlow
+impl PartialEq for LedShape
 impl PartialEq for LookupItem
 impl PartialEq for LookupRequest
+impl PartialEq for MarkerShape
 impl PartialEq for ModelChoice
 impl PartialEq for ModelStatus
 impl PartialEq for NodeId
@@ -2462,6 +2593,9 @@ impl PartialEq for ParamField
 impl PartialEq for ParamKind
 impl PartialEq for ParamOptions
 impl PartialEq for ParamValues
+impl PartialEq for ParticleCamera
+impl PartialEq for ParticlePhysics
+impl PartialEq for ParticleShape
 impl PartialEq for PatchLink
 impl PartialEq for PathStep
 impl PartialEq for PickedFile
@@ -2479,6 +2613,7 @@ impl PartialEq for SchedulerChange
 impl PartialEq for SchedulerEvent
 impl PartialEq for SchedulerRange
 impl PartialEq for ScrollRange
+impl PartialEq for SegmentState
 impl PartialEq for SelectionMode
 impl PartialEq for Semantics
 impl PartialEq for Side
@@ -2487,6 +2622,7 @@ impl PartialEq for SidebarVariant
 impl PartialEq for SortDirection
 impl PartialEq for SortLayout
 impl PartialEq for SoundClip
+impl PartialEq for SpeedometerStyle
 impl PartialEq for StepState
 impl PartialEq for Summary
 impl PartialEq for TabsVariant
@@ -2496,16 +2632,25 @@ impl PartialEq for Time
 impl PartialEq for TimeAxis
 impl PartialEq for TimePoint
 impl PartialEq for TimeScale
+impl PartialEq for TimeUnit
 impl PartialEq for TimelineEdit
 impl PartialEq for TimelineMarker
+impl PartialEq for TimelineRange
 impl PartialEq for Toast
 impl PartialEq for ToastExtras
 impl PartialEq for ToastPosition
 impl PartialEq for Tone
+impl PartialEq for TrackCamera
+impl PartialEq for TrackCorner
+impl PartialEq for TrackGeometry
+impl PartialEq for TrackSample
+impl PartialEq for TrackSegment
+impl PartialEq for TrackView
 impl PartialEq for TreeNode
 impl PartialEq for Turn
 impl PartialEq for UiStats
 impl PartialEq for Value
+impl PartialEq for Weather
 impl PartialEq for WidgetId
 impl PartialEq for ZoomPanPaint
 impl PartialEq for ZoomView
@@ -2660,6 +2805,7 @@ impl View for Kbd
 impl View for KeyBar
 impl View for Keyed
 impl View for Label
+impl View for LedBar
 impl View for Link
 impl View for List
 impl View for ListItem
@@ -2680,6 +2826,7 @@ impl View for PageHeader
 impl View for PagedDocumentView
 impl View for Pagination
 impl View for ParameterForm
+impl View for ParticleField
 impl View for PatchPanel
 impl View for Playground
 impl View for Popover
@@ -2726,6 +2873,7 @@ impl View for Skeleton
 impl View for Slider
 impl View for SortableList
 impl View for Spacer
+impl View for Speedometer
 impl View for Spinner
 impl View for SplashScreen
 impl View for SplitButton
@@ -2762,6 +2910,7 @@ impl View for ToggleGroup
 impl View for ToolRail
 impl View for Toolbar
 impl View for Tooltip
+impl View for TrackMap
 impl View for TransformHandles
 impl View for TreeView
 impl View for VStack
@@ -2944,6 +3093,7 @@ method BuildCx::wake_at
 method BuildCx::wheel_scrolls_sideways
 method BuildCx::widget_id
 method BuildCx::window_closer
+method BuildCx::window_pin
 method BuildCx::with_foreground
 method BusySignal::is_busy
 method BusySignal::new
@@ -3962,6 +4112,20 @@ method Labels::theme_contrast
 method Labels::weekday_name
 method Labels::wizard_progress
 method Labels::written_date
+method LedBar::alarm
+method LedBar::blink
+method LedBar::gap
+method LedBar::glow
+method LedBar::label
+method LedBar::new
+method LedBar::peak
+method LedBar::reverse
+method LedBar::shape
+method LedBar::size
+method LedBar::unlit_tint
+method LedBar::value
+method LedBar::vertical
+method LedBar::zones
 method LightboxItem::caption
 method LightboxItem::new
 method Link::icon
@@ -4137,6 +4301,63 @@ method ParameterForm::on_apply
 method ParameterForm::on_discard
 method ParameterForm::on_load
 method ParameterForm::options
+method ParticleCamera::distance
+method ParticleCamera::flat
+method ParticleCamera::orbit
+method ParticleCamera::spin
+method ParticleCamera::zoom
+method ParticleField::bloom
+method ParticleField::camera
+method ParticleField::color
+method ParticleField::count
+method ParticleField::depth_of_field
+method ParticleField::drift
+method ParticleField::flow
+method ParticleField::fog
+method ParticleField::glow
+method ParticleField::gradient
+method ParticleField::height
+method ParticleField::intensity
+method ParticleField::label
+method ParticleField::lane
+method ParticleField::marker
+method ParticleField::morph_progress
+method ParticleField::morph_to
+method ParticleField::new
+method ParticleField::padding
+method ParticleField::palette
+method ParticleField::physics
+method ParticleField::scatter
+method ParticleField::seed
+method ParticleField::segments
+method ParticleField::size
+method ParticleField::spread
+method ParticleField::stagger
+method ParticleField::swell
+method ParticleField::trail
+method ParticleField::twinkle
+method ParticleField::width
+method ParticlePhysics::fluid
+method ParticlePhysics::gentle
+method ParticlePhysics::lively
+method ParticlePhysics::none
+method ParticleShape::circle
+method ParticleShape::closed_path
+method ParticleShape::cloud
+method ParticleShape::grid
+method ParticleShape::ground
+method ParticleShape::layered
+method ParticleShape::path
+method ParticleShape::path_in
+method ParticleShape::points
+method ParticleShape::racetrack
+method ParticleShape::racetrack_plain
+method ParticleShape::rect
+method ParticleShape::sphere
+method ParticleShape::sprite
+method ParticleShape::terrain
+method ParticleShape::tesseract
+method ParticleShape::text
 method PatchLink::new
 method PatchPanel::accept
 method PatchPanel::background
@@ -4390,6 +4611,8 @@ method Section::description
 method Section::new
 method SegmentedControl::disable_option
 method SegmentedControl::disabled
+method SegmentedControl::fill
+method SegmentedControl::icons
 method SegmentedControl::label
 method SegmentedControl::new
 method SegmentedControl::read_only
@@ -4520,6 +4743,22 @@ method SoundClip::samples
 method SoundClip::seconds
 method Spacer::min
 method Spacer::new
+method Speedometer::color
+method Speedometer::format
+method Speedometer::label
+method Speedometer::new
+method Speedometer::peak
+method Speedometer::range
+method Speedometer::redline
+method Speedometer::size
+method Speedometer::start_angle
+method Speedometer::style
+method Speedometer::sweep
+method Speedometer::sweep_on_appear
+method Speedometer::target
+method Speedometer::ticks
+method Speedometer::unit
+method Speedometer::zones
 method Spinner::color
 method Spinner::new
 method Spinner::size
@@ -4728,6 +4967,8 @@ method TimePoint::hour_minute
 method TimePoint::minutes
 method TimePoint::plus_days
 method TimePoint::plus_minutes
+method Timeline::fit
+method Timeline::grid
 method Timeline::heads_width
 method Timeline::markers
 method Timeline::new
@@ -4735,14 +4976,25 @@ method Timeline::on_edit
 method Timeline::on_seek
 method Timeline::on_select
 method Timeline::pixels_per_second
+method Timeline::playhead
+method Timeline::playhead_label
 method Timeline::position_ms
+method Timeline::ranges
+method Timeline::striped
 method Timeline::total_height
+method Timeline::unit
+method Timeline::until_ms
+method TimelineItem::color
 method TimelineItem::leading
 method TimelineItem::movable
 method TimelineItem::new
+method TimelineItem::planned
+method TimelineItem::progress
 method TimelineItem::selected
 method TimelineItem::tone
+method TimelineItem::tooltip
 method TimelineItem::trimmable
+method TimelineTrack::icon
 method TimelineTrack::new
 method TitleBar::action
 method TitleBar::active
@@ -4806,9 +5058,65 @@ method ToolbarAction::new
 method ToolbarAction::on_click
 method ToolbarAction::style
 method Tooltip::close_delay
+method Tooltip::fill
 method Tooltip::new
 method Tooltip::open_delay
 method Tooltip::shortcut
+method TrackGeometry::is_closed
+method TrackGeometry::length
+method TrackGeometry::nearest
+method TrackGeometry::point_along
+method TrackGeometry::point_at
+method TrackGeometry::samples
+method TrackGeometry::sector
+method TrackGeometry::segment_count
+method TrackGeometry::share
+method TrackGeometry::straights
+method TrackGeometry::turning
+method TrackMap::animated
+method TrackMap::camera
+method TrackMap::celebrate
+method TrackMap::closed
+method TrackMap::drs_active
+method TrackMap::drs_zones
+method TrackMap::edge_lines
+method TrackMap::flag
+method TrackMap::ghost
+method TrackMap::height
+method TrackMap::kerbs
+method TrackMap::label
+method TrackMap::marker
+method TrackMap::marker_color
+method TrackMap::marker_in_pit
+method TrackMap::marker_shape
+method TrackMap::minimap
+method TrackMap::new
+method TrackMap::on_flag
+method TrackMap::on_sector_closed
+method TrackMap::on_segment_click
+method TrackMap::on_segment_hover
+method TrackMap::perspective
+method TrackMap::pit_lane
+method TrackMap::racing_line
+method TrackMap::runoff
+method TrackMap::safety_car
+method TrackMap::sector_marks
+method TrackMap::start_line
+method TrackMap::time
+method TrackMap::weather
+method TrackMap::width
+method TrackMap::zoom
+method TrackMap::zoomable
+method TrackSegment::color
+method TrackSegment::detail
+method TrackSegment::difficulty
+method TrackSegment::label
+method TrackSegment::new
+method TrackSegment::seed
+method TrackSegment::state
+method TrackSegment::timed
+method TrackSegment::tone
+method TrackView::tilted
 method TransformHandles::aspect
 method TransformHandles::confined
 method TransformHandles::disabled
@@ -4895,6 +5203,7 @@ method Ui::ui_waker
 method Ui::update
 method Ui::view_costs
 method Ui::viewport
+method Ui::window_pin
 method UiWaker::wake
 method VStack::align
 method VStack::grow
@@ -4937,6 +5246,9 @@ method VirtualList::scroll_to
 method VirtualList::selection
 method VirtualList::spacing
 method WindowCloser::close
+method WindowPin::is_pinned
+method WindowPin::pin
+method WindowPin::toggle
 method Wizard::finish_label
 method Wizard::new
 method Wizard::on_cancel
@@ -5330,6 +5642,7 @@ struct KeyBarItem
 struct Keyed
 struct Label
 struct Labels
+struct LedBar
 struct LightboxItem
 struct Link
 struct Links
@@ -5368,6 +5681,10 @@ struct PaintCx
 struct ParamField
 struct ParamValues
 struct ParameterForm
+struct ParticleCamera
+struct ParticleField
+struct ParticlePhysics
+struct ParticleShape
 struct PatchLink
 struct PatchPanel
 struct PickedFile
@@ -5439,6 +5756,7 @@ struct SortableList
 struct Sound
 struct SoundClip
 struct Spacer
+struct Speedometer
 struct Spinner
 struct SplashScreen
 struct SplitButton
@@ -5478,6 +5796,7 @@ struct TimePoint
 struct Timeline
 struct TimelineItem
 struct TimelineMarker
+struct TimelineRange
 struct TimelineTrack
 struct TitleBar
 struct Toast
@@ -5492,6 +5811,10 @@ struct ToolRailItem
 struct Toolbar
 struct ToolbarAction
 struct Tooltip
+struct TrackGeometry
+struct TrackMap
+struct TrackSample
+struct TrackSegment
 struct TransformHandles
 struct TreeNode
 struct TreeView
@@ -5503,6 +5826,7 @@ struct ValueSlider
 struct VirtualList
 struct WidgetId
 struct WindowCloser
+struct WindowPin
 struct Wizard
 struct WizardStep
 struct YearView
@@ -5734,6 +6058,11 @@ variant FilterFieldKind::Boolean
 variant FilterFieldKind::Date
 variant FilterFieldKind::Number
 variant FilterFieldKind::Text
+variant Flag::Blue
+variant Flag::Checkered
+variant Flag::Green
+variant Flag::Red
+variant Flag::Yellow
 variant FloatingCorner::BottomLeft
 variant FloatingCorner::BottomRight
 variant FloatingCorner::TopLeft
@@ -5760,6 +6089,11 @@ variant Frequency::Monthly
 variant Frequency::Once
 variant Frequency::Weekly
 variant Frequency::Yearly
+variant GradientAxis::Along
+variant GradientAxis::Depth
+variant GradientAxis::Height
+variant GradientAxis::Horizontal
+variant GradientAxis::Vertical
 variant GridExportFormat::Csv
 variant GridExportFormat::Pdf
 variant GridExportFormat::Xlsx
@@ -5982,6 +6316,12 @@ variant IconName::ZoomIn
 variant IconName::ZoomOut
 variant JackFlow::Input
 variant JackFlow::Output
+variant LedShape::Bar
+variant LedShape::Round
+variant LedShape::Square
+variant MarkerShape::Car
+variant MarkerShape::Dot
+variant MarkerShape::Path
 variant ModelStatus::Available
 variant ModelStatus::Downloading
 variant ModelStatus::Installed
@@ -6032,6 +6372,9 @@ variant ScrollRange::Enter
 variant ScrollRange::Exit
 variant ScrollRange::Scene
 variant ScrollRange::Through
+variant SegmentState::Current
+variant SegmentState::Done
+variant SegmentState::Upcoming
 variant SelectionMode::Multiple
 variant SelectionMode::None
 variant SelectionMode::Single
@@ -6045,6 +6388,10 @@ variant SidebarVariant::Inset
 variant SidebarVariant::Standard
 variant SortDirection::Ascending
 variant SortDirection::Descending
+variant SpeedometerStyle::Arc
+variant SpeedometerStyle::Classic
+variant SpeedometerStyle::Digital
+variant SpeedometerStyle::Racing
 variant StepState::Current
 variant StepState::Done
 variant StepState::Error
@@ -6061,6 +6408,9 @@ variant TimeScale::Hours
 variant TimeScale::Months
 variant TimeScale::QuarterHours
 variant TimeScale::Weeks
+variant TimeUnit::Millis
+variant TimeUnit::Minutes
+variant TimeUnit::Seconds
 variant TimelineEdit::Began
 variant TimelineEdit::Moved
 variant TimelineEdit::TrimmedEnd
@@ -6076,6 +6426,14 @@ variant Tone::Danger
 variant Tone::Neutral
 variant Tone::Success
 variant Tone::Warning
+variant TrackCamera::Chase
+variant TrackCamera::Overview
+variant TrackCorner::BottomLeft
+variant TrackCorner::BottomRight
+variant TrackCorner::TopLeft
+variant TrackCorner::TopRight
+variant TrackView::Flat
+variant TrackView::Tilted
 variant Turn::Clockwise
 variant Turn::CounterClockwise
 variant UiActivity::Clicked
@@ -6089,6 +6447,9 @@ variant Value::Date
 variant Value::Empty
 variant Value::Number
 variant Value::Text
+variant Weather::Dry
+variant Weather::Overcast
+variant Weather::Rain
 variant grid::CellAlign::Center
 variant grid::CellAlign::End
 variant grid::CellAlign::Start

@@ -1133,6 +1133,7 @@ dependencies = [
 name = "ravenrs-widgets-charts"
 version = "27.1.28"
 dependencies = [
+ "proptest",
  "ravenrs-animation",
  "ravenrs-core",
  "ravenrs-e2e",

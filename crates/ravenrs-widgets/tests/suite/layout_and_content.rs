@@ -359,3 +359,16 @@ fn a_scroll_view_takes_a_stack_on_its_own() {
     assert_eq!(rects(&one), rects(&tuple));
     assert_eq!(rects(&one), 2);
 }
+
+#[test]
+fn a_background_keeps_the_column_growing_so_its_spacer_pushes() {
+    let root = VStack::new((Text::new("top"), Spacer::new(), Text::new("foot").test_id("foot")))
+        .grow(1.0)
+        .background(ravenrs_style::Semantic::Surface);
+    let mut ui = Ui::new(root, ravenrs_style::Theme::raven_dark());
+    ui.set_viewport(ravenrs_core::Size::new(400.0, 880.0), 1.0);
+    ui.update();
+    let foot =
+        ui.access_tree().nodes.iter().find(|n| n.name.as_deref() == Some("foot")).expect("the foot").bounds;
+    assert!(foot.max_y() > 840.0, "the foot sits at the bottom of 880: {foot:?}");
+}
