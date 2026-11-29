@@ -301,6 +301,15 @@ of RavenRS components, as the design D-01 draws it (#919). It runs no code of th
 the API with `RemoteClient` and hears the topic `ci` of the live channel (`/api/live/ci`: `build`,
 `line` and `plugins`), so a build's log and status arrive with no reload.
 
+**Opening it as an app (#1176).** A click on Raven Pennyworth in the Launchpad, the Dock, the
+menu Iniciar or the menu of applications runs `rpw` with no command and no terminal, and `rpw`
+opens the panel of this computer's server: `rpw-painel` (beside `rpw`, in `~/.rpw/bin` or on the
+`PATH`) with `--servidor` set to `RPW_SERVIDOR`, or else to the address of the service installed
+here (`rpw servico instalar --endereco`, read back from its file), or else to
+`http://127.0.0.1:8080`. The panel stays beside the clock (#1163). With no desktop panel
+installed, the panel for the browser (`/painel/`) opens instead. From a terminal, `rpw` with no
+command still says what it takes.
+
 | Page | What it shows |
 |---|---|
 | Jobs | the queue, what runs and in which stage, the agents and the memory; the notice of a plugin switched off that a build waits for; every job with its last build, agent, duration and the trend of the last ten, Abrir and Disparar on each row |
