@@ -28,7 +28,9 @@ pub trait ViewExt: View + Sized {
     fn padding(self, padding: impl Into<Insets>) -> Styled<Self> {
         Styled::new(self).padding(padding)
     }
-    /// Paints a background behind the content.
+    /// Paints a background behind the content. The box around it fills its place as the view
+    /// does: a column that grows still grows with a background, so a [`Spacer`](crate::Spacer)
+    /// in it still pushes what follows to the bottom.
     fn background(self, fill: impl Into<Fill>) -> Styled<Self> {
         Styled::new(self).background(fill)
     }
@@ -226,6 +228,18 @@ impl<V: View> View for Styled<V> {
         } else {
             Paint::None
         };
-        cx.container(self.style, &[child], paint)
+        // A wrapper fills its place as the view inside does: a growing column with a
+        // background still grows, and its `Spacer` still pushes.
+        let mut style = self.style;
+        let (grow, stretch) = cx.fill_of(child);
+        // A box with a size of its own keeps it: a colored `Spacer` of 10 × 10 is a block.
+        let sized = style.width.is_some() || style.height.is_some();
+        if !sized && style.grow == 0.0 && grow > 0.0 {
+            style.grow = grow;
+        }
+        if !sized && style.align_self.is_none() && stretch {
+            style.align_self = Some(Align::Stretch);
+        }
+        cx.container(style, &[child], paint)
     }
 }
