@@ -32,9 +32,9 @@ Then open `http://127.0.0.1:4873` in the Browser pane: ask Claude to "open http:
 
 Picked in the bar on top or with the keys 1 to 8; the choice is kept in `~/.claude/lista-fixa/cockpit-layout`.
 
-1. **Cockpit**: lap, shift lights for the context, a circuit generated from the task list (one sector per task; long or risky tasks become chicanes), sector times, telemetry and the pit radio.
-2. **Linha do tempo**, 3. **Foco no agora** (`Chart` `RadialBar`), 4. **Compacto**, 5. **Tempo** (`Timeline`), 6. **Painel de bordo** (`Stat`), 7. **Checklist**, 8. **Zen**.
+1. **Cockpit**: lap, shift lights for the context (`LedBar`, blinking when critical), the session's circuit (`TrackMap`: one sector per task, long or risky tasks become chicanes, the car where the work is, flags by health, the pit lane when the radio calls the box, a chase camera and a tilted view), sector times, telemetry and the pit radio.
+2. **Linha do tempo**, 3. **Foco no agora** (`Chart` `RadialBar`), 4. **Compacto**, 5. **Tempo** (`Timeline` in hours and minutes, fitted to the panel, planned tasks dashed), 6. **Painel de bordo** (`Speedometer` for the context and the pace), 7. **Checklist**, 8. **Zen** (`ParticleField` dust that answers the pointer).
 
 ## RavenRS only
 
-Everything uses RavenRS components and theme tokens. What RavenRS does not have yet lives in `src/provisorio.rs` and `src/pista.rs`, each marked with the issue that replaces it: #1114 LedBar, #1115 ParticleField, #1120 TrackMap. Workarounds are marked too: #1117 Timeline, #1118 RadialBar, #1119 SegmentedControl, #1121–#1125.
+Everything uses RavenRS components and theme tokens, with nothing painted by hand: the shift lights, the circuit and the Zen dust became `LedBar` (#1114), `TrackMap` (#1120) and `ParticleField` (#1115), and the pace and context dials `Speedometer` (#1133). A few workarounds remain, each marked in the code with the issue whose pull request removes it: the wider icon bar (#1119), the sector number in the title (#1121), the "Faltam" series of the Foco ring (#1118), a plain window that does not stay on top (#1116) and the repeated `grow` at the root (#1125).

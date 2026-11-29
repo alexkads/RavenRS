@@ -1,4 +1,4 @@
-//! RavenRS charts and diagrams: `Chart` and its kinds, `Barcode`, `SankeyChart` (feature `charts`)
+//! RavenRS charts and diagrams: `Chart` and its kinds, `Barcode`, `SankeyChart`, `ParticleField` (feature `charts`)
 //! and `FlowCanvas` (feature `flow`), drawn with `ravenrs-graphics` like the reports draw them.
 //!
 //! Applications depend on `ravenrs-widgets` (or `ravenrs`), which re-exports all of this by the
@@ -38,9 +38,20 @@ pub mod flow_notation;
 pub mod flow_toolbox;
 #[cfg(feature = "charts")]
 #[doc(hidden)]
+pub mod particle;
+#[cfg(feature = "charts")]
+mod particle_font;
+#[cfg(feature = "charts")]
+#[doc(hidden)]
 pub mod sankey;
 #[cfg(feature = "testing")]
 pub mod testing;
+#[cfg(feature = "charts")]
+#[doc(hidden)]
+pub mod track_geometry;
+#[cfg(feature = "charts")]
+#[doc(hidden)]
+pub mod track_map;
 
 #[cfg(feature = "charts")]
 pub use chart::{
@@ -68,4 +79,14 @@ pub use flow_notation::{FlowChecks, FlowFileFormat, FlowNotation};
 #[cfg(feature = "flow")]
 pub use flow_toolbox::FlowToolbox;
 #[cfg(feature = "charts")]
+pub use particle::{
+    GradientAxis, MAX_PARTICLES, ParticleCamera, ParticleField, ParticlePhysics, ParticleShape,
+};
+#[cfg(feature = "charts")]
 pub use sankey::{SankeyAlign, SankeyChart};
+#[cfg(feature = "charts")]
+pub use track_geometry::{
+    SegmentState, TRACK_FRAME, TRACK_HALF_WIDTH, TrackGeometry, TrackSample, TrackSegment, track_layout,
+};
+#[cfg(feature = "charts")]
+pub use track_map::{Flag, MarkerShape, TrackCamera, TrackCorner, TrackMap, TrackView, Weather};

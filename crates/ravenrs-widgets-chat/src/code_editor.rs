@@ -24,7 +24,7 @@ pub enum CodeLanguage {
     /// Rust: keywords, types, strings, numbers, comments, attributes and macros.
     #[default]
     Rust,
-    /// TOML: tables, keys, strings, numbers, booleans and comments, as a `.raven-ci.toml` or a
+    /// TOML: tables, keys, strings, numbers, booleans and comments, as a `.rpw.toml` or a
     /// `Cargo.toml` (#902).
     Toml,
 }

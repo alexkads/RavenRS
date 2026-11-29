@@ -256,7 +256,7 @@ fn design_reached(check: &Check) -> bool {
     changed || untracked
 }
 
-/// The workspaces apart from the root's (camadas.toml, #1084): the applications and Raven CI. With
+/// The workspaces apart from the root's (camadas.toml, #1084): the applications and Raven Pennyworth. With
 /// `all`, every one, in the order of the layers; otherwise only those the change touches. A change
 /// in the library does not build them: `cargo xtask release` does.
 fn apart(check: &mut Check, all: bool) -> Result<Vec<String>, crate::run::Failed> {
@@ -558,7 +558,7 @@ const NOT_ON_MSRV: &[&str] = &[
     "ravenrs-flows-runtime",
 ];
 
-/// The workspaces apart that the minimum Rust version does not build. Raven CI asks for 1.89.
+/// The workspaces apart that the minimum Rust version does not build. Raven Pennyworth asks for 1.89.
 const NOT_ON_MSRV_APART: &[&str] = &[
     "tools/raven-feature-center",
     "examples/component-gallery",
@@ -575,7 +575,7 @@ const NOT_ON_MSRV_APART: &[&str] = &[
     "examples/grid-poc",
     "examples/family-finance",
     "crates/ravenrs-perf",
-    "tools/raven-ci",
+    "tools/raven-pennyworth",
 ];
 
 /// What the API docs leave out: applications, whose docs nobody reads.
@@ -609,7 +609,7 @@ pub fn release(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
     check.run(PYTHON, &["scripts/camadas.py", "pesos"])?;
 
     // Every workspace, in the order of camadas.toml (#1087): the library's layers, the root (the
-    // tooling, W14), then the showcase, Raven CI and the applications.
+    // tooling, W14), then the showcase, Raven Pennyworth and the applications.
     let every_apart = apart(check, true)?;
     let (layers, above): (Vec<String>, Vec<String>) =
         every_apart.iter().cloned().partition(|line| is_layer(folder_and_packages(line).0));

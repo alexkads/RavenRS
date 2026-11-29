@@ -1,0 +1,27 @@
+[package]
+name = "rpw-plugin-explain"
+description = "The plugin explain of Raven Pennyworth: explains why a build failed with a model of AI that runs on the machine, out of the server's process, and keeps the explanation with the build."
+version = "0.1.0"
+edition.workspace = true
+# rpw-core, which the tests use, needs 1.89 (ravenrs-flows-runtime, rusqlite 0.41).
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+ravenrs-app.workspace = true
+# The program of the model, run as a child where there is no socket of systemd.
+ravenrs-process.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+ravenrs-app-server.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

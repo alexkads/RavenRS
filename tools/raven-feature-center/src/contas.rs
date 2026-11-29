@@ -1,10 +1,13 @@
 //! Bills to pay and to receive: a bill is settled with interest, fine and discount, in part or in
 //! full, the cash book gets the entry in the same commit, a settlement is reversed by an entry of
 //! the opposite sign, and a bill is split in installments to the cent (#859). Everything runs on
-//! a real `MemoryDatabase` with the entities of `ravenrs_app_library::finance`.
+//! a real `MemoryDatabase` with the entities of `ravenrs_app_library::finance`. The records it
+//! writes say what they are in the words of a `Finance` (#1137): Portuguese, English or the page's own.
 use ravenrs::prelude::*;
 use ravenrs_app::{MemoryDatabase, Object, ObjectSpace, Query, Value};
-use ravenrs_app_library::finance::{self, COMMITMENT, LEDGER_ENTRY, SETTLEMENT, SettleInput};
+use ravenrs_app_library::finance::{
+    self, COMMITMENT, Finance, FinanceWords, LEDGER_ENTRY, SETTLEMENT, SettleInput,
+};
 use ravenrs_criteria::DateTime;
 
 /// The control registered in the center.
@@ -26,6 +29,7 @@ fn brl(cents: i64) -> String {
 struct Demo {
     database: MemoryDatabase,
     said: String,
+    finance: Finance,
 }
 
 impl Demo {
@@ -42,7 +46,7 @@ impl Demo {
             let _ = space.insert(bill);
         }
         let _ = space.commit();
-        Self { database, said: "Pronto.".to_owned() }
+        Self { database, said: "Pronto.".to_owned(), finance: Finance::new().words(FinanceWords::pt_br()) }
     }
 
     fn answer(&mut self, done: Result<String, ravenrs_app::SpaceError>) {
@@ -55,7 +59,9 @@ impl Demo {
     fn settle(&mut self, input: SettleInput) {
         let total = input.total();
         let mut space = self.database.space();
-        let done = finance::settle(&mut space, &Value::Number(BILL), input, today())
+        let done = self
+            .finance
+            .settle(&mut space, &Value::Number(BILL), input, today())
             .map(|_| format!("Baixa de {} no caixa.", brl(total)));
         self.answer(done);
     }
@@ -72,7 +78,9 @@ impl Demo {
             return;
         };
         let mut space = self.database.space();
-        let done = finance::reverse(&mut space, &last.get("id"), reason, today())
+        let done = self
+            .finance
+            .reverse(&mut space, &last.get("id"), reason, today())
             .map(|()| "Baixa estornada.".to_owned());
         self.answer(done);
     }
@@ -80,15 +88,24 @@ impl Demo {
     fn split(&mut self) {
         let mut space = self.database.space();
         let first = DateTime::from_ymd(2027, 1, 31).unwrap_or(DateTime { days: 0, seconds: 0 });
-        let done = finance::split(&mut space, &Value::Number(BILL), 3, first)
+        let done = self
+            .finance
+            .split(&mut space, &Value::Number(BILL), 3, first)
             .map(|parts| format!("Parcelada em {}.", parts.len()));
         self.answer(done);
     }
 
     fn cancel(&mut self) {
         let mut space = self.database.space();
-        let done = finance::cancel(&mut space, &Value::Number(BILL)).map(|()| "Conta cancelada.".to_owned());
+        let done =
+            self.finance.cancel(&mut space, &Value::Number(BILL)).map(|()| "Conta cancelada.".to_owned());
         self.answer(done);
+    }
+
+    /// The words of the records written from now on.
+    fn speak(&mut self, words: FinanceWords, which: &str) {
+        self.finance = Finance::new().words(words);
+        self.said = format!("Palavras: {which}.");
     }
 
     /// Prints the statement of the month and the position of what is open, as documents.
@@ -142,6 +159,9 @@ impl Demo {
         let entries = space.query(LEDGER_ENTRY, &Query::all()).unwrap_or_default();
         let total: i64 = entries.iter().filter_map(|entry| entry.cents("amount")).sum();
         lines.push(format!("Caixa: {} lançamento(s), {}", entries.len(), brl(total)));
+        if let Some(last) = entries.last() {
+            lines.push(format!("Último lançamento: {}", last.text("description")));
+        }
         let plan = finance::plan(
             10_000,
             3,
@@ -204,6 +224,18 @@ impl View for FinancePage {
                     step("Cancelar a conta", Demo::cancel),
                     step("Imprimir extrato e posição", Demo::print),
                     step("Recomeçar", |d| *d = Demo::new()),
+                ))
+                .spacing(8.0),
+                HStack::new((
+                    step("Palavras em português", |d| d.speak(FinanceWords::pt_br(), "português")),
+                    step("Palavras em inglês", |d| d.speak(FinanceWords::english(), "inglês")),
+                    step("Palavras próprias", |d| {
+                        let own = FinanceWords::english()
+                            .settlement("Pago: {bill} #{key}")
+                            .reversal("Desfeito: {entry}")
+                            .installment("{bill} {n} de {of}");
+                        d.speak(own, "próprias");
+                    }),
                 ))
                 .spacing(8.0),
                 Text::new(now.said.clone()),

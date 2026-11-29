@@ -1,0 +1,25 @@
+[package]
+name = "rpw-plugin-cargo"
+description = "The plugin cargo of Raven Pennyworth: the step cargo, each error and warning with its file and line kept with the build, one target per job between builds, and ravenrs-xcache."
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+# The loop that runs a program for a step: each line to the log, stopped when the build is.
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+ravenrs-app.workspace = true
+ravenrs-flows.workspace = true
+ravenrs-process.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+
+[lints]
+workspace = true

@@ -3,7 +3,7 @@
 //! The crate decides *when*; whoever calls it decides *how* to wait and *what* to run. A server
 //! calls [`check`] from a timer, an app from `cx.wake_at`, a test with a fixed [`Timestamp`]. That
 //! keeps it free of tokio and of the GPU, so the report server, and next the app framework, Raven
-//! Flows and Raven CI, share one engine instead of each copying the last.
+//! Flows and Raven Pennyworth, share one engine instead of each copying the last.
 //!
 //! * [`cron`]: five cron fields, with names, ranges, steps and time zones.
 //! * [`Trigger`]: a cron schedule in a zone (or the machine's, [`Trigger::cron_local`]), or a fixed

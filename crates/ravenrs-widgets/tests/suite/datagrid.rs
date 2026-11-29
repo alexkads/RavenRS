@@ -889,7 +889,7 @@ fn rows_can_have_their_own_colors_and_go_without_lines() {
 
 #[test]
 fn a_cell_drawn_by_a_template_with_a_text_of_its_own_is_called_by_that_text() {
-    // The panel of Raven CI puts a switch called "Ligar docker" in a cell; the cell says the state,
+    // The panel of Raven Pennyworth puts a switch called "Ligar docker" in a cell; the cell says the state,
     // so a test that looks for the switch by its name finds one node, not two.
     let on = State::new(true);
     let switch = on.clone();

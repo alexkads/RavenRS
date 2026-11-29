@@ -1,0 +1,58 @@
+[package]
+name = "rpw-painel"
+description = "The panel of Raven Pennyworth, on the desktop and in the browser: jobs, builds with their log live, the queue, the pipeline, plugins and people, made only of RavenRS components over the server's API."
+version = "0.1.1"
+edition.workspace = true
+# rpw-core (ravenrs-flows-runtime, rusqlite 0.41) needs 1.89 for the test session.
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# How Raven Test Studio (RTS) finds and opens the panel on the test channel (--e2e-serve).
+[package.metadata.ravenrs.e2e]
+app = "Raven Pennyworth"
+binary = "rpw-painel"
+
+[dependencies]
+ravenrs = { workspace = true, features = ["code"] }
+ravenrs-app-remote.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The session of the tests: a real core in memory, answered by its API with no HTTP.
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
+rpw-plugin-api-trigger = { path = "../rpw-plugin-api-trigger" }
+# The kinds of credential, for the form of the page Credenciais (#922).
+rpw-plugin-credentials = { path = "../rpw-plugin-credentials" }
+# The demonstration builds for real, as the design draws it (#919): commands, TOML, the converter of
+# Jenkinsfiles, the locks, and docker switched off for a build that waits for it.
+rpw-plugin-docker = { path = "../rpw-plugin-docker" }
+rpw-plugin-format-jenkinsfile = { path = "../rpw-plugin-format-jenkinsfile" }
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+rpw-plugin-lock = { path = "../rpw-plugin-lock" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+ravenrs-app.workspace = true
+ravenrs-app-server.workspace = true
+ravenrs-e2e.workspace = true
+ravenrs-e2e-wire = { workspace = true, features = ["serve"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+console_error_panic_hook.workspace = true
+web-sys = { workspace = true, features = ["console", "EventTarget", "Window", "Location"] }
+
+[dev-dependencies]
+image.workspace = true
+pollster.workspace = true
+
+# The house follows its own rules: `cargo run -p ravenrs-lint -- --manifest-path tools/raven-pennyworth/Cargo.toml -p rpw-painel` (cargo xtask pr runs it).
+[package.metadata.ravenrs-lint]
+language = "pt-BR"
+
+[lints]
+workspace = true
