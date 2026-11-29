@@ -1,0 +1,24 @@
+[package]
+name = "rpw-plugin-metrics"
+description = "The plugin metrics of Raven Pennyworth: /metrics in the Prometheus format, with the queue, the builds, the agents, the plugins and the memory, from the picture the core gives."
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+ravenrs-app.workspace = true
+# The Prometheus text format of the house.
+ravenrs-metrics.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+
+[lints]
+workspace = true

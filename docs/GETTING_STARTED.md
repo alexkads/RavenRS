@@ -165,6 +165,37 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
 cargo run
 ```
 
+### A companion window
+
+A window that keeps an eye on something while you work in another app (a build monitor, a timer, a session dashboard) should stay in view. `WindowOptions` opens it above the others and against an edge of the main screen; a pin button in the view lets it go and pins it again:
+
+```rust
+use ravenrs::native::{ScreenEdge, WindowOptions};
+use ravenrs::prelude::*;
+
+struct Pin;
+
+impl View for Pin {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let pin = cx.window_pin();
+        let pinned = pin.is_pinned();
+        cx.child(&IconButton::new(IconName::Pin).label("Keep on top").selected(pinned).on_click(move || pin.toggle()))
+    }
+}
+
+fn main() -> Result<(), ravenrs::native::PlatformError> {
+    let options = WindowOptions::new("Monitor")
+        .size(400.0, 860.0)
+        .always_on_top(true)
+        .anchor(ScreenEdge::Right);
+    ravenrs::native::run(Pin, options)
+}
+```
+
+- `position(x, y)` opens it at a place instead, the first time only: where the person moves it wins afterwards, and a place no screen shows falls back to the middle of the main screen.
+- `decorations(false)` drops the system's title bar; a `TitleBar` in the view then moves the window.
+- On Wayland the compositor decides where windows go and whether they stay on top: the window opens as it decides, and the log says so once. In the browser these options do not apply.
+
 ## 2. The same app in the browser
 
 Put the UI in `src/lib.rs` so both targets share it, and add a web entry point:

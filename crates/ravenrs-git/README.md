@@ -1,6 +1,6 @@
 # ravenrs-git
 
-Git for RavenRS services, over the `git` installed on the machine and run with `ravenrs-process`: arguments with no shell, only the environment it needs, a time limit. It is what the Raven CI plugins `git`, `github` and `azure-devops` build on.
+Git for RavenRS services, over the `git` installed on the machine and run with `ravenrs-process`: arguments with no shell, only the environment it needs, a time limit. It is what the Raven Pennyworth plugins `git`, `github` and `azure-devops` build on.
 
 ## What it does
 

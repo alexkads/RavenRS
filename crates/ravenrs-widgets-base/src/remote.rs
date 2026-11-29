@@ -106,3 +106,74 @@ impl WindowCloser {
         self.0.replace(false)
     }
 }
+
+/// Keeps the window above the others, or lets it go behind them again, while it is open: what a
+/// "pin on top" button calls; see [`BuildCx::window_pin`](crate::context::BuildCx::window_pin).
+///
+/// ```
+/// use ravenrs_widgets::{BuildCx, IconButton, IconName, NodeId, View};
+///
+/// struct Pin;
+///
+/// impl View for Pin {
+///     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+///         let pin = cx.window_pin();
+///         let pinned = pin.is_pinned();
+///         cx.child(&IconButton::new(IconName::Pin).label("Keep on top").selected(pinned).on_click(move || pin.toggle()))
+///     }
+/// }
+/// ```
+#[derive(Clone, Default)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
+pub struct WindowPin(std::rc::Rc<PinState>);
+
+#[derive(Debug)]
+struct PinState {
+    /// Reactive, so that a button showing it is built again when it changes.
+    pinned: ravenrs_reactive::State<bool>,
+    asked: std::cell::Cell<Option<bool>>,
+}
+
+impl Default for PinState {
+    fn default() -> Self {
+        Self { pinned: ravenrs_reactive::State::new(false), asked: std::cell::Cell::new(None) }
+    }
+}
+
+impl fmt::Debug for WindowPin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WindowPin").field("pinned", &*self.0.pinned.peek()).finish()
+    }
+}
+
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl WindowPin {
+    /// Keeps the window above the others (`true`) or lets it go behind them (`false`).
+    pub fn pin(&self, on_top: bool) {
+        self.0.pinned.set(on_top);
+        self.0.asked.set(Some(on_top));
+    }
+
+    /// Pins it when it is not, and lets it go when it is.
+    pub fn toggle(&self) {
+        let pinned = *self.0.pinned.peek();
+        self.pin(!pinned);
+    }
+
+    /// Whether the window is kept above the others now.
+    pub fn is_pinned(&self) -> bool {
+        self.0.pinned.get()
+    }
+
+    /// What was asked since the last call, forgetting it: the platform reads it.
+    #[doc(hidden)]
+    pub fn take(&self) -> Option<bool> {
+        self.0.asked.take()
+    }
+
+    /// Tells the handle how the window opened, without asking anything.
+    #[doc(hidden)]
+    pub fn opened(&self, on_top: bool) {
+        self.0.pinned.set(on_top);
+    }
+}

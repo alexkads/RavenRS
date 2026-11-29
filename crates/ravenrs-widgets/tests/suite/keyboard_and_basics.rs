@@ -385,3 +385,31 @@ fn a_shortcut_is_written_as_the_system_it_runs_on_writes_it() {
     assert!(!ravenrs_widgets::apple_keys());
     assert_eq!(save.label(), "Ctrl+S");
 }
+
+#[test]
+fn eight_icon_segments_fit_a_narrow_panel_with_their_names() {
+    let chosen = ravenrs_reactive::State::new(0_usize);
+    let names = ["Cockpit", "Timeline", "Focus", "Time", "Board", "Checklist", "Zen", "Settings"];
+    let icons = [
+        IconName::Trophy,
+        IconName::List,
+        IconName::Circle,
+        IconName::Clock,
+        IconName::LayoutDashboard,
+        IconName::CircleCheck,
+        IconName::Sun,
+        IconName::Settings,
+    ];
+    let control = SegmentedControl::icons(chosen.binding(), icons.into_iter().zip(names).collect::<Vec<_>>());
+    let mut ui = Ui::new(control, ravenrs_style::Theme::raven_dark());
+    ui.set_viewport(ravenrs_core::Size::new(368.0, 120.0), 1.0);
+    ui.update();
+    let tree = ui.access_tree();
+    let segments: Vec<_> = tree.nodes.iter().filter(|n| n.role == ravenrs_core::Role::RadioButton).collect();
+    assert_eq!(segments.len(), 8);
+    for (segment, name) in segments.iter().zip(names) {
+        assert_eq!(segment.name.as_deref(), Some(name));
+        assert!(segment.bounds.max_x() <= 368.0, "{name} fits: {:?}", segment.bounds);
+    }
+    assert!(tree.by_test_id("option:Zen").is_some(), "found by its name");
+}

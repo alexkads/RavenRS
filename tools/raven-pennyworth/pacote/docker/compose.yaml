@@ -1,0 +1,21 @@
+# Raven Pennyworth in a container, from its RPM (see the Dockerfile). The server answers only on the
+# loopback of the host, at 127.0.0.1:8090; publish it to the tailnet with
+# `sudo tailscale serve --bg --http=8090 http://127.0.0.1:8090`.
+name: rpw-teste
+services:
+  rpw:
+    build: .
+    image: rpw-teste:latest
+    container_name: rpw-teste
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - dados:/var/lib/rpw
+    mem_limit: 256m
+    restart: unless-stopped
+    labels:
+      rpw-teste: "true"
+volumes:
+  dados:
+    labels:
+      rpw-teste: "true"

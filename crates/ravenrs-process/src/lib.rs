@@ -210,7 +210,7 @@ impl Spec {
     /// come from `id`). Anyone else runs it through `sudo -n -u NAME --preserve-env=…`, which fails
     /// at once, saying so, when sudo has no rule letting this user run the program as `NAME`
     /// without a password; the rule needs `SETENV` for the variables of [`env`](Self::env), as
-    /// `raven ALL=(ci) NOPASSWD:SETENV: /usr/local/bin/raven-ci-agent`. On Windows it is refused
+    /// `raven ALL=(ci) NOPASSWD:SETENV: /usr/local/bin/rpw-agent`. On Windows it is refused
     /// with [`ProcessError::Unsupported`]: running as another user there needs that user's password.
     pub fn user(mut self, name: impl Into<String>) -> Self {
         self.user = Some(name.into());

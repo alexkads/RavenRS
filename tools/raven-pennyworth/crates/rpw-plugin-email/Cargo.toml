@@ -1,0 +1,23 @@
+[package]
+name = "rpw-plugin-email"
+description = "The plugin email of Raven Pennyworth: a message when a build fails, when it passes again or always, sent through ravenrs-mail with the credential of the vault."
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+ravenrs-app.workspace = true
+# The sending of email of the house, shared with the report server.
+ravenrs-mail.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+
+[lints]
+workspace = true

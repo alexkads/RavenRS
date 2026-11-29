@@ -173,6 +173,20 @@ fn with_target(_: &Args) -> AnyView {
     )
 }
 
+/// A progress ring: 3 steps done and 1 running of 6, on a ring that is the whole plan.
+fn stacked_progress(_: &Args) -> AnyView {
+    Box::new(
+        Chart::new(ChartKind::RadialBar)
+            .categories(["Plan"])
+            .series("Done", [3.0])
+            .series("Running", [1.0])
+            .stack(ChartStack::Normal)
+            .value_domain(0.0, 6.0)
+            .size(180.0, 180.0)
+            .alt("4 of 6 steps"),
+    )
+}
+
 impl ComponentBook for Chart {
     fn book() -> Meta {
         Meta::new("Data/Chart", render)
@@ -209,5 +223,6 @@ impl ComponentBook for Chart {
             .story_with("With target line", Args::new(), with_target)
             .story("Legend at: Top", Args::new().with("legend_at", ArgValue::choice("Top")))
             .story_with("Sparkline", Args::new(), sparkline)
+            .story_with("Stacked progress (3 + 1 of 6)", Args::new(), stacked_progress)
     }
 }

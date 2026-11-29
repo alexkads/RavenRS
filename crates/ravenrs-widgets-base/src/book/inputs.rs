@@ -2,8 +2,8 @@
 
 use ravenrs_reactive::State;
 
-use super::{ArgType, Args, ComponentBook, Meta};
-use crate::{AnyView, Checkbox, SegmentedControl, Slider, Toggle};
+use super::{ArgType, ArgValue, Args, ComponentBook, Meta};
+use crate::{AnyView, Checkbox, IconName, SegmentedControl, Slider, Toggle};
 
 fn checkbox(args: &Args) -> AnyView {
     let checkbox = if args.bool("optional") {
@@ -47,7 +47,27 @@ fn slider(args: &Args) -> AnyView {
 fn segmented(args: &Args) -> AnyView {
     let options: Vec<String> = args.text("options").split(',').map(|s| s.trim().to_owned()).collect();
     let chosen = State::new((args.number("selected") as usize).min(options.len().saturating_sub(1)));
-    Box::new(SegmentedControl::new(chosen.binding(), options).label(args.text("label")))
+    let mut control = match args.choice("look") {
+        "Icons only" => {
+            let icons = [
+                IconName::Trophy,
+                IconName::List,
+                IconName::Circle,
+                IconName::Clock,
+                IconName::LayoutDashboard,
+                IconName::CircleCheck,
+                IconName::Settings,
+                IconName::Search,
+            ];
+            SegmentedControl::icons(chosen.binding(), icons.into_iter().zip(options).collect::<Vec<_>>())
+        }
+        _ => SegmentedControl::new(chosen.binding(), options),
+    }
+    .label(args.text("label"));
+    if args.bool("fill") {
+        control = control.fill();
+    }
+    Box::new(control)
 }
 
 impl ComponentBook for Checkbox {
@@ -132,11 +152,22 @@ impl ComponentBook for SegmentedControl {
             .arg(
                 ArgType::text("options", "Day, Week, Month").description("The options, separated by commas."),
             )
-            .arg(ArgType::number("selected", 1.0, 0.0, 5.0, 1.0))
+            .arg(ArgType::number("selected", 1.0, 0.0, 7.0, 1.0))
+            .arg(ArgType::choice("look", &["Labels", "Icons only"], "Labels"))
+            .arg(ArgType::bool("fill", false).description("The segments share the width of the parent."))
             .story("Three options", Args::new())
             .story(
                 "Two options",
                 Args::new().with("options", "List, Board").with("selected", 0.0).with("label", "View"),
             )
+            .story(
+                "Icons only (8)",
+                Args::new()
+                    .with("look", ArgValue::choice("Icons only"))
+                    .with("options", "Cockpit, Timeline, Focus, Time, Grid, Checklist, Settings, Search")
+                    .with("selected", 4.0)
+                    .with("label", "Layout"),
+            )
+            .story("Filling the width", Args::new().with("fill", true))
     }
 }

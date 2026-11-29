@@ -1275,6 +1275,10 @@ pub struct ZoomPanPaint {
     pub placed: Rect,
     /// Screen pixels per unit of content.
     pub scale: f32,
+    /// Seconds of the app's clock, for content that moves: it runs while the view is
+    /// [`animated`](ZoomPanView::animated), and stays at 0 with reduced motion. Content that does
+    /// not move ignores it.
+    pub time: f64,
 }
 
 /// What zooms: the runtime has no transform for a laid out subtree, so content draws itself
@@ -1290,7 +1294,7 @@ type ZoomDrawFn = Rc<dyn Fn(ZoomPanPaint, &mut Scene)>;
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl ZoomContent {
-    fn paint(&self, scene: &mut Scene, frame: Rect, placed: Rect, scale: f32, radius: f32) {
+    fn paint(&self, scene: &mut Scene, frame: Rect, placed: Rect, scale: f32, radius: f32, time: f64) {
         match self {
             Self::Image(image) => {
                 // Only the part in view, which keeps the rectangle within what the GPU's
@@ -1310,7 +1314,7 @@ impl ZoomContent {
             }
             Self::Custom(draw) => {
                 scene.push_clip(frame);
-                draw(ZoomPanPaint { frame, placed, scale }, scene);
+                draw(ZoomPanPaint { frame, placed, scale, time }, scene);
                 scene.pop_clip();
             }
         }
@@ -1592,6 +1596,8 @@ pub struct ZoomPanView {
     defer_arrows: bool,
     /// Takes the focus when it first appears.
     autofocus: bool,
+    /// Paints every frame, for content that moves.
+    animated: bool,
 }
 
 impl fmt::Debug for ZoomPanView {
@@ -1608,7 +1614,8 @@ impl ZoomPanView {
         Self::with(view, content, ZoomContent::Image(image))
     }
 
-    /// Shows what `draw` draws, for content of this size in units of the caller.
+    /// Shows what `draw` draws, for content of this size in units of the caller. Content that
+    /// moves asks for [`animated`](Self::animated) and reads the time in [`ZoomPanPaint::time`].
     pub fn custom(
         view: Binding<ZoomView>,
         content: Size,
@@ -1630,7 +1637,16 @@ impl ZoomPanView {
             label: None,
             defer_arrows: false,
             autofocus: false,
+            animated: false,
         }
+    }
+
+    /// Paints every frame, giving the drawing the time in [`ZoomPanPaint::time`], for content
+    /// that moves (a marker that pulses, a car going round a circuit). Without it the view paints
+    /// again only when it is moved, as a picture should.
+    pub fn animated(mut self, animated: bool) -> Self {
+        self.animated = animated;
+        self
     }
 
     /// Fixed size in logical pixels, instead of taking the free space.
@@ -1727,7 +1743,7 @@ impl View for ZoomPanView {
         let picture = self.picture.clone();
         let draw = {
             let wiring = wiring.clone();
-            move |frame: Rect, scene: &mut Scene| {
+            move |frame: Rect, time: f64, scene: &mut Scene| {
                 wiring.memory.frame.set(frame);
                 let v = wiring.current(frame.size);
                 let placed = v.placed(content);
@@ -1737,17 +1753,20 @@ impl View for ZoomPanView {
                     placed.width(),
                     placed.height(),
                 );
-                picture.paint(scene, frame, on_screen, v.scale, 0.0);
+                picture.paint(scene, frame, on_screen, v.scale, 0.0, time);
             }
         };
-        let paint = if is_live {
+        let animated = self.animated;
+        let paint = if is_live || animated {
             let wiring = wiring.clone();
             Paint::Live(Rc::new(move |frame: Rect, time, scene: &mut Scene| {
-                wiring.on_frame(frame.size, time);
-                draw(frame, scene);
+                if is_live {
+                    wiring.on_frame(frame.size, time);
+                }
+                draw(frame, if animated { time } else { 0.0 }, scene);
             }))
         } else {
-            Paint::Custom(Rc::new(draw))
+            Paint::Custom(Rc::new(move |frame: Rect, scene: &mut Scene| draw(frame, 0.0, scene)))
         };
         let node = cx.container(
             LayoutStyle {
@@ -1951,7 +1970,14 @@ impl View for Minimap {
             &[],
             Paint::Custom(Rc::new(move |frame: Rect, scene| {
                 scene.push_quad(Quad::new(frame, background).radius(radius));
-                picture.paint(scene, frame, frame, frame.width() / content.width.max(f32::EPSILON), radius);
+                picture.paint(
+                    scene,
+                    frame,
+                    frame,
+                    frame.width() / content.width.max(f32::EPSILON),
+                    radius,
+                    0.0,
+                );
                 scene.push_quad(Quad::new(frame, Color::TRANSPARENT).radius(radius).border(1.0, border));
                 if visible.width() >= 0.999 && visible.height() >= 0.999 {
                     return;

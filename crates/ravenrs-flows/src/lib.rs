@@ -12,7 +12,7 @@
 //! canvas ([`FlowDefinition::to_graph`], [`FlowDefinition::from_graph`] and
 //! [`Catalog::run_rules`]) speaks the `ravenrs-graphics` model the `FlowCanvas` draws; it is the
 //! feature `canvas`, on by default. With `default-features = false` the crate runs flows with no
-//! drawing in its tree, as a plugin of Raven CI compiled on its own does.
+//! drawing in its tree, as a plugin of Raven Pennyworth compiled on its own does.
 //!
 //! ```
 //! use ravenrs_flows::{

@@ -256,7 +256,7 @@ fn design_reached(check: &Check) -> bool {
     changed || untracked
 }
 
-/// The workspaces apart from the root's (camadas.toml, #1084): the applications and Raven CI. With
+/// The workspaces apart from the root's (camadas.toml, #1084): the applications and Raven Pennyworth. With
 /// `all`, every one, in the order of the layers; otherwise only those the change touches. A change
 /// in the library does not build them: `cargo xtask release` does.
 fn apart(check: &mut Check, all: bool) -> Result<Vec<String>, crate::run::Failed> {
@@ -319,6 +319,24 @@ fn folder_and_packages(line: &str) -> (&str, Vec<&str>) {
 }
 
 /// rustfmt, clippy and, unless `lint`, the tests of each workspace apart that `folders` names.
+/// Clippy for wasm32 on a browser application of [`WASM_APPS`], a workspace of its own.
+fn clippy_wasm_app(check: &mut Check, folder: &str) -> Done {
+    let manifest = format!("{folder}/Cargo.toml");
+    check.run(
+        "cargo",
+        &[
+            "clippy",
+            "--manifest-path",
+            &manifest,
+            "--target",
+            "wasm32-unknown-unknown",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )
+}
+
 fn check_apart(check: &mut Check, lines: &[String], with_tests: bool) -> Done {
     let mut folders = Vec::new();
     for line in lines {
@@ -339,6 +357,12 @@ fn check_apart(check: &mut Check, lines: &[String], with_tests: bool) -> Done {
         clippy(check, &on)?;
         if let Some((_, package)) = LINTED.iter().find(|(linted, _)| *linted == folder) {
             lint_example(check, folder, package)?;
+        }
+        // A browser application is checked for wasm32 too, before the pull request and not only in
+        // the release: its web entry builds only there.
+        if WASM_APPS.contains(&folder) {
+            check.step(&format!("{folder}: clippy (wasm32)"));
+            clippy_wasm_app(check, folder)?;
         }
         if with_tests {
             // A layer of the library has doctests; an application, none worth the build.
@@ -515,6 +539,7 @@ const WASM_APPS: &[&str] = &[
     "examples/spreadsheet",
     "examples/tutorial-tasks",
     "examples/tasks-sqlite",
+    "examples/lista-fixa-cockpit",
 ];
 
 /// On their own: together with the rest, Cargo unifies features and rand_core asks for getrandom.
@@ -533,7 +558,7 @@ const NOT_ON_MSRV: &[&str] = &[
     "ravenrs-flows-runtime",
 ];
 
-/// The workspaces apart that the minimum Rust version does not build. Raven CI asks for 1.89.
+/// The workspaces apart that the minimum Rust version does not build. Raven Pennyworth asks for 1.89.
 const NOT_ON_MSRV_APART: &[&str] = &[
     "tools/raven-feature-center",
     "examples/component-gallery",
@@ -550,7 +575,7 @@ const NOT_ON_MSRV_APART: &[&str] = &[
     "examples/grid-poc",
     "examples/family-finance",
     "crates/ravenrs-perf",
-    "tools/raven-ci",
+    "tools/raven-pennyworth",
 ];
 
 /// What the API docs leave out: applications, whose docs nobody reads.
@@ -584,7 +609,7 @@ pub fn release(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
     check.run(PYTHON, &["scripts/camadas.py", "pesos"])?;
 
     // Every workspace, in the order of camadas.toml (#1087): the library's layers, the root (the
-    // tooling, W14), then the showcase, Raven CI and the applications.
+    // tooling, W14), then the showcase, Raven Pennyworth and the applications.
     let every_apart = apart(check, true)?;
     let (layers, above): (Vec<String>, Vec<String>) =
         every_apart.iter().cloned().partition(|line| is_layer(folder_and_packages(line).0));
@@ -608,20 +633,7 @@ pub fn release(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
         }
     }
     for folder in WASM_APPS {
-        let manifest = format!("{folder}/Cargo.toml");
-        check.run(
-            "cargo",
-            &[
-                "clippy",
-                "--manifest-path",
-                &manifest,
-                "--target",
-                "wasm32-unknown-unknown",
-                "--",
-                "-D",
-                "warnings",
-            ],
-        )?;
+        clippy_wasm_app(check, folder)?;
     }
 
     check.step("tests: unit, behavior, property, doc, GPU pixel and golden-image (GPU tests skip without an adapter)");
