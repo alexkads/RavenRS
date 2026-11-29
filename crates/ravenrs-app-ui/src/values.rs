@@ -126,6 +126,20 @@ fn number_shape(field: &FieldInfo) -> Option<(String, usize, String)> {
     Some((before.to_owned(), decimals_of(spec).unwrap_or(0), after.to_owned()))
 }
 
+/// A value as words in the language of the screens: a date or a moment as its patterns write
+/// them ("15/11/2026 19:00"), anything else as [`display`] does.
+pub(crate) fn display_in(field: &FieldInfo, value: &Value, words: &Words) -> String {
+    match (&field.kind, value) {
+        (FieldKind::Date, Value::Date(moment)) if field.display_format.is_none() => {
+            moment_text(&Moment { days: moment.days, seconds: 0 }, &words.date_format)
+        }
+        (FieldKind::DateTime, Value::Date(moment)) if field.display_format.is_none() => {
+            moment_text(moment, &words.date_time_format)
+        }
+        _ => display(field, value),
+    }
+}
+
 /// A value as words, with what its field knows about it.
 pub(crate) fn display(field: &FieldInfo, value: &Value) -> String {
     formatted(field, value).unwrap_or_else(|| plain_text(field, value))

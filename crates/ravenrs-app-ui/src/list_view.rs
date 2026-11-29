@@ -13,9 +13,10 @@ use ravenrs_layout::Align;
 use ravenrs_reactive::{Binding, State};
 use ravenrs_widgets::grid::{GridQuery, Row, Value as Cell, to_table};
 use ravenrs_widgets::{
-    AnyView, BuildCx, Button, Card, CellEdit, DataGrid, EmptyState, GridCellStyle, GridColumn, GridCurrent,
-    GridData, GridPage, GridRequest, GridResponder, GridRowAction, GridTable, HStack, IconName, Keyed,
-    NodeId, RemoteRows, SelectionMode, SortDirection, Stat, Text, ToggleButton, VStack, View, ViewExt,
+    Alert, AnyView, BuildCx, Button, Card, CellEdit, DataGrid, EmptyState, GridCellStyle, GridColumn,
+    GridCurrent, GridData, GridPage, GridRequest, GridResponder, GridRowAction, GridTable, HStack, IconName,
+    Keyed, NodeId, RemoteRows, SelectionMode, SortDirection, Stat, Text, ToggleButton, Tone, VStack, View,
+    ViewExt,
 };
 
 use crate::session::Session;
@@ -68,7 +69,8 @@ fn as_the_column_says(field: &FieldInfo, column: Option<&ModelNode>) -> FieldInf
 }
 
 /// The fields a list shows, in the order to show them, with the key last and out of sight, so
-/// a row can always be found.
+/// a row can always be found, and the field that names a record out of sight when no column
+/// shows it, so a row is always called by its name and never by its key (#1112).
 fn shown_fields(entity: &EntityInfo, view: &ModelNode, only: Option<&[String]>) -> Vec<Shown> {
     let all = view.get("Columns");
     let caption = |id: &str, field: &FieldInfo| {
@@ -95,6 +97,11 @@ fn shown_fields(entity: &EntityInfo, view: &ModelNode, only: Option<&[String]>) 
             })
         })
         .collect();
+    if let Some(name) = entity.default_property()
+        && !fields.iter().any(|(field, ..)| field.name == name.name)
+    {
+        fields.push((name.clone(), name.caption.clone(), false));
+    }
     if let Some(key) = entity.key_field()
         && !fields.iter().any(|(field, ..)| field.is_key)
     {
@@ -177,22 +184,24 @@ impl Reader {
         object: &Object,
     ) -> Cell {
         let value = object.get(&field.name);
-        if let Some(known) = names.get(&field.name)
-            && !matches!(value, Value::Null)
-        {
+        let named = names.get(&field.name).filter(|_| !matches!(value, Value::Null)).map(|known| {
             let text = display(field, &value);
-            return Cell::Text(known.get(&text).cloned().unwrap_or(text));
-        }
-        let cell = match self.cell_text.as_ref().and_then(|text| text(&field.name, object)) {
-            Some(text) if text.is_empty() => Cell::Empty,
-            Some(text) => Cell::Text(text),
-            None => cell_of(field, &value),
+            Cell::Text(known.get(&text).cloned().unwrap_or(text))
+        });
+        // A reference shows the name of what it points to, and may have a line under it too.
+        let cell = match named {
+            Some(named) => named,
+            None => match self.cell_text.as_ref().and_then(|text| text(&field.name, object)) {
+                Some(text) if text.is_empty() => Cell::Empty,
+                Some(text) => Cell::Text(text),
+                None => cell_of(field, &value),
+            },
         };
         // The field shown under it goes in the same text, so export and filter read both.
         let under = field.list_detail.as_deref().and_then(|name| {
             let entity = self.session.entity(object.entity())?;
             let detail = entity.field_named(name)?;
-            let shown = display(detail, &object.get(name));
+            let shown = crate::values::display_in(detail, &object.get(name), self.session.words());
             (!shown.is_empty()).then_some(shown)
         });
         match under {
@@ -210,11 +219,38 @@ impl Reader {
 
     fn rows(&self, fields: &[FieldInfo], objects: &[Object]) -> Vec<Row> {
         let names = self.names(fields);
+        let restricted = self.session.words().restricted.clone();
+        let unread =
+            objects.first().map(|first| unreadable(&self.frame, first.entity(), fields)).unwrap_or_default();
         objects
             .iter()
-            .map(|object| fields.iter().map(|field| self.cell(&names, field, object)).collect())
+            .map(|object| {
+                fields
+                    .iter()
+                    .map(|field| {
+                        // What the person may not read says so, in the list, its export and its filter.
+                        if unread.contains(&field.name) {
+                            return Cell::Text(restricted.clone());
+                        }
+                        self.cell(&names, field, object)
+                    })
+                    .collect()
+            })
             .collect()
     }
+}
+
+/// The fields of a list that the person signed in may not read, by name; never the key, which
+/// finds the row.
+fn unreadable(frame: &Frame, entity: &str, fields: &[FieldInfo]) -> BTreeSet<String> {
+    let Some(security) = frame.security() else { return BTreeSet::new() };
+    security.with(|p| {
+        fields
+            .iter()
+            .filter(|field| !field.is_key && !p.can_field(Operation::Read, entity, &field.name, None))
+            .map(|field| field.name.clone())
+            .collect()
+    })
 }
 
 /// `text` as a literal of the expression language.
@@ -662,6 +698,18 @@ impl View for ListView {
                 *visible = false;
             }
         }
+        let unread = unreadable(
+            &self.frame,
+            &entity.name,
+            &fields.iter().map(|(f, ..)| f.clone()).collect::<Vec<_>>(),
+        );
+        for (field, ..) in &mut fields {
+            // "Restricted" is words, not a badge, and nothing goes under it.
+            if unread.contains(&field.name) {
+                field.badge = false;
+                field.list_detail = None;
+            }
+        }
         let infos: Vec<FieldInfo> = fields.iter().map(|(field, ..)| field.clone()).collect();
         let revision = session.revision();
         let filter = self.active_filter();
@@ -773,7 +821,8 @@ impl View for ListView {
         let saver = cx.file_picker();
         let (exporter, caption) =
             (session.clone(), node.text("Caption").unwrap_or(&entity.caption).to_owned());
-        let looks = (!entity.appearance.is_empty() || !invalid.is_empty()).then(|| {
+        let looks = (!entity.appearance.is_empty() || !invalid.is_empty() || !unread.is_empty()).then(|| {
+            let unread = unread.clone();
             let names: Vec<String> = fields.iter().map(|(field, ..)| field.name.clone()).collect();
             let (rules, view, known) = (entity.clone(), self.view.clone(), objects.clone());
             let invalid = invalid.clone();
@@ -781,6 +830,9 @@ impl View for ListView {
                 let held = row.get(key_at).map(|cell| cell.key_text()).unwrap_or_default();
                 let object = known.get(&held);
                 let Some(name) = names.get(column) else { return GridCellStyle::default() };
+                if unread.contains(name) {
+                    return GridCellStyle::new(Some(ravenrs_style::Semantic::InkMuted), None, false);
+                }
                 if invalid.contains(&(held, name.clone())) {
                     return GridCellStyle::new(Some(ravenrs_style::Semantic::Danger), None, true);
                 }
@@ -887,8 +939,14 @@ impl View for ListView {
         let narrow = cx.viewport().width < STACKED_BELOW;
         let strip = if self.compact { None } else { indicator_strip(session, &entity, node, narrow) };
         let chips = if self.compact { None } else { variant_chips(session, &self.view.id, node) };
-        // The numbers, then the ways to see the list, above it, empty or not.
-        let mut above: Vec<AnyView> = [strip, chips].into_iter().flatten().collect();
+        // Told only to whoever may not read a column the list shows.
+        let hides = fields.iter().any(|(field, _, visible)| *visible && unread.contains(&field.name));
+        let notice = node
+            .text("RestrictedNotice")
+            .filter(|_| hides && !self.compact)
+            .map(|text| Box::new(Alert::message(text.to_owned()).tone(Tone::Accent)) as AnyView);
+        // The numbers, what the person does not see, then the ways to see the list, above it.
+        let mut above: Vec<AnyView> = [strip, notice, chips].into_iter().flatten().collect();
         // Nothing yet, and whoever looks may create: the next step, with the button that takes it.
         if !self.compact
             && access != DataAccess::Server

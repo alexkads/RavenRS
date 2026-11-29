@@ -746,6 +746,8 @@ pub struct EntityInfo {
     /// The button at the end of each row of its list that opens the record: the words for whom
     /// may change it and for whom may only read it.
     pub open_caption: Option<(String, String)>,
+    /// What its list tells, above the records, whoever may not read one of its columns.
+    pub restricted_notice: Option<String>,
     /// The states its records go through.
     pub state_machines: Vec<crate::StateMachine>,
     /// When to remind people of a record.
@@ -807,6 +809,7 @@ impl EntityInfo {
             indicators: Vec::new(),
             variant_chips: false,
             open_caption: None,
+            restricted_notice: None,
             state_machines: Vec::new(),
             actions: Vec::new(),
             reminder: None,
@@ -990,6 +993,22 @@ impl EntityInfo {
     /// ```
     pub fn open_caption(mut self, write: impl Into<String>, read: impl Into<String>) -> Self {
         self.open_caption = Some((write.into(), read.into()));
+        self
+    }
+
+    /// What its list tells, above the records, whoever may not read one of the columns it shows:
+    /// "Your role does not see the e-mail or the phone of people." Whoever reads them all is told
+    /// nothing. The cells of such a column say they are restricted in any case. It lands on the
+    /// list view as `RestrictedNotice`.
+    ///
+    /// ```
+    /// use ravenrs_app::EntityInfo;
+    ///
+    /// let people = EntityInfo::new("Person").restricted_notice("Seu perfil não vê o contato.");
+    /// assert_eq!(people.restricted_notice.as_deref(), Some("Seu perfil não vê o contato."));
+    /// ```
+    pub fn restricted_notice(mut self, text: impl Into<String>) -> Self {
+        self.restricted_notice = Some(text.into());
         self
     }
 

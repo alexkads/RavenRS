@@ -202,6 +202,22 @@ fn the_open_button_says_its_words_and_the_record_and_opens_it() {
 }
 
 #[test]
+fn a_row_is_called_by_its_name_even_when_no_column_shows_the_name() {
+    let mut entity = bill(false, true);
+    if let Some(name) = entity.fields.iter_mut().find(|f| f.name == "name") {
+        name.in_list = false;
+    }
+    let mut world = world(entity, None);
+    let buttons = world.buttons();
+    assert!(buttons.iter().any(|(_, name, _)| name == "Open bill Rent"), "{buttons:?}");
+    assert!(!buttons.iter().any(|(_, name, _)| name == "Open bill 1"), "called by its key: {buttons:?}");
+    let view = world.session.frame().view().expect("a view");
+    let table = world.session.list_table(&view).expect("a table");
+    let titles: Vec<&str> = table.columns.iter().map(|c| c.title.as_str()).collect();
+    assert!(!titles.contains(&"Name"), "the name is not a column: {titles:?}");
+}
+
+#[test]
 fn whoever_may_only_read_sees_the_words_for_reading() {
     let mut world = world(bill(false, true), Some(Role::new("r").policy(PermissionPolicy::ReadOnlyAll)));
     let buttons = world.buttons();

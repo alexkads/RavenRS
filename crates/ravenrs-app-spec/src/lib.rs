@@ -86,6 +86,8 @@ pub struct ObjectSettings {
     pub open_caption: Option<LitStr>,
     /// `open_read_caption = "..."`, the same button for whom may only read; `open_caption` if not given.
     pub open_read_caption: Option<LitStr>,
+    /// `restricted_notice = "..."`, what the list tells whoever may not read one of its columns.
+    pub restricted_notice: Option<LitStr>,
     /// `data_access = "client" | "server" | "data_view"`.
     pub data_access: Option<DataAccessSpec>,
     /// `form_actions = "..."`, as many as given.
@@ -516,6 +518,8 @@ fn object_settings(input: &DeriveInput) -> Result<(ObjectSettings, Option<LitStr
                 attrs.open_caption = Some(meta.value()?.parse()?);
             } else if meta.path.is_ident("open_read_caption") {
                 attrs.open_read_caption = Some(meta.value()?.parse()?);
+            } else if meta.path.is_ident("restricted_notice") {
+                attrs.restricted_notice = Some(meta.value()?.parse()?);
             } else if meta.path.is_ident("data_access") {
                 let text: LitStr = meta.value()?.parse()?;
                 attrs.data_access = Some(match text.value().as_str() {
@@ -532,6 +536,7 @@ fn object_settings(input: &DeriveInput) -> Result<(ObjectSettings, Option<LitStr
                 return Err(meta.error(
                     "unknown setting: use caption, navigation, icon, empty_text, empty_hint, list_criteria, form_columns, cloneable, \
                      singleton, transient, checks_on_leave, list_editable, variant_chips, open_caption, open_read_caption, \
+                     restricted_notice, \
                      data_access, form_actions or focus_order",
                 ));
             }

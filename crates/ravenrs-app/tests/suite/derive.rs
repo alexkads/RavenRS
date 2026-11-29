@@ -163,7 +163,13 @@ fn what_an_empty_list_says_comes_from_the_struct_and_reaches_the_model() {
 }
 
 #[derive(BusinessObject, Clone, Debug, PartialEq)]
-#[object(caption = "Contas", variant_chips, open_caption = "Abrir conta", open_read_caption = "Ver conta")]
+#[object(
+    caption = "Contas",
+    variant_chips,
+    open_caption = "Abrir conta",
+    open_read_caption = "Ver conta",
+    restricted_notice = "Seu perfil não vê o valor."
+)]
 struct Bill {
     #[field(key)]
     id: i64,
@@ -189,6 +195,7 @@ fn chips_and_the_open_button_come_from_the_struct_and_reach_the_model() {
     assert_eq!(view.text("VariantsShown"), Some("Chips"));
     assert_eq!(view.text("OpenCaption"), Some("Abrir conta"));
     assert_eq!(view.text("OpenReadCaption"), Some("Ver conta"));
+    assert_eq!(view.text("RestrictedNotice"), Some("Seu perfil não vê o valor."));
     // With no words for reading, the reader gets the same.
     assert_eq!(Note::entity_info().open_caption, Some(("Abrir".into(), "Abrir".into())));
     assert!(!Note::entity_info().variant_chips);

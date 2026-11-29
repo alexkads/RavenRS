@@ -97,6 +97,9 @@ fn entity(
     if settings.list_editable {
         info = info.list_editable();
     }
+    if let Some(text) = &settings.restricted_notice {
+        info = info.restricted_notice(text.value());
+    }
     if settings.variant_chips {
         info = info.variant_chips();
     }

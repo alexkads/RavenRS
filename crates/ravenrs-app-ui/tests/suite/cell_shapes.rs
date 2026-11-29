@@ -211,3 +211,96 @@ fn the_model_says_which_field_goes_under_another() {
     let status = texts("status");
     assert!(status.iter().any(|t| t.contains("Ana · Ativo")), "the status under the name: {status:?}");
 }
+
+#[test]
+fn a_reference_shows_the_name_it_points_to_with_its_line_under_it() {
+    let group = EntityInfo::new("Group")
+        .caption("Grupos")
+        .navigation("Pessoas")
+        .field(FieldInfo::new("id", FieldKind::Integer).key())
+        .field(FieldInfo::new("name", FieldKind::Text).default_property());
+    let shift = EntityInfo::new("Shift")
+        .caption("Escalas")
+        .navigation("Pessoas")
+        .field(FieldInfo::new("id", FieldKind::Integer).key())
+        .field(FieldInfo::new("task", FieldKind::Text).default_property())
+        .field(FieldInfo::new("group_id", FieldKind::Reference("Group".into())).list_detail("place"))
+        .field(FieldInfo::new("place", FieldKind::Text).in_list(false));
+    let database = MemoryDatabase::new(vec![group.clone(), shift.clone()]).expect("valid");
+    let mut space = database.space();
+    let mut louvor = space.new_object("Group").expect("known");
+    louvor.set("id", 7.0);
+    louvor.set("name", "Louvor");
+    space.save(louvor).expect("waits");
+    let mut open = space.new_object("Shift").expect("known");
+    open.set("id", 1.0);
+    open.set("task", "Abertura");
+    open.set("group_id", 7.0);
+    open.set("place", "Salão principal");
+    space.save(open).expect("waits");
+    space.commit().expect("keeps");
+    let application = Application::builder("Igreja")
+        .module(SystemModule::new())
+        .entity(group)
+        .entity(shift)
+        .build()
+        .expect("valid");
+    let shell = AppShell::new(application, move || database.space());
+    let session = shell.session();
+    let mut ui = Ui::new(shell, Theme::raven_dark());
+    session.open_view("Shift_ListView");
+    for _ in 0..6 {
+        ui.update();
+    }
+    let texts = said(&mut ui);
+    assert!(texts.iter().any(|t| t == "Louvor Salão principal"), "the name and the line under it: {texts:?}");
+    let view = session.frame().view().expect("a view");
+    let rows = session.list_table(&view).expect("a table").rows;
+    let exported = rows.into_iter().flatten().any(|cell| match cell {
+        ravenrs_widgets::grid::Value::Text(text) => text == "Louvor · Salão principal",
+        _ => false,
+    });
+    assert!(exported, "one line to export");
+}
+
+#[test]
+fn a_moment_under_a_value_is_written_as_the_language_writes_it() {
+    let event = EntityInfo::new("Event")
+        .caption("Agenda")
+        .navigation("Pessoas")
+        .field(FieldInfo::new("id", FieldKind::Integer).key())
+        .field(FieldInfo::new("name", FieldKind::Text).default_property().list_detail("starts_at"))
+        .field(FieldInfo::new("starts_at", FieldKind::DateTime).in_list(false));
+    let database = MemoryDatabase::new(vec![event.clone()]).expect("valid");
+    let mut space = database.space();
+    let mut culto = space.new_object("Event").expect("known");
+    culto.set("id", 1.0);
+    culto.set("name", "Culto");
+    // 15 November 2026, 19:00.
+    culto.set(
+        "starts_at",
+        ravenrs_app::Value::Date(ravenrs_criteria::DateTime { days: 20_772, seconds: 68_400 }),
+    );
+    space.save(culto).expect("waits");
+    space.commit().expect("keeps");
+    let application = Application::builder("Igreja")
+        .module(SystemModule::with_words(ravenrs_app_ui::Words::pt_br()))
+        .entity(event)
+        .build()
+        .expect("valid");
+    let shell = AppShell::with_options(
+        application,
+        move || database.space(),
+        ravenrs_app_ui::Words::pt_br(),
+        ravenrs_app_ui::EditorRegistry::default(),
+    );
+    let session = shell.session();
+    let mut ui = Ui::new(shell, Theme::raven_dark());
+    session.open_view("Event_ListView");
+    for _ in 0..6 {
+        ui.update();
+    }
+    let texts = said(&mut ui);
+    let cell = texts.iter().find(|t| t.starts_with("Culto ")).unwrap_or_else(|| panic!("{texts:?}"));
+    assert_eq!(cell, "Culto 15/11/2026 19:00", "the moment under it, as Portuguese writes it");
+}

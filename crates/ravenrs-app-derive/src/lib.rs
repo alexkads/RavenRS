@@ -15,7 +15,7 @@ use syn::{DeriveInput, Error, Result, parse_macro_input};
 ///
 /// On the struct, `#[object(caption = "...", navigation = "...", icon = "...", empty_text = "...", empty_hint = "...",
 /// list_criteria = "...", form_columns = 2, cloneable, singleton, transient, checks_on_leave, list_editable,
-/// variant_chips, open_caption = "...", open_read_caption = "...",
+/// variant_chips, open_caption = "...", open_read_caption = "...", restricted_notice = "...",
 /// data_access = "server", form_actions = "name", focus_order = "a,b")]`, where `data_access` is
 /// `client`, `server` or `data_view`, and `focus_order` the fields the form goes through first.
 ///
@@ -364,6 +364,9 @@ fn business_object(input: &DeriveInput) -> Result<Tokens> {
     }
     if object.variant_chips {
         info = quote!(#info.variant_chips());
+    }
+    if let Some(text) = &object.restricted_notice {
+        info = quote!(#info.restricted_notice(#text));
     }
     if let Some(write) = &object.open_caption {
         let read = object.open_read_caption.as_ref().unwrap_or(write);
