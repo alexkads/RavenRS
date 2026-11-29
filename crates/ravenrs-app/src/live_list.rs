@@ -52,6 +52,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::DueDigest::__live_expose(registry);
     crate::Selection::__live_expose_variants(registry);
     crate::RecordAction::__live_expose_fields(registry);
+    crate::EntityInfo::__live_expose_part1(registry);
     crate::TextComparison::__live_expose_variants(registry);
     crate::Comparison::__live_expose_variants(registry);
     crate::Operand::__live_expose_variants(registry);
@@ -78,7 +79,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::ListIndicator::__live_expose(registry);
     crate::ListFilter::__live_expose(registry);
     crate::EntityInfo::__live_expose_fields(registry);
-    crate::EntityInfo::__live_expose_part1(registry);
+    crate::EntityInfo::__live_expose_part2(registry);
     crate::Object::__live_expose_fields(registry);
     crate::Object::__live_expose(registry);
     crate::MemoryAttachmentStore::__live_expose_fields(registry);

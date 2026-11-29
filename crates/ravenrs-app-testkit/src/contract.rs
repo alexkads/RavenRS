@@ -142,7 +142,7 @@ enum Outcome {
 }
 
 /// Every case, by name.
-const CASES: [(&str, Case); 17] = [
+const CASES: [(&str, Case); 18] = [
     ("types", types),
     ("filters_and_order", filters_and_order),
     ("pages_only_and_calculated", pages_only_and_calculated),
@@ -158,6 +158,7 @@ const CASES: [(&str, Case); 17] = [
     ("keys_from_two_programs", keys_from_two_programs),
     ("update_from_two_programs", update_from_two_programs),
     ("delete_what_another_changed", delete_what_another_changed),
+    ("aggregate_revision", aggregate_revision),
     ("delete", delete),
     ("decimals", decimals),
 ];
@@ -929,6 +930,74 @@ fn delete_what_another_changed(adapter: &dyn Adapter) -> Result<Outcome, String>
     committed.map_err(wrong)?;
     ensure!(kept.is_none(), "the record is still there");
     Ok(Outcome::Limited("deleting what another program changed since: it is deleted"))
+}
+
+/// A project with a version that keeps its tasks: any of them changing moves the project on.
+fn aggregate() -> [EntityInfo; 2] {
+    [
+        EntityInfo::new("Project")
+            .field(FieldInfo::new("id", FieldKind::Integer).key())
+            .field(FieldInfo::new("name", FieldKind::Text))
+            .field(FieldInfo::new("version", FieldKind::Integer).row_version())
+            .field(FieldInfo::new("tasks", FieldKind::Collection("Task".into())).aggregated()),
+        EntityInfo::new("Task")
+            .field(FieldInfo::new("id", FieldKind::Integer).key())
+            .field(FieldInfo::new("project", FieldKind::Reference("Project".into())))
+            .field(FieldInfo::new("days", FieldKind::Integer)),
+    ]
+}
+
+fn aggregate_revision(adapter: &dyn Adapter) -> Result<Outcome, String> {
+    let store = store(adapter, "aggregate", &aggregate())?;
+    let mut space = (store.space)();
+    add(&mut *space, "Project", &[("name", "Obra".into())])?;
+    space.commit().map_err(wrong)?;
+    let project = space.query("Project", &Query::all()).map_err(wrong)?.remove(0).get("id");
+    add(&mut *space, "Task", &[("project", project.clone()), ("days", Value::Number(1.0))])?;
+    add(&mut *space, "Task", &[("project", project.clone()), ("days", Value::Number(2.0))])?;
+    space.commit().map_err(wrong)?;
+    let version = || -> Result<Value, String> {
+        Ok((store.space)().find("Project", &project).map_err(wrong)?.ok_or("the project")?.get("version"))
+    };
+    // A plan worked out over the whole, read with the project.
+    let mut planner = (store.space)();
+    let read = planner.find("Project", &project).map_err(wrong)?.ok_or("the project")?;
+    let mut planned = planner.query("Task", &filtered("[days] = 1")).map_err(wrong)?.remove(0);
+    // Another program changes a different task meanwhile.
+    let mut other = (store.again)();
+    let mut theirs = other.query("Task", &filtered("[days] = 2")).map_err(wrong)?.remove(0);
+    theirs.set("days", Value::Number(3.0));
+    other.save(theirs).map_err(wrong)?;
+    other.commit().map_err(wrong)?;
+    planned.set("days", Value::Number(5.0));
+    let task = planned.get("id");
+    planner.save(planned).map_err(wrong)?;
+    planner.save(read).map_err(wrong)?;
+    let committed = planner.commit();
+    let kept = (store.space)().find("Task", &task).map_err(wrong)?.ok_or("the task")?.get("days");
+    if !adapter.capabilities().lost_updates_detected {
+        committed.map_err(wrong)?;
+        return Ok(Outcome::Limited("a plan over an old picture of an aggregate: the last commit wins"));
+    }
+    let expected = SpaceError::Outdated {
+        entity: "Project".into(),
+        key: ravenrs_app::key_text(&project).unwrap_or_default(),
+        read: 2,
+        stored: Some(3),
+    };
+    same!(committed, Err(expected), "a plan over an old picture of the whole");
+    same!(kept, Value::Number(1.0), "nothing of the refused plan");
+    same!(version()?, Value::Number(3.0), "one on for the tasks, one for the other change");
+    // Worked out again over the current whole, it is kept, and the project moves on once.
+    let mut planner = (store.space)();
+    let read = planner.find("Project", &project).map_err(wrong)?.ok_or("the project")?;
+    let mut planned = planner.find("Task", &task).map_err(wrong)?.ok_or("the task")?;
+    planned.set("days", Value::Number(5.0));
+    planner.save(planned).map_err(wrong)?;
+    planner.save(read).map_err(wrong)?;
+    planner.commit().map_err(|e| format!("a plan over the current whole: {e}"))?;
+    same!(version()?, Value::Number(4.0), "once for the whole commit");
+    Ok(Outcome::Passed)
 }
 
 fn delete(adapter: &dyn Adapter) -> Result<Outcome, String> {

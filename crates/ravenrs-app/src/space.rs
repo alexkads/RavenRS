@@ -947,6 +947,50 @@ impl MemoryObjectSpace {
         crate::check_closing(&self.database.entities, self.changes.list(), &mut stored, &mut listed)
     }
 
+    /// Keeps what waits, owners included.
+    fn commit_now(&mut self) -> Result<(), SpaceError> {
+        self.check_changes()?;
+        let changes = self.changes.list().to_vec();
+        self.tell(SpaceEvent::Committing(&changes))?;
+        // Decimals are kept rounded to their places, as every database keeps them.
+        let mut kept = changes.clone();
+        for change in &mut kept {
+            let new = matches!(change, Change::New(_));
+            if let Change::New(object) | Change::Updated(object) = change {
+                let entity = self.entity(object.entity())?;
+                crate::exact_decimals(entity, object).map_err(SpaceError::Refused)?;
+                next_version(entity, object, new);
+            }
+        }
+        {
+            let mut tables = self.database.tables.borrow_mut();
+            for change in &kept {
+                match change {
+                    Change::New(object) | Change::Updated(object) => {
+                        let info = self.database.entities.iter().find(|e| e.name == object.entity());
+                        if let Some(key) = info.and_then(|info| key_of(info, object)) {
+                            tables
+                                .rows
+                                .entry(object.entity().to_owned())
+                                .or_default()
+                                .insert(key, object.clone());
+                        }
+                    }
+                    Change::Deleted { entity, key, .. } => {
+                        if let (Some(table), Some(key)) = (tables.rows.get_mut(entity), key_text(key)) {
+                            table.remove(&key);
+                        }
+                    }
+                }
+            }
+        }
+        self.changes.clear();
+        self.database.persist();
+        // The commit stands; someone watching after it cannot undo it.
+        let _ = self.tell(SpaceEvent::Committed(&changes));
+        Ok(())
+    }
+
     /// Writes a new amendment on its target before it waits, all or nothing.
     fn amended(&mut self, info: &EntityInfo, object: Object) -> Result<Object, SpaceError> {
         if info.amendment.is_none() {
@@ -1047,46 +1091,24 @@ impl ObjectSpace for MemoryObjectSpace {
     }
 
     fn commit(&mut self) -> Result<(), SpaceError> {
-        self.check_changes()?;
-        let changes = self.changes.list().to_vec();
-        self.tell(SpaceEvent::Committing(&changes))?;
-        // Decimals are kept rounded to their places, as every database keeps them.
-        let mut kept = changes.clone();
-        for change in &mut kept {
-            let new = matches!(change, Change::New(_));
-            if let Change::New(object) | Change::Updated(object) = change {
-                let entity = self.entity(object.entity())?;
-                crate::exact_decimals(entity, object).map_err(SpaceError::Refused)?;
-                next_version(entity, object, new);
-            }
+        // The owners of an aggregate a change moves on go in the commit, and leave with it if it fails.
+        let before = self.changes.clone();
+        let owners = {
+            let tables = self.database.tables.borrow();
+            let mut stored = |entity: &EntityInfo, key: &Value| {
+                Ok(key_text(key).and_then(|key| tables.rows.get(&entity.name)?.get(&key).cloned()))
+            };
+            crate::revised_owners(&self.database.entities, self.changes.list(), &mut stored)?
+        };
+        for owner in owners {
+            let info = self.entity(owner.entity())?.clone();
+            self.changes.save(&info, owner, true)?;
         }
-        {
-            let mut tables = self.database.tables.borrow_mut();
-            for change in &kept {
-                match change {
-                    Change::New(object) | Change::Updated(object) => {
-                        let info = self.database.entities.iter().find(|e| e.name == object.entity());
-                        if let Some(key) = info.and_then(|info| key_of(info, object)) {
-                            tables
-                                .rows
-                                .entry(object.entity().to_owned())
-                                .or_default()
-                                .insert(key, object.clone());
-                        }
-                    }
-                    Change::Deleted { entity, key, .. } => {
-                        if let (Some(table), Some(key)) = (tables.rows.get_mut(entity), key_text(key)) {
-                            table.remove(&key);
-                        }
-                    }
-                }
-            }
+        let result = self.commit_now();
+        if result.is_err() {
+            self.changes = before;
         }
-        self.changes.clear();
-        self.database.persist();
-        // The commit stands; someone watching after it cannot undo it.
-        let _ = self.tell(SpaceEvent::Committed(&changes));
-        Ok(())
+        result
     }
 
     fn rollback(&mut self) {
@@ -1331,6 +1353,108 @@ mod tests {
         );
         space.commit().expect("read at the version kept, it goes");
         assert!(db.space().find("Doc", &key).expect("reads").is_none());
+    }
+
+    /// A project that keeps its tasks, which keep their checks: every part moves the project on.
+    fn aggregate() -> Vec<EntityInfo> {
+        vec![
+            EntityInfo::new("Project")
+                .field(FieldInfo::new("id", FieldKind::Integer).key())
+                .field(FieldInfo::new("name", FieldKind::Text))
+                .field(FieldInfo::new("version", FieldKind::Integer).row_version())
+                .field(FieldInfo::new("tasks", FieldKind::Collection("Task".into())).aggregated()),
+            EntityInfo::new("Task")
+                .field(FieldInfo::new("id", FieldKind::Integer).key())
+                .field(FieldInfo::new("project", FieldKind::Reference("Project".into())))
+                .field(FieldInfo::new("days", FieldKind::Integer))
+                .field(FieldInfo::new("version", FieldKind::Integer).row_version())
+                .field(FieldInfo::new("checks", FieldKind::Collection("Check".into())).aggregated()),
+            EntityInfo::new("Check")
+                .field(FieldInfo::new("id", FieldKind::Integer).key())
+                .field(FieldInfo::new("task", FieldKind::Reference("Task".into()))),
+        ]
+    }
+
+    #[test]
+    fn a_part_of_an_aggregate_moves_its_owner_on() {
+        let db = MemoryDatabase::new(aggregate()).expect("valid");
+        let mut space = db.space();
+        let project = space.new_object("Project").expect("the entity");
+        let key = project.get("id");
+        space.save(project).expect("saves");
+        let mut task = space.new_object("Task").expect("the entity");
+        task.set("project", key.clone());
+        let task_key = task.get("id");
+        space.save(task).expect("saves");
+        space.commit().expect("commits");
+        let version = |db: &MemoryDatabase, entity: &str, key: &Value| {
+            db.space().find(entity, key).expect("reads").expect("there").get("version")
+        };
+        assert_eq!(version(&db, "Project", &key), Value::Number(1.0), "new with its tasks, it starts at one");
+
+        // A change to a part moves the owner on, in the same commit.
+        let read = db.space().find("Project", &key).expect("reads").expect("there");
+        let mut task = db.space().find("Task", &task_key).expect("reads").expect("there");
+        task.set("days", 3.0);
+        let mut space = db.space();
+        space.save(task).expect("saves");
+        space.commit().expect("commits");
+        assert_eq!(version(&db, "Project", &key), Value::Number(2.0));
+
+        // A result worked out over the old picture is refused by the owner, and nothing is kept.
+        let mut space = db.space();
+        let mut task = space.find("Task", &task_key).expect("reads").expect("there");
+        task.set("days", 5.0);
+        space.save(task).expect("saves");
+        space.save(read).expect("saves");
+        let outdated = SpaceError::Outdated {
+            entity: "Project".into(),
+            key: key_text(&key).expect("a key"),
+            read: 1,
+            stored: Some(2),
+        };
+        assert_eq!(space.commit(), Err(outdated));
+        assert_eq!(
+            db.space().find("Task", &task_key).expect("reads").expect("there").get("days"),
+            Value::Number(3.0)
+        );
+        assert_eq!(version(&db, "Project", &key), Value::Number(2.0));
+
+        // Over the current picture it is kept, and the owner moves on once.
+        let mut space = db.space();
+        let read = space.find("Project", &key).expect("reads").expect("there");
+        let mut task = space.find("Task", &task_key).expect("reads").expect("there");
+        task.set("days", 5.0);
+        space.save(task).expect("saves");
+        space.save(read).expect("saves");
+        space.commit().expect("commits");
+        assert_eq!(version(&db, "Project", &key), Value::Number(3.0));
+
+        // A part of a part moves both on; a deleted one too.
+        let mut space = db.space();
+        let mut check = space.new_object("Check").expect("the entity");
+        check.set("task", task_key.clone());
+        let check_key = check.get("id");
+        space.save(check).expect("saves");
+        space.commit().expect("commits");
+        assert_eq!(version(&db, "Project", &key), Value::Number(4.0));
+        let mut space = db.space();
+        space.delete("Check", &check_key).expect("waits");
+        space.commit().expect("commits");
+        assert_eq!(version(&db, "Project", &key), Value::Number(5.0));
+        assert_eq!(version(&db, "Task", &task_key), Value::Number(5.0));
+
+        // A refused commit leaves what waits as it was.
+        let mut space = db.space();
+        let stale = space.find("Project", &key).expect("reads").expect("there");
+        let mut other = db.space();
+        let mut renamed = other.find("Project", &key).expect("reads").expect("there");
+        renamed.set("name", "renamed");
+        other.save(renamed).expect("saves");
+        other.commit().expect("commits");
+        space.save(stale).expect("saves");
+        assert!(space.commit().is_err());
+        assert_eq!(space.changes().len(), 1, "only what was saved here waits");
     }
 
     #[test]
