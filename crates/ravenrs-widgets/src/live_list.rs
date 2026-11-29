@@ -472,6 +472,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::UiWaker::__live_expose(registry);
     crate::WindowCloser::__live_expose_fields(registry);
     crate::WindowCloser::__live_expose(registry);
+    crate::WindowPin::__live_expose_fields(registry);
+    crate::WindowPin::__live_expose(registry);
     crate::ScrollRange::__live_expose_variants(registry);
     crate::ScrollRange::__live_expose(registry);
     crate::ScrollLink::__live_expose_fields(registry);

@@ -1368,6 +1368,7 @@ impl Clone for Value
 impl Clone for Weather
 impl Clone for WidgetId
 impl Clone for WindowCloser
+impl Clone for WindowPin
 impl Clone for ZoomPanPaint
 impl Clone for ZoomView
 impl Clone for grid::CellAlign
@@ -2136,6 +2137,7 @@ impl Debug for VirtualList
 impl Debug for Weather
 impl Debug for WidgetId
 impl Debug for WindowCloser
+impl Debug for WindowPin
 impl Debug for Wizard
 impl Debug for WizardStep
 impl Debug for YearView
@@ -2308,6 +2310,7 @@ impl Default for UiWaker
 impl Default for Value
 impl Default for Weather
 impl Default for WindowCloser
+impl Default for WindowPin
 impl Default for ZoomView
 impl Default for grid::CellAlign
 impl Default for grid::ColumnLayout
@@ -3090,6 +3093,7 @@ method BuildCx::wake_at
 method BuildCx::wheel_scrolls_sideways
 method BuildCx::widget_id
 method BuildCx::window_closer
+method BuildCx::window_pin
 method BuildCx::with_foreground
 method BusySignal::is_busy
 method BusySignal::new
@@ -5196,6 +5200,7 @@ method Ui::ui_waker
 method Ui::update
 method Ui::view_costs
 method Ui::viewport
+method Ui::window_pin
 method UiWaker::wake
 method VStack::align
 method VStack::grow
@@ -5238,6 +5243,9 @@ method VirtualList::scroll_to
 method VirtualList::selection
 method VirtualList::spacing
 method WindowCloser::close
+method WindowPin::is_pinned
+method WindowPin::pin
+method WindowPin::toggle
 method Wizard::finish_label
 method Wizard::new
 method Wizard::on_cancel
@@ -5815,6 +5823,7 @@ struct ValueSlider
 struct VirtualList
 struct WidgetId
 struct WindowCloser
+struct WindowPin
 struct Wizard
 struct WizardStep
 struct YearView
