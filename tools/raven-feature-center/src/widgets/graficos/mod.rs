@@ -3,3 +3,4 @@
 pub mod cabos;
 pub mod fluxo;
 pub mod painel;
+pub mod zoom;

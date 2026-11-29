@@ -193,7 +193,7 @@
 {"crate": "ravenrs-widgets-imaging", "tipo": "RuleOfThirdsGrid", "pendente": true, "issue": 579, "conhecidos": ["area", "color", "guide", "new"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "Ruler", "pendente": true, "issue": 579, "conhecidos": ["horizontal", "label", "marker", "min_spacing", "origin", "scale", "thickness", "vertical", "whole_units"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "TransformHandles", "pendente": true, "issue": 579, "conhecidos": ["aspect", "confined", "disabled", "keep_proportions", "label", "min_size", "new", "on_commit", "pivot_handle", "rotatable", "rotate_outside"]},
-{"crate": "ravenrs-widgets-imaging", "tipo": "ZoomPanView", "pendente": true, "issue": 579, "conhecidos": ["custom", "grow", "image", "inertia", "label", "range", "size"]},
+{"crate": "ravenrs-widgets-imaging", "tipo": "ZoomPanView", "pagina": "Zoom e panorâmica", "recursos": ["animated", "custom", "grow", "image", "inertia", "label", "range", "size"]},
 {"crate": "ravenrs-widgets-kit", "tipo": "Accordion", "pendente": true, "issue": 579, "conhecidos": ["new"]},
 {"crate": "ravenrs-widgets-kit", "tipo": "Breadcrumb", "pendente": true, "issue": 579, "conhecidos": ["new", "on_navigate", "root_icon"]},
 {"crate": "ravenrs-widgets-kit", "tipo": "CardView", "pendente": true, "issue": 579, "conhecidos": ["card_height", "card_name", "card_width", "height", "label", "new", "on_open", "selection", "selection_mode"]},

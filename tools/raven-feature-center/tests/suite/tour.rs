@@ -3088,3 +3088,22 @@ fn a_closed_lesson_is_corrected_by_the_generated_action_and_an_open_one_does_not
     c.press("Correções de aula");
     assert_eq!(c.count("SealedLessonCorrection"), 1);
 }
+
+#[test]
+fn a_picture_and_a_drawn_map_zoom_and_pan_and_the_marker_stops_when_asked() {
+    let mut c = Center::memory("ana");
+    c.press("Zoom e panorâmica");
+    c.settle();
+    // image, custom and label: both views are heard by their names.
+    for name in ["Foto ampliável", "Mapa com marcador"] {
+        assert!(
+            c.ui.access_tree().nodes.iter().any(|n| n.name.as_deref() == Some(name)),
+            "{name}: {:?}",
+            c.texts()
+        );
+    }
+    // animated: the switch stops the marker.
+    assert!(c.says("O marcador pulsa."), "{:?}", c.texts());
+    c.activate("Marcador pulsando");
+    assert!(c.says("O marcador está parado."), "{:?}", c.texts());
+}
