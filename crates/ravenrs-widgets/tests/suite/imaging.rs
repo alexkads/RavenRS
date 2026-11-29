@@ -889,3 +889,60 @@ fn minimap_press_while_fitted_does_nothing_unless_it_can_zoom() {
     assert!(!v.fit && same(v.scale, 2.0), "{v:?}");
     assert!(v.center.x > 0.5, "{v:?}");
 }
+
+/// A drawing that writes down the time it was given.
+fn timed(
+    view: ravenrs_reactive::State<ZoomView>,
+    seen: std::rc::Rc<std::cell::Cell<f64>>,
+    animated: bool,
+) -> ZoomPanView {
+    ZoomPanView::custom(
+        view.binding(),
+        ravenrs_core::Size::new(100.0, 100.0),
+        move |paint: ZoomPanPaint, _scene| {
+            seen.set(paint.time);
+        },
+    )
+    .animated(animated)
+}
+
+#[test]
+fn animated_custom_content_gets_the_time_and_still_content_asks_for_no_frames() {
+    let seen = std::rc::Rc::new(std::cell::Cell::new(-1.0));
+    let mut ui = Ui::new(
+        timed(ravenrs_reactive::State::new(ZoomView::fit()), seen.clone(), true),
+        ravenrs_style::Theme::raven_dark(),
+    );
+    ui.set_viewport(ravenrs_core::Size::new(300.0, 300.0), 1.0);
+    ui.set_time(1.0);
+    ui.update();
+    let first = seen.get();
+    ui.set_time(2.5);
+    ui.update();
+    assert!((seen.get() - first - 1.5).abs() < 1e-9, "{first} then {}", seen.get());
+    assert!(ui.needs_redraw() || ui.next_wake().is_some(), "it keeps painting");
+
+    let still_seen = std::rc::Rc::new(std::cell::Cell::new(-1.0));
+    let mut still = Ui::new(
+        timed(ravenrs_reactive::State::new(ZoomView::fit()), still_seen.clone(), false),
+        ravenrs_style::Theme::raven_dark(),
+    );
+    still.set_viewport(ravenrs_core::Size::new(300.0, 300.0), 1.0);
+    for k in 0..10 {
+        still.set_time(1.0 + f64::from(k) * 0.2);
+        still.update();
+    }
+    assert_eq!(still_seen.get(), 0.0, "still content gets no clock");
+    assert!(!still.needs_redraw(), "a settled picture asks for nothing");
+
+    let reduced_seen = std::rc::Rc::new(std::cell::Cell::new(-1.0));
+    let mut reduced = Ui::new(
+        timed(ravenrs_reactive::State::new(ZoomView::fit()), reduced_seen.clone(), true),
+        ravenrs_style::Theme::raven_dark(),
+    );
+    reduced.set_viewport(ravenrs_core::Size::new(300.0, 300.0), 1.0);
+    reduced.set_reduced_motion(true);
+    reduced.set_time(3.0);
+    reduced.update();
+    assert_eq!(reduced_seen.get(), 0.0, "with reduced motion the time stays at 0");
+}

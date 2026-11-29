@@ -961,6 +961,7 @@ field UiStats::shapes
 field ZoomPanPaint::frame
 field ZoomPanPaint::placed
 field ZoomPanPaint::scale
+field ZoomPanPaint::time
 field ZoomView::center
 field ZoomView::fit
 field ZoomView::scale
@@ -4959,6 +4960,7 @@ method ZoomControl::label
 method ZoomControl::new
 method ZoomControl::range
 method ZoomControl::size
+method ZoomPanView::animated
 method ZoomPanView::custom
 method ZoomPanView::grow
 method ZoomPanView::image

@@ -288,7 +288,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `RuleOfThirdsGrid` | Composition lines over a picture: thirds, divisions, squares or the golden ratio | 2 |
 | Media | `Ruler` | Horizontal or vertical ruler in your units, with a round step for any zoom | 1 |
 | Media | `TransformHandles` | Eight handles, a turn and a pivot over a box, returning its geometry | 2 |
-| Media | `ZoomPanView` | Zoom and pan with pinch, wheel, drag, keys and inertia, within limits | 1 |
+| Media | `ZoomPanView` | Zoom and pan with pinch, wheel, drag, keys and inertia, within limits | 2 |
 | Application | `AppShell` | The window of an application made from its model: navigation by module, lists, forms and the theme menu | 7 |
 | Application | `EntityForm` | A form made from an entity of the model, in a window: each field with the editor its kind asks for, the rules checked on save | 5 |
 | Application | `MoviePlayer` | Plays a film of the app, drawn as vectors, with chapters, captions and the sound it computes | 2 |
