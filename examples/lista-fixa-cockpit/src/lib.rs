@@ -220,6 +220,8 @@ impl View for Cockpit {
         .align(Align::Stretch)
         .padding(Insets { top: 12.0, right: 16.0, bottom: 0.0, left: 16.0 });
         let agora = agora_ms();
+        // O tamanho da janela decide entre uma coluna e duas, e quanto a pista e o Zen crescem.
+        let tela_tam = Tela::de(cx.viewport());
         // A câmera e a inclinação da pista, escolhidas nos botões sobre ela.
         let perseguir = cx.use_state(|| false);
         let inclinada = cx.use_state(|| true);
@@ -229,25 +231,21 @@ impl View for Cockpit {
             Some(f) => {
                 let p = painel(&f, agora);
                 match layout {
-                    Layout::Cockpit => Box::new(tela_cockpit(&f, agora, &perseguir, &inclinada)),
+                    Layout::Cockpit => tela_cockpit(&f, agora, &perseguir, &inclinada, tela_tam),
                     Layout::Linha => layouts::linha(&f, &p),
-                    Layout::Foco => layouts::foco(&f, &p, &tema),
+                    Layout::Foco => layouts::foco(&f, &p, &tema, tela_tam),
                     Layout::Compacto => layouts::compacto(&f, &p),
                     Layout::Tempo => layouts::tempo(&f, &p, agora),
-                    Layout::Bordo => layouts::bordo(&f, &p),
+                    Layout::Bordo => layouts::bordo(&f, &p, tela_tam),
                     Layout::Checklist => layouts::checklist(&f, &p),
-                    Layout::Zen => layouts::zen(&f, &p),
+                    Layout::Zen => layouts::zen(&f, &p, tela_tam),
                 }
             }
             None => Box::new(tela_vazia()),
         };
-        let tela = VStack::new((barra, corpo))
-            .spacing(0.0)
-            .align(Align::Stretch)
-            .max_width(LARGURA + 32.0)
-            .grow(1.0);
-        // Uma coluna no meio da janela, do tamanho que a janela tiver.
-        let raiz = VStack::new((tela,)).align(Align::Center).grow(1.0).background(Semantic::Canvas);
+        // A tela ocupa a janela inteira, com a margem lateral que cada layout já põe.
+        let tela = VStack::new((barra, corpo)).spacing(0.0).align(Align::Stretch).grow(1.0);
+        let raiz = VStack::new((tela,)).align(Align::Stretch).grow(1.0).background(Semantic::Canvas);
         cx.child(&raiz)
     }
 }
@@ -272,8 +270,58 @@ fn tela_vazia() -> impl View {
     .grow(1.0)
 }
 
-/// A largura da coluna, numa janela de 400 pt.
-const LARGURA: f32 = 368.0;
+/// A partir desta largura de janela, os layouts usam duas colunas.
+///
+/// Provisório: o tema do RavenRS ainda não tem token de breakpoint (alexkads/RavenRS#1179).
+/// Quando tiver, a troca passa a ser pela classe de tamanho do tema.
+const DUAS_COLUNAS: f32 = 720.0;
+
+/// A margem de cada lado da tela, a mesma do `padding(16.0)` dos layouts.
+const MARGEM: f32 = 16.0;
+
+/// O espaço entre as duas colunas.
+const ENTRE_COLUNAS: f32 = 16.0;
+
+/// O tamanho da janela, lido no `build`, e o que ele decide.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Tela {
+    /// Largura da janela, em pontos.
+    pub(crate) largura: f32,
+    /// Altura da janela, em pontos.
+    pub(crate) altura: f32,
+}
+
+impl Tela {
+    fn de(tamanho: Size) -> Self {
+        Self { largura: tamanho.width, altura: tamanho.height }
+    }
+
+    /// Duas colunas em vez de uma.
+    pub(crate) fn larga(self) -> bool {
+        self.largura >= DUAS_COLUNAS
+    }
+
+    /// A largura de uma coluna de conteúdo: a janela menos as margens, dividida por duas quando
+    /// a tela é larga.
+    pub(crate) fn coluna(self) -> f32 {
+        let util = (self.largura - 2.0 * MARGEM).max(0.0);
+        if self.larga() { (util - ENTRE_COLUNAS) / 2.0 } else { util }
+    }
+}
+
+/// Uma coluna ou duas, conforme a tela: em janela larga, `esquerda` e `direita` lado a lado com a
+/// mesma largura; em janela estreita, uma embaixo da outra.
+pub(crate) fn colunas(
+    tela: Tela,
+    esquerda: impl View + 'static,
+    direita: impl View + 'static,
+) -> Box<dyn View> {
+    if tela.larga() {
+        Box::new(Grid::new(2, (esquerda, direita)).spacing(ENTRE_COLUNAS))
+    } else {
+        Box::new(VStack::new((esquerda, direita)).spacing(8.0).align(Align::Stretch))
+    }
+}
 
 /// O tom do tempo de um setor, para o tempo no fim da linha: roxo o mais rápido, verde abaixo da
 /// média, amarelo acima.
@@ -329,6 +377,7 @@ fn pista(
     carro: f32,
     perseguir: &State<bool>,
     inclinada: &State<bool>,
+    altura: f32,
 ) -> impl View + use<> {
     let segmentos: Vec<TrackSegment> = foto::trechos(f, p)
         .into_iter()
@@ -365,8 +414,7 @@ fn pista(
         .marker_in_pit(box_chamado)
         .drs_zones(true)
         .celebrate(concluida)
-        .width(LARGURA - 20.0)
-        .height(150.0)
+        .height(altura)
         .label("Pista da sessão");
     let (c, t) = (perseguir.clone(), inclinada.clone());
     let botoes = HStack::new((
@@ -412,7 +460,13 @@ fn legenda(tom: Tom, s: &str) -> impl View + use<> {
     .align(Align::Center)
 }
 
-fn tela_cockpit(f: &Foto, agora: f64, perseguir: &State<bool>, inclinada: &State<bool>) -> impl View + use<> {
+fn tela_cockpit(
+    f: &Foto,
+    agora: f64,
+    perseguir: &State<bool>,
+    inclinada: &State<bool>,
+    tela: Tela,
+) -> Box<dyn View> {
     let p: Painel = painel(f, agora);
     let total = f.lista.passos.len().max(1);
     let volta = (p.feitos + 1).min(total);
@@ -453,59 +507,69 @@ fn tela_cockpit(f: &Foto, agora: f64, perseguir: &State<bool>, inclinada: &State
         p.setores.iter().enumerate().map(|(i, s)| linha_setor(i, s, Some(i) == p.atual)).collect();
     let custo = f.saude.custo.map_or_else(|| "—".to_owned(), |c| format!("US$ {c:.2}").replace('.', ","));
 
-    // Numa janela baixa, o cockpit rola em vez de cortar o rádio.
-    ScrollView::new((
-        HStack::new((
-            Stat::new("Volta", format!("{volta}/{total}")).large(),
-            Spacer::new(),
-            VStack::new((
-                Badge::new(delta_txt).tone(delta_tom),
-                Text::new(format!("{chegada} · {versao}"))
-                    .style(TextStyle::Caption)
-                    .foreground(Semantic::InkMuted),
-                Text::new(f.pasta.clone()).style(TextStyle::Caption).foreground(Semantic::InkMuted),
-            ))
-            .spacing(4.0)
-            .align(Align::End),
+    // A pista acompanha a largura da coluna: 150 de altura na janela de 400 pt, até 360 numa tela
+    // larga. O card tira 20 de borda e de recuo.
+    let altura_pista = ((tela.coluna() - 20.0) * 0.42).clamp(150.0, 360.0);
+    let placar = HStack::new((
+        Stat::new("Volta", format!("{volta}/{total}")).large(),
+        Spacer::new(),
+        VStack::new((
+            Badge::new(delta_txt).tone(delta_tom),
+            Text::new(format!("{chegada} · {versao}"))
+                .style(TextStyle::Caption)
+                .foreground(Semantic::InkMuted),
+            Text::new(f.pasta.clone()).style(TextStyle::Caption).foreground(Semantic::InkMuted),
         ))
-        .align(Align::Center),
-        luzes(p.leds, p.nivel),
-        Card::new(
-            VStack::new((
-                pista(f, &p, progresso * total as f32, perseguir, inclinada),
-                HStack::new((
-                    legenda(Tom::Roxo, "mais rápido"),
-                    legenda(Tom::Verde, "abaixo da média"),
-                    legenda(Tom::Amarelo, "acima"),
-                ))
-                .spacing(12.0),
-            ))
-            .spacing(6.0)
-            .align(Align::Center),
-        )
-        .padding(8.0),
-        List::new(setores).compact(),
-        HStack::new((
-            telemetria("Combustível", format!("{combustivel:.0}%"), "contexto livre".to_owned(), tom_comb),
-            telemetria(
-                "Ritmo",
-                p.media.map_or_else(|| "—".to_owned(), relogio),
-                "por setor".to_owned(),
-                Tone::Neutral,
-            ),
-            telemetria(
-                "Disco",
-                disco.map_or_else(|| "—".to_owned(), |d| format!("{d:.0} GB")),
-                custo,
-                tom_disco,
-            ),
-        ))
-        .spacing(6.0),
-        Alert::new(radio_t, radio_m).tone(radio_tom),
+        .spacing(4.0)
+        .align(Align::End),
     ))
-    .spacing(8.0)
-    .padding(16.0)
-    .grow(1.0)
+    .align(Align::Center);
+    let mapa = Card::new(
+        VStack::new((
+            pista(f, &p, progresso * total as f32, perseguir, inclinada, altura_pista),
+            // A legenda no meio; a pista estica na largura do card.
+            HStack::new((
+                Spacer::new(),
+                legenda(Tom::Roxo, "mais rápido"),
+                legenda(Tom::Verde, "abaixo da média"),
+                legenda(Tom::Amarelo, "acima"),
+                Spacer::new(),
+            ))
+            .spacing(12.0),
+        ))
+        .spacing(6.0)
+        .align(Align::Stretch),
+    )
+    .padding(8.0);
+    let telemetria = HStack::new((
+        telemetria("Combustível", format!("{combustivel:.0}%"), "contexto livre".to_owned(), tom_comb),
+        telemetria(
+            "Ritmo",
+            p.media.map_or_else(|| "—".to_owned(), relogio),
+            "por setor".to_owned(),
+            Tone::Neutral,
+        ),
+        telemetria("Disco", disco.map_or_else(|| "—".to_owned(), |d| format!("{d:.0} GB")), custo, tom_disco),
+    ))
+    .spacing(6.0);
+    let radio = Alert::new(radio_t, radio_m).tone(radio_tom);
+    let lista = List::new(setores).compact();
+    // Numa janela baixa, o cockpit rola em vez de cortar o rádio.
+    if tela.larga() {
+        // À esquerda o carro (placar, luzes, pista e telemetria); à direita os setores e o rádio.
+        let esquerda = VStack::new((placar, luzes(p.leds, p.nivel), mapa, telemetria))
+            .spacing(8.0)
+            .align(Align::Stretch);
+        let direita = VStack::new((lista, radio)).spacing(8.0).align(Align::Stretch);
+        Box::new(ScrollView::new((colunas(tela, esquerda, direita),)).spacing(8.0).padding(MARGEM).grow(1.0))
+    } else {
+        Box::new(
+            ScrollView::new((placar, luzes(p.leds, p.nivel), mapa, lista, telemetria, radio))
+                .spacing(8.0)
+                .padding(MARGEM)
+                .grow(1.0),
+        )
+    }
 }
 
 /// A entrada do navegador: o cockpit no `<canvas id="raven-canvas">`, com o retrato vindo do

@@ -37,6 +37,8 @@ Picked in the bar on top or with the keys 1 to 8; the choice is kept in `~/.clau
 
 The window is 400 pt wide, opens against the right edge of the screen and stays on top of the others; the pin button in the bar lets it go and takes it back (`WindowOptions::always_on_top`, `anchor`, `BuildCx::window_pin`).
 
+Every layout takes the width of the window it is in, from the 400 pt companion window to a browser tab or a whole screen. From 720 wide, the Cockpit, Foco no agora and Painel de bordo use two columns (four cards in a row on the Painel), the circuit grows with its column (150 to 360 tall) and the Zen dust fills the window. The width where the columns change is a value of the example until the theme has breakpoint tokens (#1179).
+
 ## RavenRS only
 
 Everything uses RavenRS components and theme tokens, with no color of its own and nothing painted by hand. The pieces it once drew itself became components of the library: `LedBar` (#1114), `ParticleField` (#1115), `TrackMap` (#1120), `Speedometer` (#1133), and the options it lacked went into `Timeline` (#1117), `RadialBar` (#1118), `SegmentedControl` (#1119), `ListItem` (#1121), `WindowOptions` (#1116) and `background`/`grow` (#1125).
