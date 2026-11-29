@@ -319,6 +319,24 @@ fn folder_and_packages(line: &str) -> (&str, Vec<&str>) {
 }
 
 /// rustfmt, clippy and, unless `lint`, the tests of each workspace apart that `folders` names.
+/// Clippy for wasm32 on a browser application of [`WASM_APPS`], a workspace of its own.
+fn clippy_wasm_app(check: &mut Check, folder: &str) -> Done {
+    let manifest = format!("{folder}/Cargo.toml");
+    check.run(
+        "cargo",
+        &[
+            "clippy",
+            "--manifest-path",
+            &manifest,
+            "--target",
+            "wasm32-unknown-unknown",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )
+}
+
 fn check_apart(check: &mut Check, lines: &[String], with_tests: bool) -> Done {
     let mut folders = Vec::new();
     for line in lines {
@@ -339,6 +357,12 @@ fn check_apart(check: &mut Check, lines: &[String], with_tests: bool) -> Done {
         clippy(check, &on)?;
         if let Some((_, package)) = LINTED.iter().find(|(linted, _)| *linted == folder) {
             lint_example(check, folder, package)?;
+        }
+        // A browser application is checked for wasm32 too, before the pull request and not only in
+        // the release: its web entry builds only there.
+        if WASM_APPS.contains(&folder) {
+            check.step(&format!("{folder}: clippy (wasm32)"));
+            clippy_wasm_app(check, folder)?;
         }
         if with_tests {
             // A layer of the library has doctests; an application, none worth the build.
@@ -515,6 +539,7 @@ const WASM_APPS: &[&str] = &[
     "examples/spreadsheet",
     "examples/tutorial-tasks",
     "examples/tasks-sqlite",
+    "examples/lista-fixa-cockpit",
 ];
 
 /// On their own: together with the rest, Cargo unifies features and rand_core asks for getrandom.
@@ -608,20 +633,7 @@ pub fn release(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
         }
     }
     for folder in WASM_APPS {
-        let manifest = format!("{folder}/Cargo.toml");
-        check.run(
-            "cargo",
-            &[
-                "clippy",
-                "--manifest-path",
-                &manifest,
-                "--target",
-                "wasm32-unknown-unknown",
-                "--",
-                "-D",
-                "warnings",
-            ],
-        )?;
+        clippy_wasm_app(check, folder)?;
     }
 
     check.step("tests: unit, behavior, property, doc, GPU pixel and golden-image (GPU tests skip without an adapter)");
