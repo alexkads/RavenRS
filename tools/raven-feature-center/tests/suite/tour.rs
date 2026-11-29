@@ -564,6 +564,8 @@ fn each_person_sees_and_does_what_their_role_says() {
     assert!(ana.says("Usuários") && ana.says("Trilha de auditoria") && ana.says("Modelo da aplicação"));
     ana.open_list("SecuredDocument");
     assert!(ana.says("Da ana") && ana.says("R$ 900"));
+    // restricted_notice: told only to whoever may not read a column.
+    assert!(!ana.says("Seu papel não vê o custo"), "ana reads every column");
 
     let mut bia = Center::memory("bia");
     assert!(!bia.says("Usuários"), "people are for administrators");
@@ -571,6 +573,12 @@ fn each_person_sees_and_does_what_their_role_says() {
     bia.open_list("SecuredDocument");
     assert!(bia.says("Da ana"), "she reads every document");
     assert!(!bia.says("R$ 900"), "and no cost");
+    // The column of the cost says it is restricted, and the list tells why.
+    assert!(
+        bia.says("Restrito ao seu perfil") && bia.says("Seu papel não vê o custo dos documentos."),
+        "{:?}",
+        bia.texts()
+    );
     bia.open_record("SecuredDocument", 2.0);
     assert!(bia.says("Protegido"));
     bia.set("subject", "Mudei");

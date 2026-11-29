@@ -387,13 +387,14 @@ fn secured() -> EntityInfo {
         "SecuredDocument",
         "Documentos por papel",
         SECURITY,
-        "Entre como ana, bia ou caio e compare. Ana administra tudo. Bia vê todos, não vê o custo e só altera os próprios. Caio só lê, e nem vê \
+        "Entre como ana, bia ou caio e compare. Ana administra tudo. Bia vê todos, não vê o custo (a coluna diz que é restrita, e a lista avisa) e só altera os próprios. Caio só lê, e nem vê \
          o que é de ana. Tente: Administração some para quem não é administrador, e a recusa vem do armazenamento, não da tela.",
     )
     .field(title())
     .field(text("owner", "Dona").predefined(["ana", "bia", "caio"]))
     .field(FieldInfo::new("cost", FieldKind::Money).caption("Custo"))
     .field(text("subject", "Assunto"))
+    .restricted_notice("Seu papel não vê o custo dos documentos.")
 }
 
 fn audit_demo(name: &str, caption: &str, description: &str) -> EntityInfo {
