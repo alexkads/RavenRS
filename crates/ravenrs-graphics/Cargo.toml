@@ -19,6 +19,7 @@ categories = ["graphics", "visualization"]
 live = ["dep:ravenrs-live", "ravenrs-core/live", "ravenrs-barcode/live"]
 
 [dependencies]
+tracing.workspace = true
 ravenrs-live = { workspace = true, optional = true }
 ravenrs-barcode.workspace = true
 ravenrs-core.workspace = true
