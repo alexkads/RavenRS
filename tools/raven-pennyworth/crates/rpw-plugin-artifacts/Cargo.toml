@@ -1,0 +1,26 @@
+[package]
+name = "rpw-plugin-artifacts"
+description = "The plugin artifacts of Raven Pennyworth: keeps the files of a build that its patterns find, says which patterns found nothing, and gives them back over the API to list and download."
+version = "0.1.0"
+edition.workspace = true
+# rpw-core, which the tests use, needs 1.89 (ravenrs-flows-runtime, rusqlite 0.41).
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+ravenrs-app.workspace = true
+serde_json.workspace = true
+# Patterns with *, ** and ?, as Jenkins' archiveArtifacts takes them.
+glob = "0.3"
+
+[dev-dependencies]
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+serde_json.workspace = true
+
+[lints]
+workspace = true
