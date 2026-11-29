@@ -58,5 +58,6 @@ mod status_bar;
 mod structural_extensions;
 mod system_theme;
 mod timeline;
+mod track_map;
 mod ui;
 mod widget_extensions;

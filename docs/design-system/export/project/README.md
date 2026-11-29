@@ -217,6 +217,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `FlowToolbox` | The blocks a person drags onto a FlowCanvas, in groups, with a search | 3 |
 | Data | `ParticleField` | Thousands of points of light that form a shape, morph into another, flow along a path, show depth through a camera and answer the pointer with springs and a wake | 12 |
 | Data | `SankeyChart` | How much flows from what to what: ribbons between nodes, arrow keys, and a clear message when the flows go in a circle | 2 |
+| Data | `TrackMap` | A race circuit made from the stretches of something that goes in steps: sectors colored as they are done, a marker where things are, a camera that can ride it, flags, pit lane, safety car, DRS, weather and a replay | 14 |
 | Layout | `Card` | A grouped surface lifted off the page by its fill and a soft shadow | 7 |
 | Layout | `HStack` | Lays its children out in a row, a set space apart | 4 |
 | Layout | `VStack` | Lays its children out in a column, a set space apart | 3 |

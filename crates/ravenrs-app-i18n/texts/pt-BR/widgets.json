@@ -221,6 +221,8 @@
  "widgets.flow_run_stop": "Parar",
  "widgets.flow_run_stuck": "{0} espera caminhos que não chegam",
  "widgets.flow_running": "Em execução",
+ "widgets.track": "Pista",
+ "widgets.track_sector": "Setor",
  "widgets.flow_shape_names.0": "Cartão",
  "widgets.flow_shape_names.1": "Retângulo",
  "widgets.flow_shape_names.2": "Arredondado",

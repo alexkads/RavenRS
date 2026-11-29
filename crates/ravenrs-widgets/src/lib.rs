@@ -131,6 +131,10 @@ use ravenrs_widgets_charts::particle;
 #[cfg(feature = "charts")]
 #[allow(unused_imports)]
 use ravenrs_widgets_charts::sankey;
+#[cfg(feature = "charts")]
+use ravenrs_widgets_charts::track_geometry;
+#[cfg(feature = "charts")]
+use ravenrs_widgets_charts::track_map;
 
 // The chat family lives in its own crate, and keeps its module names here.
 #[allow(unused_imports)]
@@ -337,6 +341,12 @@ pub use theme::{ThemeEditor, ThemePicker};
 pub use tiles::{CardView, Tile, TileLayout, TileSpot};
 pub use time_link::TimeLink;
 pub use timeline::{Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineTrack};
+#[cfg(feature = "charts")]
+pub use track_geometry::{
+    SegmentState, TRACK_FRAME, TRACK_HALF_WIDTH, TrackGeometry, TrackSample, TrackSegment, track_layout,
+};
+#[cfg(feature = "charts")]
+pub use track_map::{Flag, MarkerShape, TrackCamera, TrackCorner, TrackMap, TrackView, Weather};
 pub use tree::{TreeNode, TreeView};
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};

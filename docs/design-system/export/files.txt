@@ -366,6 +366,9 @@ project/components/ParticleField/ParticleField.json
 project/components/SankeyChart/README.md
 project/components/SankeyChart/preview.html
 project/components/SankeyChart/SankeyChart.json
+project/components/TrackMap/README.md
+project/components/TrackMap/preview.html
+project/components/TrackMap/TrackMap.json
 project/components/Card/README.md
 project/components/Card/preview.html
 project/components/Card/Card.json
