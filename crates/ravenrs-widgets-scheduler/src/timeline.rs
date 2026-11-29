@@ -1036,8 +1036,9 @@ mod tests {
 
     #[test]
     fn steps_follow_the_unit_and_the_scale() {
-        // As before for video: 28 pixels a second steps by five seconds.
-        assert_eq!(tick_step(TimeUnit::Seconds, 28.0), 5_000);
+        // As before for video: at 28 pixels a second, two seconds are the 56 a label needs.
+        assert_eq!(tick_step(TimeUnit::Seconds, 28.0), 2_000);
+        assert_eq!(tick_step(TimeUnit::Seconds, 20.0), 5_000);
         // An hour in 280 pixels steps by fifteen minutes.
         assert_eq!(tick_step(TimeUnit::Minutes, 280.0 / 3_600.0), 900_000);
         // Minutes never step by less than a minute, millis go below a second.
