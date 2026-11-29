@@ -2427,7 +2427,14 @@ fn tooltips_explain_a_control_by_the_pointer_or_the_keyboard_and_escape_hides_th
     c.press("Dicas");
     c.settle();
     // new, shortcut, open_delay and close_delay: screen readers hear each button by its tip.
-    for name in ["Guarda o rascunho", "Espera meio segundo", "Preencha o endereço antes"] {
+    // fill: the two tips that split a row are there too.
+    for name in [
+        "Guarda o rascunho",
+        "Espera meio segundo",
+        "Preencha o endereço antes",
+        "Abre os rascunhos",
+        "Abre os enviados",
+    ] {
         assert!(c.ui.access_tree().find(Role::Button, name).is_some(), "{name}: {:?}", c.texts());
     }
     assert!(c.says("⌘S"), "the key that does the same: {:?}", c.texts());
@@ -2447,6 +2454,7 @@ fn choices_skip_what_cannot_be_chosen_and_stay_put_when_read_only_or_off() {
         "Plano desligado",
         "Visão",
         "Densidade",
+        "Densidade em ícones",
         "Visão travada",
         "Visão desligada",
     ] {
