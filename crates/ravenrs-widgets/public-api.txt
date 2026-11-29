@@ -4390,6 +4390,8 @@ method Section::description
 method Section::new
 method SegmentedControl::disable_option
 method SegmentedControl::disabled
+method SegmentedControl::fill
+method SegmentedControl::icons
 method SegmentedControl::label
 method SegmentedControl::new
 method SegmentedControl::read_only
@@ -4806,6 +4808,7 @@ method ToolbarAction::new
 method ToolbarAction::on_click
 method ToolbarAction::style
 method Tooltip::close_delay
+method Tooltip::fill
 method Tooltip::new
 method Tooltip::open_delay
 method Tooltip::shortcut

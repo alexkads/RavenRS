@@ -99,7 +99,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 |---|---|---|---|
 | Actions and inputs | `Button` | Clickable, focusable button with styles, sizes, icons, loading and selected states | 9 |
 | Actions and inputs | `IconButton` | Square, icon-only button for toolbars; its label is read aloud and shown as a tooltip | 6 |
-| Actions and inputs | `SegmentedControl` | Picks one of a few options laid side by side on a track | 2 |
+| Actions and inputs | `SegmentedControl` | Picks one of a few options laid side by side on a track | 4 |
 | Actions and inputs | `Checkbox` | Check box with its label; clicking the label toggles it | 6 |
 | Actions and inputs | `Toggle` | On and off switch for a setting that applies at once | 6 |
 | Actions and inputs | `Slider` | Picks a number in a range by dragging, with keys and an optional value at the side | 2 |
