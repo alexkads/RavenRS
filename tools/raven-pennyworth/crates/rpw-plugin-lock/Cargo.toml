@@ -1,0 +1,23 @@
+[package]
+name = "rpw-plugin-lock"
+description = "The plugin lock of Raven Pennyworth: named locks between builds, and between Raven Pennyworth and scripts outside it, on the same files flock uses, never handed to the programs a step starts."
+version = "0.1.0"
+edition.workspace = true
+# std::fs::File::lock is from 1.89; rpw-core, which the tests use, needs it too.
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+ravenrs-app.workspace = true
+ravenrs-flows.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+
+[lints]
+workspace = true

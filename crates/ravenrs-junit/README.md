@@ -3,7 +3,7 @@
 JUnit XML, both ways: what test tools write and build servers read.
 
 Maven Surefire, pytest, `cargo nextest`, Jest and the end-to-end runner of RavenRS
-(`ravenrs-e2e-runner`) report their tests as JUnit XML, and a CI (Raven CI's plugin `junit`) reads it
+(`ravenrs-e2e-runner`) report their tests as JUnit XML, and a CI (Raven Pennyworth's plugin `junit`) reads it
 to show the count and the tests that broke. This crate is the one place that knows the format, for
 writing and for reading, so the two never drift.
 
@@ -35,5 +35,5 @@ assert_eq!((summary.tests, summary.failures), (2, 1));
 ## Who uses it
 
 - `ravenrs-e2e-runner` writes its `--format junit` with it.
-- Raven CI's plugin `junit` (`tools/raven-ci/crates/raven-ci-plugin-junit`) reads the reports of a
+- Raven Pennyworth's plugin `junit` (`tools/raven-pennyworth/crates/rpw-plugin-junit`) reads the reports of a
   build with it and keeps the summary.

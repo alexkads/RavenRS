@@ -1,0 +1,23 @@
+[package]
+name = "rpw-plugin-docker"
+description = "The plugin docker of Raven Pennyworth: steps in an image with the build's folder mounted and the agent's user, docker build and push with the login of a registry, compose with the wait for health, and every container, network and volume of the build removed at its end, through the docker or podman command."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.23"
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+ravenrs-app.workspace = true
+ravenrs-flows.workspace = true
+ravenrs-process.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
+
+[lints]
+workspace = true

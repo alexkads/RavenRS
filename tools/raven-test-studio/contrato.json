@@ -247,6 +247,20 @@
   },
   {
    "crate": "ravenrs-app-library",
+   "tipo": "Finance",
+   "rts": {
+    "sem_tela": true
+   }
+  },
+  {
+   "crate": "ravenrs-app-library",
+   "tipo": "FinanceWords",
+   "rts": {
+    "sem_tela": true
+   }
+  },
+  {
+   "crate": "ravenrs-app-library",
    "tipo": "SettleInput",
    "rts": {
     "sem_tela": true
@@ -1454,10 +1468,29 @@
   },
   {
    "crate": "ravenrs-widgets-charts",
+   "tipo": "ParticleField",
+   "rts": {
+    "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-charts",
    "tipo": "SankeyChart",
    "rts": {
     "ids": [],
     "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-charts",
+   "tipo": "TrackMap",
+   "rts": {
+    "ids": [],
+    "acoes": [
+     "Click",
+     "Focus"
+    ]
    }
   },
   {
@@ -1789,6 +1822,26 @@
    "tipo": "DateTile",
    "rts": {
     "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-kit",
+   "tipo": "Speedometer",
+   "rts": {
+    "ids": [
+     "speedometer:<label>"
+    ],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-kit",
+   "tipo": "LedBar",
+   "rts": {
+    "ids": [
+     "leds:<label>"
+    ],
     "acoes": []
    }
   },

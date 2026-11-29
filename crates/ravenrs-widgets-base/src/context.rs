@@ -1240,6 +1240,13 @@ impl<'a> BuildCx<'a> {
         self.push(element)
     }
 
+    /// How much of the free space `node` takes in its stack and whether it stretches across it,
+    /// for a wrapper that should fill its place as the view inside it does.
+    #[doc(hidden)]
+    pub fn fill_of(&self, node: NodeId) -> (f32, bool) {
+        self.elements.get(node.0 as usize).map_or((0.0, false), |e| self.layout.fill_of(e.layout))
+    }
+
     /// Creates a text leaf that wraps to the width its parent offers.
     pub fn text(&mut self, text: &str, attrs: &TextAttrs, color: Color, style: LayoutStyle) -> NodeId {
         let layout = self.text.layout(text, attrs);

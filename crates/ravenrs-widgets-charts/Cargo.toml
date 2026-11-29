@@ -40,6 +40,7 @@ live = ["dep:ravenrs-live", "ravenrs-widgets-base/live", "ravenrs-widgets-kit/li
 # The examples in the documentation are written as applications write them, through the facade.
 # A path with no version: `cargo publish` leaves it out.
 ravenrs-widgets = { path = "../ravenrs-widgets" }
+proptest.workspace = true
 
 
 [lints]

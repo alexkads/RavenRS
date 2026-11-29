@@ -5,7 +5,8 @@ use std::fmt;
 use std::rc::Rc;
 
 use ravenrs_core::{
-    Color, CursorIcon, GlyphRun, Insets, Key, PathFill, Point, Primitive, Rect, Role, Scene, Size,
+    Color, CursorIcon, GlyphRun, Insets, Key, PathFill, Point, Primitive, Quad, Rect, Role, Scene, Shadow,
+    Size,
 };
 use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
 use ravenrs_reactive::Binding;
@@ -1059,6 +1060,338 @@ impl View for DaySeparator {
             Paint::None,
         );
         cx.semantics(node, Semantics::new(Role::Separator).name(text));
+        node
+    }
+}
+
+/// The look of each light of a [`LedBar`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "variants"))]
+pub enum LedShape {
+    /// Round lights, as on a steering wheel.
+    #[default]
+    Round,
+    /// Square lights with soft corners, as on a mixing desk.
+    Square,
+    /// Long bars across the bar, as on an audio meter.
+    Bar,
+}
+
+/// Where the lights of a [`LedBar`] turn from one color to the next.
+type Zones = Vec<(f32, Semantic)>;
+
+/// A row of lights that come on with a value, in zones of color, that all blink at a limit: the
+/// shift lights of a racing steering wheel, a load meter, a level meter.
+///
+/// [`value`](Self::value) from 0 to 1 lights `round(value × count)` lights from the start, each
+/// in the color of its [zone](Self::zones) (green, red and blue thirds by default, as on the
+/// wheel). Past the [`alarm`](Self::alarm) every light comes on and they blink once a second,
+/// never three times or more (WCAG 2.3.1); with reduced motion they stay on. A change of value
+/// lights up with the theme's `duration-base`, and only the alarm and that change ask for frames.
+///
+/// Unlit lights take the raised surface with the border, and a hint of their zone's color with
+/// [`unlit_tint`](Self::unlit_tint). [`vertical`](Self::vertical) stands it up,
+/// [`reverse`](Self::reverse) fills it from the other end, [`shape`](Self::shape) chooses round,
+/// square or bar lights, and [`peak`](Self::peak) keeps one light lit at the highest value seen,
+/// as a level meter does. Screen readers hear a progress indicator with its
+/// [label](Self::label), the value in percent and, at the alarm, that it is at the limit.
+///
+/// ```
+/// use ravenrs_widgets::LedBar;
+///
+/// let context = LedBar::new(15).value(0.72).alarm(0.8).label("Context");
+/// ```
+#[derive(Clone, Debug)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
+pub struct LedBar {
+    count: usize,
+    value: f32,
+    zones: Option<Zones>,
+    alarm: Option<f32>,
+    size: Option<f32>,
+    gap: Option<f32>,
+    glow: Option<bool>,
+    label: Option<String>,
+    vertical: bool,
+    reverse: bool,
+    shape: LedShape,
+    peak: Option<f32>,
+    unlit_tint: bool,
+    blink: f32,
+}
+
+/// The fastest a [`LedBar`] may blink: under three times a second (WCAG 2.3.1).
+const LED_FASTEST_BLINK: f32 = 2.5;
+
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl LedBar {
+    /// `count` lights, all off.
+    pub fn new(count: usize) -> Self {
+        Self {
+            count,
+            value: 0.0,
+            zones: None,
+            alarm: None,
+            size: None,
+            gap: None,
+            glow: None,
+            label: None,
+            vertical: false,
+            reverse: false,
+            shape: LedShape::Round,
+            peak: None,
+            unlit_tint: false,
+            blink: 1.0,
+        }
+    }
+
+    /// How far it is lit, from 0 to 1; outside is taken as the nearest end, and not a number as 0.
+    pub fn value(mut self, value: f32) -> Self {
+        self.value = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+        self
+    }
+
+    /// The color of each stretch, as `(up to, role)`: `(0.5, Success)` paints the first half
+    /// green. Lights past the last zone take its color.
+    pub fn zones(mut self, zones: Vec<(f32, Semantic)>) -> Self {
+        let mut zones: Zones = zones.into_iter().filter(|(to, _)| to.is_finite()).collect();
+        zones.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.zones = (!zones.is_empty()).then_some(zones);
+        self
+    }
+
+    /// From this value on, every light comes on and they all blink.
+    pub fn alarm(mut self, limit: f32) -> Self {
+        self.alarm = limit.is_finite().then(|| limit.clamp(0.0, 1.0));
+        self
+    }
+
+    /// How many times a second the alarm blinks (1 by default, at most 2.5).
+    pub fn blink(mut self, per_second: f32) -> Self {
+        self.blink = if per_second.is_finite() { per_second.clamp(0.1, LED_FASTEST_BLINK) } else { 1.0 };
+        self
+    }
+
+    /// The size of each light across, in logical pixels (14 by default).
+    pub fn size(mut self, size: f32) -> Self {
+        self.size = size.is_finite().then_some(size.max(1.0));
+        self
+    }
+
+    /// The room between two lights, in logical pixels (6 by default).
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = gap.is_finite().then_some(gap.max(0.0));
+        self
+    }
+
+    /// A glow around the lit lights (on by default on a dark theme).
+    pub fn glow(mut self, glow: bool) -> Self {
+        self.glow = Some(glow);
+        self
+    }
+
+    /// What it measures, for screen readers.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    /// Stands it up: the first light at the bottom.
+    pub fn vertical(mut self) -> Self {
+        self.vertical = true;
+        self
+    }
+
+    /// Lights from the other end.
+    pub fn reverse(mut self) -> Self {
+        self.reverse = true;
+        self
+    }
+
+    /// The look of each light.
+    pub fn shape(mut self, shape: LedShape) -> Self {
+        self.shape = shape;
+        self
+    }
+
+    /// Keeps the light at this value lit, brighter, above what is lit now: the peak of a level
+    /// meter.
+    pub fn peak(mut self, value: f32) -> Self {
+        self.peak = value.is_finite().then(|| value.clamp(0.0, 1.0));
+        self
+    }
+
+    /// Unlit lights show a hint of their zone's color.
+    pub fn unlit_tint(mut self, tint: bool) -> Self {
+        self.unlit_tint = tint;
+        self
+    }
+
+    /// The role that light `index` takes.
+    fn zone_of(&self, index: usize) -> Semantic {
+        let at = (index as f32 + 0.5) / self.count.max(1) as f32;
+        match &self.zones {
+            Some(zones) => {
+                zones.iter().find(|(to, _)| at <= *to).or(zones.last()).map_or(Semantic::Accent, |z| z.1)
+            }
+            None if at <= 1.0 / 3.0 => Semantic::Success,
+            None if at <= 2.0 / 3.0 => Semantic::Danger,
+            None => Semantic::Accent,
+        }
+    }
+
+    /// Whether the alarm is on.
+    fn alarming(&self) -> bool {
+        self.alarm.is_some_and(|limit| self.value >= limit)
+    }
+}
+
+/// What the paint of a [`LedBar`] needs.
+#[derive(Clone)]
+struct LedPaint {
+    lit: usize,
+    colors: Vec<Color>,
+    unlit: Color,
+    unlit_border: Color,
+    ink: Color,
+    tints: Option<Vec<Color>>,
+    peak: Option<usize>,
+    size: f32,
+    gap: f32,
+    glow: bool,
+    vertical: bool,
+    reverse: bool,
+    shape: LedShape,
+    /// Blinks per second while the alarm is on.
+    blink: Option<f32>,
+}
+
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl LedPaint {
+    fn paint(&self, frame: Rect, time: f64, scene: &mut Scene) {
+        let count = self.colors.len();
+        if count == 0 {
+            return;
+        }
+        // On for the first half of each blink.
+        let blinking_off = self.blink.is_some_and(|rate| (time * f64::from(rate)).fract() >= 0.5);
+        let across = if self.vertical { frame.width() } else { frame.height() };
+        for index in 0..count {
+            let slot = if self.reverse { count - 1 - index } else { index };
+            let along = slot as f32 * (self.size + self.gap);
+            let (long, short) = match self.shape {
+                LedShape::Bar => (self.size * 0.5, across),
+                _ => (self.size, self.size),
+            };
+            let rect = if self.vertical {
+                Rect::new(
+                    frame.x() + (frame.width() - short) / 2.0,
+                    frame.max_y() - along - long,
+                    short,
+                    long,
+                )
+            } else {
+                Rect::new(frame.x() + along, frame.y() + (frame.height() - short) / 2.0, long, short)
+            };
+            let radius = match self.shape {
+                LedShape::Round => long.min(short) / 2.0,
+                LedShape::Square => long.min(short) * 0.22,
+                LedShape::Bar => long.min(short) / 2.0,
+            };
+            let on = if self.blink.is_some() {
+                !blinking_off
+            } else {
+                index < self.lit || self.peak == Some(index)
+            };
+            if on {
+                let color = self.colors[index];
+                let mut quad = Quad::new(rect, color).radius(radius);
+                if self.peak == Some(index) && index >= self.lit {
+                    quad = quad.border(1.5, self.ink);
+                }
+                if self.glow {
+                    quad = quad.shadow(Shadow {
+                        offset: Point::ZERO,
+                        blur: self.size,
+                        color: color.with_alpha(0.8),
+                    });
+                }
+                scene.push_quad(quad);
+            } else {
+                let fill = self.tints.as_ref().map_or(self.unlit, |tints| tints[index]);
+                scene.push_quad(Quad::new(rect, fill).radius(radius).border(1.0, self.unlit_border));
+            }
+        }
+    }
+}
+
+impl View for LedBar {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let theme = *cx.theme();
+        let reduced = cx.reduced_motion();
+        let size = self.size.unwrap_or(14.0);
+        let gap = self.gap.unwrap_or(6.0);
+        let count = self.count;
+        // A change of value lights up over 200 ms.
+        let shown = cx.animated(self.value, theme.motion.base);
+        let alarming = self.alarming();
+        let lit = if alarming { count } else { (shown * count as f32).round() as usize };
+        let colors: Vec<Color> = (0..count).map(|i| theme.color(self.zone_of(i))).collect();
+        let unlit = theme.color(Semantic::SurfaceElevated);
+        let paint = LedPaint {
+            lit,
+            tints: self.unlit_tint.then(|| colors.iter().map(|c| unlit.lerp(*c, 0.18)).collect()),
+            colors,
+            unlit,
+            unlit_border: theme.color(Semantic::Border),
+            ink: theme.color(Semantic::Ink),
+            peak: self
+                .peak
+                .map(|p| (((p * count as f32).round() as usize).max(1) - 1).min(count.saturating_sub(1))),
+            size,
+            gap,
+            glow: self.glow.unwrap_or(theme.color(Semantic::Canvas).luminance() < 0.5),
+            vertical: self.vertical,
+            reverse: self.reverse,
+            shape: self.shape,
+            blink: (alarming && !reduced).then_some(self.blink),
+        };
+        let length = (count as f32 * (size + gap) - gap).max(0.0);
+        let thickness = match self.shape {
+            LedShape::Bar => size * 1.6,
+            _ => size,
+        } + if paint.glow { size } else { 0.0 };
+        let (width, height) = if self.vertical { (thickness, length) } else { (length, thickness) };
+        let style = LayoutStyle { width: Some(width), height: Some(height), ..LayoutStyle::leaf() };
+        // The alarm blinks with the clock; the rest of the time it is a still picture.
+        let node = if paint.blink.is_some() {
+            cx.container(
+                style,
+                &[],
+                Paint::Live(Rc::new(move |frame: Rect, time: f64, scene: &mut Scene| {
+                    paint.paint(frame, time, scene)
+                })),
+            )
+        } else {
+            cx.container(
+                style,
+                &[],
+                Paint::Custom(Rc::new(move |frame: Rect, scene: &mut Scene| paint.paint(frame, 0.0, scene))),
+            )
+        };
+        let percent = (f64::from(self.value) * 100.0).round();
+        let mut semantics = Semantics::new(Role::ProgressIndicator)
+            .numeric(percent, 0.0, 100.0, None)
+            .value(format!("{percent}%"));
+        if let Some(label) = &self.label {
+            semantics = semantics.name(label.clone());
+            cx.test_id(node, &format!("leds:{label}"));
+        }
+        if alarming {
+            semantics = semantics.description(cx.labels().led_at_limit.clone());
+        }
+        cx.semantics(node, semantics);
         node
     }
 }

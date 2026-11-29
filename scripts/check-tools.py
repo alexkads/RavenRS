@@ -71,8 +71,12 @@ for manifest in sorted(root.glob("tools/*/Cargo.toml")):
             problems.append(f"{name}: tool.json is not JSON: {e}")
         else:
             version = re.search(r'^version\s*=\s*"([^"]+)"', package, re.M)
-            if card.get("package") != tool.name:
-                problems.append(f"{name}: tool.json says package {card.get('package')!r}, not {tool.name!r}")
+            # The package is the folder's name, unless Cargo.toml names a shorter one (rpw in
+            # tools/raven-pennyworth, #1140): the installer builds and copies the package's binary.
+            named = re.search(r'^name\s*=\s*"([^"]+)"', package, re.M)
+            expected = named.group(1) if named else tool.name
+            if card.get("package") != expected:
+                problems.append(f"{name}: tool.json says package {card.get('package')!r}, not {expected!r}")
             if version and card.get("version") != version.group(1):
                 problems.append(f"{name}: tool.json says version {card.get('version')!r}, Cargo.toml {version.group(1)!r}")
             for field in ("name", "summary", "when_to_use", "commands", "limits"):
