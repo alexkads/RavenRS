@@ -178,16 +178,18 @@ impl Reader {
         object: &Object,
     ) -> Cell {
         let value = object.get(&field.name);
-        if let Some(known) = names.get(&field.name)
-            && !matches!(value, Value::Null)
-        {
+        let named = names.get(&field.name).filter(|_| !matches!(value, Value::Null)).map(|known| {
             let text = display(field, &value);
-            return Cell::Text(known.get(&text).cloned().unwrap_or(text));
-        }
-        let cell = match self.cell_text.as_ref().and_then(|text| text(&field.name, object)) {
-            Some(text) if text.is_empty() => Cell::Empty,
-            Some(text) => Cell::Text(text),
-            None => cell_of(field, &value),
+            Cell::Text(known.get(&text).cloned().unwrap_or(text))
+        });
+        // A reference shows the name of what it points to, and may have a line under it too.
+        let cell = match named {
+            Some(named) => named,
+            None => match self.cell_text.as_ref().and_then(|text| text(&field.name, object)) {
+                Some(text) if text.is_empty() => Cell::Empty,
+                Some(text) => Cell::Text(text),
+                None => cell_of(field, &value),
+            },
         };
         // The field shown under it goes in the same text, so export and filter read both.
         let under = field.list_detail.as_deref().and_then(|name| {
