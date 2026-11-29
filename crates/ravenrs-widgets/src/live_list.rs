@@ -661,6 +661,10 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::ShortcutSheet::__live_expose(registry);
     crate::ShortcutHintBar::__live_expose_fields(registry);
     crate::ShortcutHintBar::__live_expose(registry);
+    crate::SpeedometerStyle::__live_expose_variants(registry);
+    crate::Speedometer::__live_expose_fields(registry);
+    crate::Speedometer::__live_expose(registry);
+    crate::Speedometer::__live_expose_part1(registry);
     crate::Dot::__live_expose_fields(registry);
     crate::Dot::__live_expose(registry);
     crate::OverlayBadge::<crate::AnyView, crate::AnyView>::__live_expose(registry);
@@ -1296,6 +1300,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::Slider>(registry);
     crate::live::view::<crate::SortableList>(registry);
     crate::live::view::<crate::Spacer>(registry);
+    crate::live::view::<crate::Speedometer>(registry);
     crate::live::view::<crate::Spinner>(registry);
     crate::live::view::<crate::SplashScreen>(registry);
     crate::live::view::<crate::SplitButton>(registry);

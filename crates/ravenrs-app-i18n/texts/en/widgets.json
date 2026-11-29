@@ -98,6 +98,7 @@
  "widgets.flow_check_ok": "Nothing wrong found",
  "widgets.flow_debug": "Debug",
  "widgets.flow_done": "Done",
+ "widgets.speedometer_redline": "In the red line",
  "widgets.flow_skipped": "Did not run",
  "widgets.flow_cancelled": "Cancelled",
  "widgets.flow_pinned": "Pinned data",

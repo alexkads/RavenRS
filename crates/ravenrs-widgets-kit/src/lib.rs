@@ -51,6 +51,8 @@ pub mod release_notes;
 #[doc(hidden)]
 pub mod shortcuts;
 #[doc(hidden)]
+pub mod speedometer;
+#[doc(hidden)]
 pub mod status;
 #[doc(hidden)]
 pub mod tag_box;
@@ -85,6 +87,7 @@ pub use quick_edit::{InlineRename, ValueSlider};
 pub use receipt::{Receipt, ReceiptLine};
 pub use release_notes::{CodeBlock, ReleaseNote, ReleaseNotes};
 pub use shortcuts::{ShortcutHintBar, ShortcutSheet};
+pub use speedometer::{Speedometer, SpeedometerStyle, needle_angle};
 pub use status::{
     DateTile, DaySeparator, Dot, EmptyState, HeroBanner, IconTile, LedBar, LedShape, MultiProgress,
     OverlayBadge, Rating, ShimmerText,

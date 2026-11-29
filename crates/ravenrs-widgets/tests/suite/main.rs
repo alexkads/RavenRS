@@ -54,6 +54,7 @@ mod scheduler;
 mod scroll_scene;
 mod sidebar;
 mod simple_pieces;
+mod speedometer;
 mod splash;
 mod status_bar;
 mod structural_extensions;

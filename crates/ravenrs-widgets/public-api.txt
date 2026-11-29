@@ -53,6 +53,7 @@ enum Hemisphere
 enum HistogramScale
 enum IconName
 enum JackFlow
+enum LedShape
 enum MarkerShape
 enum ModelStatus
 enum Paint
@@ -69,10 +70,12 @@ enum Side
 enum SidebarCollapse
 enum SidebarVariant
 enum SortDirection
+enum SpeedometerStyle
 enum StepState
 enum Summary
 enum TabsVariant
 enum TimeScale
+enum TimeUnit
 enum TimelineEdit
 enum ToastPosition
 enum Tone
@@ -664,6 +667,7 @@ field Labels::inspector_table
 field Labels::inspector_text
 field Labels::inspector_tree
 field Labels::invalid_email
+field Labels::led_at_limit
 field Labels::lightbox
 field Labels::lightbox_counter
 field Labels::lightbox_next
@@ -813,6 +817,7 @@ field Labels::short_date
 field Labels::shortcut_sheet
 field Labels::sortable_hint
 field Labels::sortable_name
+field Labels::speedometer_redline
 field Labels::split_collapse
 field Labels::split_expand
 field Labels::split_pane
@@ -844,6 +849,7 @@ field Labels::theme_text
 field Labels::tile_move
 field Labels::tile_resize
 field Labels::time_out_of_range
+field Labels::timeline_planned
 field Labels::today
 field Labels::toggle_sidebar
 field Labels::tomorrow
@@ -979,6 +985,10 @@ field TimeAxis::start
 field TimeAxis::tick_width
 field TimelineMarker::at_ms
 field TimelineMarker::title
+field TimelineRange::from_ms
+field TimelineRange::title
+field TimelineRange::to_ms
+field TimelineRange::tone
 field TrackSample::curvature
 field TrackSample::direction
 field TrackSample::point
@@ -1098,6 +1108,7 @@ fn highlight_rust
 fn is_leap_year
 fn line_and_column
 fn live_registry
+fn needle_angle
 fn offset_of
 fn parse_exceptions
 fn responsive
@@ -1240,6 +1251,8 @@ impl Clone for JackFlow
 impl Clone for Kbd
 impl Clone for Label
 impl Clone for Labels
+impl Clone for LedBar
+impl Clone for LedShape
 impl Clone for LightboxItem
 impl Clone for Links
 impl Clone for LiveRunner
@@ -1309,6 +1322,8 @@ impl Clone for SortLayout
 impl Clone for Sound
 impl Clone for SoundClip
 impl Clone for Spacer
+impl Clone for Speedometer
+impl Clone for SpeedometerStyle
 impl Clone for Spinner
 impl Clone for Stat
 impl Clone for StepBadge
@@ -1327,8 +1342,10 @@ impl Clone for TimeAxis
 impl Clone for TimeLink
 impl Clone for TimePoint
 impl Clone for TimeScale
+impl Clone for TimeUnit
 impl Clone for TimelineEdit
 impl Clone for TimelineMarker
+impl Clone for TimelineRange
 impl Clone for Toast
 impl Clone for ToastExtras
 impl Clone for ToastPosition
@@ -1480,6 +1497,7 @@ impl ComponentBook for InputOtp
 impl ComponentBook for Kbd
 impl ComponentBook for KeyBar
 impl ComponentBook for Label
+impl ComponentBook for LedBar
 impl ComponentBook for Link
 impl ComponentBook for List
 impl ComponentBook for LogView
@@ -1538,6 +1556,7 @@ impl ComponentBook for Skeleton
 impl ComponentBook for Slider
 impl ComponentBook for SortableList
 impl ComponentBook for Spacer
+impl ComponentBook for Speedometer
 impl ComponentBook for Spinner
 impl ComponentBook for SplashScreen
 impl ComponentBook for SplitButton
@@ -1634,6 +1653,7 @@ impl Copy for HueSaturation
 impl Copy for Icon
 impl Copy for IconName
 impl Copy for JackFlow
+impl Copy for LedShape
 impl Copy for ModelStatus
 impl Copy for Motion
 impl Copy for NoFilePicker
@@ -1656,6 +1676,7 @@ impl Copy for SidebarVariant
 impl Copy for Skeleton
 impl Copy for SortDirection
 impl Copy for Spacer
+impl Copy for SpeedometerStyle
 impl Copy for Spinner
 impl Copy for StepBadge
 impl Copy for StepState
@@ -1665,6 +1686,7 @@ impl Copy for Time
 impl Copy for TimeAxis
 impl Copy for TimePoint
 impl Copy for TimeScale
+impl Copy for TimeUnit
 impl Copy for TimelineEdit
 impl Copy for ToastPosition
 impl Copy for Tone
@@ -1897,6 +1919,8 @@ impl Debug for KeyBarItem
 impl Debug for Keyed
 impl Debug for Label
 impl Debug for Labels
+impl Debug for LedBar
+impl Debug for LedShape
 impl Debug for LightboxItem
 impl Debug for Link
 impl Debug for Links
@@ -2026,6 +2050,8 @@ impl Debug for SortableList
 impl Debug for Sound
 impl Debug for SoundClip
 impl Debug for Spacer
+impl Debug for Speedometer
+impl Debug for SpeedometerStyle
 impl Debug for Spinner
 impl Debug for SplashScreen
 impl Debug for SplitButton
@@ -2066,10 +2092,12 @@ impl Debug for TimeLink
 impl Debug for TimePicker
 impl Debug for TimePoint
 impl Debug for TimeScale
+impl Debug for TimeUnit
 impl Debug for Timeline
 impl Debug for TimelineEdit
 impl Debug for TimelineItem
 impl Debug for TimelineMarker
+impl Debug for TimelineRange
 impl Debug for TimelineTrack
 impl Debug for TitleBar
 impl Debug for Toast
@@ -2216,6 +2244,7 @@ impl Default for HistogramScale
 impl Default for HueSaturation
 impl Default for KeyBar
 impl Default for Labels
+impl Default for LedShape
 impl Default for Links
 impl Default for LiveRunner
 impl Default for LogBuffer
@@ -2252,6 +2281,7 @@ impl Default for Silence
 impl Default for SortLayout
 impl Default for Sound
 impl Default for Spacer
+impl Default for SpeedometerStyle
 impl Default for Spinner
 impl Default for StatusBar
 impl Default for StepState
@@ -2264,6 +2294,7 @@ impl Default for ThemeSwitcher
 impl Default for Time
 impl Default for TimePoint
 impl Default for TimeScale
+impl Default for TimeUnit
 impl Default for ToastExtras
 impl Default for ToastPosition
 impl Default for Toasts
@@ -2370,6 +2401,7 @@ impl Eq for HistogramScale
 impl Eq for Hotkey
 impl Eq for IconName
 impl Eq for JackFlow
+impl Eq for LedShape
 impl Eq for LookupItem
 impl Eq for LookupRequest
 impl Eq for NodeId
@@ -2394,6 +2426,7 @@ impl Eq for SidebarCollapse
 impl Eq for SidebarVariant
 impl Eq for SortDirection
 impl Eq for SortLayout
+impl Eq for SpeedometerStyle
 impl Eq for StepState
 impl Eq for Summary
 impl Eq for TabsVariant
@@ -2402,6 +2435,7 @@ impl Eq for TileSpot
 impl Eq for Time
 impl Eq for TimePoint
 impl Eq for TimeScale
+impl Eq for TimeUnit
 impl Eq for TimelineEdit
 impl Eq for ToastPosition
 impl Eq for Tone
@@ -2544,6 +2578,7 @@ impl PartialEq for HueSaturation
 impl PartialEq for IconName
 impl PartialEq for Jack
 impl PartialEq for JackFlow
+impl PartialEq for LedShape
 impl PartialEq for LookupItem
 impl PartialEq for LookupRequest
 impl PartialEq for MarkerShape
@@ -2584,6 +2619,7 @@ impl PartialEq for SidebarVariant
 impl PartialEq for SortDirection
 impl PartialEq for SortLayout
 impl PartialEq for SoundClip
+impl PartialEq for SpeedometerStyle
 impl PartialEq for StepState
 impl PartialEq for Summary
 impl PartialEq for TabsVariant
@@ -2593,8 +2629,10 @@ impl PartialEq for Time
 impl PartialEq for TimeAxis
 impl PartialEq for TimePoint
 impl PartialEq for TimeScale
+impl PartialEq for TimeUnit
 impl PartialEq for TimelineEdit
 impl PartialEq for TimelineMarker
+impl PartialEq for TimelineRange
 impl PartialEq for Toast
 impl PartialEq for ToastExtras
 impl PartialEq for ToastPosition
@@ -2764,6 +2802,7 @@ impl View for Kbd
 impl View for KeyBar
 impl View for Keyed
 impl View for Label
+impl View for LedBar
 impl View for Link
 impl View for List
 impl View for ListItem
@@ -2831,6 +2870,7 @@ impl View for Skeleton
 impl View for Slider
 impl View for SortableList
 impl View for Spacer
+impl View for Speedometer
 impl View for Spinner
 impl View for SplashScreen
 impl View for SplitButton
@@ -4068,6 +4108,20 @@ method Labels::theme_contrast
 method Labels::weekday_name
 method Labels::wizard_progress
 method Labels::written_date
+method LedBar::alarm
+method LedBar::blink
+method LedBar::gap
+method LedBar::glow
+method LedBar::label
+method LedBar::new
+method LedBar::peak
+method LedBar::reverse
+method LedBar::shape
+method LedBar::size
+method LedBar::unlit_tint
+method LedBar::value
+method LedBar::vertical
+method LedBar::zones
 method LightboxItem::caption
 method LightboxItem::new
 method Link::icon
@@ -4683,6 +4737,22 @@ method SoundClip::samples
 method SoundClip::seconds
 method Spacer::min
 method Spacer::new
+method Speedometer::color
+method Speedometer::format
+method Speedometer::label
+method Speedometer::new
+method Speedometer::peak
+method Speedometer::range
+method Speedometer::redline
+method Speedometer::size
+method Speedometer::start_angle
+method Speedometer::style
+method Speedometer::sweep
+method Speedometer::sweep_on_appear
+method Speedometer::target
+method Speedometer::ticks
+method Speedometer::unit
+method Speedometer::zones
 method Spinner::color
 method Spinner::new
 method Spinner::size
@@ -4891,6 +4961,8 @@ method TimePoint::hour_minute
 method TimePoint::minutes
 method TimePoint::plus_days
 method TimePoint::plus_minutes
+method Timeline::fit
+method Timeline::grid
 method Timeline::heads_width
 method Timeline::markers
 method Timeline::new
@@ -4898,14 +4970,25 @@ method Timeline::on_edit
 method Timeline::on_seek
 method Timeline::on_select
 method Timeline::pixels_per_second
+method Timeline::playhead
+method Timeline::playhead_label
 method Timeline::position_ms
+method Timeline::ranges
+method Timeline::striped
 method Timeline::total_height
+method Timeline::unit
+method Timeline::until_ms
+method TimelineItem::color
 method TimelineItem::leading
 method TimelineItem::movable
 method TimelineItem::new
+method TimelineItem::planned
+method TimelineItem::progress
 method TimelineItem::selected
 method TimelineItem::tone
+method TimelineItem::tooltip
 method TimelineItem::trimmable
+method TimelineTrack::icon
 method TimelineTrack::new
 method TitleBar::action
 method TitleBar::active
@@ -5548,6 +5631,7 @@ struct KeyBarItem
 struct Keyed
 struct Label
 struct Labels
+struct LedBar
 struct LightboxItem
 struct Link
 struct Links
@@ -5661,6 +5745,7 @@ struct SortableList
 struct Sound
 struct SoundClip
 struct Spacer
+struct Speedometer
 struct Spinner
 struct SplashScreen
 struct SplitButton
@@ -5700,6 +5785,7 @@ struct TimePoint
 struct Timeline
 struct TimelineItem
 struct TimelineMarker
+struct TimelineRange
 struct TimelineTrack
 struct TitleBar
 struct Toast
@@ -6218,6 +6304,9 @@ variant IconName::ZoomIn
 variant IconName::ZoomOut
 variant JackFlow::Input
 variant JackFlow::Output
+variant LedShape::Bar
+variant LedShape::Round
+variant LedShape::Square
 variant MarkerShape::Car
 variant MarkerShape::Dot
 variant MarkerShape::Path
@@ -6287,6 +6376,10 @@ variant SidebarVariant::Inset
 variant SidebarVariant::Standard
 variant SortDirection::Ascending
 variant SortDirection::Descending
+variant SpeedometerStyle::Arc
+variant SpeedometerStyle::Classic
+variant SpeedometerStyle::Digital
+variant SpeedometerStyle::Racing
 variant StepState::Current
 variant StepState::Done
 variant StepState::Error
@@ -6303,6 +6396,9 @@ variant TimeScale::Hours
 variant TimeScale::Months
 variant TimeScale::QuarterHours
 variant TimeScale::Weeks
+variant TimeUnit::Millis
+variant TimeUnit::Minutes
+variant TimeUnit::Seconds
 variant TimelineEdit::Began
 variant TimelineEdit::Moved
 variant TimelineEdit::TrimmedEnd

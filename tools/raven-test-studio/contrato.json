@@ -1827,6 +1827,16 @@
   },
   {
    "crate": "ravenrs-widgets-kit",
+   "tipo": "Speedometer",
+   "rts": {
+    "ids": [
+     "speedometer:<label>"
+    ],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-kit",
    "tipo": "LedBar",
    "rts": {
     "ids": [
