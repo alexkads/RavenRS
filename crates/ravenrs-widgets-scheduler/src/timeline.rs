@@ -54,7 +54,7 @@ fn stamp(ms: u64, unit: TimeUnit, step: u64) -> String {
             let minutes = ms / 60_000;
             format!("{}:{:02}", minutes / 60, minutes % 60)
         }
-        TimeUnit::Millis if step % 1_000 != 0 => {
+        TimeUnit::Millis if !step.is_multiple_of(1_000) => {
             let seconds = ms / 1_000;
             format!("{}:{:02}.{:02}", seconds / 60, seconds % 60, (ms % 1_000) / 10)
         }
