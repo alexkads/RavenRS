@@ -195,7 +195,7 @@ impl Reader {
         let under = field.list_detail.as_deref().and_then(|name| {
             let entity = self.session.entity(object.entity())?;
             let detail = entity.field_named(name)?;
-            let shown = display(detail, &object.get(name));
+            let shown = crate::values::display_in(detail, &object.get(name), self.session.words());
             (!shown.is_empty()).then_some(shown)
         });
         match under {

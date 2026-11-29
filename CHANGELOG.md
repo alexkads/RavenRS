@@ -372,7 +372,7 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
-- `ravenrs-app-ui`: a reference column with `list_detail` shows the line under the name of what it points to, as other columns do; it used to show only the name ([#1112](https://github.com/alexkads/RavenRS/issues/1112)).
+- `ravenrs-app-ui`: a reference column with `list_detail` shows the line under the name of what it points to, as other columns do; it used to show only the name. A date or a moment under a value is written in the patterns of the language (`format.date`, `format.date_time`: "15/11/2026 19:00"), as the columns write them; it used to be ISO ([#1112](https://github.com/alexkads/RavenRS/issues/1112)).
 - `ravenrs-app-ui`: a generated list whose way to see it has no records, and shows the empty state with its `EmptyHint`, no longer keeps the rows of the way seen before for the report of the list (`Session::list_table`, Relatório da lista); it reads the records again, which are none ([#1110](https://github.com/alexkads/RavenRS/issues/1110)).
 - `ravenrs-app-ui`: an action's money parameter is read in the application's culture (`1,234.56` in English), and a wrong one says what is wrong in its words ("\"abc\" não é um valor válido. Use, por exemplo, 1.234,56.") instead of `“abc”?`. The money editor reads cents by `Value::cents`, so a value past what an `i64` holds is empty instead of saturated ([#858](https://github.com/alexkads/RavenRS/issues/858)).
 
