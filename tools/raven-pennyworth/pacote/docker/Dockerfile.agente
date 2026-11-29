@@ -1,0 +1,20 @@
+# The image of the agent of Raven Pennyworth: what the launcher `docker` runs a build in, unless the job
+# names another (`agent = { docker = { image = "…" } }`). Fedora, with the RPM of Raven Pennyworth (the agent
+# at /usr/bin/rpw-agent, built for this C library), git, which the agent fetches code with, and
+# a user that is not root. Made by gerar-imagem-agente.sh, from the RPM pacote/gerar-rpm.sh made:
+#
+#   tools/raven-pennyworth/pacote/docker/gerar-imagem-agente.sh
+#
+# A build that needs more tools (node, a JDK) makes an image FROM this one and names it in the job.
+FROM registry.fedoraproject.org/fedora:45
+
+COPY rpw-*.rpm /tmp/
+RUN dnf -y install /tmp/rpw-*.rpm git-core ca-certificates && dnf clean all \
+ && rm -f /tmp/rpw-*.rpm \
+ && rpw-agent --versao \
+ && useradd --create-home --uid 1000 agente \
+ && install -d -o agente -g agente /var/lib/rpw-agent
+
+USER agente
+WORKDIR /var/lib/rpw-agent
+ENTRYPOINT ["/usr/bin/rpw-agent"]
