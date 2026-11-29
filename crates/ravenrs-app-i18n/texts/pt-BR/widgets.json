@@ -98,6 +98,7 @@
  "widgets.flow_check_ok": "Nenhum problema",
  "widgets.flow_debug": "Depurar",
  "widgets.flow_done": "Concluído",
+ "widgets.speedometer_redline": "Na faixa vermelha",
  "widgets.flow_skipped": "Não rodou",
  "widgets.flow_cancelled": "Cancelado",
  "widgets.flow_pinned": "Dados fixados",

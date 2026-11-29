@@ -306,6 +306,9 @@ project/components/CardView/CardView.json
 project/components/List/README.md
 project/components/List/preview.html
 project/components/List/List.json
+project/components/Speedometer/README.md
+project/components/Speedometer/preview.html
+project/components/Speedometer/Speedometer.json
 project/components/Table/README.md
 project/components/Table/preview.html
 project/components/Table/Table.json

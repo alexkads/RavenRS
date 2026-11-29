@@ -831,6 +831,8 @@ pub struct Labels {
     pub flow_running: String,
     /// A `FlowCanvas` node that ran and went well, for screen readers.
     pub flow_done: String,
+    /// A `Speedometer` in its red line, for screen readers.
+    pub speedometer_redline: String,
     /// A `FlowCanvas` node that did not run in a run told from outside, for screen readers.
     pub flow_skipped: String,
     /// A `FlowCanvas` node stopped before it ended, for screen readers.
@@ -1753,6 +1755,7 @@ impl Labels {
             flow_library_count: texts.get("widgets.flow_library_count"),
             flow_running: texts.get("widgets.flow_running"),
             flow_done: texts.get("widgets.flow_done"),
+            speedometer_redline: texts.get("widgets.speedometer_redline"),
             flow_skipped: texts.get("widgets.flow_skipped"),
             flow_cancelled: texts.get("widgets.flow_cancelled"),
             flow_pinned: texts.get("widgets.flow_pinned"),

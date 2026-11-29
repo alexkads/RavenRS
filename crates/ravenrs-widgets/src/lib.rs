@@ -157,7 +157,7 @@ use ravenrs_widgets_base::{
 use ravenrs_widgets_kit::{
     commands, counter, data, diagnostics, editors, expression_editor, files, filter_builder, form_layout,
     lookup, model_picker, nav, parameter_form, quad_field, quick_edit, receipt, release_notes, shortcuts,
-    status, tag_box, theme, tiles, wizard,
+    speedometer, status, tag_box, theme, tiles, wizard,
 };
 
 #[cfg(feature = "live")]
@@ -314,6 +314,7 @@ pub use scroll_scene::{ScrollLinked, ScrollScene, Sticky};
 pub use selection_mode::SelectionMode;
 pub use shortcuts::{ShortcutHintBar, ShortcutSheet};
 pub use sound::{Silence, Sound, SoundClip, SoundProvider};
+pub use speedometer::{Speedometer, SpeedometerStyle, needle_angle};
 pub use stack::{
     Footer, Grid, HStack, PageHeader, PropertyRow, ScrollEdgeArrow, ScrollView, Spacer, StatusBar, TitleBar,
     ToolRail, ToolRailItem, VStack, ZStack,

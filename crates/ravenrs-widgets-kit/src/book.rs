@@ -56,6 +56,7 @@ mod shortcut_hint_bar;
 mod shortcut_sheet;
 mod sidebar;
 mod sidebar_brand;
+mod speedometer;
 mod split_button;
 mod step_badge;
 mod step_indicator;
@@ -120,6 +121,7 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::ShortcutSheet as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Sidebar<(AnyView,)> as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::SidebarBrand as ravenrs_widgets_base::book::ComponentBook>::book());
+    all.push(<crate::Speedometer as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::SplitButton as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::StepBadge as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::StepIndicator as ravenrs_widgets_base::book::ComponentBook>::book());

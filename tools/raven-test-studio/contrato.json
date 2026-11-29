@@ -1794,6 +1794,16 @@
   },
   {
    "crate": "ravenrs-widgets-kit",
+   "tipo": "Speedometer",
+   "rts": {
+    "ids": [
+     "speedometer:<label>"
+    ],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-kit",
    "tipo": "DateTimePicker",
    "rts": {
     "ids": [],
