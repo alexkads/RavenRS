@@ -14,13 +14,17 @@
 
 pub mod foto;
 mod layouts;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod servidor;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 pub use layouts::Layout;
 
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use ravenrs::prelude::*;
 
@@ -79,8 +83,16 @@ fn guardar_layout(i: usize) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn agora_ms() -> f64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+/// No navegador o `SystemTime` não existe: o relógio é o do JavaScript.
+#[cfg(target_arch = "wasm32")]
+fn agora_ms() -> f64 {
+    js_sys::Date::now()
 }
 
 /// De onde vêm os dados.
@@ -90,7 +102,13 @@ pub enum Fonte {
     Pasta(PathBuf),
     /// Um retrato fixo (demonstração e testes).
     Fixa(Foto),
+    /// No navegador: o endereço do retrato no `lista-fixa-cockpit --serve`, pedido a cada segundo.
+    #[cfg(target_arch = "wasm32")]
+    Endereco(String),
 }
+
+/// Onde a página web pede o retrato: a rota do `lista-fixa-cockpit --serve`.
+pub const ROTA_RETRATO: &str = "/sessao.json";
 
 /// O app inteiro.
 pub fn app(fonte: Fonte) -> impl View {
@@ -141,12 +159,13 @@ impl View for Cockpit {
         let waker = cx.ui_waker();
         let pasta = match &self.fonte {
             Fonte::Pasta(p) => Some(p.clone()),
-            Fonte::Fixa(_) => None,
+            _ => None,
         };
-        let rx = cx.use_state(move || pasta.map(|p| Rc::new(vigiar(p, waker)))).get();
+        let vigia = waker.clone();
+        let rx = cx.use_state(move || pasta.map(|p| Rc::new(vigiar(p, vigia)))).get();
         let inicial = match &self.fonte {
             Fonte::Fixa(f) => Some(f.clone()),
-            Fonte::Pasta(_) => None,
+            _ => None,
         };
         let dados = cx.use_state(move || inicial);
         if let Some(rx) = rx {
@@ -154,6 +173,16 @@ impl View for Cockpit {
                 dados.set(f);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        if let Fonte::Endereco(endereco) = &self.fonte {
+            let sondagem = cx.use_state(web::Sondagem::default).get();
+            if let Some(f) = sondagem.tomar() {
+                dados.set(f);
+            }
+            sondagem.pedir(endereco, agora_ms(), waker);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        drop(waker);
         // O relógio do setor anda a cada segundo.
         let t = cx.now();
         cx.wake_at(t + 1.0);
@@ -461,4 +490,43 @@ fn tela_cockpit(f: &Foto, agora: f64, perseguir: &State<bool>, inclinada: &State
     .spacing(8.0)
     .padding(16.0)
     .grow(1.0)
+}
+
+/// A entrada do navegador: o cockpit no `<canvas id="raven-canvas">`, com o retrato vindo do
+/// `lista-fixa-cockpit --serve`. Com `?demo` na URL, mostra a sessão de exemplo.
+#[cfg(target_arch = "wasm32")]
+mod web_entry {
+    use std::cell::RefCell;
+
+    use wasm_bindgen::prelude::*;
+
+    thread_local! {
+        static APP: RefCell<Option<ravenrs::web::WebApp>> = const { RefCell::new(None) };
+    }
+
+    /// Roda sozinha quando o módulo é instanciado.
+    #[wasm_bindgen(start)]
+    pub fn start() {
+        console_error_panic_hook::set_once();
+        let busca = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
+        let fonte = if busca.contains("demo") {
+            super::Fonte::Fixa(super::foto::demo(super::agora_ms()))
+        } else {
+            super::Fonte::Endereco(super::ROTA_RETRATO.to_owned())
+        };
+        wasm_bindgen_futures::spawn_local(async move {
+            let opcoes =
+                ravenrs::web::WebOptions::new("raven-canvas").theme(ravenrs::prelude::Theme::raven_dark());
+            match ravenrs::web::start(super::app(fonte), opcoes).await {
+                Ok(app) => APP.with(|a| *a.borrow_mut() = Some(app)),
+                Err(e) => web_sys::console::error_1(&e.to_string().into()),
+            }
+        });
+    }
+
+    /// Desmonta o app e solta os ouvintes e a GPU.
+    #[wasm_bindgen]
+    pub fn stop() {
+        APP.with(|a| a.borrow_mut().take());
+    }
 }
