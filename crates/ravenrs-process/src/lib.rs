@@ -300,12 +300,7 @@ impl Spec {
         let watching = control.clone();
         std::thread::Builder::new()
             .name(format!("ravenrs-process-{pid}"))
-            .spawn(move || {
-                watch(child, deadline, watching, readers, send);
-                if let Some(path) = noted {
-                    let _ = std::fs::remove_file(path);
-                }
-            })
+            .spawn(move || watch(child, deadline, watching, readers, send, noted))
             .map_err(|e| ProcessError::Start(e.to_string()))?;
         Ok(Running { events, control })
     }
@@ -420,6 +415,7 @@ fn watch(
     control: Control,
     readers: Vec<std::thread::JoinHandle<()>>,
     send: Sender<Event>,
+    noted: Option<PathBuf>,
 ) {
     let mut forced: Option<End> = None;
     let status = loop {
@@ -457,6 +453,10 @@ fn watch(
         },
         None => End::Code(-1),
     });
+    // The note of its group goes before it is said to have ended, so whoever waited never sees it.
+    if let Some(path) = noted {
+        let _ = std::fs::remove_file(path);
+    }
     let _ = send.send(Event::Ended(end));
 }
 
