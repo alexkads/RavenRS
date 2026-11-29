@@ -782,6 +782,15 @@ impl<B: SqlBackend> SqlObjectSpace<B> {
         result
     }
 
+    /// The changes with the owners of an aggregate they move on, read inside the transaction.
+    fn with_owners(&self, changes: &[Change]) -> Result<Vec<Change>, SpaceError> {
+        let entities: Vec<EntityInfo> =
+            self.shared.entities.iter().map(|entity| entity.info.clone()).collect();
+        let mut stored = |entity: &EntityInfo, key: &Value| self.stored_record(entity, key);
+        let owners = ravenrs_app::revised_owners(&entities, changes, &mut stored)?;
+        Ok(changes.iter().cloned().chain(owners.into_iter().map(Change::Updated)).collect())
+    }
+
     fn apply_all(&self, changes: &[Change]) -> Result<(), SpaceError> {
         let entities: Vec<EntityInfo> =
             self.shared.entities.iter().map(|entity| entity.info.clone()).collect();
@@ -989,7 +998,7 @@ impl<B: SqlBackend> ObjectSpace for SqlObjectSpace<B> {
             other => SpaceError::Storage(other.to_string()),
         };
         shared.backend.batch("BEGIN").map_err(storage)?;
-        if let Err(error) = self.apply_all(&changes) {
+        if let Err(error) = self.with_owners(&changes).and_then(|all| self.apply_all(&all)) {
             let _ = shared.backend.batch("ROLLBACK");
             return Err(error);
         }

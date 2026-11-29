@@ -12,6 +12,7 @@ pub(crate) mod appearance_types;
 pub(crate) mod closing_types;
 pub(crate) mod due_digest_types;
 pub(crate) mod record_actions;
+pub(crate) mod revision_types;
 pub(crate) mod rules;
 pub(crate) mod workflow_types;
 
@@ -28,6 +29,7 @@ pub use closing_types::{
 };
 pub use due_digest_types::DueDigest;
 pub use record_actions::{RecordAction, Selection};
+pub use revision_types::{back_reference, revised_owners};
 pub use rules::{Comparison, Operand, Rule, RuleKind, Severity, TextComparison};
 pub use workflow_types::{Reminder, StateMachine, Transition, check_transitions, local_now, local_today};
 
@@ -780,7 +782,7 @@ pub struct EntityInfo {
     pub period_closing: Option<crate::PeriodClosing>,
 }
 
-#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part1"))]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part2"))]
 impl EntityInfo {
     /// An entity with no fields yet.
     pub fn new(name: impl Into<String>) -> Self {

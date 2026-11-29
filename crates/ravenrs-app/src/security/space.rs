@@ -181,7 +181,9 @@ impl SecuredObjectSpace {
 
     /// What is written over what is stored: every field changed has to be theirs to write, before
     /// and after, and a field they cannot read written back empty stays as it was. Nothing changed
-    /// means nothing to write, as writing it would bring back the whole record as it stood.
+    /// means nothing to write, as writing it would bring back the whole record as it stood, except
+    /// for the owner of an aggregate kept at the version it was read: that checks the whole at that
+    /// revision, so it takes the right to write the record and goes on to storage.
     fn over_stored(
         &self,
         entity: &EntityInfo,
@@ -222,7 +224,14 @@ impl SecuredObjectSpace {
             Ok(changed)
         })?;
         if !changed {
-            return Ok(None);
+            if !entity.keeps_a_revision() || crate::read_version(entity, &object).is_none() {
+                return Ok(None);
+            }
+            if !self.context.with(|permissions| permissions.can(Operation::Write, &entity.name, Some(stored)))
+            {
+                return Err(self.context.denied());
+            }
+            return Ok(Some(object));
         }
         // What the rules read after the change is worked out here, and not taken from the caller,
         // with its references followed again: moving a record is judged where it lands.

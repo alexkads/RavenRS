@@ -1205,21 +1205,5 @@ impl ApiService {
     }
 }
 
-/// The entity of a collection's records and their field that holds the owner's key: the one the
-/// collection names, or else the first that points to the owner.
-pub(crate) fn back_reference(
-    entities: &[EntityInfo],
-    owner: &EntityInfo,
-    field: &ravenrs_app::FieldInfo,
-) -> Option<(EntityInfo, String)> {
-    let FieldKind::Collection(target) = &field.kind else { return None };
-    let child = entities.iter().find(|entity| entity.name == *target)?.clone();
-    let back = field.back_reference.clone().or_else(|| {
-        child
-            .fields
-            .iter()
-            .find(|other| matches!(&other.kind, FieldKind::Reference(to) if *to == owner.name))
-            .map(|other| other.name.clone())
-    })?;
-    Some((child, back))
-}
+/// The entity of a collection's records and their field that holds the owner's key.
+pub(crate) use ravenrs_app::back_reference;

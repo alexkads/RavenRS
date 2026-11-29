@@ -788,8 +788,15 @@ impl ObjectSpace for PostgrestObjectSpace {
                 let mut listed = |info: &EntityInfo, query: &Query| reader.query(&info.name, query);
                 ravenrs_app::check_closing(&entities, &changes, &mut stored, &mut listed)?;
             }
-            let mut described = Vec::with_capacity(changes.len());
-            for change in &changes {
+            // The owners of an aggregate the changes move on, checked at their version as read here.
+            let owners = {
+                let mut stored = |info: &EntityInfo, key: &Value| self.by_key(self.entity(&info.name)?, key);
+                ravenrs_app::revised_owners(&entities, &changes, &mut stored)?
+            };
+            let all: Vec<Change> =
+                changes.iter().cloned().chain(owners.into_iter().map(Change::Updated)).collect();
+            let mut described = Vec::with_capacity(all.len());
+            for change in &all {
                 if let Some(said) = self.described(change)? {
                     described.push(said);
                 }

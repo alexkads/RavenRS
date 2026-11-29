@@ -1213,3 +1213,62 @@ fn the_usual_lockout_is_still_five_wrong_passwords() {
     assert!(world.directory.authenticate(&Credentials::new("ana", "wrong one")).is_err());
     assert!(world.directory.locked_until(&key).expect("reads").is_some());
 }
+
+#[test]
+fn keeping_the_owner_of_an_aggregate_as_read_takes_the_right_to_write_it() {
+    let mut all = vec![
+        EntityInfo::new("Project")
+            .field(FieldInfo::new("id", FieldKind::Integer).key())
+            .field(FieldInfo::new("version", FieldKind::Integer).row_version())
+            .field(FieldInfo::new("tasks", FieldKind::Collection("Task".into())).aggregated()),
+        EntityInfo::new("Task")
+            .field(FieldInfo::new("id", FieldKind::Integer).key())
+            .field(FieldInfo::new("project", FieldKind::Reference("Project".into())))
+            .field(FieldInfo::new("days", FieldKind::Integer)),
+    ];
+    all.extend(security_entities());
+    let database = MemoryDatabase::new(all.clone()).expect("entities fit");
+    let directory = UserDirectory::new(raw_maker(&database), Vec::new()).expect("roles");
+    let mut space = database.space();
+    let project = space.new_object("Project").expect("the entity");
+    let key = project.get("id");
+    space.save(project).expect("saves");
+    let mut task = space.new_object("Task").expect("the entity");
+    task.set("project", key.clone());
+    let task_key = task.get("id");
+    space.save(task).expect("saves");
+    space.commit().expect("commits");
+    let secured = |role: Role| {
+        let context = SecurityContext::new(
+            Identity::new("ana", "ana", vec![role]),
+            directory.clone(),
+            all.clone(),
+            RoleMerge::AnyRole,
+        );
+        SecuredObjectSpace::new(Box::new(database.space()), Rc::new(context))
+    };
+    let tasks_only = || {
+        Role::new("r").type_permission("Project", [Read], Access::Allow).type_permission(
+            "Task",
+            [Read, Write],
+            Access::Allow,
+        )
+    };
+    // Changing a part is theirs to do, and the owner moves on below them.
+    let mut space = secured(tasks_only());
+    let mut task = space.find("Task", &task_key).expect("reads").expect("there");
+    task.set("days", 3.0);
+    space.save(task).expect("theirs to write");
+    space.commit().expect("commits");
+    let version = || database.space().find("Project", &key).expect("reads").expect("there").get("version");
+    assert_eq!(version(), Value::Number(2.0));
+    // Keeping a result of the whole, at the revision it was worked out on, is writing the owner.
+    let mut space = secured(tasks_only());
+    let read = space.find("Project", &key).expect("reads").expect("there");
+    denied(space.save(read.clone()));
+    let mut space = secured(tasks_only().type_permission("Project", [Write], Access::Allow));
+    space.save(read).expect("theirs to write");
+    assert_eq!(space.changes().len(), 1, "it goes on to be checked");
+    space.commit().expect("at the current revision");
+    assert_eq!(version(), Value::Number(3.0));
+}
