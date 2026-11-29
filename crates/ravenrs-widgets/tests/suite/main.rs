@@ -35,6 +35,7 @@ mod imaging_overlays;
 mod keyboard_and_basics;
 mod layout_and_content;
 mod layout_input_pieces;
+mod led_bar;
 mod lists;
 mod live;
 mod lottie;
