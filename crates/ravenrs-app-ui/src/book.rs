@@ -2,7 +2,7 @@
 //! (feature `book`): see `ravenrs_widgets::book`.
 
 use ravenrs_app::{
-    Application, EntityInfo, EnumOption, FieldInfo, FieldKind, MemoryDatabase, ObjectSpace, Rule,
+    Application, EntityInfo, EnumOption, FieldInfo, FieldKind, MemoryDatabase, ObjectSpace, Rule, ViewVariant,
 };
 use ravenrs_widgets::book::{ArgType, Args, ComponentBook, Meta};
 use ravenrs_widgets::{AnyView, Labels, Localized, Text};
@@ -39,6 +39,17 @@ fn render(args: &Args) -> AnyView {
         .field(FieldInfo::new("opened", FieldKind::Date).caption("Aberta em"))
         .field(FieldInfo::new("active", FieldKind::Boolean).caption("Ativa").default_value(true))
         .field(FieldInfo::new("notes", FieldKind::LongText).caption("Observações"));
+    // The ways to see the accounts as chips above the list, and a button on each row to open one.
+    let account = if args.bool("chips") {
+        account
+            .variant(ViewVariant::new("all", "Todas"))
+            .variant(ViewVariant::new("checking", "Correntes").filter("[kind] = 'checking'"))
+            .variant(ViewVariant::new("savings", "Poupanças").filter("[kind] = 'savings'"))
+            .variant_chips()
+            .open_caption("Abrir conta", "Ver conta")
+    } else {
+        account
+    };
     let entities = vec![account, bank];
     let Ok(database) = MemoryDatabase::new(entities.clone()) else {
         return Box::new(Text::new("No database"));
@@ -51,9 +62,14 @@ fn render(args: &Args) -> AnyView {
             let _ = setup.save(object);
         }
     }
-    for (name, cents) in [("Conta corrente", 125_050.0), ("Poupança", 980_000.0), ("Carteira", 12_000.0)] {
+    for (name, cents, kind) in [
+        ("Conta corrente", 125_050.0, "checking"),
+        ("Poupança", 980_000.0, "savings"),
+        ("Carteira", 12_000.0, "checking"),
+    ] {
         if let Ok(mut object) = setup.new_object("Account") {
             object.set("name", name);
+            object.set("kind", kind);
             object.set("opening", cents);
             object.set("bank", "341");
             let _ = setup.save(object);
@@ -106,6 +122,10 @@ impl ComponentBook for AppShell {
             .arg(ArgType::bool("search", false).description("A first item, Procurar comando, that opens the command palette (⌘K)."))
             .arg(ArgType::bool("collapse", false).description("An item at the foot, Recolher menu, that folds the menu to its icons (⌘B)."))
             .story("In sections", Args::new().with("section", "Finanças"))
+            .arg(ArgType::bool("chips", false).description(
+                "The ways to see the accounts as chips above the list (variant_chips), and Abrir conta on each row (open_caption).",
+            ))
+            .story("List with view chips and an open button", Args::new().with("chips", true))
             .story("Compact", Args::new().with("compact", true))
             .story(
                 "Compact, with search and collapse",

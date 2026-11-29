@@ -135,7 +135,8 @@ fn appearance() -> EntityInfo {
         "Regras de aparência",
         APPEARANCE,
         "A situação muda como tudo aparece. Atrasado pinta o nome na lista e no formulário, bloqueado impede editar o valor e tira o Excluir, \
-         e sigiloso esconde o campo de observação.",
+         e sigiloso esconde o campo de observação. As visões ficam em chips acima da lista, e cada linha tem Abrir registro (Ver registro \
+         para quem só lê).",
     )
     .field(title())
     .field(FieldInfo::new("state", options(&[("ok", "Em dia"), ("late", "Atrasado"), ("locked", "Bloqueado"), ("secret", "Sigiloso")])).caption("Situação"))
@@ -144,6 +145,11 @@ fn appearance() -> EntityInfo {
     .indicator(ListIndicator::new("Em atraso", "").filter("[state] = 'late'").note("Pintados de vermelho"))
     .indicator(ListIndicator::new("Valor total", "amount:Sum").note("Todos os registros"))
     .empty_hint("Comece por um registro em dia.")
+    .variant(ViewVariant::new("all", "Todos"))
+    .variant(ViewVariant::new("ok", "Só em dia").filter("[state] = 'ok'"))
+    .variant(ViewVariant::new("late", "Só atrasados").filter("[state] = 'late'"))
+    .variant_chips()
+    .open_caption("Abrir registro", "Ver registro")
     .appearance(AppearanceRule::new("late_name", ["name"]).criteria("[state] = 'late'").font(Tint::Danger).bold())
     .appearance(AppearanceRule::new("locked_amount", ["amount"]).criteria("[state] = 'locked'").enabled(false))
     .appearance(AppearanceRule::new("secret_notes", ["notes"]).criteria("[state] = 'secret'").visible(false))

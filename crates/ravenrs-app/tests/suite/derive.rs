@@ -163,6 +163,38 @@ fn what_an_empty_list_says_comes_from_the_struct_and_reaches_the_model() {
 }
 
 #[derive(BusinessObject, Clone, Debug, PartialEq)]
+#[object(caption = "Contas", variant_chips, open_caption = "Abrir conta", open_read_caption = "Ver conta")]
+struct Bill {
+    #[field(key)]
+    id: i64,
+    #[field(default_property)]
+    description: String,
+}
+
+#[derive(BusinessObject, Clone, Debug, PartialEq)]
+#[object(open_caption = "Abrir")]
+struct Note {
+    #[field(key)]
+    id: i64,
+}
+
+#[test]
+fn chips_and_the_open_button_come_from_the_struct_and_reach_the_model() {
+    let entity = Bill::entity_info();
+    assert!(entity.variant_chips);
+    assert_eq!(entity.open_caption, Some(("Abrir conta".into(), "Ver conta".into())));
+    let application = Application::builder("Money").entity(entity).build().expect("valid");
+    let model = application.model();
+    let view = model.at(&["Views", "Bill_ListView"]).expect("the list view");
+    assert_eq!(view.text("VariantsShown"), Some("Chips"));
+    assert_eq!(view.text("OpenCaption"), Some("Abrir conta"));
+    assert_eq!(view.text("OpenReadCaption"), Some("Ver conta"));
+    // With no words for reading, the reader gets the same.
+    assert_eq!(Note::entity_info().open_caption, Some(("Abrir".into(), "Abrir".into())));
+    assert!(!Note::entity_info().variant_chips);
+}
+
+#[derive(BusinessObject, Clone, Debug, PartialEq)]
 struct Person {
     #[field(key)]
     id: i64,

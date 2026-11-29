@@ -16,6 +16,7 @@ mod empty;
 mod jobs;
 mod kept;
 mod list_cells;
+mod list_chips;
 mod list_editors;
 mod list_strip;
 mod narrow;
