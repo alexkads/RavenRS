@@ -11,7 +11,7 @@ fn every_scenario_of_tests_e2e_passes() {
     for scenario in scenarios {
         let mut session =
             ravenrs_e2e::E2e::new(lista_fixa_cockpit::app_demo(), ravenrs::prelude::Theme::raven_dark())
-                .viewport(ravenrs::prelude::Size::new(444.0, 880.0), 1.0);
+                .viewport(ravenrs::prelude::Size::new(400.0, 880.0), 1.0);
         scenario.play(&mut session).unwrap_or_else(|why| panic!("{why}"));
     }
 }

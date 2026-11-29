@@ -4,7 +4,7 @@
 use ravenrs::prelude::*;
 
 use crate::foto::{Foto, Painel, Tom, relogio};
-use crate::{LARGURA, cor_do_nivel, cor_do_tom, rotulo, tom_do};
+use crate::{LARGURA, cor_do_nivel, cor_do_tom, rotulo, tom_do, tom_do_tempo};
 
 /// Um layout do painel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,7 +132,8 @@ fn tempo_do(s: &crate::foto::Setor) -> String {
     }
 }
 
-/// Uma linha de passo: o ícone na cor do tom, o nome, o tempo no fim; o atual selecionado.
+/// Uma linha de passo: o ícone na cor do tom, o nome, o tempo no fim na cor do tempo; o atual
+/// selecionado e os que ainda não começaram em tom quieto.
 fn item(s: &crate::foto::Setor, titulo: String) -> ListItem {
     let mut item = ListItem::new(titulo)
         .icon(icone(s.tom))
@@ -141,6 +142,12 @@ fn item(s: &crate::foto::Setor, titulo: String) -> ListItem {
     let tempo = tempo_do(s);
     if !tempo.is_empty() {
         item = item.trailing(tempo);
+        if let Some(tom) = tom_do_tempo(s.tom) {
+            item = item.trailing_tone(tom);
+        }
+    }
+    if s.tom == Tom::Futuro {
+        item = item.muted();
     }
     item
 }
@@ -197,13 +204,7 @@ pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme) -> Box<dyn View> {
                         tema.color(Semantic::Accent),
                         [f64::from(u8::from(p.atual.is_some()))],
                     )
-                    // Empilhado, o RadialBar enche o anel com a soma e ignora o `value_domain`:
-                    // o que falta vira uma série na cor do trilho (alexkads/RavenRS#1118).
-                    .series_color(
-                        "Faltam",
-                        tema.color(Semantic::Control),
-                        [total.saturating_sub(p.feitos + usize::from(p.atual.is_some())) as f64],
-                    )
+                    // O trilho mostra o que falta: o anel vai de 0 ao total de passos.
                     .stack(ChartStack::Normal)
                     .value_domain(0.0, total.max(1) as f64)
                     .angles(0.0, 360.0)
@@ -236,11 +237,14 @@ pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme) -> Box<dyn View> {
     )
 }
 
-/// Compacto: uma linha por passo, numerada, sem enfeite. O número vai no título até o `ListItem`
-/// ganhar a etiqueta (alexkads/RavenRS#1121).
+/// Compacto: uma linha por passo, numerada, sem enfeite.
 pub(crate) fn compacto(f: &Foto, p: &Painel) -> Box<dyn View> {
-    let linhas: Vec<_> =
-        p.setores.iter().enumerate().map(|(i, s)| item(s, format!("{:02} · {}", i + 1, s.titulo))).collect();
+    let linhas: Vec<_> = p
+        .setores
+        .iter()
+        .enumerate()
+        .map(|(i, s)| item(s, s.titulo.clone()).tag(format!("{:02}", i + 1)))
+        .collect();
     Box::new(
         VStack::new((
             cabecalho(f, p, "Atividades"),

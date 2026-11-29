@@ -9,7 +9,7 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
     // Raven Test Studio abre o app sem janela (`--e2e-serve`), com a sessão de exemplo.
     if args.iter().any(|arg| arg == ravenrs_e2e_wire::SERVE_FLAG) {
         let session = ravenrs_e2e::E2e::new(app_demo(), ravenrs::prelude::Theme::raven_dark())
-            .viewport(ravenrs::prelude::Size::new(444.0, 880.0), 1.0);
+            .viewport(ravenrs::prelude::Size::new(400.0, 880.0), 1.0);
         let hello =
             ravenrs_e2e_wire::Hello::of("Cockpit lista-fixa").scenarios(lista_fixa_cockpit::SCENARIOS);
         if let Err(error) =
@@ -26,8 +26,12 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
                 .unwrap_or_else(|_| "info,wgpu=warn,naga=warn".into()),
         )
         .init();
+    // Uma janela de companhia: estreita, por cima das outras e encostada à direita da tela, ao
+    // lado do terminal ou do editor. O botão de fixar na barra solta e prende de novo.
     let options = ravenrs::native::WindowOptions::new("lista-fixa · cockpit")
-        .size(444.0, 880.0)
+        .size(400.0, 880.0)
+        .always_on_top(true)
+        .anchor(ravenrs::native::ScreenEdge::Right)
         .theme(ravenrs::prelude::Theme::raven_dark());
     if args.iter().any(|arg| arg == "--demo") {
         let layout = args

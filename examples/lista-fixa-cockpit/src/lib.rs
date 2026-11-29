@@ -6,11 +6,6 @@
 //! Tudo é componente do RavenRS com os tokens do tema: a pista é o `TrackMap`, as luzes de troca
 //! o `LedBar`, a poeira do Zen o `ParticleField` e os mostradores do painel de bordo o
 //! `Speedometer`. Nenhuma cor literal e nenhuma pintura à mão.
-//!
-//! Ainda há contornos, cada um com a issue do RavenRS que o desfaz quando o PR dela entrar: a
-//! barra só de ícones mais larga (#1119), o "S1 · " no título do setor (#1121), a série "Faltam"
-//! do anel do Foco (#1118), a janela comum, sem ficar por cima (#1116), e o `grow` repetido na
-//! raiz (#1125).
 
 pub mod foto;
 mod layouts;
@@ -28,7 +23,7 @@ use std::time::Duration;
 
 use ravenrs::prelude::*;
 
-use crate::foto::{Foto, Painel, Tom, painel, relogio};
+use crate::foto::{Foto, Painel, Setor, Tom, painel, relogio};
 
 /// The scenarios of Raven Test Studio the app brings, one per file of `tests/e2e/`.
 pub const SCENARIOS: [&str; 1] = [include_str!("../tests/e2e/abrir.raventest")];
@@ -202,14 +197,24 @@ impl View for Cockpit {
             cx.shortcut(ravenrs::core::Key::Character((i + 1).to_string()), false, Rc::new(move || a.set(i)));
         }
         let layout = Layout::TODOS.get(aba.get()).copied().unwrap_or(Layout::Cockpit);
+        // Fixar a janela por cima das outras: o mesmo botão no Mac, no Linux e no Windows.
+        let pino = cx.window_pin();
+        let fixada = pino.is_pinned();
         let barra = VStack::new((
-            SegmentedControl::with_icons(aba.binding(), Layout::TODOS.iter().map(|l| (l.icone(), "")))
+            SegmentedControl::icons(aba.binding(), Layout::TODOS.iter().map(|l| (l.icone(), l.nome())))
+                .fill()
                 .label("Layout do painel"),
             HStack::new((
                 rotulo(&layout.nome().to_uppercase()).foreground(Semantic::Ink),
                 Spacer::new(),
                 Text::new("teclas 1–8").style(TextStyle::Caption).foreground(Semantic::InkMuted),
-            )),
+                IconButton::new(if fixada { IconName::PinOff } else { IconName::Pin })
+                    .label(if fixada { "Soltar a janela" } else { "Manter a janela por cima" })
+                    .selected(fixada)
+                    .on_click(move || pino.toggle()),
+            ))
+            .spacing(8.0)
+            .align(Align::Center),
         ))
         .spacing(6.0)
         .align(Align::Stretch)
@@ -242,12 +247,7 @@ impl View for Cockpit {
             .max_width(LARGURA + 32.0)
             .grow(1.0);
         // Uma coluna no meio da janela, do tamanho que a janela tiver.
-        let raiz = VStack::new((tela,))
-            .align(Align::Center)
-            .padding(0.0)
-            .grow(1.0)
-            .background(Semantic::Canvas)
-            .grow(1.0);
+        let raiz = VStack::new((tela,)).align(Align::Center).grow(1.0).background(Semantic::Canvas);
         cx.child(&raiz)
     }
 }
@@ -272,12 +272,21 @@ fn tela_vazia() -> impl View {
     .grow(1.0)
 }
 
-/// A largura da coluna. A janela tem 444 pt porque o `SegmentedControl` só de ícones dá a cada
-/// segmento a largura de um segmento com texto (alexkads/RavenRS#1119).
-const LARGURA: f32 = 412.0;
+/// A largura da coluna, numa janela de 400 pt.
+const LARGURA: f32 = 368.0;
 
-/// A tabela dos setores: tom no ícone, "S1" e o nome no título, o tempo no fim.
-fn linha_setor(i: usize, s: &foto::Setor, atual: bool) -> ListItem {
+/// O tom do tempo de um setor, para o tempo no fim da linha: roxo o mais rápido, verde abaixo da
+/// média, amarelo acima.
+pub(crate) fn tom_do_tempo(tom: Tom) -> Option<Tone> {
+    match tom {
+        Tom::Roxo | Tom::Verde | Tom::Amarelo => Some(tom_do(cor_do_tom(tom))),
+        Tom::Agora | Tom::Futuro => None,
+    }
+}
+
+/// A tabela dos setores: "S1" na etiqueta, o tom no ícone, o nome no título e o tempo no fim,
+/// na cor do tempo.
+fn linha_setor(i: usize, s: &Setor, atual: bool) -> ListItem {
     let tempo = match (s.tom, s.minutos) {
         (Tom::Futuro, _) => "—".to_owned(),
         (_, Some(m)) => relogio(m),
@@ -288,26 +297,19 @@ fn linha_setor(i: usize, s: &foto::Setor, atual: bool) -> ListItem {
         Tom::Agora => IconName::LoaderCircle,
         _ => IconName::Flag,
     };
-    // O `ListItem` não tem lugar para uma etiqueta antes do título: o "S1" entra no título.
-    ListItem::new(format!("S{} · {}", i + 1, s.titulo))
+    let mut linha = ListItem::new(s.titulo.clone())
+        .tag(format!("S{}", i + 1))
         .icon(icone)
         .tone(tom_do(cor_do_tom(s.tom)))
         .trailing(tempo)
-        .selected(atual)
-}
-
-fn telemetria(titulo: &str, valor: String, nota: String, tom: Tone) -> impl View + use<> {
-    Card::new(Stat::new(titulo, valor).caption(nota).value_tone(tom)).padding(10.0).grow(1.0)
-}
-
-/// A legenda das cores da trajetória.
-fn legenda(tom: Tom, s: &str) -> impl View + use<> {
-    HStack::new((
-        Dot::new().tone(tom_do(cor_do_tom(tom))),
-        Text::new(s).style(TextStyle::Caption).foreground(Semantic::InkMuted),
-    ))
-    .spacing(4.0)
-    .align(Align::Center)
+        .selected(atual);
+    if let Some(tom) = tom_do_tempo(s.tom) {
+        linha = linha.trailing_tone(tom);
+    }
+    if s.tom == Tom::Futuro {
+        linha = linha.muted();
+    }
+    linha
 }
 
 /// O estado de um setor na pista.
@@ -366,25 +368,29 @@ fn pista(
         .width(LARGURA - 20.0)
         .height(150.0)
         .label("Pista da sessão");
-    let (visao, perto, inclina) = (perseguir.clone(), perseguir.clone(), inclinada.clone());
+    let (c, t) = (perseguir.clone(), inclinada.clone());
     let botoes = HStack::new((
-        IconButton::new(IconName::Map)
-            .label("Pista inteira")
-            .selected(!perseguir.get())
-            .on_click(move || visao.set(false)),
+        IconButton::new(IconName::Map).label("Pista inteira").selected(!perseguir.get()).on_click({
+            let c = c.clone();
+            move || c.set(false)
+        }),
         IconButton::new(IconName::Navigation)
             .label("Câmera atrás do carro")
             .selected(perseguir.get())
-            .on_click(move || perto.set(true)),
+            .on_click(move || c.set(true)),
         Spacer::new(),
         IconButton::new(IconName::Eye)
             .label("Pista inclinada")
             .selected(inclinada.get())
-            .on_click(move || inclina.set(!inclina.get())),
+            .on_click(move || t.set(!t.get())),
     ))
     .spacing(4.0)
     .align(Align::Center);
     VStack::new((botoes, mapa)).spacing(4.0).align(Align::Stretch)
+}
+
+fn telemetria(titulo: &str, valor: String, nota: String, tom: Tone) -> impl View + use<> {
+    Card::new(Stat::new(titulo, valor).caption(nota).value_tone(tom)).padding(10.0).grow(1.0)
 }
 
 /// As 15 luzes de troca: 5 verdes, 5 vermelhas e 5 azuis, acesas conforme o contexto gasto; no
@@ -394,6 +400,16 @@ fn luzes(leds: usize, nivel: u8) -> LedBar {
         .zones(vec![(1.0 / 3.0, Semantic::Success), (2.0 / 3.0, Semantic::Danger), (1.0, Semantic::Accent)])
         .label("Luzes de troca");
     if nivel == 2 { barra.value(1.0).alarm(1.0) } else { barra.value(leds.min(15) as f32 / 15.0) }
+}
+
+/// A legenda das cores da trajetória.
+fn legenda(tom: Tom, s: &str) -> impl View + use<> {
+    HStack::new((
+        Dot::new().tone(tom_do(cor_do_tom(tom))),
+        Text::new(s).style(TextStyle::Caption).foreground(Semantic::InkMuted),
+    ))
+    .spacing(4.0)
+    .align(Align::Center)
 }
 
 fn tela_cockpit(f: &Foto, agora: f64, perseguir: &State<bool>, inclinada: &State<bool>) -> impl View + use<> {
