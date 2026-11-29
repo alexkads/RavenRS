@@ -162,6 +162,7 @@
 {"crate": "ravenrs-widgets-charts", "tipo": "FlowLayers", "pendente": true, "issue": 579, "conhecidos": ["history", "new", "width"]},
 {"crate": "ravenrs-widgets-charts", "tipo": "FlowLibrary", "pendente": true, "issue": 579, "conhecidos": ["format", "history", "key", "new", "notation", "selection", "starter", "storage", "title", "view", "width"]},
 {"crate": "ravenrs-widgets-charts", "tipo": "FlowToolbox", "pendente": true, "issue": 579, "conhecidos": ["arrivals", "group", "model", "new", "notation", "searchable", "title", "width"]},
+{"crate": "ravenrs-widgets-charts", "tipo": "ParticleField", "pendente": true, "issue": 579, "conhecidos": ["bloom", "camera", "color", "count", "depth_of_field", "drift", "flow", "fog", "glow", "gradient", "height", "intensity", "label", "lane", "marker", "morph_progress", "morph_to", "new", "padding", "palette", "physics", "scatter", "seed", "segments", "size", "spread", "stagger", "swell", "trail", "twinkle", "width"]},
 {"crate": "ravenrs-widgets-charts", "tipo": "SankeyChart", "pendente": true, "issue": 579, "conhecidos": ["align", "alt", "appear_key", "flow", "format", "height", "hide_tooltip", "new", "no_appear", "no_gradient", "node_color", "size", "title"]},
 {"crate": "ravenrs-widgets-chat", "tipo": "AttachmentStrip", "pendente": true, "issue": 579, "conhecidos": ["new", "on_remove"]},
 {"crate": "ravenrs-widgets-chat", "tipo": "AudioPlayerButton", "pendente": true, "issue": 579, "conhecidos": ["clip", "loading", "new", "on_request", "on_transcribe", "seconds", "transcribing", "transcript", "transcript_open"]},

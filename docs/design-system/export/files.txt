@@ -360,6 +360,9 @@ project/components/FlowLibrary/FlowLibrary.json
 project/components/FlowToolbox/README.md
 project/components/FlowToolbox/preview.html
 project/components/FlowToolbox/FlowToolbox.json
+project/components/ParticleField/README.md
+project/components/ParticleField/preview.html
+project/components/ParticleField/ParticleField.json
 project/components/SankeyChart/README.md
 project/components/SankeyChart/preview.html
 project/components/SankeyChart/SankeyChart.json

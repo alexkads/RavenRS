@@ -833,6 +833,24 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     #[cfg(feature = "flow")]
     crate::FlowToolbox::__live_expose(registry);
     #[cfg(feature = "charts")]
+    crate::ParticleShape::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleShape::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleCamera::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleCamera::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::GradientAxis::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticlePhysics::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticlePhysics::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleField::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleField::__live_expose(registry);
+    #[cfg(feature = "charts")]
     crate::SankeyChart::__live_expose_fields(registry);
     #[cfg(feature = "charts")]
     crate::SankeyChart::__live_expose(registry);
@@ -1191,6 +1209,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::PagedDocumentView>(registry);
     crate::live::view::<crate::Pagination>(registry);
     crate::live::view::<crate::ParameterForm>(registry);
+    #[cfg(feature = "charts")]
+    crate::live::view::<crate::ParticleField>(registry);
     crate::live::view::<crate::PatchPanel>(registry);
     #[cfg(feature = "code")]
     crate::live::view::<crate::Playground>(registry);

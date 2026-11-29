@@ -1,4 +1,4 @@
-//! RavenRS charts and diagrams: `Chart` and its kinds, `Barcode`, `SankeyChart` (feature `charts`)
+//! RavenRS charts and diagrams: `Chart` and its kinds, `Barcode`, `SankeyChart`, `ParticleField` (feature `charts`)
 //! and `FlowCanvas` (feature `flow`), drawn with `ravenrs-graphics` like the reports draw them.
 //!
 //! Applications depend on `ravenrs-widgets` (or `ravenrs`), which re-exports all of this by the
@@ -38,6 +38,11 @@ pub mod flow_notation;
 pub mod flow_toolbox;
 #[cfg(feature = "charts")]
 #[doc(hidden)]
+pub mod particle;
+#[cfg(feature = "charts")]
+mod particle_font;
+#[cfg(feature = "charts")]
+#[doc(hidden)]
 pub mod sankey;
 #[cfg(feature = "testing")]
 pub mod testing;
@@ -67,5 +72,9 @@ pub use flow_library::FlowLibrary;
 pub use flow_notation::{FlowChecks, FlowFileFormat, FlowNotation};
 #[cfg(feature = "flow")]
 pub use flow_toolbox::FlowToolbox;
+#[cfg(feature = "charts")]
+pub use particle::{
+    GradientAxis, MAX_PARTICLES, ParticleCamera, ParticleField, ParticlePhysics, ParticleShape,
+};
 #[cfg(feature = "charts")]
 pub use sankey::{SankeyAlign, SankeyChart};
