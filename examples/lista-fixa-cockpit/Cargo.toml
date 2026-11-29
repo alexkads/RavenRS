@@ -25,10 +25,6 @@ serde_json.workspace = true
 ravenrs-e2e.workspace = true
 ravenrs-e2e-wire = { workspace = true, features = ["serve"] }
 tracing-subscriber.workspace = true
-# `--serve`: the page and the session's snapshot over HTTP on 127.0.0.1, as the other servers of
-# the repository do it (ravenrs-report-server, Raven CI).
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
-tokio = { workspace = true, features = ["net", "rt"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true
