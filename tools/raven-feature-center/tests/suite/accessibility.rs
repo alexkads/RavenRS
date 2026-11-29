@@ -98,6 +98,7 @@ demonstrations! {
     diagrama_de_fluxo => "Diagrama de fluxo",
     cabos => "Cabos",
     painel_de_tomadas => "Painel de tomadas",
+    zoom_e_panoramica => "Zoom e panorâmica",
     doca => "Doca",
     faixa_de_opcoes => "Faixa de opções",
     formulario_de_parametros => "Formulário de parâmetros",

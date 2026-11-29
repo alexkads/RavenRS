@@ -11,10 +11,12 @@ Zoom and pan with pinch, wheel, drag, keys and inertia, within limits.
 | `label` | text | `Sample picture` |  |
 | `grow` | number 0–4 by 0.1 | `1` |  |
 | `inertia` | on/off | `true` |  |
+| `animated` | on/off | `false` | Paints every frame, for content that moves. |
 
 ## Stories
 
-- **Example**: 420 × 240 pt, settings `{"grow":1.0,"inertia":true,"label":"Sample picture"}`
+- **Example**: 420 × 240 pt, settings `{"animated":false,"grow":1.0,"inertia":true,"label":"Sample picture"}`
+- **Animated content**: 420 × 240 pt, settings `{"animated":true,"grow":1.0,"inertia":true,"label":"Sample picture"}`
 
 ## Sizing
 
@@ -48,7 +50,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 ## API
 
-Builder methods: `custom`, `grow`, `image`, `inertia`, `label`, `range`, `size`.
+Builder methods: `animated`, `custom`, `grow`, `image`, `inertia`, `label`, `range`, `size`.
 
 ## Example
 
