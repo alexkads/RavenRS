@@ -1,7 +1,8 @@
 [package]
 name = "lista-fixa-cockpit"
 description = "O cockpit de F1 da sessão do Claude Code: lê o retrato que o mod lista-fixa grava e o desenha na GPU."
-version.workspace = true
+# The app's own version, read by its news and by the installer (`--versao`), as Raven Flows does.
+version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -25,6 +26,8 @@ serde_json.workspace = true
 ravenrs-e2e.workspace = true
 ravenrs-e2e-wire = { workspace = true, features = ["serve"] }
 tracing-subscriber.workspace = true
+# The installer every RavenRS app has (`install.cmd`) and the news files it checks (#1185).
+ravenrs-app-update.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true
