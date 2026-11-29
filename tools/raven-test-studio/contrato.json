@@ -1794,6 +1794,16 @@
   },
   {
    "crate": "ravenrs-widgets-kit",
+   "tipo": "LedBar",
+   "rts": {
+    "ids": [
+     "leds:<label>"
+    ],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-kit",
    "tipo": "DateTimePicker",
    "rts": {
     "ids": [],

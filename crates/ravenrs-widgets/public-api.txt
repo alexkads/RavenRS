@@ -48,6 +48,7 @@ enum Hemisphere
 enum HistogramScale
 enum IconName
 enum JackFlow
+enum LedShape
 enum ModelStatus
 enum Paint
 enum ParamKind
@@ -653,6 +654,7 @@ field Labels::inspector_table
 field Labels::inspector_text
 field Labels::inspector_tree
 field Labels::invalid_email
+field Labels::led_at_limit
 field Labels::lightbox
 field Labels::lightbox_counter
 field Labels::lightbox_next
@@ -1206,6 +1208,8 @@ impl Clone for JackFlow
 impl Clone for Kbd
 impl Clone for Label
 impl Clone for Labels
+impl Clone for LedBar
+impl Clone for LedShape
 impl Clone for LightboxItem
 impl Clone for Links
 impl Clone for LiveRunner
@@ -1432,6 +1436,7 @@ impl ComponentBook for InputOtp
 impl ComponentBook for Kbd
 impl ComponentBook for KeyBar
 impl ComponentBook for Label
+impl ComponentBook for LedBar
 impl ComponentBook for Link
 impl ComponentBook for List
 impl ComponentBook for LogView
@@ -1582,6 +1587,7 @@ impl Copy for HueSaturation
 impl Copy for Icon
 impl Copy for IconName
 impl Copy for JackFlow
+impl Copy for LedShape
 impl Copy for ModelStatus
 impl Copy for Motion
 impl Copy for NoFilePicker
@@ -1835,6 +1841,8 @@ impl Debug for KeyBarItem
 impl Debug for Keyed
 impl Debug for Label
 impl Debug for Labels
+impl Debug for LedBar
+impl Debug for LedShape
 impl Debug for LightboxItem
 impl Debug for Link
 impl Debug for Links
@@ -2139,6 +2147,7 @@ impl Default for HistogramScale
 impl Default for HueSaturation
 impl Default for KeyBar
 impl Default for Labels
+impl Default for LedShape
 impl Default for Links
 impl Default for LiveRunner
 impl Default for LogBuffer
@@ -2284,6 +2293,7 @@ impl Eq for HistogramScale
 impl Eq for Hotkey
 impl Eq for IconName
 impl Eq for JackFlow
+impl Eq for LedShape
 impl Eq for LookupItem
 impl Eq for LookupRequest
 impl Eq for NodeId
@@ -2452,6 +2462,7 @@ impl PartialEq for HueSaturation
 impl PartialEq for IconName
 impl PartialEq for Jack
 impl PartialEq for JackFlow
+impl PartialEq for LedShape
 impl PartialEq for LookupItem
 impl PartialEq for LookupRequest
 impl PartialEq for ModelChoice
@@ -2660,6 +2671,7 @@ impl View for Kbd
 impl View for KeyBar
 impl View for Keyed
 impl View for Label
+impl View for LedBar
 impl View for Link
 impl View for List
 impl View for ListItem
@@ -3962,6 +3974,20 @@ method Labels::theme_contrast
 method Labels::weekday_name
 method Labels::wizard_progress
 method Labels::written_date
+method LedBar::alarm
+method LedBar::blink
+method LedBar::gap
+method LedBar::glow
+method LedBar::label
+method LedBar::new
+method LedBar::peak
+method LedBar::reverse
+method LedBar::shape
+method LedBar::size
+method LedBar::unlit_tint
+method LedBar::value
+method LedBar::vertical
+method LedBar::zones
 method LightboxItem::caption
 method LightboxItem::new
 method Link::icon
@@ -5330,6 +5356,7 @@ struct KeyBarItem
 struct Keyed
 struct Label
 struct Labels
+struct LedBar
 struct LightboxItem
 struct Link
 struct Links
@@ -5982,6 +6009,9 @@ variant IconName::ZoomIn
 variant IconName::ZoomOut
 variant JackFlow::Input
 variant JackFlow::Output
+variant LedShape::Bar
+variant LedShape::Round
+variant LedShape::Square
 variant ModelStatus::Available
 variant ModelStatus::Downloading
 variant ModelStatus::Installed
