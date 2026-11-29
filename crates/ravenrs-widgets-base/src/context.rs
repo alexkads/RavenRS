@@ -813,6 +813,9 @@ pub struct BuildCx<'a> {
     /// Set by a [`WindowCloser`](crate::WindowCloser), read by the platform.
     #[doc(hidden)]
     pub closer: crate::WindowCloser,
+    /// Set by a [`WindowPin`](crate::WindowPin), read by the platform.
+    #[doc(hidden)]
+    pub pin: crate::WindowPin,
     #[doc(hidden)]
     pub activity: Vec<ActivityObserver>,
     #[doc(hidden)]
@@ -912,6 +915,7 @@ impl<'a> BuildCx<'a> {
             shortcuts: Vec::new(),
             close_guards: Vec::new(),
             closer: crate::WindowCloser::default(),
+            pin: crate::WindowPin::default(),
             activity: Vec::new(),
             access_tree_asked: false,
             wake: None,
@@ -971,6 +975,13 @@ impl<'a> BuildCx<'a> {
     /// is answered.
     pub fn window_closer(&self) -> crate::WindowCloser {
         self.closer.clone()
+    }
+
+    /// A handle that keeps the window above the others, or lets it go, while it is open; the
+    /// window opens as `WindowOptions::always_on_top` says. On the web and on Wayland it does
+    /// nothing.
+    pub fn window_pin(&self) -> crate::WindowPin {
+        self.pin.clone()
     }
 
     /// A handle that asks for a rebuild from another thread; see [`UiWaker`](crate::UiWaker).
