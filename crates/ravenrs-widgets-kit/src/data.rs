@@ -92,6 +92,10 @@ pub struct ListItem {
     leading: Leading,
     tone: Option<Tone>,
     trailing: Option<String>,
+    trailing_tone: Option<Tone>,
+    tag: Option<String>,
+    tag_tone: Option<Tone>,
+    muted: bool,
     action: Option<AnyView>,
     selected: bool,
     on_click: Option<Rc<dyn Fn()>>,
@@ -113,10 +117,52 @@ impl ListItem {
             leading: Leading::None,
             tone: None,
             trailing: None,
+            trailing_tone: None,
+            tag: None,
+            tag_tone: None,
+            muted: false,
             action: None,
             selected: false,
             on_click: None,
         }
+    }
+
+    /// A short tag before the title ("S4", "04"), in a column of the same width on every row,
+    /// so the titles line up. Screen readers hear it before the title.
+    pub fn tag(mut self, tag: impl Into<String>) -> Self {
+        self.tag = Some(tag.into());
+        self
+    }
+
+    /// The tag's color (muted by default).
+    pub fn tag_tone(mut self, tone: Tone) -> Self {
+        self.tag_tone = Some(tone);
+        self
+    }
+
+    /// The text at the end in the color of a tone, for a value that means something: a time
+    /// that went well in [`Tone::Success`], one that ran over in [`Tone::Danger`].
+    pub fn trailing_tone(mut self, tone: Tone) -> Self {
+        self.trailing_tone = Some(tone);
+        self
+    }
+
+    /// A quiet title, muted and in the regular weight: a step that is done, or still ahead.
+    pub fn muted(mut self) -> Self {
+        self.muted = true;
+        self
+    }
+
+    /// A row that is done: a quiet title and, unless it has one, a check in the success color.
+    pub fn done(mut self) -> Self {
+        self.muted = true;
+        if matches!(self.leading, Leading::None) {
+            self.leading = Leading::Icon(IconName::CircleCheck);
+        }
+        if self.tone.is_none() {
+            self.tone = Some(Tone::Success);
+        }
+        self
     }
 
     /// A muted second line under the title.
@@ -199,13 +245,22 @@ impl View for ListItem {
             }
             Leading::Avatar(name) => children.push(cx.child(&Avatar::new(name.clone()))),
         }
-        let mut text = vec![util::label(
-            cx,
-            &self.title,
-            TextStyle::Body,
-            Some(Weight::SEMIBOLD),
-            theme.color(Semantic::Ink),
-        )];
+        if let Some(tag) = &self.tag {
+            // A column of the same width on every row, so the titles line up.
+            let attrs = util::attrs(&theme, TextStyle::Caption, Some(Weight::SEMIBOLD));
+            let width = cx.measure_text(tag, &attrs).width.ceil().max(attrs.size * 2.6);
+            let color = self.tag_tone.map_or(theme.color(Semantic::InkMuted), |tone| tone.color(&theme));
+            let style = LayoutStyle { width: Some(width), min_width: Some(width), ..LayoutStyle::leaf() };
+            let node = cx.text(tag, &attrs, color, style);
+            cx.semantics(node, Semantics::hidden());
+            children.push(node);
+        }
+        let (title_ink, title_weight) = if self.muted {
+            (theme.color(Semantic::InkMuted), None)
+        } else {
+            (theme.color(Semantic::Ink), Some(Weight::SEMIBOLD))
+        };
+        let mut text = vec![util::label(cx, &self.title, TextStyle::Body, title_weight, title_ink)];
         if let Some(s) = &self.subtitle {
             let attrs = util::attrs(&theme, TextStyle::Callout, None);
             let muted = theme.color(Semantic::InkMuted);
@@ -237,7 +292,8 @@ impl View for ListItem {
             let attrs = util::attrs(&theme, TextStyle::Callout, None);
             let width = cx.measure_text(t, &attrs).width.ceil();
             let style = LayoutStyle { min_width: Some(width), ..LayoutStyle::leaf() };
-            children.push(cx.text(t, &attrs, theme.color(Semantic::InkMuted), style));
+            let ink = self.trailing_tone.map_or(theme.color(Semantic::InkMuted), |tone| tone.color(&theme));
+            children.push(cx.text(t, &attrs, ink, style));
         }
         if let Some(action) = &self.action {
             children.push(cx.child(action.as_ref()));
@@ -277,8 +333,9 @@ impl View for ListItem {
         // The title names the row; the subtitle and the words at its end describe it.
         let said: Vec<&str> = self.subtitle.iter().chain(&self.trailing).map(String::as_str).collect();
         let mut semantics =
-            Semantics::new(if self.on_click.is_some() { Role::Button } else { Role::ListItem })
-                .name(self.title.clone());
+            Semantics::new(if self.on_click.is_some() { Role::Button } else { Role::ListItem }).name(
+                self.tag.as_ref().map_or_else(|| self.title.clone(), |tag| format!("{tag}, {}", self.title)),
+            );
         if !said.is_empty() {
             semantics = semantics.description(said.join(" · "));
         }
