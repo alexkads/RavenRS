@@ -4,7 +4,7 @@
 use ravenrs::prelude::*;
 
 use crate::foto::{Foto, Painel, Tom, relogio};
-use crate::{LARGURA, cor_do_nivel, cor_do_tom, provisorio, rotulo, tom_do};
+use crate::{LARGURA, cor_do_nivel, cor_do_tom, rotulo, tom_do};
 
 /// Um layout do painel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,7 +236,8 @@ pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme) -> Box<dyn View> {
     )
 }
 
-/// Compacto: uma linha por passo, numerada, sem enfeite.
+/// Compacto: uma linha por passo, numerada, sem enfeite. O número vai no título até o `ListItem`
+/// ganhar a etiqueta (alexkads/RavenRS#1121).
 pub(crate) fn compacto(f: &Foto, p: &Painel) -> Box<dyn View> {
     let linhas: Vec<_> =
         p.setores.iter().enumerate().map(|(i, s)| item(s, format!("{:02} · {}", i + 1, s.titulo))).collect();
@@ -254,16 +255,15 @@ pub(crate) fn compacto(f: &Foto, p: &Painel) -> Box<dyn View> {
     )
 }
 
-/// Tempo: o `Timeline` do RavenRS com uma trilha por passo, do começo da sessão até a
-/// chegada prevista. Ele mede em milissegundos e foi feito para vídeo: aqui um minuto da
-/// sessão vale um segundo dele, e a régua, que escreve `m:ss`, passa a ler `h:mm`; a cabeça
-/// da trilha não corta o nome, que vai cortado em 14 letras (alexkads/RavenRS#1117).
+/// Tempo: o `Timeline` do RavenRS com uma trilha por passo, do começo da sessão até a chegada
+/// prevista, em horas e minutos e caber na largura do painel. Os passos que ainda não começaram
+/// são previsões pela média, em contorno tracejado.
 pub(crate) fn tempo(f: &Foto, p: &Painel, agora: f64) -> Box<dyn View> {
     const CABECAS: f32 = 128.0;
     let minutos = |ms: f64| ((ms - f.lista.comecou) / 60_000.0).max(0.0);
+    let ms = |min: f64| (min.max(0.0) * 60_000.0) as u64;
     let media = p.media.unwrap_or(8.0);
     let ate_agora = minutos(agora);
-    let span = (ate_agora + p.faltam.unwrap_or(0.0)).max(1.0);
     let mut cursor = ate_agora;
     let trilhas: Vec<TimelineTrack> = f
         .lista
@@ -289,21 +289,14 @@ pub(crate) fn tempo(f: &Foto, p: &Painel, agora: f64) -> Box<dyn View> {
                 Some(m) if s.tom != Tom::Futuro => relogio(m),
                 _ => format!("~{}", relogio(media)),
             };
-            let nome: String = s.titulo.chars().take(14).collect();
-            TimelineTrack::new(
-                nome,
-                34.0,
-                vec![
-                    TimelineItem::new(
-                        i as u64,
-                        (de * 1000.0) as u64,
-                        (dur.max(0.3) * 1000.0) as u64,
-                        rotulo_bloco,
-                    )
-                    .tone(tom_do(cor_do_tom(s.tom)))
-                    .selected(s.tom == Tom::Agora),
-                ],
-            )
+            let mut bloco = TimelineItem::new(i as u64, ms(de), ms(dur.max(0.3)), rotulo_bloco)
+                .tone(tom_do(cor_do_tom(s.tom)))
+                .selected(s.tom == Tom::Agora)
+                .tooltip(s.titulo.clone());
+            if s.tom == Tom::Futuro {
+                bloco = bloco.planned();
+            }
+            TimelineTrack::new(s.titulo.clone(), 34.0, vec![bloco])
         })
         .collect();
     Box::new(
@@ -315,10 +308,14 @@ pub(crate) fn tempo(f: &Foto, p: &Painel, agora: f64) -> Box<dyn View> {
             ))
             .align(Align::Center),
             Timeline::new(trilhas)
-                .position_ms((ate_agora * 1000.0) as u64)
+                .unit(TimeUnit::Minutes)
+                .fit()
+                .until_ms(ms(ate_agora + p.faltam.unwrap_or(0.0)))
+                .position_ms(ms(ate_agora))
                 .heads_width(CABECAS)
-                .pixels_per_second(((LARGURA - CABECAS) / span as f32).max(1.0)),
-            legenda("Régua em h:mm. Os blocos cinza são previsões pela média."),
+                .grid(true)
+                .playhead_label(true),
+            legenda("Os blocos tracejados são previsões pela média."),
             Spacer::new(),
             linha_saude(f, p),
         ))
@@ -355,20 +352,27 @@ pub(crate) fn bordo(f: &Foto, p: &Painel) -> Box<dyn View> {
                         .spacing(8.0),
                     ),
                     cartao(
-                        VStack::new((
-                            Stat::new("Contexto", format!("{ctx:.0}%")),
-                            ProgressBar::new((ctx / 100.0) as f32)
-                                .tone(tom_do(cor_do_nivel(p.nivel.max(u8::from(ctx >= 60.0)))))
-                                .height(4.0),
-                        ))
-                        .spacing(8.0),
+                        Speedometer::new(ctx as f32)
+                            .range(0.0, 100.0)
+                            .unit("%")
+                            .label("Contexto")
+                            .zones(vec![(0.0, 60.0, Semantic::Success), (60.0, 80.0, Semantic::Warning)])
+                            .redline(80.0)
+                            .style(SpeedometerStyle::Arc)
+                            .size(120.0),
                     ),
                     cartao(
-                        Stat::new(
-                            "Ritmo",
-                            p.media.map_or_else(|| "—".to_owned(), |m| format!("~{}", relogio(m))),
-                        )
-                        .caption(p.faltam.map_or_else(String::new, |m| format!("faltam ~{}", relogio(m)))),
+                        VStack::new((
+                            Speedometer::new(p.media.unwrap_or(0.0) as f32)
+                                .range(0.0, (p.media.unwrap_or(0.0) * 2.0).max(20.0) as f32)
+                                .label("Ritmo por passo")
+                                .format(|m| relogio(f64::from(m)))
+                                .style(SpeedometerStyle::Arc)
+                                .size(120.0),
+                            legenda(p.faltam.map_or_else(String::new, |m| format!("faltam ~{}", relogio(m)))),
+                        ))
+                        .spacing(4.0)
+                        .align(Align::Center),
                     ),
                     cartao(Stat::new(
                         "Custo",
@@ -442,7 +446,15 @@ pub(crate) fn zen(f: &Foto, p: &Painel) -> Box<dyn View> {
     let total = f.lista.passos.len().max(1);
     Box::new(
         ZStack::new((
-            provisorio::poeira(LARGURA, 520.0),
+            ParticleField::new(ParticleShape::cloud())
+                .count(220)
+                .color(Semantic::Accent)
+                .size(1.0, 2.5)
+                .drift(0.004, -0.02)
+                .twinkle(0.6)
+                .physics(ParticlePhysics::gentle())
+                .width(LARGURA)
+                .height(520.0),
             VStack::new((
                 Spacer::new(),
                 Text::new(titulo_atual(f, p)).style(TextStyle::Title).align(TextAlign::Center),
