@@ -259,6 +259,7 @@ pub struct Ui {
     shortcuts: Vec<Shortcut>,
     close_guards: Vec<Rc<dyn Fn() -> bool>>,
     closer: crate::WindowCloser,
+    pin: crate::WindowPin,
     /// Where the focus was before this build moved it.
     moved_focus_from: Option<Option<WidgetId>>,
     activity: Vec<crate::context::ActivityObserver>,
@@ -385,6 +386,7 @@ impl Ui {
             shortcuts: Vec::new(),
             close_guards: Vec::new(),
             closer: crate::WindowCloser::default(),
+            pin: crate::WindowPin::default(),
             moved_focus_from: None,
             activity: Vec::new(),
             access_tree_asked: false,
@@ -753,6 +755,12 @@ impl Ui {
     /// [`WindowCloser`](crate::WindowCloser) since the last call; the platform closes it then.
     pub fn take_close(&self) -> bool {
         self.closer.take()
+    }
+
+    /// The handle the views pin the window with; the platform tells it how the window opened
+    /// and reads what was asked with [`WindowPin::take`](crate::WindowPin::take).
+    pub fn window_pin(&self) -> crate::WindowPin {
+        self.pin.clone()
     }
 
     /// When the UI wants its next frame even without input (seconds, same clock
@@ -1708,6 +1716,7 @@ impl Ui {
         let reduced_motion = self.system_reduced_motion || theme.peek().interaction.reduced_motion;
         self.motion.reduced = reduced_motion;
         let closer = self.closer.clone();
+        let pin = self.pin.clone();
         let (
             node,
             overlays,
@@ -1754,6 +1763,7 @@ impl Ui {
             cx.focus_chain = focus_chain;
             cx.modifiers_read = modifiers_read;
             cx.closer = closer;
+            cx.pin = pin;
             cx.cable_world = Some(cable_world);
             let content = cx.child(&**root);
             let style = LayoutStyle {
