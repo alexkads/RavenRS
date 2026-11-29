@@ -69,7 +69,8 @@ fn as_the_column_says(field: &FieldInfo, column: Option<&ModelNode>) -> FieldInf
 }
 
 /// The fields a list shows, in the order to show them, with the key last and out of sight, so
-/// a row can always be found.
+/// a row can always be found, and the field that names a record out of sight when no column
+/// shows it, so a row is always called by its name and never by its key (#1112).
 fn shown_fields(entity: &EntityInfo, view: &ModelNode, only: Option<&[String]>) -> Vec<Shown> {
     let all = view.get("Columns");
     let caption = |id: &str, field: &FieldInfo| {
@@ -96,6 +97,11 @@ fn shown_fields(entity: &EntityInfo, view: &ModelNode, only: Option<&[String]>) 
             })
         })
         .collect();
+    if let Some(name) = entity.default_property()
+        && !fields.iter().any(|(field, ..)| field.name == name.name)
+    {
+        fields.push((name.clone(), name.caption.clone(), false));
+    }
     if let Some(key) = entity.key_field()
         && !fields.iter().any(|(field, ..)| field.is_key)
     {
