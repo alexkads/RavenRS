@@ -3,6 +3,8 @@
 use std::cmp::Ordering;
 use std::fmt;
 
+use ravenrs_core::civil;
+
 /// A calendar date with an optional time of day, without a time zone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DateTime {
@@ -15,15 +17,13 @@ pub struct DateTime {
 impl DateTime {
     /// The date `year-month-day` at midnight, or `None` if it does not exist.
     pub fn from_ymd(year: i32, month: u32, day: u32) -> Option<Self> {
-        if !(1..=12).contains(&month) || day == 0 || day > days_in_month(year, month) {
-            return None;
-        }
-        Some(Self { days: days_from_civil(year, month, day), seconds: 0 })
+        Some(Self { days: civil::days_from_civil(i64::from(year), month, day)?, seconds: 0 })
     }
 
     /// Year, month (1–12) and day (1–31).
     pub fn ymd(self) -> (i32, u32, u32) {
-        civil_from_days(self.days)
+        let (year, month, day) = civil::civil_from_days(self.days);
+        (i32::try_from(year).unwrap_or(if year < 0 { i32::MIN } else { i32::MAX }), month, day)
     }
 
     /// Hours, minutes and seconds.
@@ -89,8 +89,10 @@ impl DateTime {
         let (y, m, d) = self.ymd();
         let total = i64::from(y) * 12 + i64::from(m) - 1 + n;
         let (year, month) = (total.div_euclid(12) as i32, (total.rem_euclid(12) + 1) as u32);
-        let day = d.min(days_in_month(year, month));
-        Self { days: days_from_civil(year, month, day), seconds: self.seconds }
+        let day = d.min(civil::days_in_month(i64::from(year), month));
+        // A real date (the day is clamped to the month), so the count always exists.
+        let days = civil::days_from_civil(i64::from(year), month, day).unwrap_or(self.days);
+        Self { days, seconds: self.seconds }
     }
 }
 
@@ -104,44 +106,6 @@ impl fmt::Display for DateTime {
         }
         Ok(())
     }
-}
-
-pub(crate) fn is_leap(year: i32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-pub(crate) fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
-}
-
-// Howard Hinnant's civil date algorithms.
-fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
-    let y = i64::from(y) - i64::from(m <= 2);
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let m = i64::from(m);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(d) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-fn civil_from_days(z: i64) -> (i32, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    ((y + i64::from(m <= 2)) as i32, m, d)
 }
 
 /// A value: what fields hold and expressions compute.

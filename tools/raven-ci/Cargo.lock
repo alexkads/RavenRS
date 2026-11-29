@@ -4504,6 +4504,7 @@ name = "ravenrs-criteria"
 version = "27.1.28"
 dependencies = [
  "js-sys",
+ "ravenrs-core",
  "serde_json",
 ]
 

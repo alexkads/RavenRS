@@ -3,33 +3,21 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use ravenrs_core::civil;
+
 /// A moment, in seconds since 1970-01-01 UTC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Instante(pub i64);
 
-/// Days since 1970-01-01 of a civil date.
-fn dias_de(ano: i64, mes: i64, dia: i64) -> i64 {
-    let ano = if mes <= 2 { ano - 1 } else { ano };
-    let era = ano.div_euclid(400);
-    let ano_da_era = ano - era * 400;
-    let mes_deslocado = (mes + 9) % 12;
-    let dia_do_ano = (153 * mes_deslocado + 2) / 5 + dia - 1;
-    let dia_da_era = ano_da_era * 365 + ano_da_era / 4 - ano_da_era / 100 + dia_do_ano;
-    era * 146_097 + dia_da_era - 719_468
+/// Days since 1970-01-01 of a civil date, `None` for one the calendar does not have.
+fn dias_de(ano: i64, mes: i64, dia: i64) -> Option<i64> {
+    civil::days_from_civil(ano, u32::try_from(mes).ok()?, u32::try_from(dia).ok()?)
 }
 
 /// The civil date of a number of days since 1970-01-01.
 fn data_de(dias: i64) -> (i64, i64, i64) {
-    let z = dias + 719_468;
-    let era = z.div_euclid(146_097);
-    let dia_da_era = z - era * 146_097;
-    let ano_da_era = (dia_da_era - dia_da_era / 1460 + dia_da_era / 36_524 - dia_da_era / 146_096) / 365;
-    let dia_do_ano = dia_da_era - (365 * ano_da_era + ano_da_era / 4 - ano_da_era / 100);
-    let m = (5 * dia_do_ano + 2) / 153;
-    let dia = dia_do_ano - (153 * m + 2) / 5 + 1;
-    let mes = if m < 10 { m + 3 } else { m - 9 };
-    let ano = ano_da_era + era * 400 + i64::from(mes <= 2);
-    (ano, mes, dia)
+    let (ano, mes, dia) = civil::civil_from_days(dias);
+    (ano, i64::from(mes), i64::from(dia))
 }
 
 fn numero(texto: &str, inicio: usize, fim: usize) -> Option<i64> {
@@ -38,10 +26,30 @@ fn numero(texto: &str, inicio: usize, fim: usize) -> Option<i64> {
 }
 
 impl Instante {
-    /// A moment from date and time in UTC.
+    /// A moment from date and time in UTC. A month out of 1–12 or a day the month does not have
+    /// is taken as the nearest real one (February 30 is February 28 or 29); what comes from outside
+    /// is read by [`Instante::de_xml`], which refuses it instead.
     #[must_use]
     pub fn utc(ano: i64, mes: i64, dia: i64, hora: i64, minuto: i64, segundo: i64) -> Self {
-        Self(dias_de(ano, mes, dia) * 86_400 + hora * 3600 + minuto * 60 + segundo)
+        let mes = mes.clamp(1, 12);
+        let dia = dia.clamp(1, i64::from(civil::days_in_month(ano, mes as u32)));
+        Self(dias_de(ano, mes, dia).unwrap_or(0) * 86_400 + hora * 3600 + minuto * 60 + segundo)
+    }
+
+    /// A moment from date and time in UTC as a file or certificate gives it: `None` for a date the
+    /// calendar does not have or a time past 23:59:59.
+    pub(crate) fn utc_lido(
+        ano: i64,
+        mes: i64,
+        dia: i64,
+        hora: i64,
+        minuto: i64,
+        segundo: i64,
+    ) -> Option<Self> {
+        if !(0..24).contains(&hora) || !(0..60).contains(&minuto) || !(0..60).contains(&segundo) {
+            return None;
+        }
+        Some(Self(dias_de(ano, mes, dia)? * 86_400 + hora * 3600 + minuto * 60 + segundo))
     }
 
     /// Reads `2026-11-05T14:30:00-03:00`, the form of the layout.
@@ -50,14 +58,14 @@ impl Instante {
         if texto.len() != 25 {
             return None;
         }
-        let base = Self::utc(
+        let base = Self::utc_lido(
             numero(texto, 0, 4)?,
             numero(texto, 5, 7)?,
             numero(texto, 8, 10)?,
             numero(texto, 11, 13)?,
             numero(texto, 14, 16)?,
             numero(texto, 17, 19)?,
-        );
+        )?;
         let fuso = numero(texto, 20, 22)? * 3600 + numero(texto, 23, 25)? * 60;
         match texto.as_bytes().get(19) {
             Some(b'-') => Some(Self(base.0 + fuso)),
@@ -147,6 +155,30 @@ mod tests {
     fn bad_text_is_refused() {
         assert_eq!(Instante::de_xml("ontem"), None);
         assert_eq!(Instante::de_xml("2026-11-05T14:30:00Z"), None);
+    }
+
+    #[test]
+    fn an_impossible_moment_read_from_outside_is_refused() {
+        for texto in [
+            "2026-02-29T10:00:00-03:00",
+            "2026-13-01T10:00:00-03:00",
+            "2026-04-31T10:00:00-03:00",
+            "2026-00-10T10:00:00-03:00",
+            "2026-11-05T24:00:00-03:00",
+            "2026-11-05T14:60:00-03:00",
+            "2026-11-05T14:30:60-03:00",
+        ] {
+            assert_eq!(Instante::de_xml(texto), None, "{texto}");
+        }
+        assert!(Instante::de_xml("2028-02-29T23:59:59-03:00").is_some());
+    }
+
+    #[test]
+    fn an_impossible_date_in_code_is_the_nearest_real_one() {
+        assert_eq!(Instante::utc(2026, 2, 30, 0, 0, 0), Instante::utc(2026, 2, 28, 0, 0, 0));
+        assert_eq!(Instante::utc(2028, 2, 31, 0, 0, 0), Instante::utc(2028, 2, 29, 0, 0, 0));
+        assert_eq!(Instante::utc(2026, 13, 1, 0, 0, 0), Instante::utc(2026, 12, 1, 0, 0, 0));
+        assert_eq!(Instante::utc(2026, 1, 0, 0, 0, 0), Instante::utc(2026, 1, 1, 0, 0, 0));
     }
 
     #[test]

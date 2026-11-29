@@ -3106,6 +3106,7 @@ name = "ravenrs-criteria"
 version = "27.1.28"
 dependencies = [
  "js-sys",
+ "ravenrs-core",
  "serde_json",
 ]
 
@@ -3116,6 +3117,7 @@ dependencies = [
  "base64",
  "flate2",
  "quick-xml",
+ "ravenrs-core",
  "rsa",
  "sha1",
 ]
@@ -3237,6 +3239,7 @@ name = "ravenrs-perifericos"
 version = "27.1.28"
 dependencies = [
  "ed25519-dalek",
+ "ravenrs-core",
  "semver",
  "serde",
  "serde_json",

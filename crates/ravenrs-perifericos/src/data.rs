@@ -14,30 +14,13 @@ pub(crate) fn data_valida(texto: &str) -> bool {
     let (Some(ano), Some(mes), Some(dia)) = (numero(0..4), numero(5..7), numero(8..10)) else {
         return false;
     };
-    let bissexto = ano % 4 == 0 && (ano % 100 != 0 || ano % 400 == 0);
-    let dias = match mes {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if bissexto => 29,
-        2 => 28,
-        _ => return false,
-    };
-    (1..=dias).contains(&dia)
+    ravenrs_core::civil::days_from_civil(i64::from(ano), mes, dia).is_some()
 }
 
 /// A count of days since 1970-01-01 as a date.
 #[cfg(any(test, not(target_arch = "wasm32")))]
 fn data_de_dias(dias: i64) -> String {
-    // The civil-from-days algorithm, on 400-year eras.
-    let z = dias + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let dia = doy - (153 * mp + 2) / 5 + 1;
-    let mes = if mp < 10 { mp + 3 } else { mp - 9 };
-    let ano = yoe + era * 400 + i64::from(mes <= 2);
+    let (ano, mes, dia) = ravenrs_core::civil::civil_from_days(dias);
     format!("{ano:04}-{mes:02}-{dia:02}")
 }
 

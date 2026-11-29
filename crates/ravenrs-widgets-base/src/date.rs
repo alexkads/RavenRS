@@ -3,6 +3,8 @@
 
 use std::fmt;
 
+use ravenrs_core::civil;
+
 /// A calendar date (year, month, day), always valid.
 ///
 /// ```
@@ -64,15 +66,7 @@ impl Date {
 
     /// Day of the week, 0 = Sunday … 6 = Saturday.
     pub fn weekday(self) -> u8 {
-        // Sakamoto's method.
-        const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
-        let y = if self.month < 3 { self.year - 1 } else { self.year };
-        let w = (y + y.div_euclid(4) - y.div_euclid(100)
-            + y.div_euclid(400)
-            + T[usize::from(self.month - 1)]
-            + i32::from(self.day))
-        .rem_euclid(7);
-        w as u8
+        civil::weekday(self.to_days()) as u8
     }
 
     /// The first day of this date's month.
@@ -94,28 +88,16 @@ impl Date {
 
     /// Days since 1970-01-01.
     pub fn to_days(self) -> i64 {
-        // Howard Hinnant's days_from_civil.
-        let y = i64::from(self.year) - i64::from(self.month <= 2);
-        let era = y.div_euclid(400);
-        let yoe = y - era * 400;
-        let m = i64::from(self.month);
-        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(self.day) - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        era * 146_097 + doe - 719_468
+        // Always a real date, so the count always exists.
+        civil::days_from_civil(i64::from(self.year), u32::from(self.month), u32::from(self.day)).unwrap_or(0)
     }
 
-    /// The date `days` days after 1970-01-01 (inverse of [`Date::to_days`]).
+    /// The date `days` days after 1970-01-01 (inverse of [`Date::to_days`]); a year past `i32` is
+    /// clamped.
     pub fn from_days(days: i64) -> Self {
-        let z = days + 719_468;
-        let era = z.div_euclid(146_097);
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let day = (doy - (153 * mp + 2) / 5 + 1) as u8;
-        let month = if mp < 10 { mp + 3 } else { mp - 9 } as u8;
-        let year = (yoe + era * 400 + i64::from(month <= 2)) as i32;
-        Self { year, month, day }
+        let (year, month, day) = civil::civil_from_days(days);
+        let year = i32::try_from(year).unwrap_or(if year < 0 { i32::MIN } else { i32::MAX });
+        Self { year, month: month as u8, day: day as u8 }
     }
 
     /// "October 2026".
@@ -138,16 +120,15 @@ impl fmt::Display for Date {
 
 /// Whether `year` has a February 29 (Gregorian rules).
 pub fn is_leap_year(year: i32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+    civil::is_leap_year(i64::from(year))
 }
 
 /// Number of days in `month` (1–12) of `year`.
 pub fn days_in_month(year: i32, month: u8) -> u8 {
-    match month {
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
+    match civil::days_in_month(i64::from(year), u32::from(month)) {
+        // A month number that is not 1–12 has had 31 days here, and keeps them.
+        0 => 31,
+        days => days as u8,
     }
 }
 

@@ -1098,10 +1098,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ravenrs-core"
+version = "27.1.28"
+
+[[package]]
 name = "ravenrs-criteria"
 version = "27.1.28"
 dependencies = [
  "js-sys",
+ "ravenrs-core",
 ]
 
 [[package]]
@@ -1112,6 +1117,7 @@ dependencies = [
  "flate2",
  "p12-keystore",
  "quick-xml",
+ "ravenrs-core",
  "rsa",
  "sha1 0.10.7",
  "ureq",
