@@ -118,6 +118,11 @@ fn render(args: &Args) -> AnyView {
     if args.number("drift") != 0.0 {
         it = it.drift(0.0, -(args.number("drift") as f32));
     }
+    // With a label it is no longer decoration: screen readers hear it and a test finds it.
+    let label = args.text("label");
+    if !label.is_empty() {
+        it = it.label(label);
+    }
     Box::new(it)
 }
 
@@ -156,7 +161,13 @@ impl ComponentBook for ParticleField {
             .arg(ArgType::number("drift", 0.0, -0.5, 0.5, 0.005))
             .arg(ArgType::number("scatter", 0.0, 0.0, 2.0, 0.05))
             .arg(ArgType::choice("physics", &["Lively", "Gentle", "Fluid", "None"], "Lively"))
-            .story("Logo in particles", Args::new())
+            .arg(ArgType::text("label", "").description("Empty: decoration, hidden from screen readers."))
+            // The first story is the card's picture in the design system: a thousand points keep
+            // it under the 256 KB the design tool reads.
+            .story(
+                "Logo in particles",
+                Args::new().with("count", 1_000.0).with("label", "RavenRS in points of light"),
+            )
             .story(
                 "Morph between two shapes",
                 Args::new().with("from", ArgValue::choice("Circle")).with("shape", ArgValue::choice("Grid")).with("progress", 0.5),

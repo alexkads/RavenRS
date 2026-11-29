@@ -2427,7 +2427,14 @@ fn tooltips_explain_a_control_by_the_pointer_or_the_keyboard_and_escape_hides_th
     c.press("Dicas");
     c.settle();
     // new, shortcut, open_delay and close_delay: screen readers hear each button by its tip.
-    for name in ["Guarda o rascunho", "Espera meio segundo", "Preencha o endereço antes"] {
+    // fill: the two tips that split a row are there too.
+    for name in [
+        "Guarda o rascunho",
+        "Espera meio segundo",
+        "Preencha o endereço antes",
+        "Abre os rascunhos",
+        "Abre os enviados",
+    ] {
         assert!(c.ui.access_tree().find(Role::Button, name).is_some(), "{name}: {:?}", c.texts());
     }
     assert!(c.says("⌘S"), "the key that does the same: {:?}", c.texts());
@@ -2447,6 +2454,7 @@ fn choices_skip_what_cannot_be_chosen_and_stay_put_when_read_only_or_off() {
         "Plano desligado",
         "Visão",
         "Densidade",
+        "Densidade em ícones",
         "Visão travada",
         "Visão desligada",
     ] {
@@ -3087,4 +3095,23 @@ fn a_closed_lesson_is_corrected_by_the_generated_action_and_an_open_one_does_not
     assert_eq!(c.stored("SealedLesson", 1.0).get("present"), Value::Number(5.0));
     c.press("Correções de aula");
     assert_eq!(c.count("SealedLessonCorrection"), 1);
+}
+
+#[test]
+fn a_picture_and_a_drawn_map_zoom_and_pan_and_the_marker_stops_when_asked() {
+    let mut c = Center::memory("ana");
+    c.press("Zoom e panorâmica");
+    c.settle();
+    // image, custom and label: both views are heard by their names.
+    for name in ["Foto ampliável", "Mapa com marcador"] {
+        assert!(
+            c.ui.access_tree().nodes.iter().any(|n| n.name.as_deref() == Some(name)),
+            "{name}: {:?}",
+            c.texts()
+        );
+    }
+    // animated: the switch stops the marker.
+    assert!(c.says("O marcador pulsa."), "{:?}", c.texts());
+    c.activate("Marcador pulsando");
+    assert!(c.says("O marcador está parado."), "{:?}", c.texts());
 }

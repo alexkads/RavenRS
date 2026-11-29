@@ -51,7 +51,7 @@ const DIVIDER_KNOB: f32 = 15.0;
 fn paint_fitted(scene: &mut Scene, picture: &ZoomContent, content: Size, area: Rect, window: Rect) {
     let placed = fitted(area, content);
     let scale = placed.width() / content.width.max(f32::EPSILON);
-    picture.paint(scene, window, placed, scale, 0.0);
+    picture.paint(scene, window, placed, scale, 0.0, 0.0);
 }
 
 /// Two pictures to tell apart: side by side, or one over the other with a divider between what

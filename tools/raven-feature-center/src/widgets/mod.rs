@@ -248,6 +248,13 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(graficos::painel::PatchPanelPage),
     },
     Page {
+        id: graficos::zoom::ID,
+        caption: graficos::zoom::PAGE,
+        group: "Gráficos e fluxos",
+        icon: IconName::ZoomIn,
+        make: || Box::new(graficos::zoom::ZoomPanPage),
+    },
+    Page {
         id: doca::area::ID,
         caption: doca::area::PAGE,
         group: "Doca e faixa",

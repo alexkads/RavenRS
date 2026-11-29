@@ -29,6 +29,7 @@ fn render(args: &Args) -> AnyView {
         let arg_label = args.text("label");
         let arg_grow = args.number("grow") as f32;
         let arg_inertia = args.bool("inertia");
+        let arg_animated = args.bool("animated");
 
         let view = State::new(ZoomView::fit());
         let content = Size::new(1200.0, 800.0);
@@ -41,6 +42,9 @@ fn render(args: &Args) -> AnyView {
             {
                 let x = frame.placed.x() + frame.placed.width() * (0.2 + 0.4 * i as f32);
                 let y = frame.placed.y() + frame.placed.height() * 0.35;
+                // With `animated`, each dot breathes with the clock.
+                let breath = 1.0 + 0.15 * ((frame.time * 3.0 + i as f64).sin() as f32);
+                let side = side * breath;
                 scene.push_quad(Quad::new(Rect::new(x, y, side, side), color).radius(side / 2.0));
             }
         };
@@ -49,6 +53,7 @@ fn render(args: &Args) -> AnyView {
             it = it.label(arg_label.clone());
             it = it.grow(arg_grow);
             it = it.inertia(arg_inertia);
+            it = it.animated(arg_animated);
             it
         }))
         .spacing(8.0)
@@ -62,6 +67,8 @@ impl ComponentBook for ZoomPanView {
             .arg(ArgType::text("label", "Sample picture"))
             .arg(ArgType::number("grow", 1.0, 0.0, 4.0, 0.1))
             .arg(ArgType::bool("inertia", true))
+            .arg(ArgType::bool("animated", false).description("Paints every frame, for content that moves."))
             .story("Example", Args::new())
+            .story("Animated content", Args::new().with("animated", true))
     }
 }
