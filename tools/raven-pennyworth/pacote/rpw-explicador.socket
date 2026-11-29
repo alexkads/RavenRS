@@ -1,0 +1,18 @@
+# The socket the plugin explain of Raven Pennyworth asks for the explanation of a failed build (#942). Each
+# connection starts an instance of rpw-explicador@.service of its own (Accept=yes), with the
+# connection as its input and output: one line of JSON in, one out.
+[Unit]
+Description=Raven Pennyworth, explicação das falhas com IA local
+Documentation=https://github.com/alexkads/RavenRS/tree/master/tools/raven-pennyworth/docs/ai.md
+
+[Socket]
+ListenStream=/run/rpw/explicador.sock
+Accept=yes
+SocketUser=rpw
+SocketGroup=rpw
+SocketMode=0600
+DirectoryMode=0755
+MaxConnections=2
+
+[Install]
+WantedBy=sockets.target

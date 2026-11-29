@@ -586,3 +586,38 @@ fn turned_text_in_a_narrow_strip_stays_on_one_line() {
     assert!(text.bounds.width() < 28.0, "one line, turned, fits the strip: {:?}", text.bounds);
     assert!(text.bounds.height() > 90.0, "the whole name down the strip: {:?}", text.bounds);
 }
+
+/// A pin button, as a companion window has.
+struct PinButton;
+
+impl View for PinButton {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let pin = cx.window_pin();
+        let pinned = pin.is_pinned();
+        cx.child(
+            &ravenrs_widgets::IconButton::new(ravenrs_widgets::IconName::Pin)
+                .label("Keep on top")
+                .selected(pinned)
+                .on_click(move || pin.toggle()),
+        )
+    }
+}
+
+#[test]
+fn a_pin_button_asks_the_platform_and_says_its_state() {
+    let mut ui = Ui::new(PinButton, ravenrs_style::Theme::raven_dark());
+    ui.set_viewport(ravenrs_core::Size::new(300.0, 200.0), 1.0);
+    // The window opened on top.
+    ui.window_pin().opened(true);
+    ui.update();
+    let tree = ui.access_tree();
+    let button = tree.nodes.iter().find(|n| n.name.as_deref() == Some("Keep on top")).expect("the button");
+    assert_eq!(button.toggled, Some(ravenrs_core::Toggled::True));
+    ui.perform_action(button.id, ravenrs_core::AccessAction::Click);
+    assert_eq!(ui.window_pin().take(), Some(false), "let go");
+    assert_eq!(ui.window_pin().take(), None, "asked once");
+    ui.update();
+    let tree = ui.access_tree();
+    let button = tree.nodes.iter().find(|n| n.name.as_deref() == Some("Keep on top")).expect("the button");
+    assert_eq!(button.toggled, Some(ravenrs_core::Toggled::False));
+}

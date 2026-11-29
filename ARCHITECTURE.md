@@ -33,7 +33,7 @@ The survey was done against the official repositories and docs (October 2026). N
 
 ## 3. Crate graph
 
-The packages are grouped in layers, listed bottom-up in `camadas.toml` (#1080): core; the light engines that use only the core (flows, fiscal engines, network clients, #1096); widgets, platform, document engines, application framework, services, screens, fiscal screens, automation, local AI and video, tooling, the showcase, Raven CI and the applications. A package uses only its own layer and the ones below it, `[dev-dependencies]` included; `scripts/camadas.py check`, run by every `cargo xtask` check, refuses a package outside the map and an edge that goes up. Each layer is a Cargo workspace of its own, so work on one layer never builds the ones above. The library's layers live in `camadas/<layer>/Cargo.toml` with their members in `crates/` (#1086); the applications, the showcase and Raven CI in their own folders (#1084, #1085); the root is the tooling's layer, W14, and the one place `cargo xtask` runs from (#1087). The crates.io release goes layer by layer in the same order (`python3 scripts/camadas.py publicacao`). `python3 scripts/camadas.py pesos`, run by `cargo xtask release`, prints how many crates each layer builds and warns about a light package loose in an expensive layer, the case that made #1096 move the light engines down. `scripts/camadas.py` lists them and keeps the copy of the root's dependencies in each one current.
+The packages are grouped in layers, listed bottom-up in `camadas.toml` (#1080): core; the light engines that use only the core (flows, fiscal engines, network clients, #1096); widgets, platform, document engines, application framework, services, screens, fiscal screens, automation, local AI and video, tooling, the showcase, Raven Pennyworth and the applications. A package uses only its own layer and the ones below it, `[dev-dependencies]` included; `scripts/camadas.py check`, run by every `cargo xtask` check, refuses a package outside the map and an edge that goes up. Each layer is a Cargo workspace of its own, so work on one layer never builds the ones above. The library's layers live in `camadas/<layer>/Cargo.toml` with their members in `crates/` (#1086); the applications, the showcase and Raven Pennyworth in their own folders (#1084, #1085); the root is the tooling's layer, W14, and the one place `cargo xtask` runs from (#1087). The crates.io release goes layer by layer in the same order (`python3 scripts/camadas.py publicacao`). `python3 scripts/camadas.py pesos`, run by `cargo xtask release`, prints how many crates each layer builds and warns about a light package loose in an expensive layer, the case that made #1096 move the light engines down. `scripts/camadas.py` lists them and keeps the copy of the root's dependencies in each one current.
 
 Where to open the editor for each task:
 
@@ -53,7 +53,7 @@ Where to open the editor for each task:
 | BPMN and flow export | `camadas/automacao` | W1, W5, W7, W12 |
 | local AI, video | `camadas/ia-video` | W13 and what it uses |
 | xtask, lint, mcp, cargo-ravenrs | the root | W14 and what it uses |
-| the showcase, an application, Raven CI | its folder | itself and the library it uses |
+| the showcase, an application, Raven Pennyworth | its folder | itself and the library it uses |
 
 ```
 ravenrs-core ─────────────┬──────────────┬──────────────┬─────────────┐
@@ -137,7 +137,7 @@ ravenrs-metrics        (leaf, no dependencies: counters, gauges and histograms i
 ravenrs-git            ──► ravenrs-process (git installed on the machine: clone, pull request refs, merge; the credential in the environment)
 ravenrs-junit          ──► quick-xml (JUnit XML both ways: the model, the reader a CI uses, the writer of ravenrs-e2e-runner, the summary)
 ravenrs-secrets        (leaf, no ravenrs crate: the vault, sealing, rights, rotation and the one redactor; used by ravenrs-agent-cli)
-ravenrs-schedule       (leaf, only jiff: cron, triggers, misfire and the running guard; no runtime; used by ravenrs-report-server, and the engine for the app framework's tasks #66, Raven Flows #537 and Raven CI #803)
+ravenrs-schedule       (leaf, only jiff: cron, triggers, misfire and the running guard; no runtime; used by ravenrs-report-server, and the engine for the app framework's tasks #66, Raven Flows #537 and Raven Pennyworth #803)
         ▲
         ├── ravenrs-report-server  (HTTP, schedules, delivery; only this crate has a runtime)
         │

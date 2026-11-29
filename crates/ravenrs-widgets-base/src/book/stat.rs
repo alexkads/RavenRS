@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 /// A `Stat` with the label, the value, the change and the caption the story gives (#921: a
-/// screen sets its own words, as the boards of the Raven CI do).
+/// screen sets its own words, as the boards of the Raven Pennyworth do).
 fn render(args: &Args) -> AnyView {
     let mut it = Stat::new(args.text("label"), args.text("value"));
     let delta = args.text("delta");

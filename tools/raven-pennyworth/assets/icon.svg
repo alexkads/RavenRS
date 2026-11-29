@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- Raven Pennyworth (RPW): a bow tie whose wings are the stages of a pipeline and whose knot
+       takes the state of the last build; here, passed. Design: issue #1140. -->
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="#171b2e"/>
+  <path d="M110 112 L56 84 Q42 77 42 93 L42 163 Q42 179 56 172 L110 144 Z" fill="#f3efe6"/>
+  <path d="M146 112 L200 84 Q214 77 214 93 L214 163 Q214 179 200 172 L146 144 Z" fill="#f3efe6"/>
+  <path d="M104 120 L64 101 M104 136 L64 155 M152 120 L192 101 M152 136 L192 155" stroke="#171b2e" stroke-width="5" stroke-linecap="round" opacity="0.16"/>
+  <rect x="104" y="102" width="48" height="52" rx="16" fill="#3fb984"/>
+  <path d="M116 128 l8 8 l16 -17" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

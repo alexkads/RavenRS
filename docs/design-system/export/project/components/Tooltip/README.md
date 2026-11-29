@@ -42,7 +42,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 ## API
 
-Builder methods: `close_delay`, `new`, `open_delay`, `shortcut`.
+Builder methods: `close_delay`, `fill`, `new`, `open_delay`, `shortcut`.
 
 ## Example
 

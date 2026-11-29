@@ -3,13 +3,13 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A versão do arquivo que este app entende.
 pub const VERSAO: u32 = 1;
 
 /// Um passo da lista de atividades.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Passo {
     /// O texto do passo.
     pub titulo: String,
@@ -24,7 +24,7 @@ pub struct Passo {
 }
 
 /// A lista da sessão.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Lista {
     /// Os passos, em ordem.
     #[serde(default)]
@@ -44,7 +44,7 @@ pub struct Lista {
 }
 
 /// Contexto, custo e disco.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Saude {
     /// Percentual do contexto usado.
     #[serde(default)]
@@ -58,7 +58,7 @@ pub struct Saude {
 }
 
 /// O arquivo inteiro.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Foto {
     /// A versão do formato.
     #[serde(default)]

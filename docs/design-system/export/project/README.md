@@ -99,7 +99,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 |---|---|---|---|
 | Actions and inputs | `Button` | Clickable, focusable button with styles, sizes, icons, loading and selected states | 9 |
 | Actions and inputs | `IconButton` | Square, icon-only button for toolbars; its label is read aloud and shown as a tooltip | 6 |
-| Actions and inputs | `SegmentedControl` | Picks one of a few options laid side by side on a track | 2 |
+| Actions and inputs | `SegmentedControl` | Picks one of a few options laid side by side on a track | 4 |
 | Actions and inputs | `Checkbox` | Check box with its label; clicking the label toggles it | 6 |
 | Actions and inputs | `Toggle` | On and off switch for a setting that applies at once | 6 |
 | Actions and inputs | `Slider` | Picks a number in a range by dragging, with keys and an optional value at the side | 2 |
@@ -160,7 +160,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `EventCalendar` | A month with its events inside each day | 6 |
 | Forms | `RecurrenceEditor` | Edits how something repeats: how often, on which days, until when | 1 |
 | Forms | `Scheduler` | Timeline of resources: drag, resize and draw events, zoom the time axis | 4 |
-| Forms | `Timeline` | Blocks along time on named tracks | 1 |
+| Forms | `Timeline` | Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress and shaded ranges | 5 |
 | Forms | `AttachmentStrip` | Files about to go with a message, with size, how to send each one and a way to take it out | 1 |
 | Forms | `AudioPlayerButton` | Plays and stops a recording, with progress and a transcript to open | 2 |
 | Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 3 |
@@ -196,7 +196,9 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `Stat` | Headline number with a label and a change indicator | 11 |
 | Data | `Receipt` | The receipt of a sale on the screen: its lines, the subtotal and the total in a band | 3 |
 | Data | `CardView` | Records as cards, only those in sight are built | 3 |
+| Data | `LedBar` | A row of lights that come on with a value, in zones of color, and all blink at a limit: shift lights, a load meter, a level meter | 6 |
 | Data | `List` | Bordered list with icons, titles and trailing text | 5 |
+| Data | `Speedometer` | A dial with a scale, colored zones, a red line and a needle that springs to the value: a classic speedometer, a rev counter, an arc or a digital number | 8 |
 | Data | `Table` | Simple table with a header, hover rows and numeric columns | 1 |
 | Data | `Chronology` | Moments down a line: a date, a mark joined to the next, a title, a detail and a badge | 6 |
 | Data | `DataInspector` | JSON items as a table, a tree, the JSON and a schema, with the field chosen kept between them | 1 |
@@ -208,14 +210,16 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `AreaChart` | Smooth area chart of evenly spaced values | 1 |
 | Data | `BarChart` | Bar chart with labels and faint gridlines | 1 |
 | Data | `Barcode` | QR Code and linear barcodes that scanners can read | 2 |
-| Data | `Chart` | Area, bar, line, pie, doughnut, radar and radial charts in the patterns of the shadcn/ui catalog, with tooltips, keyboard, a focus that glides between categories, lines of reference and a fixed axis; scatter, sparklines and candlesticks too | 4 |
+| Data | `Chart` | Area, bar, line, pie, doughnut, radar and radial charts in the patterns of the shadcn/ui catalog, with tooltips, keyboard, a focus that glides between categories, lines of reference and a fixed axis; scatter, sparklines and candlesticks too | 5 |
 | Data | `ChartCard` | A chart's card: title, description, what changes it, tabs with totals, and how it trends | 2 |
 | Data | `FlowCanvas` | Nodes joined by connections on an endless surface: pan, zoom, ports that check what connects, a map and keys for everything | 8 |
 | Data | `FlowInspector` | The settings of the node or connection selected on a FlowCanvas | 3 |
 | Data | `FlowLayers` | The nodes of a diagram as a list, to find, select and reorder them | 1 |
 | Data | `FlowLibrary` | The diagrams kept beside a FlowCanvas: open, save, rename and start new ones | 2 |
 | Data | `FlowToolbox` | The blocks a person drags onto a FlowCanvas, in groups, with a search | 3 |
+| Data | `ParticleField` | Thousands of points of light that form a shape, morph into another, flow along a path, show depth through a camera and answer the pointer with springs and a wake | 12 |
 | Data | `SankeyChart` | How much flows from what to what: ribbons between nodes, arrow keys, and a clear message when the flows go in a circle | 2 |
+| Data | `TrackMap` | A race circuit made from the stretches of something that goes in steps: sectors colored as they are done, a marker where things are, a camera that can ride it, flags, pit lane, safety car, DRS, weather and a replay | 14 |
 | Layout | `Card` | A grouped surface lifted off the page by its fill and a soft shadow | 7 |
 | Layout | `HStack` | Lays its children out in a row, a set space apart | 4 |
 | Layout | `VStack` | Lays its children out in a column, a set space apart | 3 |

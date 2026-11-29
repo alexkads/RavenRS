@@ -57,6 +57,7 @@ pub struct Tooltip<V> {
     shortcut: Option<String>,
     open_delay: f64,
     close_delay: f64,
+    fill: bool,
 }
 
 impl<V> fmt::Debug for Tooltip<V> {
@@ -71,7 +72,7 @@ impl<V: View> Tooltip<V> {
     /// on it or inside it. Escape hides it, leaving the focus where it is, until the pointer or the
     /// focus leaves and comes back.
     pub fn new(content: V, text: impl Into<String>) -> Self {
-        Self { content, text: text.into(), shortcut: None, open_delay: 0.0, close_delay: 0.0 }
+        Self { content, text: text.into(), shortcut: None, open_delay: 0.0, close_delay: 0.0, fill: false }
     }
 
     /// Waits this many seconds of the pointer resting over the content before it shows (none by
@@ -85,6 +86,13 @@ impl<V: View> Tooltip<V> {
     /// be read on the way to the next thing.
     pub fn close_delay(mut self, seconds: f64) -> Self {
         self.close_delay = seconds.max(0.0);
+        self
+    }
+
+    /// Takes the room its parent gives, sharing it with its siblings, instead of only its
+    /// content's: for a tooltip around one of several pieces that split a row.
+    pub fn fill(mut self) -> Self {
+        self.fill = true;
         self
     }
 
@@ -142,11 +150,12 @@ impl<V: View> View for Tooltip<V> {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let child = cx.child(&self.content);
         cx.label_control(child, &self.text, self.shortcut.as_deref());
-        let node = cx.container(
-            LayoutStyle { align_self: Some(Align::Fit), ..LayoutStyle::stack(Axis::Horizontal) },
-            &[child],
-            Paint::None,
-        );
+        let style = if self.fill {
+            LayoutStyle { grow: 1.0, align: Align::Stretch, ..LayoutStyle::stack(Axis::Horizontal) }
+        } else {
+            LayoutStyle { align_self: Some(Align::Fit), ..LayoutStyle::stack(Axis::Horizontal) }
+        };
+        let node = cx.container(style, &[child], Paint::None);
         // Hoverable even when the content itself is not interactive.
         cx.cursor(node, CursorIcon::Default);
         let now = cx.now();
