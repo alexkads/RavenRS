@@ -11,6 +11,7 @@ pub mod argumentos;
 pub mod endereco;
 pub mod foto;
 mod layouts;
+pub mod seguir;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod versao;
 #[cfg(target_arch = "wasm32")]
@@ -133,18 +134,16 @@ struct Cockpit {
     inicial: usize,
 }
 
-/// Vigia a pasta: relê o retrato (o da sessão `id`, ou o mais recente) quando muda e acorda a
-/// interface.
+/// Vigia a pasta: relê o retrato da sessão que está na tela do Claude Desktop (o `atual.json`; na
+/// primeira leitura, a sessão `id` pedida) e acorda a interface quando ele muda (#1187).
 fn vigiar(pasta: PathBuf, id: Option<String>, waker: UiWaker) -> Receiver<Option<Foto>> {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
         let mut ultimo: Option<Foto> = None;
         let mut primeira = true;
+        let mut seguidor = seguir::Seguidor::novo(id);
         loop {
-            let atual = match &id {
-                Some(id) => foto::da_sessao(&pasta, id),
-                None => foto::mais_recente(&pasta),
-            };
+            let atual = seguir::ler(&pasta, &mut seguidor);
             if primeira || atual != ultimo {
                 primeira = false;
                 ultimo = atual.clone();

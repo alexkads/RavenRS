@@ -1,17 +1,16 @@
 {
-  "versao": "0.1.0",
-  "titulo": "O cockpit vira um app do macOS, que o botão Cockpit do mod abre na sua sessão.",
+  "versao": "0.2.0",
+  "titulo": "O cockpit segue a sessão que está na tela do Claude Desktop.",
   "importante": false,
   "novidades": [
-    "Instala com sh install.cmd em /Applications/Lista Fixa Cockpit.app, com ícone próprio.",
-    "open -a \"Lista Fixa Cockpit\" --args --sessao <id> abre a janela naquela sessão; sem ela, mostra a sessão viva mais recente.",
-    "Um id que poderia sair da pasta do mod é recusado, e a janela cai na sessão mais recente."
+    "Ao trocar de sessão no Claude Desktop, a janela passa a mostrar a sessão nova sozinha, em até um segundo, pelo atual.json que o mod grava.",
+    "O --sessao <id> vale para a primeira tela; depois, a janela segue a sessão da tela. Sem atual.json, continua na sessão viva mais recente."
   ],
-  "por_que_atualizar": "Para o botão Cockpit do mod abrir a interface desktop já na sessão certa.",
+  "por_que_atualizar": "Para o cockpit acompanhar a conversa em que você está, sem precisar abrir de novo.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1185
+    1187
   ]
 }
