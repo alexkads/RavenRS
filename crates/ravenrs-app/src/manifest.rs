@@ -233,6 +233,11 @@ impl ObjectSpace for GuardedObjectSpace {
         self.inner.delete(entity, key)
     }
 
+    fn delete_read(&mut self, object: &Object) -> Result<(), SpaceError> {
+        self.open(object.entity())?;
+        self.inner.delete_read(object)
+    }
+
     fn changes(&self) -> Vec<Change> {
         self.inner.changes()
     }

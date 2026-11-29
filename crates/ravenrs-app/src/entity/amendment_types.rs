@@ -344,7 +344,7 @@ pub fn check_amendments(
             Change::Updated(object) => {
                 (object.entity().to_owned(), key_value(entity_of(entities, object.entity())?, object))
             }
-            Change::Deleted { entity, key } => (entity.clone(), key.clone()),
+            Change::Deleted { entity, key, .. } => (entity.clone(), key.clone()),
             Change::New(_) => continue,
         };
         let entity = entity_of(entities, &name)?;

@@ -313,7 +313,7 @@ impl AuditedObjectSpace {
                         .map_or(Value::Null, |field| object.get(&field.name));
                     (object.entity().to_owned(), key, Some(object))
                 }
-                Change::Deleted { entity, key } => (entity.clone(), key.clone(), None),
+                Change::Deleted { entity, key, .. } => (entity.clone(), key.clone(), None),
             };
             let Some(entity) = self.entity(&name) else { continue };
             let mode = settings.mode_of(&name);
@@ -400,6 +400,15 @@ impl ObjectSpace for AuditedObjectSpace {
     fn delete(&mut self, entity: &str, key: &Value) -> Result<(), SpaceError> {
         self.remember(entity, key)?;
         self.inner.delete(entity, key)
+    }
+
+    fn delete_read(&mut self, object: &Object) -> Result<(), SpaceError> {
+        let info = self
+            .entity(object.entity())
+            .ok_or_else(|| SpaceError::UnknownEntity(object.entity().to_owned()))?;
+        let key = crate::key_value(info, object)?;
+        self.remember(object.entity(), &key)?;
+        self.inner.delete_read(object)
     }
 
     fn changes(&self) -> Vec<Change> {

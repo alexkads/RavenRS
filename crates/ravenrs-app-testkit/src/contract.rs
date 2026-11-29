@@ -62,8 +62,9 @@ pub struct Capabilities {
     /// Two programs creating records at once.
     pub keys: KeyRace,
     /// On an entity with a [row version](ravenrs_app::FieldInfo::row_version), a change to a
-    /// record another program kept since it was read is refused as a [`SpaceError::Outdated`];
-    /// without it, the last commit wins.
+    /// record another program kept since it was read, or deleting it as it was read
+    /// ([`ObjectSpace::delete_read`](ravenrs_app::ObjectSpace::delete_read)), is refused as a
+    /// [`SpaceError::Outdated`]; without it, the last commit wins.
     pub lost_updates_detected: bool,
 }
 
@@ -75,7 +76,7 @@ impl Capabilities {
     /// `ravenrs-app-postgres`.
     pub const POSTGRES: Self = Self { keys: KeyRace::SecondCommitFails, lost_updates_detected: true };
     /// `ravenrs-app-postgrest`.
-    pub const POSTGREST: Self = Self { keys: KeyRace::SecondCommitFails, lost_updates_detected: false };
+    pub const POSTGREST: Self = Self { keys: KeyRace::SecondCommitFails, lost_updates_detected: true };
 
     /// Every adapter that comes with RavenRS, by the name `docs/APP-PARITY.md` gives it.
     pub const ALL: [(&'static str, Self); 4] = [
@@ -884,26 +885,50 @@ fn update_from_two_programs(adapter: &dyn Adapter) -> Result<Outcome, String> {
     }
     committed.map_err(wrong)?;
     same!(kept.get("seats"), Value::Number(10.0), "the last commit wins");
-    Ok(Outcome::Limited("an update over another program's: the last commit wins (#1073)"))
+    Ok(Outcome::Limited("an update over another program's: the last commit wins"))
 }
 
 fn delete_what_another_changed(adapter: &dyn Adapter) -> Result<Outcome, String> {
-    let store = store(adapter, "deletechanged", &[plain()])?;
+    let store = store(adapter, "deletechanged", &[versioned()])?;
     three_plain(&mut *(store.space)())?;
     let mut one = (store.space)();
     let mut two = (store.again)();
-    let key = one.query("Plain", &filtered("[name] = 'Beta'")).map_err(wrong)?.remove(0).get("id");
+    let mine = one.query("Plain", &filtered("[name] = 'Beta'")).map_err(wrong)?.remove(0);
+    let key = mine.get("id");
     let mut theirs = two.find("Plain", &key).map_err(wrong)?.ok_or("Beta")?;
     theirs.set("seats", Value::Number(20.0));
     two.save(theirs).map_err(wrong)?;
     two.commit().map_err(wrong)?;
-    one.delete("Plain", &key).map_err(wrong)?;
+    one.delete_read(&mine).map_err(wrong)?;
     let committed = one.commit();
     let kept = (store.space)().find("Plain", &key).map_err(wrong)?;
-    // A delete takes only the key, and no version it was read at (#1073).
+    // Deleting by the key alone, with no version, deletes whatever is there.
+    let mut three = (store.space)();
+    let gama = three.query("Plain", &filtered("[name] = 'Gama'")).map_err(wrong)?.remove(0).get("id");
+    three.delete("Plain", &gama).map_err(wrong)?;
+    three.commit().map_err(|e| format!("deleting by the key alone: {e}"))?;
+    ensure!((store.space)().find("Plain", &gama).map_err(wrong)?.is_none(), "Gama is still there");
+    if adapter.capabilities().lost_updates_detected {
+        let expected = SpaceError::Outdated {
+            entity: "Plain".into(),
+            key: ravenrs_app::key_text(&key).unwrap_or_default(),
+            read: 1,
+            stored: Some(2),
+        };
+        same!(committed, Err(expected), "deleting what another program changed since");
+        let kept = kept.ok_or("the refused delete took the record away")?;
+        same!(kept.get("seats"), Value::Number(20.0), "the other program's change stays");
+        // Read again, it goes.
+        let mut again = (store.space)();
+        let fresh = again.find("Plain", &key).map_err(wrong)?.ok_or("Beta")?;
+        again.delete_read(&fresh).map_err(wrong)?;
+        again.commit().map_err(|e| format!("deleting what was read again: {e}"))?;
+        ensure!((store.space)().find("Plain", &key).map_err(wrong)?.is_none(), "Beta is still there");
+        return Ok(Outcome::Passed);
+    }
     committed.map_err(wrong)?;
     ensure!(kept.is_none(), "the record is still there");
-    Ok(Outcome::Limited("deleting what another program changed since: it is deleted (#1073)"))
+    Ok(Outcome::Limited("deleting what another program changed since: it is deleted"))
 }
 
 fn delete(adapter: &dyn Adapter) -> Result<Outcome, String> {

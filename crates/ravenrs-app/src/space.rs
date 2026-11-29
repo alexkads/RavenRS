@@ -167,6 +167,10 @@ pub enum Change {
         entity: String,
         /// The key.
         key: Value,
+        /// The [row version](crate::FieldInfo::row_version) it was read at, when whoever deletes
+        /// it read it ([`ObjectSpace::delete_read`]): the commit is refused with
+        /// [`SpaceError::Outdated`] if someone kept it again since. `None` deletes whatever is there.
+        version: Option<i64>,
     },
 }
 
@@ -202,8 +206,12 @@ pub trait ObjectSpace {
     /// Marks a record as new, refusing a key already in use, as a form creating
     /// a record has to: it must not take over the record with that key.
     fn insert(&mut self, object: Object) -> Result<(), SpaceError>;
-    /// Marks a record to go away.
+    /// Marks a record to go away, by its key, whatever it holds when the commit comes.
     fn delete(&mut self, entity: &str, key: &Value) -> Result<(), SpaceError>;
+    /// Marks a record to go away as it was read: on an entity with a
+    /// [row version](crate::FieldInfo::row_version), the commit is refused with
+    /// [`SpaceError::Outdated`] if someone kept it again since, and the record stays.
+    fn delete_read(&mut self, object: &Object) -> Result<(), SpaceError>;
     /// What waits for a commit.
     fn changes(&self) -> Vec<Change>;
     /// Whether anything waits for a commit.
@@ -243,6 +251,9 @@ impl ObjectSpace for Box<dyn ObjectSpace> {
     }
     fn delete(&mut self, entity: &str, key: &Value) -> Result<(), SpaceError> {
         (**self).delete(entity, key)
+    }
+    fn delete_read(&mut self, object: &Object) -> Result<(), SpaceError> {
+        (**self).delete_read(object)
     }
     fn changes(&self) -> Vec<Change> {
         (**self).changes()
@@ -304,6 +315,22 @@ fn kind_rank(value: &Value) -> u8 {
     }
 }
 
+/// The key of a record as it is held, for deleting what was read.
+pub fn key_value(entity: &EntityInfo, object: &Object) -> Result<Value, SpaceError> {
+    entity
+        .key_field()
+        .map(|field| object.get(&field.name))
+        .filter(|key| key_text(key).is_some())
+        .ok_or_else(|| SpaceError::MissingKey(entity.name.clone()))
+}
+
+/// The [row version](crate::FieldInfo::row_version) a record was read at, when it was read with
+/// it: one read with [`Query::only`] and without it deletes whatever is there.
+pub fn read_version(entity: &EntityInfo, object: &Object) -> Option<i64> {
+    let field = entity.row_version_field()?;
+    if matches!(object.get(&field.name), Value::Null) { None } else { entity.version_of(object) }
+}
+
 /// The key of a record, as text.
 pub fn key_of(entity: &EntityInfo, object: &Object) -> Option<String> {
     entity.key_field().and_then(|field| key_text(&object.get(&field.name)))
@@ -342,7 +369,7 @@ impl ChangeSet {
             Change::New(object) | Change::Updated(object) => {
                 object.entity() == entity.name && key_of(entity, object).as_deref() == Some(key)
             }
-            Change::Deleted { entity: name, key: deleted } => {
+            Change::Deleted { entity: name, key: deleted, .. } => {
                 *name == entity.name && key_text(deleted).as_deref() == Some(key)
             }
         })
@@ -386,19 +413,26 @@ impl ChangeSet {
         Ok(())
     }
 
-    /// Marks a record to go away. `exists` says whether storage has it.
-    pub fn delete(&mut self, entity: &EntityInfo, key: &Value, exists: bool) {
+    /// Marks a record to go away. `version` is the [row version](crate::FieldInfo::row_version)
+    /// it was read at, or `None` to delete whatever is there; a change waiting for it gives its
+    /// own. `exists` says whether storage has it.
+    pub fn delete(&mut self, entity: &EntityInfo, key: &Value, version: Option<i64>, exists: bool) {
         let Some(text) = key_text(key) else { return };
+        let deleted = |version| Change::Deleted { entity: entity.name.clone(), key: key.clone(), version };
         match self.position(entity, &text) {
             Some(at) if matches!(self.changes[at], Change::New(_)) => {
                 self.changes.remove(at);
             }
             Some(at) => {
-                self.changes[at] = Change::Deleted { entity: entity.name.clone(), key: key.clone() };
+                // A record changed here and then deleted was read at the version it was changed from.
+                let waiting = match &self.changes[at] {
+                    Change::Updated(object) => read_version(entity, object),
+                    Change::Deleted { version, .. } => *version,
+                    Change::New(_) => None,
+                };
+                self.changes[at] = deleted(version.or(waiting));
             }
-            None if exists => {
-                self.changes.push(Change::Deleted { entity: entity.name.clone(), key: key.clone() });
-            }
+            None if exists => self.changes.push(deleted(version)),
             None => {}
         }
     }
@@ -412,7 +446,7 @@ impl ChangeSet {
                         rows.insert(key, object.clone());
                     }
                 }
-                Change::Deleted { entity: name, key } if *name == entity.name => {
+                Change::Deleted { entity: name, key, .. } if *name == entity.name => {
                     if let Some(key) = key_text(key) {
                         rows.remove(&key);
                     }
@@ -876,6 +910,23 @@ impl MemoryObjectSpace {
                     }
                     crate::check_transitions(entity, stored, object)?;
                 }
+                Change::Deleted { entity, key, version: Some(read) } => {
+                    let info = self.entity(entity)?;
+                    let Some(text) = key_text(key) else { continue };
+                    let tables = self.database.tables.borrow();
+                    let stored = tables.rows.get(&info.name).and_then(|rows| rows.get(&text));
+                    // Gone already, it takes nothing of anyone's with it.
+                    if let Some(now) = stored.and_then(|stored| info.version_of(stored))
+                        && now != *read
+                    {
+                        return Err(SpaceError::Outdated {
+                            entity: info.name.clone(),
+                            key: text,
+                            read: *read,
+                            stored: Some(now),
+                        });
+                    }
+                }
                 Change::Deleted { .. } => {}
             }
         }
@@ -979,7 +1030,15 @@ impl ObjectSpace for MemoryObjectSpace {
     fn delete(&mut self, entity: &str, key: &Value) -> Result<(), SpaceError> {
         let info = self.entity(entity)?.clone();
         let exists = key_text(key).is_some_and(|text| self.committed_has(&info.name, &text));
-        self.changes.delete(&info, key, exists);
+        self.changes.delete(&info, key, None, exists);
+        Ok(())
+    }
+
+    fn delete_read(&mut self, object: &Object) -> Result<(), SpaceError> {
+        let info = self.entity(object.entity())?.clone();
+        let key = key_value(&info, object)?;
+        let exists = key_text(&key).is_some_and(|text| self.committed_has(&info.name, &text));
+        self.changes.delete(&info, &key, read_version(&info, object), exists);
         Ok(())
     }
 
@@ -1015,7 +1074,7 @@ impl ObjectSpace for MemoryObjectSpace {
                                 .insert(key, object.clone());
                         }
                     }
-                    Change::Deleted { entity, key } => {
+                    Change::Deleted { entity, key, .. } => {
                         if let (Some(table), Some(key)) = (tables.rows.get_mut(entity), key_text(key)) {
                             table.remove(&key);
                         }
@@ -1220,6 +1279,58 @@ mod tests {
         space.save(again).expect("saves");
         space.commit().expect("read again, it is kept");
         assert_eq!(version(&db), Value::Number(3.0));
+    }
+
+    #[test]
+    fn a_record_with_a_version_is_not_deleted_over_someone_elses() {
+        let db = MemoryDatabase::new(vec![document()]).expect("valid");
+        let mut space = db.space();
+        let mut object = space.new_object("Doc").expect("the entity");
+        object.set("name", "a");
+        let key = object.get("id");
+        space.save(object).expect("saves");
+        space.commit().expect("commits");
+        let (mut one, mut two) = (db.space(), db.space());
+        let mine = one.find("Doc", &key).expect("reads").expect("there");
+        let mut theirs = two.find("Doc", &key).expect("reads").expect("there");
+        theirs.set("name", "theirs");
+        two.save(theirs).expect("saves");
+        two.commit().expect("the change is kept");
+        one.delete_read(&mine).expect("waits");
+        assert_eq!(
+            one.changes(),
+            vec![Change::Deleted { entity: "Doc".into(), key: key.clone(), version: Some(1) }]
+        );
+        let outdated = SpaceError::Outdated {
+            entity: "Doc".into(),
+            key: key_text(&key).expect("a key"),
+            read: 1,
+            stored: Some(2),
+        };
+        assert_eq!(one.commit(), Err(outdated));
+        let kept = db.space().find("Doc", &key).expect("reads").expect("theirs stays");
+        assert_eq!(kept.get("name"), Value::Text("theirs".into()));
+        // Read without its version, or by the key alone, it deletes whatever is there.
+        let mut partial = kept.clone();
+        partial.set("version", Value::Null);
+        let mut space = db.space();
+        space.delete_read(&partial).expect("waits");
+        assert_eq!(
+            space.changes(),
+            vec![Change::Deleted { entity: "Doc".into(), key: key.clone(), version: None }]
+        );
+        space.rollback();
+        // Changed here and then deleted, it goes at the version it was read at.
+        let mut edited = kept;
+        edited.set("name", "mine");
+        space.save(edited).expect("saves");
+        space.delete("Doc", &key).expect("waits");
+        assert_eq!(
+            space.changes(),
+            vec![Change::Deleted { entity: "Doc".into(), key: key.clone(), version: Some(2) }]
+        );
+        space.commit().expect("read at the version kept, it goes");
+        assert!(db.space().find("Doc", &key).expect("reads").is_none());
     }
 
     #[test]

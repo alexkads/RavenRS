@@ -252,3 +252,73 @@ fn the_token_is_asked_for_at_each_request() {
         fake.asked().iter().map(|request| request.header("Authorization").unwrap().to_owned()).collect();
     assert_eq!(tokens, ["Bearer token-1", "Bearer token-2"]);
 }
+
+fn versioned_database(fake: &Fake) -> PostgrestDatabase {
+    let doc = EntityInfo::new("Doc")
+        .field(FieldInfo::new("id", FieldKind::Integer).key())
+        .field(FieldInfo::new("name", FieldKind::Text))
+        .field(FieldInfo::new("version", FieldKind::Integer).row_version());
+    PostgrestDatabase::builder("https://example.supabase.co/rest/v1/")
+        .http(fake.clone())
+        .resource(doc, ResourceMap::new("doc").column("version", "versao"))
+        .unwrap()
+        .build()
+}
+
+fn sent_changes(request: &HttpRequest) -> Vec<Json> {
+    let body: Json = serde_json::from_str(request.body.as_deref().unwrap()).unwrap();
+    body["changes"].as_array().unwrap().clone()
+}
+
+#[test]
+fn a_change_and_a_delete_go_at_the_version_they_were_read_at() {
+    let fake = Fake::default();
+    // Whether each is stored: the new one is not, the other two are.
+    fake.answer(200, "[]")
+        .answer(200, r#"[{"id":2,"name":"Dois","versao":4}]"#)
+        .answer(200, r#"[{"id":3,"name":"Dois","versao":4}]"#);
+    let mut space = versioned_database(&fake).space();
+    let mut new = Object::from_values("Doc", Default::default());
+    new.set("id", 1.0);
+    new.set("name", "Um");
+    space.insert(new).unwrap();
+    let mut read = Object::from_values("Doc", Default::default());
+    read.set("id", 2.0);
+    read.set("name", "Dois");
+    read.set("version", 4.0);
+    space.save(read.clone()).unwrap();
+    let mut gone = read.clone();
+    gone.set("id", 3.0);
+    space.delete_read(&gone).unwrap();
+    space.commit().unwrap();
+    let rpc = fake.asked().into_iter().rfind(|asked| asked.url.ends_with("/rpc/ravenrs_commit")).unwrap();
+    let changes = sent_changes(&rpc);
+    assert_eq!(changes[0]["values"]["versao"], 1, "a new record starts at one");
+    assert!(changes[0].get("version").is_none(), "nothing to check on an insert");
+    assert_eq!(changes[1]["values"]["versao"], 5, "kept one version on");
+    assert_eq!(
+        (changes[1]["version_column"].clone(), changes[1]["version"].clone()),
+        (json!("versao"), json!(4))
+    );
+    assert_eq!(changes[2]["op"], "delete");
+    assert_eq!(changes[2]["version"], 4, "deleted at the version it was read at");
+    assert_eq!(changes[2]["entity"], "Doc");
+}
+
+#[test]
+fn someone_elses_keeping_since_comes_back_as_outdated() {
+    let fake = Fake::default();
+    fake.answer(200, r#"[{"id":2,"name":"Dois","versao":4}]"#).answer(
+        400,
+        r#"{"code":"PT409","message":"someone else kept a record of doc after it was read","hint":"outdated","details":"{\"key\": \"2\", \"read\": 4, \"entity\": \"Doc\", \"stored\": 5}"}"#,
+    );
+    let mut space = versioned_database(&fake).space();
+    let mut read = Object::from_values("Doc", Default::default());
+    read.set("id", 2.0);
+    read.set("version", 4.0);
+    space.delete_read(&read).unwrap();
+    assert_eq!(
+        space.commit(),
+        Err(SpaceError::Outdated { entity: "Doc".into(), key: "2".into(), read: 4, stored: Some(5) })
+    );
+}

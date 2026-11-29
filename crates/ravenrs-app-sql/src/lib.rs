@@ -691,9 +691,30 @@ impl<B: SqlBackend> SqlObjectSpace<B> {
                     return Err(SpaceError::Conflict(format!("a record of {} is gone", entity.info.name)));
                 }
             }
-            Change::Deleted { key, .. } => {
-                let sql = format!("DELETE FROM {table} WHERE {key_column} = {}", backend.slot(1));
-                backend.execute(&sql, std::slice::from_ref(key)).map_err(failed)?;
+            Change::Deleted { key, version, .. } => {
+                let mut sql = format!("DELETE FROM {table} WHERE {key_column} = {}", backend.slot(1));
+                let mut values = vec![key.clone()];
+                // Only at the version it was read at, in the same statement, as an update.
+                let version = entity.info.row_version_field().zip(*version);
+                if let Some((field, read)) = version {
+                    let column = quoted(entity.map.column_of(&field.name));
+                    sql.push_str(&format!(" AND COALESCE({column}, 0) = {}", backend.slot(2)));
+                    values.push(Value::Number(read as f64));
+                }
+                let deleted = backend.execute(&sql, &values).map_err(failed)?;
+                // Nothing deleted and the record still there: someone kept it again. Gone already,
+                // it takes nothing of anyone's with it.
+                if deleted == 0
+                    && let Some((_, read)) = version
+                    && let Some(now) = self.stored_record(&entity.info, key)?
+                {
+                    return Err(SpaceError::Outdated {
+                        entity: entity.info.name.clone(),
+                        key: key_text(key).unwrap_or_default(),
+                        read,
+                        stored: entity.info.version_of(&now),
+                    });
+                }
             }
             _ => {}
         }
@@ -942,7 +963,16 @@ impl<B: SqlBackend> ObjectSpace for SqlObjectSpace<B> {
         let entity = self.entity(name)?;
         let info = entity.info.clone();
         let exists = key_text(key).is_some_and(|text| self.exists(entity, &text));
-        self.changes.delete(&info, key, exists);
+        self.changes.delete(&info, key, None, exists);
+        Ok(())
+    }
+
+    fn delete_read(&mut self, object: &Object) -> Result<(), SpaceError> {
+        let entity = self.entity(object.entity())?;
+        let info = entity.info.clone();
+        let key = ravenrs_app::key_value(&info, object)?;
+        let exists = key_text(&key).is_some_and(|text| self.exists(entity, &text));
+        self.changes.delete(&info, &key, ravenrs_app::read_version(&info, object), exists);
         Ok(())
     }
 

@@ -260,7 +260,9 @@ fn as_seen(context: &SecurityContext, change: &Change) -> Change {
     match change {
         Change::New(object) => Change::New(masked(object)),
         Change::Updated(object) => Change::Updated(masked(object)),
-        Change::Deleted { entity, key } => Change::Deleted { entity: entity.clone(), key: key.clone() },
+        Change::Deleted { entity, key, version } => {
+            Change::Deleted { entity: entity.clone(), key: key.clone(), version: *version }
+        }
     }
 }
 
@@ -330,6 +332,21 @@ impl ObjectSpace for SecuredObjectSpace {
             return Err(self.context.denied());
         }
         self.inner.delete(entity, key)
+    }
+
+    fn delete_read(&mut self, object: &Object) -> Result<(), SpaceError> {
+        let info = self.entity(object.entity())?;
+        let key = crate::key_value(&info, object)?;
+        // Permission comes first, from what is stored, before any version is looked at.
+        if let Some(stored) = self.inner.find(&info.name, &key)? {
+            let allowed = self
+                .context
+                .with(|permissions| permissions.can(Operation::Delete, &info.name, Some(&stored)));
+            if !allowed {
+                return Err(self.context.denied());
+            }
+        }
+        self.inner.delete_read(object)
     }
 
     fn changes(&self) -> Vec<Change> {
