@@ -162,7 +162,7 @@ separada = true
 um_workspace_por_pacote = true
 pacotes = [
     "bpmn-editor", "calculator", "dock-workbench", "family-finance", "flow-chat-bot", "flow-design-board",
-    "flow-whiteboard", "grid-poc", "hello-world", "mini-pdv", "quick-app", "quick-plan",
+    "flow-whiteboard", "grid-poc", "hello-world", "lista-fixa-cockpit", "mini-pdv", "quick-app", "quick-plan",
     "raven-channel-video", "raven-code", "raven-flows", "raven-movie-editor", "raven-report-designer",
     "raven-test-studio", "site-home", "spreadsheet", "tasks-sqlite", "tutorial-tasks", "ravenrs-perf",
 ]

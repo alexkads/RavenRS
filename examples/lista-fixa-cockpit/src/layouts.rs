@@ -1,0 +1,460 @@
+//! Os outros layouts do painel, além do cockpit: Linha do tempo, Foco no agora, Compacto,
+//! Tempo, Painel de bordo, Checklist e Zen. Todos leem o mesmo retrato e as mesmas contas.
+
+use ravenrs::prelude::*;
+
+use crate::foto::{Foto, Painel, Tom, relogio};
+use crate::{LARGURA, cor_do_nivel, cor_do_tom, provisorio, rotulo, tom_do};
+
+/// Um layout do painel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// O cockpit de F1.
+    Cockpit,
+    /// A lista com os horários.
+    Linha,
+    /// O passo atual em destaque.
+    Foco,
+    /// Uma linha por passo.
+    Compacto,
+    /// Um Gantt do tempo de cada passo.
+    Tempo,
+    /// Os números da sessão primeiro.
+    Bordo,
+    /// Só as caixas de marcar.
+    Checklist,
+    /// Só o passo atual.
+    Zen,
+}
+
+impl Layout {
+    /// Todos, na ordem da barra e dos atalhos 1 a 8.
+    pub const TODOS: [Layout; 8] = [
+        Layout::Cockpit,
+        Layout::Linha,
+        Layout::Foco,
+        Layout::Compacto,
+        Layout::Tempo,
+        Layout::Bordo,
+        Layout::Checklist,
+        Layout::Zen,
+    ];
+
+    /// O nome que aparece e que o leitor de tela fala.
+    pub fn nome(self) -> &'static str {
+        match self {
+            Layout::Cockpit => "Cockpit",
+            Layout::Linha => "Linha do tempo",
+            Layout::Foco => "Foco no agora",
+            Layout::Compacto => "Compacto",
+            Layout::Tempo => "Tempo",
+            Layout::Bordo => "Painel de bordo",
+            Layout::Checklist => "Checklist",
+            Layout::Zen => "Zen",
+        }
+    }
+
+    /// O ícone da barra.
+    pub fn icone(self) -> IconName {
+        match self {
+            Layout::Cockpit => IconName::Trophy,
+            Layout::Linha => IconName::List,
+            Layout::Foco => IconName::Circle,
+            Layout::Compacto => IconName::Rows3,
+            Layout::Tempo => IconName::AlignLeft,
+            Layout::Bordo => IconName::LayoutDashboard,
+            Layout::Checklist => IconName::CircleCheck,
+            Layout::Zen => IconName::Minus,
+        }
+    }
+}
+
+fn titulo_atual(f: &Foto, p: &Painel) -> String {
+    p.atual.and_then(|i| f.lista.passos.get(i)).map(|x| x.titulo.clone()).unwrap_or_else(|| {
+        if f.lista.concluida { "Lista concluída".to_owned() } else { "Nenhum passo em andamento".to_owned() }
+    })
+}
+
+fn decorrido(p: &Painel) -> Option<f64> {
+    p.atual.and_then(|i| p.setores.get(i)).and_then(|s| s.minutos)
+}
+
+fn legenda(s: impl Into<String>) -> Text {
+    Text::new(s).style(TextStyle::Caption).foreground(Semantic::InkMuted)
+}
+
+/// A linha da saúde, discreta, no pé dos layouts: um `StatusBar` com o ponto do nível.
+pub(crate) fn linha_saude(f: &Foto, p: &Painel) -> impl View + use<> {
+    let ctx = f.saude.contexto.map_or_else(|| "—".to_owned(), |c| format!("{c:.0}%"));
+    let disco = f.saude.disco_gb.map_or_else(|| "—".to_owned(), |d| format!("{d:.0} GB"));
+    let custo = f.saude.custo.map_or_else(|| "—".to_owned(), |c| format!("US$ {c:.2}").replace('.', ","));
+    let nivel = match p.nivel {
+        2 => "crítico",
+        1 => "atenção",
+        _ => "calmo",
+    };
+    StatusBar::new()
+        .left((Dot::new().tone(tom_do(cor_do_nivel(p.nivel))).label(format!("Saúde: {nivel}")),))
+        .center((StatusBar::text(format!("Contexto {ctx} · Disco {disco} · {custo}")).truncate().grow(1.0),))
+}
+
+fn cabecalho(f: &Foto, p: &Painel, titulo: &str) -> impl View + use<> {
+    let total = f.lista.passos.len();
+    let ritmo = p.media.map_or_else(String::new, |m| format!(" · ~{} por passo", relogio(m)));
+    VStack::new((
+        HStack::new((
+            Text::new(titulo.to_owned()).style(TextStyle::Headline),
+            Spacer::new(),
+            legenda(format!("{} de {total}{ritmo}", p.feitos)),
+        ))
+        .align(Align::Center),
+        ProgressBar::new(if total == 0 { 0.0 } else { p.feitos as f32 / total as f32 })
+            .tone(Tone::Accent)
+            .height(4.0),
+    ))
+    .spacing(8.0)
+}
+
+/// O ícone de um passo: feito, em andamento ou por fazer.
+fn icone(tom: Tom) -> IconName {
+    match tom {
+        Tom::Agora => IconName::LoaderCircle,
+        Tom::Futuro => IconName::Circle,
+        _ => IconName::CircleCheck,
+    }
+}
+
+fn tempo_do(s: &crate::foto::Setor) -> String {
+    match (s.tom, s.minutos) {
+        (Tom::Futuro, _) | (_, None) => String::new(),
+        (Tom::Agora, Some(m)) => format!("há {}", relogio(m)),
+        (_, Some(m)) => relogio(m),
+    }
+}
+
+/// Uma linha de passo: o ícone na cor do tom, o nome, o tempo no fim; o atual selecionado.
+fn item(s: &crate::foto::Setor, titulo: String) -> ListItem {
+    let mut item = ListItem::new(titulo)
+        .icon(icone(s.tom))
+        .tone(tom_do(cor_do_tom(s.tom)))
+        .selected(s.tom == Tom::Agora);
+    let tempo = tempo_do(s);
+    if !tempo.is_empty() {
+        item = item.trailing(tempo);
+    }
+    item
+}
+
+/// Os passos que ainda não começaram, até `quantos`.
+fn depois(p: &Painel, quantos: usize) -> Vec<ListItem> {
+    p.setores
+        .iter()
+        .filter(|s| s.tom == Tom::Futuro)
+        .take(quantos)
+        .map(|s| item(s, s.titulo.clone()))
+        .collect()
+}
+
+/// Linha do tempo: cada passo com o ícone, o nome e o tempo; o atual em destaque.
+pub(crate) fn linha(f: &Foto, p: &Painel) -> Box<dyn View> {
+    let linhas: Vec<_> = p.setores.iter().map(|s| item(s, s.titulo.clone())).collect();
+    Box::new(
+        VStack::new((
+            cabecalho(f, p, "Atividades"),
+            List::new(linhas).compact(),
+            Spacer::new(),
+            linha_saude(f, p),
+        ))
+        .spacing(14.0)
+        .padding(16.0)
+        .align(Align::Stretch)
+        .grow(1.0),
+    )
+}
+
+/// Foco no agora: o anel, o passo atual em letras grandes e o que vem depois.
+pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme) -> Box<dyn View> {
+    let total = f.lista.passos.len();
+    let tempo = match (decorrido(p), p.media) {
+        (Some(d), Some(m)) => format!("há {} · média {}", relogio(d), relogio(m)),
+        (Some(d), None) => format!("há {}", relogio(d)),
+        _ => String::new(),
+    };
+    let proximos = depois(p, 3);
+    let depois: Box<dyn View> = if proximos.is_empty() {
+        Box::new(legenda("Nada depois deste passo."))
+    } else {
+        Box::new(List::new(proximos).compact())
+    };
+    Box::new(
+        VStack::new((
+            HStack::new((
+                Chart::new(ChartKind::RadialBar)
+                    .categories(["Passos"])
+                    .series_color("Feitos", tema.color(Semantic::Success), [p.feitos as f64])
+                    .series_color(
+                        "Agora",
+                        tema.color(Semantic::Accent),
+                        [f64::from(u8::from(p.atual.is_some()))],
+                    )
+                    // Empilhado, o RadialBar enche o anel com a soma e ignora o `value_domain`:
+                    // o que falta vira uma série na cor do trilho (alexkads/RavenRS#1118).
+                    .series_color(
+                        "Faltam",
+                        tema.color(Semantic::Control),
+                        [total.saturating_sub(p.feitos + usize::from(p.atual.is_some())) as f64],
+                    )
+                    .stack(ChartStack::Normal)
+                    .value_domain(0.0, total.max(1) as f64)
+                    .angles(0.0, 360.0)
+                    .hole(0.72)
+                    .tracks()
+                    .center_text(format!("{}/{}", p.feitos, total), "passos")
+                    .hide_legend()
+                    .size(150.0, 150.0)
+                    .alt(format!("{} de {} passos feitos", p.feitos, total)),
+                VStack::new((
+                    rotulo("AGORA"),
+                    Text::new(titulo_atual(f, p)).style(TextStyle::Title),
+                    legenda(tempo),
+                ))
+                .spacing(6.0)
+                .grow(1.0),
+            ))
+            .spacing(16.0)
+            .align(Align::Center),
+            rotulo("DEPOIS"),
+            depois,
+            legenda(format!("{} passos feitos", p.feitos)),
+            Spacer::new(),
+            linha_saude(f, p),
+        ))
+        .spacing(14.0)
+        .padding(16.0)
+        .align(Align::Stretch)
+        .grow(1.0),
+    )
+}
+
+/// Compacto: uma linha por passo, numerada, sem enfeite.
+pub(crate) fn compacto(f: &Foto, p: &Painel) -> Box<dyn View> {
+    let linhas: Vec<_> =
+        p.setores.iter().enumerate().map(|(i, s)| item(s, format!("{:02} · {}", i + 1, s.titulo))).collect();
+    Box::new(
+        VStack::new((
+            cabecalho(f, p, "Atividades"),
+            List::new(linhas).compact(),
+            Spacer::new(),
+            linha_saude(f, p),
+        ))
+        .spacing(10.0)
+        .padding(16.0)
+        .align(Align::Stretch)
+        .grow(1.0),
+    )
+}
+
+/// Tempo: o `Timeline` do RavenRS com uma trilha por passo, do começo da sessão até a
+/// chegada prevista. Ele mede em milissegundos e foi feito para vídeo: aqui um minuto da
+/// sessão vale um segundo dele, e a régua, que escreve `m:ss`, passa a ler `h:mm`; a cabeça
+/// da trilha não corta o nome, que vai cortado em 14 letras (alexkads/RavenRS#1117).
+pub(crate) fn tempo(f: &Foto, p: &Painel, agora: f64) -> Box<dyn View> {
+    const CABECAS: f32 = 128.0;
+    let minutos = |ms: f64| ((ms - f.lista.comecou) / 60_000.0).max(0.0);
+    let media = p.media.unwrap_or(8.0);
+    let ate_agora = minutos(agora);
+    let span = (ate_agora + p.faltam.unwrap_or(0.0)).max(1.0);
+    let mut cursor = ate_agora;
+    let trilhas: Vec<TimelineTrack> = f
+        .lista
+        .passos
+        .iter()
+        .zip(&p.setores)
+        .enumerate()
+        .map(|(i, (x, s))| {
+            let (de, dur) = match (s.tom, x.inicio, x.fim) {
+                (Tom::Futuro, _, _) | (_, None, _) => {
+                    let d = cursor;
+                    cursor += media;
+                    (d, media)
+                }
+                (Tom::Agora, Some(ini), _) => {
+                    cursor = cursor.max(minutos(ini) + media);
+                    (minutos(ini), ate_agora - minutos(ini))
+                }
+                (_, Some(ini), Some(fim)) => (minutos(ini), minutos(fim) - minutos(ini)),
+                (_, Some(ini), None) => (minutos(ini), ate_agora - minutos(ini)),
+            };
+            let rotulo_bloco = match s.minutos {
+                Some(m) if s.tom != Tom::Futuro => relogio(m),
+                _ => format!("~{}", relogio(media)),
+            };
+            let nome: String = s.titulo.chars().take(14).collect();
+            TimelineTrack::new(
+                nome,
+                34.0,
+                vec![
+                    TimelineItem::new(
+                        i as u64,
+                        (de * 1000.0) as u64,
+                        (dur.max(0.3) * 1000.0) as u64,
+                        rotulo_bloco,
+                    )
+                    .tone(tom_do(cor_do_tom(s.tom)))
+                    .selected(s.tom == Tom::Agora),
+                ],
+            )
+        })
+        .collect();
+    Box::new(
+        VStack::new((
+            HStack::new((
+                Text::new(format!("{} até agora", relogio(ate_agora))).style(TextStyle::Headline),
+                Spacer::new(),
+                legenda(p.faltam.map_or_else(String::new, |m| format!("faltam ~{}", relogio(m)))),
+            ))
+            .align(Align::Center),
+            Timeline::new(trilhas)
+                .position_ms((ate_agora * 1000.0) as u64)
+                .heads_width(CABECAS)
+                .pixels_per_second(((LARGURA - CABECAS) / span as f32).max(1.0)),
+            legenda("Régua em h:mm. Os blocos cinza são previsões pela média."),
+            Spacer::new(),
+            linha_saude(f, p),
+        ))
+        .spacing(14.0)
+        .padding(16.0)
+        .align(Align::Stretch)
+        .grow(1.0),
+    )
+}
+
+fn cartao<V: View + 'static>(v: V) -> impl View + use<V> {
+    Card::new(v).padding(12.0)
+}
+
+/// Painel de bordo: os números da sessão em cartões, a lista embaixo.
+pub(crate) fn bordo(f: &Foto, p: &Painel) -> Box<dyn View> {
+    let total = f.lista.passos.len().max(1);
+    let ctx = f.saude.contexto.unwrap_or(0.0);
+    let disco = f.saude.disco_gb;
+    let tom_nivel = tom_do(cor_do_nivel(p.nivel));
+    let restantes = depois(p, usize::MAX);
+    let restantes: Box<dyn View> =
+        if restantes.is_empty() { Box::new(Spacer::new()) } else { Box::new(List::new(restantes).compact()) };
+    Box::new(
+        VStack::new((
+            Grid::new(
+                2,
+                (
+                    cartao(
+                        VStack::new((
+                            Stat::new("Progresso", format!("{} de {}", p.feitos, total)),
+                            ProgressBar::new(p.feitos as f32 / total as f32).tone(Tone::Accent).height(4.0),
+                        ))
+                        .spacing(8.0),
+                    ),
+                    cartao(
+                        VStack::new((
+                            Stat::new("Contexto", format!("{ctx:.0}%")),
+                            ProgressBar::new((ctx / 100.0) as f32)
+                                .tone(tom_do(cor_do_nivel(p.nivel.max(u8::from(ctx >= 60.0)))))
+                                .height(4.0),
+                        ))
+                        .spacing(8.0),
+                    ),
+                    cartao(
+                        Stat::new(
+                            "Ritmo",
+                            p.media.map_or_else(|| "—".to_owned(), |m| format!("~{}", relogio(m))),
+                        )
+                        .caption(p.faltam.map_or_else(String::new, |m| format!("faltam ~{}", relogio(m)))),
+                    ),
+                    cartao(Stat::new(
+                        "Custo",
+                        f.saude
+                            .custo
+                            .map_or_else(|| "—".to_owned(), |c| format!("US$ {c:.2}").replace('.', ",")),
+                    )),
+                ),
+            )
+            .spacing(8.0),
+            Card::new(
+                Stat::new("Disco livre", disco.map_or_else(|| "—".to_owned(), |d| format!("{d:.0} GB")))
+                    .value_tone(tom_nivel)
+                    .caption("Abaixo de 60 GB: limpe ao terminar."),
+            )
+            .tone(tom_nivel)
+            .padding(12.0),
+            Card::new(
+                VStack::new((rotulo("AGORA"), Text::new(titulo_atual(f, p)).style(TextStyle::Headline)))
+                    .spacing(4.0),
+            )
+            .padding(12.0),
+            restantes,
+            Spacer::new(),
+        ))
+        .spacing(10.0)
+        .padding(16.0)
+        .align(Align::Stretch)
+        .grow(1.0),
+    )
+}
+
+/// Checklist: só as caixas, sem cartão e sem placar grande.
+pub(crate) fn checklist(f: &Foto, p: &Painel) -> Box<dyn View> {
+    let linhas: Vec<_> = p
+        .setores
+        .iter()
+        .map(|s| {
+            let caixa = match s.tom {
+                Tom::Futuro => IconName::Square,
+                Tom::Agora => IconName::LoaderCircle,
+                _ => IconName::CircleCheck,
+            };
+            // Feito é feito: a caixa marcada fica verde, seja qual for o tempo do setor.
+            let tom = match s.tom {
+                Tom::Futuro | Tom::Agora => tom_do(cor_do_tom(s.tom)),
+                _ => Tone::Success,
+            };
+            ListItem::new(s.titulo.clone()).icon(caixa).tone(tom).selected(s.tom == Tom::Agora)
+        })
+        .collect();
+    let hora = p.media.map_or_else(String::new, |m| format!(" · ~{} por passo", relogio(m)));
+    Box::new(
+        VStack::new((
+            Text::new(format!("{} de {}{hora}", p.feitos, f.lista.passos.len()))
+                .style(TextStyle::Callout)
+                .foreground(Semantic::InkMuted),
+            List::new(linhas),
+            Spacer::new(),
+            linha_saude(f, p),
+        ))
+        .spacing(14.0)
+        .padding(16.0)
+        .align(Align::Stretch)
+        .grow(1.0),
+    )
+}
+
+/// Zen: só o passo atual, no meio, e um fio de progresso, sobre a poeira de luz.
+pub(crate) fn zen(f: &Foto, p: &Painel) -> Box<dyn View> {
+    let total = f.lista.passos.len().max(1);
+    Box::new(
+        ZStack::new((
+            provisorio::poeira(LARGURA, 520.0),
+            VStack::new((
+                Spacer::new(),
+                Text::new(titulo_atual(f, p)).style(TextStyle::Title).align(TextAlign::Center),
+                legenda(format!("{} de {}", p.feitos + usize::from(p.atual.is_some()), total)),
+                ProgressBar::new(p.feitos as f32 / total as f32).tone(Tone::Accent).height(2.0),
+                Spacer::new(),
+            ))
+            .spacing(12.0)
+            .padding(32.0)
+            .align(Align::Center),
+        ))
+        .align(Align::Center)
+        .grow(1.0),
+    )
+}
