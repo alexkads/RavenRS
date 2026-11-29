@@ -66,6 +66,7 @@ enum StepState
 enum Summary
 enum TabsVariant
 enum TimeScale
+enum TimeUnit
 enum TimelineEdit
 enum ToastPosition
 enum Tone
@@ -833,6 +834,7 @@ field Labels::theme_text
 field Labels::tile_move
 field Labels::tile_resize
 field Labels::time_out_of_range
+field Labels::timeline_planned
 field Labels::today
 field Labels::toggle_sidebar
 field Labels::tomorrow
@@ -952,6 +954,10 @@ field TimeAxis::start
 field TimeAxis::tick_width
 field TimelineMarker::at_ms
 field TimelineMarker::title
+field TimelineRange::from_ms
+field TimelineRange::title
+field TimelineRange::to_ms
+field TimelineRange::tone
 field UiStats::builds
 field UiStats::causes
 field UiStats::layouts
@@ -1287,8 +1293,10 @@ impl Clone for TimeAxis
 impl Clone for TimeLink
 impl Clone for TimePoint
 impl Clone for TimeScale
+impl Clone for TimeUnit
 impl Clone for TimelineEdit
 impl Clone for TimelineMarker
+impl Clone for TimelineRange
 impl Clone for Toast
 impl Clone for ToastExtras
 impl Clone for ToastPosition
@@ -1610,6 +1618,7 @@ impl Copy for Time
 impl Copy for TimeAxis
 impl Copy for TimePoint
 impl Copy for TimeScale
+impl Copy for TimeUnit
 impl Copy for TimelineEdit
 impl Copy for ToastPosition
 impl Copy for Tone
@@ -1998,10 +2007,12 @@ impl Debug for TimeLink
 impl Debug for TimePicker
 impl Debug for TimePoint
 impl Debug for TimeScale
+impl Debug for TimeUnit
 impl Debug for Timeline
 impl Debug for TimelineEdit
 impl Debug for TimelineItem
 impl Debug for TimelineMarker
+impl Debug for TimelineRange
 impl Debug for TimelineTrack
 impl Debug for TitleBar
 impl Debug for Toast
@@ -2183,6 +2194,7 @@ impl Default for ThemeSwitcher
 impl Default for Time
 impl Default for TimePoint
 impl Default for TimeScale
+impl Default for TimeUnit
 impl Default for ToastExtras
 impl Default for ToastPosition
 impl Default for Toasts
@@ -2315,6 +2327,7 @@ impl Eq for TileSpot
 impl Eq for Time
 impl Eq for TimePoint
 impl Eq for TimeScale
+impl Eq for TimeUnit
 impl Eq for TimelineEdit
 impl Eq for ToastPosition
 impl Eq for Tone
@@ -2496,8 +2509,10 @@ impl PartialEq for Time
 impl PartialEq for TimeAxis
 impl PartialEq for TimePoint
 impl PartialEq for TimeScale
+impl PartialEq for TimeUnit
 impl PartialEq for TimelineEdit
 impl PartialEq for TimelineMarker
+impl PartialEq for TimelineRange
 impl PartialEq for Toast
 impl PartialEq for ToastExtras
 impl PartialEq for ToastPosition
@@ -4728,6 +4743,8 @@ method TimePoint::hour_minute
 method TimePoint::minutes
 method TimePoint::plus_days
 method TimePoint::plus_minutes
+method Timeline::fit
+method Timeline::grid
 method Timeline::heads_width
 method Timeline::markers
 method Timeline::new
@@ -4735,14 +4752,25 @@ method Timeline::on_edit
 method Timeline::on_seek
 method Timeline::on_select
 method Timeline::pixels_per_second
+method Timeline::playhead
+method Timeline::playhead_label
 method Timeline::position_ms
+method Timeline::ranges
+method Timeline::striped
 method Timeline::total_height
+method Timeline::unit
+method Timeline::until_ms
+method TimelineItem::color
 method TimelineItem::leading
 method TimelineItem::movable
 method TimelineItem::new
+method TimelineItem::planned
+method TimelineItem::progress
 method TimelineItem::selected
 method TimelineItem::tone
+method TimelineItem::tooltip
 method TimelineItem::trimmable
+method TimelineTrack::icon
 method TimelineTrack::new
 method TitleBar::action
 method TitleBar::active
@@ -5478,6 +5506,7 @@ struct TimePoint
 struct Timeline
 struct TimelineItem
 struct TimelineMarker
+struct TimelineRange
 struct TimelineTrack
 struct TitleBar
 struct Toast
@@ -6061,6 +6090,9 @@ variant TimeScale::Hours
 variant TimeScale::Months
 variant TimeScale::QuarterHours
 variant TimeScale::Weeks
+variant TimeUnit::Millis
+variant TimeUnit::Minutes
+variant TimeUnit::Seconds
 variant TimelineEdit::Began
 variant TimelineEdit::Moved
 variant TimelineEdit::TrimmedEnd

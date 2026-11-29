@@ -330,7 +330,9 @@ pub use text_field::{Cursor, TextField, TextHistory};
 pub use theme::{ThemeEditor, ThemePicker};
 pub use tiles::{CardView, Tile, TileLayout, TileSpot};
 pub use time_link::TimeLink;
-pub use timeline::{Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineTrack};
+pub use timeline::{
+    TimeUnit, Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineRange, TimelineTrack,
+};
 pub use tree::{TreeNode, TreeView};
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};
