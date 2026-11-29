@@ -133,3 +133,130 @@ fn a_tool_rail_opens_the_tool_clicked() {
     assert_eq!(open.get(), 1);
     assert!(node(&ui.access_tree(), "Zoom").focusable);
 }
+
+const MIN: u64 = 60_000;
+
+/// A session of 70 minutes in 280 points beside names 100 wide, in minutes, fitted.
+fn session(items: Vec<TimelineTrack>) -> Ui {
+    let timeline =
+        Timeline::new(items).unit(TimeUnit::Minutes).fit().heads_width(100.0).position_ms(30 * MIN);
+    let mut ui = Ui::new(timeline, Theme::raven_dark());
+    ui.set_viewport(Size::new(380.0, 300.0), 1.0);
+    ui.update();
+    ui.update();
+    ui
+}
+
+fn runs(ui: &Ui) -> Vec<(usize, f32, f32, f32)> {
+    ui.scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| match p {
+            ravenrs_core::Primitive::Glyphs(g) if !g.glyphs.is_empty() => {
+                let xs = g.glyphs.iter().map(|g| g.x);
+                let (left, right) = (xs.clone().fold(f32::MAX, f32::min), xs.fold(f32::MIN, f32::max));
+                Some((g.glyphs.len(), left, right, g.glyphs[0].y))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_session_in_minutes_fits_the_width_with_an_hours_ruler() {
+    let ui = session(vec![
+        TimelineTrack::new("Read", 30.0, vec![TimelineItem::new(1, 0, 20 * MIN, "20:00")]),
+        TimelineTrack::new("Write", 30.0, vec![TimelineItem::new(2, 20 * MIN, 50 * MIN, "50:00")]),
+    ]);
+    let mut ui = ui;
+    let tree = ui.access_tree();
+    let last = node(&tree, "50:00").bounds;
+    assert!(last.max_x() <= 380.0 + 0.5, "the last block ends inside the width: {last:?}");
+    assert!(last.max_x() > 360.0, "and the span takes the width: {last:?}");
+    // 0:00 0:15 0:30 0:45 1:00: five labels of four characters on the ruler, all inside.
+    let ruler: Vec<_> = runs(&ui).into_iter().filter(|r| r.3 < 26.0).collect();
+    assert_eq!(ruler.iter().filter(|r| r.0 == 4).count(), 5, "{ruler:?}");
+    assert!(ruler.iter().all(|r| r.1 >= 100.0 && r.2 < 380.0), "{ruler:?}");
+}
+
+#[test]
+fn a_long_track_name_is_cut_on_screen_and_whole_for_screen_readers() {
+    let long = "Bring the pending pull requests up to date";
+    let mut ui =
+        session(vec![TimelineTrack::new(long, 30.0, vec![TimelineItem::new(1, 0, 70 * MIN, "70:00")])]);
+    node(&ui.access_tree(), long);
+    let head = runs(&ui).into_iter().find(|r| r.1 < 100.0 && r.3 > 26.0).expect("the name on screen");
+    assert!(head.0 < long.chars().count(), "cut, with an ellipsis: {head:?}");
+    assert!(head.2 < 100.0, "inside the column of names: {head:?}");
+}
+
+#[test]
+fn planned_blocks_are_outlined_and_said_so_and_progress_fills_in() {
+    let mut ui = session(vec![
+        TimelineTrack::new("Now", 30.0, vec![TimelineItem::new(1, 0, 40 * MIN, "40:00").progress(0.7)]),
+        TimelineTrack::new("Next", 30.0, vec![TimelineItem::new(2, 40 * MIN, 30 * MIN, "~30:00").planned()]),
+    ]);
+    let tree = ui.access_tree();
+    let planned = node(&tree, "~30:00");
+    assert_eq!(planned.value.as_deref(), Some("Planned"));
+    let now = node(&tree, "40:00");
+    assert_eq!(now.value.as_deref(), Some("70%"));
+    let quads: Vec<_> = ui
+        .scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| if let ravenrs_core::Primitive::Quad(q) = p { Some(q.rect) } else { None })
+        .collect();
+    let (block, done) = (now.bounds, now.bounds.width() * 0.7);
+    assert!(quads.iter().any(|r| (r.width() - done).abs() < 1.0 && (r.x() - block.x()).abs() < 1.0));
+    let outline = planned.bounds;
+    assert!(
+        !quads.iter().any(|r| (r.width() - outline.width()).abs() < 0.5 && (r.y() - outline.y()).abs() < 0.5),
+        "no fill under a planned block"
+    );
+    let paths =
+        ui.scene().primitives().iter().filter(|p| matches!(p, ravenrs_core::Primitive::Path(_))).count();
+    assert!(paths > 0, "its dashed outline");
+}
+
+#[test]
+fn a_short_block_shows_its_label_beside_it() {
+    let mut ui = session(vec![TimelineTrack::new(
+        "Steps",
+        30.0,
+        vec![TimelineItem::new(1, 0, 2 * MIN, "2:00"), TimelineItem::new(2, 40 * MIN, 30 * MIN, "30:00")],
+    )]);
+    let short = node(&ui.access_tree(), "2:00").bounds;
+    let label = runs(&ui)
+        .into_iter()
+        .find(|r| r.0 == 4 && r.3 > short.y() && r.3 < short.max_y() && r.1 > short.x())
+        .expect("the label of the short block");
+    assert!(label.1 >= short.max_x(), "after the block, not cut inside it: {label:?} {short:?}");
+}
+
+#[test]
+fn ranges_icons_and_the_playhead_time_are_heard() {
+    let timeline = Timeline::new(vec![
+        TimelineTrack::new(
+            "Steps",
+            30.0,
+            vec![TimelineItem::new(1, 0, 60 * MIN, "Work").tooltip("All of it")],
+        )
+        .icon(IconName::CircleCheck, Tone::Success),
+    ])
+    .ranges(vec![TimelineRange { from_ms: 0, to_ms: 30 * MIN, tone: Tone::Neutral, title: "Done".into() }])
+    .unit(TimeUnit::Minutes)
+    .fit()
+    .grid(true)
+    .striped(true)
+    .position_ms(75 * MIN)
+    .playhead_label(true);
+    let mut ui = Ui::new(timeline, Theme::raven_dark());
+    ui.set_viewport(Size::new(500.0, 200.0), 1.0);
+    ui.update();
+    ui.update();
+    let tree = ui.access_tree();
+    node(&tree, "Done");
+    node(&tree, "1:15");
+    assert_eq!(node(&tree, "Work").description.as_deref(), Some("All of it"));
+}

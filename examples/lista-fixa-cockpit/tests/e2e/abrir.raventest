@@ -1,0 +1,7 @@
+scenario: Cockpit lista-fixa: abrir a sessão de exemplo
+// A sessão de exemplo está na volta 4 de 6, com o setor 4 em andamento e o rádio do box falando.
+open Cockpit lista-fixa                                     | Abrir o cockpit
+check VOLTA = VOLTA                                         | O placar da volta aparece
+mention S4 · Trocar money.rs e rateio (#858) = Trocar money.rs | O setor em andamento aparece
+check COMBUSTÍVEL = COMBUSTÍVEL                             | A telemetria aparece
+check RÁDIO DO BOX = RÁDIO DO BOX                           | O rádio do box fala

@@ -2850,6 +2850,8 @@ fn a_bill_is_settled_in_part_reversed_and_split_to_the_cent() {
     c.press("Baixar com juros, multa e desconto");
     assert!(c.says("Baixa de R$ 64,00 no caixa."), "{:?}", c.texts());
     assert!(c.says("Caixa: 2 lançamento(s), R$ 104,00"), "{:?}", c.texts());
+    // Finance::new, words and FinanceWords::pt_br: the entry says what it is in Portuguese.
+    assert!(c.says("Último lançamento: Luz · baixa da conta #1"), "{:?}", c.texts());
     c.press("Mudar o valor da conta");
     assert!(c.texts().iter().any(|t| t.starts_with("Recusado: Bills: it is Paid")), "{:?}", c.texts());
     c.press("Estornar sem motivo");
@@ -2857,12 +2859,31 @@ fn a_bill_is_settled_in_part_reversed_and_split_to_the_cent() {
     c.press("Estornar a última baixa");
     assert!(c.says("Luz: partial, R$ 100,00, saldo R$ 60,00"), "{:?}", c.texts());
     assert!(c.says("Caixa: 3 lançamento(s), R$ 40,00"), "{:?}", c.texts());
+    assert!(c.says("Último lançamento: Estorno · Luz · baixa da conta #1"), "{:?}", c.texts());
     c.press("Recomeçar");
     c.press("Parcelar em 3");
     assert!(c.says("Parcelada em 3."), "{:?}", c.texts());
-    assert!(c.says("Luz (3/3): open, R$ 33,34, saldo R$ 33,34"), "{:?}", c.texts());
+    assert!(c.says("Luz · parcela 3/3: open, R$ 33,34, saldo R$ 33,34"), "{:?}", c.texts());
     c.press("Cancelar a conta");
-    assert!(c.says("Luz (1/3): cancelled, R$ 33,33, saldo R$ 33,33"), "{:?}", c.texts());
+    assert!(c.says("Luz · parcela 1/3: cancelled, R$ 33,33, saldo R$ 33,33"), "{:?}", c.texts());
+    // FinanceWords::english, and the page's own words with settlement, reversal and installment.
+    c.press("Recomeçar");
+    c.press("Palavras em inglês");
+    assert!(c.says("Palavras: inglês."), "{:?}", c.texts());
+    c.press("Parcelar em 3");
+    assert!(c.says("Luz (3/3): open, R$ 33,34, saldo R$ 33,34"), "{:?}", c.texts());
+    c.press("Recomeçar");
+    c.press("Palavras próprias");
+    c.press("Baixa parcial de 40");
+    assert!(c.says("Último lançamento: Pago: Luz #1"), "{:?}", c.texts());
+    c.press("Estornar a última baixa");
+    assert!(c.says("Último lançamento: Desfeito: Pago: Luz #1"), "{:?}", c.texts());
+    c.press("Recomeçar");
+    c.press("Palavras próprias");
+    c.press("Parcelar em 3");
+    assert!(c.says("Luz 2 de 3: open, R$ 33,33, saldo R$ 33,33"), "{:?}", c.texts());
+    c.press("Palavras em português");
+    assert!(c.says("Palavras: português."), "{:?}", c.texts());
     // statement_document and position_document: the reports print as documents.
     c.press("Imprimir extrato e posição");
     assert!(c.texts().iter().any(|t| t.starts_with("Impresso: extrato com ")), "{:?}", c.texts());

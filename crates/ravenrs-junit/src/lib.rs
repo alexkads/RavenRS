@@ -4,7 +4,7 @@
 //!
 //! A test run says what passed and what failed as JUnit XML: Maven Surefire, pytest, `cargo
 //! nextest`, Jest and the end-to-end runner of RavenRS (`ravenrs-e2e-runner`) all write it, and a
-//! CI (Raven CI's plugin `junit`) reads it to show the count and the tests that broke. This crate
+//! CI (Raven Pennyworth's plugin `junit`) reads it to show the count and the tests that broke. This crate
 //! is the one place that knows the format, for writing and for reading, so the two never drift.
 //!
 //! # How it works

@@ -30,5 +30,7 @@ pub use event_calendar::{CalendarEvent, CalendarView, EventCalendar, Hemisphere,
 pub use scheduler::{
     Resource, Scheduler, SchedulerChange, SchedulerEvent, SchedulerRange, TimeAxis, TimePoint, TimeScale,
 };
-pub use timeline::{Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineTrack};
+pub use timeline::{
+    TimeUnit, Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineRange, TimelineTrack,
+};
 pub use year_view::{DayMark, YearView};
