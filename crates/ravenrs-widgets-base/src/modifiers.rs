@@ -232,10 +232,12 @@ impl<V: View> View for Styled<V> {
         // background still grows, and its `Spacer` still pushes.
         let mut style = self.style;
         let (grow, stretch) = cx.fill_of(child);
-        if style.grow == 0.0 && grow > 0.0 {
+        // A box with a size of its own keeps it: a colored `Spacer` of 10 × 10 is a block.
+        let sized = style.width.is_some() || style.height.is_some();
+        if !sized && style.grow == 0.0 && grow > 0.0 {
             style.grow = grow;
         }
-        if style.align_self.is_none() && stretch {
+        if !sized && style.align_self.is_none() && stretch {
             style.align_self = Some(Align::Stretch);
         }
         cx.container(style, &[child], paint)
