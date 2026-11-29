@@ -2,8 +2,8 @@
 //! for the browser into `examples/<name>/web/pkg` or `tools/<name>/web/pkg`.
 //!
 //! A tool whose own package does not compile for the browser (a server) names, in `web/crate`, the
-//! package that does: `cargo xtask web raven-ci` builds `raven-ci-painel` into
-//! `tools/raven-ci/web/pkg`. Extra flags go to cargo:
+//! package that does: `cargo xtask web raven-pennyworth` builds `rpw-painel` into
+//! `tools/raven-pennyworth/web/pkg`. Extra flags go to cargo:
 //! `cargo xtask web raven-feature-center --no-default-features --features widgets,playground`.
 //!
 //! It needs `rustup target add wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli

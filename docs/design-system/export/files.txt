@@ -303,6 +303,9 @@ project/components/Receipt/Receipt.json
 project/components/CardView/README.md
 project/components/CardView/preview.html
 project/components/CardView/CardView.json
+project/components/LedBar/README.md
+project/components/LedBar/preview.html
+project/components/LedBar/LedBar.json
 project/components/List/README.md
 project/components/List/preview.html
 project/components/List/List.json
@@ -363,9 +366,15 @@ project/components/FlowLibrary/FlowLibrary.json
 project/components/FlowToolbox/README.md
 project/components/FlowToolbox/preview.html
 project/components/FlowToolbox/FlowToolbox.json
+project/components/ParticleField/README.md
+project/components/ParticleField/preview.html
+project/components/ParticleField/ParticleField.json
 project/components/SankeyChart/README.md
 project/components/SankeyChart/preview.html
 project/components/SankeyChart/SankeyChart.json
+project/components/TrackMap/README.md
+project/components/TrackMap/preview.html
+project/components/TrackMap/TrackMap.json
 project/components/Card/README.md
 project/components/Card/preview.html
 project/components/Card/Card.json

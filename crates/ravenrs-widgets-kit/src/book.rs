@@ -39,6 +39,7 @@ mod icon_tile;
 mod image_field;
 mod inline_rename;
 mod key_bar;
+mod led_bar;
 mod list;
 mod lookup_field;
 mod masked_field;
@@ -99,6 +100,7 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::FormLayout as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::HeroBanner as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::DateTile as ravenrs_widgets_base::book::ComponentBook>::book());
+    all.push(<crate::LedBar as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::IconTile as ravenrs_widgets_base::book::ComponentBook>::book());
     #[cfg(feature = "decode")]
     all.push(<crate::ImageField as ravenrs_widgets_base::book::ComponentBook>::book());

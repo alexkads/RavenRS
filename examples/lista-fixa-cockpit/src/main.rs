@@ -1,0 +1,52 @@
+//! O cockpit: `cargo run --manifest-path examples/lista-fixa-cockpit/Cargo.toml` lê a pasta do mod;
+//! com `--demo`, mostra uma sessão de exemplo.
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() -> Result<(), ravenrs::native::PlatformError> {
+    use lista_fixa_cockpit::{Fonte, app, app_demo, app_demo_em, foto};
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Raven Test Studio abre o app sem janela (`--e2e-serve`), com a sessão de exemplo.
+    if args.iter().any(|arg| arg == ravenrs_e2e_wire::SERVE_FLAG) {
+        let session = ravenrs_e2e::E2e::new(app_demo(), ravenrs::prelude::Theme::raven_dark())
+            .viewport(ravenrs::prelude::Size::new(444.0, 880.0), 1.0);
+        let hello =
+            ravenrs_e2e_wire::Hello::of("Cockpit lista-fixa").scenarios(lista_fixa_cockpit::SCENARIOS);
+        if let Err(error) =
+            ravenrs_e2e_wire::serve_filmed(hello, session, ravenrs::movie::ChannelFilm::default())
+        {
+            eprintln!("o canal de teste parou: {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,wgpu=warn,naga=warn".into()),
+        )
+        .init();
+    let options = ravenrs::native::WindowOptions::new("lista-fixa · cockpit")
+        .size(444.0, 880.0)
+        .theme(ravenrs::prelude::Theme::raven_dark());
+    if args.iter().any(|arg| arg == "--demo") {
+        let layout = args
+            .iter()
+            .position(|a| a == "--layout")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|n| n.parse::<usize>().ok());
+        return match layout {
+            Some(n) => ravenrs::native::run(app_demo_em(n.saturating_sub(1)), options),
+            None => ravenrs::native::run(app_demo(), options),
+        };
+    }
+    let pasta = args
+        .iter()
+        .find(|a| !a.starts_with("--") && a.parse::<usize>().is_err())
+        .map(std::path::PathBuf::from)
+        .or_else(foto::pasta_padrao)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    ravenrs::native::run(app(Fonte::Pasta(pasta)), options)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn main() {}

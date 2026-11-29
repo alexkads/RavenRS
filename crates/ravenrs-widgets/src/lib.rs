@@ -127,8 +127,14 @@ pub use ravenrs_widgets_charts::flow_notation::{FlowChecks, FlowFileFormat, Flow
 #[cfg(feature = "flow")]
 pub use ravenrs_widgets_charts::flow_toolbox::FlowToolbox;
 #[cfg(feature = "charts")]
+use ravenrs_widgets_charts::particle;
+#[cfg(feature = "charts")]
 #[allow(unused_imports)]
 use ravenrs_widgets_charts::sankey;
+#[cfg(feature = "charts")]
+use ravenrs_widgets_charts::track_geometry;
+#[cfg(feature = "charts")]
+use ravenrs_widgets_charts::track_map;
 
 // The chat family lives in its own crate, and keeps its module names here.
 #[allow(unused_imports)]
@@ -285,6 +291,10 @@ pub use nav::{
 pub use overlay::{Dialog, DropdownMenu, HelpTip, MenuItem, Popover, Select, Tooltip};
 pub use page_motion::{Anchor, CountUp, Ticker};
 pub use parameter_form::{EXPRESSION_KEY, ParamField, ParamKind, ParamOptions, ParamValues, ParameterForm};
+#[cfg(feature = "charts")]
+pub use particle::{
+    GradientAxis, MAX_PARTICLES, ParticleCamera, ParticleField, ParticlePhysics, ParticleShape,
+};
 pub use patch_panel::{Jack, JackFlow, PatchLink, PatchPanel};
 #[cfg(feature = "code")]
 pub use playground::{Playground, RunOutput, Runner};
@@ -320,8 +330,8 @@ pub use stack::{
     ToolRail, ToolRailItem, VStack, ZStack,
 };
 pub use status::{
-    DateTile, DaySeparator, Dot, EmptyState, HeroBanner, IconTile, MultiProgress, OverlayBadge, Rating,
-    ShimmerText,
+    DateTile, DaySeparator, Dot, EmptyState, HeroBanner, IconTile, LedBar, LedShape, MultiProgress,
+    OverlayBadge, Rating, ShimmerText,
 };
 pub use summary::Summary;
 pub use system_appearance::SystemAppearance;
@@ -331,7 +341,15 @@ pub use text_field::{Cursor, TextField, TextHistory};
 pub use theme::{ThemeEditor, ThemePicker};
 pub use tiles::{CardView, Tile, TileLayout, TileSpot};
 pub use time_link::TimeLink;
-pub use timeline::{Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineTrack};
+pub use timeline::{
+    TimeUnit, Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineRange, TimelineTrack,
+};
+#[cfg(feature = "charts")]
+pub use track_geometry::{
+    SegmentState, TRACK_FRAME, TRACK_HALF_WIDTH, TrackGeometry, TrackSample, TrackSegment, track_layout,
+};
+#[cfg(feature = "charts")]
+pub use track_map::{Flag, MarkerShape, TrackCamera, TrackCorner, TrackMap, TrackView, Weather};
 pub use tree::{TreeNode, TreeView};
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};

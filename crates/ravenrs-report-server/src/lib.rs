@@ -4,7 +4,7 @@
 //! * [`config`] reads the server's configuration; secrets come from the environment.
 //! * [`store`] keeps layouts, jobs, history and documents as files.
 //! * [`cron`] parses schedules and finds the next run, time zones included. It lives in
-//!   `ravenrs-schedule`, shared with the app framework, Raven Flows and Raven CI.
+//!   `ravenrs-schedule`, shared with the app framework, Raven Flows and Raven Pennyworth.
 //! * [`job`] is the job format and its validation.
 //! * [`render`] resolves a layout's data and writes the output files.
 //! * [`deliver`] sends files by email or writes them to a folder.

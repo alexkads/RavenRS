@@ -160,7 +160,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `EventCalendar` | A month with its events inside each day | 6 |
 | Forms | `RecurrenceEditor` | Edits how something repeats: how often, on which days, until when | 1 |
 | Forms | `Scheduler` | Timeline of resources: drag, resize and draw events, zoom the time axis | 4 |
-| Forms | `Timeline` | Blocks along time on named tracks | 1 |
+| Forms | `Timeline` | Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress and shaded ranges | 5 |
 | Forms | `AttachmentStrip` | Files about to go with a message, with size, how to send each one and a way to take it out | 1 |
 | Forms | `AudioPlayerButton` | Plays and stops a recording, with progress and a transcript to open | 2 |
 | Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 3 |
@@ -196,6 +196,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `Stat` | Headline number with a label and a change indicator | 11 |
 | Data | `Receipt` | The receipt of a sale on the screen: its lines, the subtotal and the total in a band | 3 |
 | Data | `CardView` | Records as cards, only those in sight are built | 3 |
+| Data | `LedBar` | A row of lights that come on with a value, in zones of color, and all blink at a limit: shift lights, a load meter, a level meter | 6 |
 | Data | `List` | Bordered list with icons, titles and trailing text | 5 |
 | Data | `Speedometer` | A dial with a scale, colored zones, a red line and a needle that springs to the value: a classic speedometer, a rev counter, an arc or a digital number | 8 |
 | Data | `Table` | Simple table with a header, hover rows and numeric columns | 1 |
@@ -216,7 +217,9 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `FlowLayers` | The nodes of a diagram as a list, to find, select and reorder them | 1 |
 | Data | `FlowLibrary` | The diagrams kept beside a FlowCanvas: open, save, rename and start new ones | 2 |
 | Data | `FlowToolbox` | The blocks a person drags onto a FlowCanvas, in groups, with a search | 3 |
+| Data | `ParticleField` | Thousands of points of light that form a shape, morph into another, flow along a path, show depth through a camera and answer the pointer with springs and a wake | 12 |
 | Data | `SankeyChart` | How much flows from what to what: ribbons between nodes, arrow keys, and a clear message when the flows go in a circle | 2 |
+| Data | `TrackMap` | A race circuit made from the stretches of something that goes in steps: sectors colored as they are done, a marker where things are, a camera that can ride it, flags, pit lane, safety car, DRS, weather and a replay | 14 |
 | Layout | `Card` | A grouped surface lifted off the page by its fill and a soft shadow | 7 |
 | Layout | `HStack` | Lays its children out in a row, a set space apart | 4 |
 | Layout | `VStack` | Lays its children out in a column, a set space apart | 3 |

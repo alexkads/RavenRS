@@ -684,6 +684,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::ShimmerText::__live_expose(registry);
     crate::DaySeparator::__live_expose_fields(registry);
     crate::DaySeparator::__live_expose(registry);
+    crate::LedShape::__live_expose_variants(registry);
+    crate::LedBar::__live_expose_fields(registry);
+    crate::LedBar::__live_expose(registry);
     crate::TagBox::__live_expose_fields(registry);
     crate::TagBox::__live_expose(registry);
     crate::ThemePicker::__live_expose_fields(registry);
@@ -837,11 +840,59 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     #[cfg(feature = "flow")]
     crate::FlowToolbox::__live_expose(registry);
     #[cfg(feature = "charts")]
+    crate::ParticleShape::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleShape::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleCamera::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleCamera::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::GradientAxis::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticlePhysics::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticlePhysics::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleField::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::ParticleField::__live_expose(registry);
+    #[cfg(feature = "charts")]
     crate::SankeyChart::__live_expose_fields(registry);
     #[cfg(feature = "charts")]
     crate::SankeyChart::__live_expose(registry);
     #[cfg(feature = "charts")]
     crate::SankeyChart::__live_expose_part1(registry);
+    #[cfg(feature = "charts")]
+    crate::SegmentState::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackSegment::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackSegment::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackSample::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackGeometry::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackGeometry::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackView::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackView::__live_expose(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackCamera::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::MarkerShape::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::Flag::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::Weather::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackCorner::__live_expose_variants(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackMap::__live_expose_fields(registry);
+    #[cfg(feature = "charts")]
+    crate::TrackMap::__live_expose(registry);
     crate::ContentSpace::__live_expose_variants(registry);
     crate::ContentSpace::__live_expose(registry);
     crate::CompositionGuide::__live_expose_variants(registry);
@@ -957,10 +1008,13 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Scheduler::__live_expose_fields(registry);
     crate::Scheduler::__live_expose(registry);
     crate::Scheduler::__live_expose_part1(registry);
+    crate::TimeUnit::__live_expose_variants(registry);
     crate::TimelineItem::__live_expose_fields(registry);
     crate::TimelineItem::__live_expose(registry);
+    crate::TimelineItem::__live_expose_part1(registry);
     crate::TimelineTrack::__live_expose_fields(registry);
     crate::TimelineTrack::__live_expose(registry);
+    crate::TimelineRange::__live_expose_fields(registry);
     crate::TimelineMarker::__live_expose_fields(registry);
     crate::TimelineEdit::__live_expose_variants(registry);
     crate::Timeline::__live_expose_fields(registry);
@@ -1174,6 +1228,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::KeyBar>(registry);
     crate::live::view::<crate::Keyed<crate::AnyView>>(registry);
     crate::live::view::<crate::Label>(registry);
+    crate::live::view::<crate::LedBar>(registry);
     crate::live::view::<crate::Link>(registry);
     crate::live::view::<crate::List<Vec<crate::AnyView>>>(registry);
     crate::live::view::<crate::ListItem>(registry);
@@ -1195,6 +1250,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::PagedDocumentView>(registry);
     crate::live::view::<crate::Pagination>(registry);
     crate::live::view::<crate::ParameterForm>(registry);
+    #[cfg(feature = "charts")]
+    crate::live::view::<crate::ParticleField>(registry);
     crate::live::view::<crate::PatchPanel>(registry);
     #[cfg(feature = "code")]
     crate::live::view::<crate::Playground>(registry);
@@ -1280,6 +1337,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::ToolRail>(registry);
     crate::live::view::<crate::Toolbar>(registry);
     crate::live::view::<crate::Tooltip<crate::AnyView>>(registry);
+    #[cfg(feature = "charts")]
+    crate::live::view::<crate::TrackMap>(registry);
     crate::live::view::<crate::TransformHandles>(registry);
     crate::live::view::<crate::TreeView>(registry);
     crate::live::view::<crate::ValueSlider>(registry);
