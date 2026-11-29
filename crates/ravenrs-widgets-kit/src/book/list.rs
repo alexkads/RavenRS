@@ -68,6 +68,30 @@ fn with_avatar(_: &Args) -> AnyView {
         .trailing("Owner"),)))
 }
 
+/// The steps of a plan: done, running now and still ahead, each with its tag and its time.
+fn steps(_: &Args) -> AnyView {
+    Box::new(
+        List::new((
+            ListItem::new("Read the issue").tag("S1").trailing("4:00").trailing_tone(Tone::Success).done(),
+            ListItem::new("Build the component")
+                .tag("S2")
+                .trailing("19:00")
+                .trailing_tone(Tone::Warning)
+                .done(),
+            ListItem::new("Use it in the app")
+                .tag("S3")
+                .tag_tone(Tone::Accent)
+                .icon(IconName::LoaderCircle)
+                .tone(Tone::Accent)
+                .trailing("now 6:12")
+                .trailing_tone(Tone::Accent)
+                .selected(true),
+            ListItem::new("Open the pull request").tag("S4").icon(IconName::Circle).trailing("~9:40").muted(),
+        ))
+        .compact(),
+    )
+}
+
 impl ComponentBook for List<(AnyView,)> {
     fn book() -> Meta {
         Meta::new("Data/List", render)
@@ -92,5 +116,6 @@ impl ComponentBook for List<(AnyView,)> {
                 Args::new().with("items", 2.0).with("compact", true).with("tones", true).with("action", true),
             )
             .story_with("With an avatar", Args::new(), with_avatar)
+            .story_with("Steps (done, now, next)", Args::new(), steps)
     }
 }

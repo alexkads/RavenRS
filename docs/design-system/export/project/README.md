@@ -196,7 +196,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `Stat` | Headline number with a label and a change indicator | 11 |
 | Data | `Receipt` | The receipt of a sale on the screen: its lines, the subtotal and the total in a band | 3 |
 | Data | `CardView` | Records as cards, only those in sight are built | 3 |
-| Data | `List` | Bordered list with icons, titles and trailing text | 5 |
+| Data | `List` | Bordered list with icons, titles and trailing text | 6 |
 | Data | `Table` | Simple table with a header, hover rows and numeric columns | 1 |
 | Data | `Chronology` | Moments down a line: a date, a mark joined to the next, a title, a detail and a badge | 6 |
 | Data | `DataInspector` | JSON items as a table, a tree, the JSON and a schema, with the field chosen kept between them | 1 |

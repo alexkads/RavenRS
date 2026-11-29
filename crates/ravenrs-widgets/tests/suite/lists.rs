@@ -495,3 +495,47 @@ fn a_chronology_draws_a_mark_in_each_tone_and_a_line_between_them() {
     let lines = quads.iter().filter(|q| q.rect.width() == 2.0 && q.rect.height() > 4.0).count();
     assert_eq!(lines, 2, "a line between each two, none after the last");
 }
+
+#[test]
+fn status_rows_line_up_their_tags_color_their_times_and_quiet_their_titles() {
+    use ravenrs_core::Primitive;
+    let theme = ravenrs_style::Theme::raven_dark();
+    let list = List::new((
+        ListItem::new("Read").tag("S1").trailing("4:00").trailing_tone(Tone::Success).done(),
+        ListItem::new("Write the long step").tag("S12").icon(IconName::Circle).trailing("19:00"),
+    ))
+    .compact();
+    let mut ui = Ui::new(list, theme);
+    ui.set_viewport(ravenrs_core::Size::new(420.0, 300.0), 1.0);
+    ui.update();
+    let tree = ui.access_tree();
+    let first =
+        tree.nodes.iter().find(|n| n.name.as_deref() == Some("S1, Read")).expect("the tag before the title");
+    assert!(first.description.as_deref().is_some_and(|d| d.contains("4:00")));
+    let second =
+        tree.nodes.iter().find(|n| n.name.as_deref() == Some("S12, Write the long step")).expect("second");
+    let _ = second;
+    // The titles start at the same x: the tag column has one width.
+    let runs: Vec<(f32, ravenrs_core::Color, usize)> = ui
+        .scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Glyphs(g) if !g.glyphs.is_empty() => Some((g.glyphs[0].x, g.color, g.glyphs.len())),
+            _ => None,
+        })
+        .collect();
+    let read = runs
+        .iter()
+        .find(|r| r.2 == 4 && r.1 == theme.color(ravenrs_style::Semantic::InkMuted))
+        .expect("the quiet title");
+    let write = runs
+        .iter()
+        .find(|r| r.2 == "Write the long step".chars().filter(|c| !c.is_whitespace()).count() || r.2 == 19)
+        .expect("the other title");
+    assert!((read.0 - write.0).abs() < 0.5, "titles line up: {} and {}", read.0, write.0);
+    assert!(
+        runs.iter().any(|r| r.1 == theme.color(ravenrs_style::Semantic::Success)),
+        "the time in the success color"
+    );
+}
