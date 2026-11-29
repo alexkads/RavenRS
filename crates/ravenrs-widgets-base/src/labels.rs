@@ -833,6 +833,10 @@ pub struct Labels {
     pub track: String,
     /// A sector of a `TrackMap`, before its number ("Sector 2/6").
     pub track_sector: String,
+    /// A `Timeline` block that is only planned, not done, for screen readers.
+    pub timeline_planned: String,
+    /// A `LedBar` past its alarm, for screen readers.
+    pub led_at_limit: String,
     /// A `FlowCanvas` node that ran and went well, for screen readers.
     pub flow_done: String,
     /// A `FlowCanvas` node that did not run in a run told from outside, for screen readers.
@@ -1758,6 +1762,8 @@ impl Labels {
             flow_running: texts.get("widgets.flow_running"),
             track: texts.get("widgets.track"),
             track_sector: texts.get("widgets.track_sector"),
+            timeline_planned: texts.get("widgets.timeline_planned"),
+            led_at_limit: texts.get("widgets.led_at_limit"),
             flow_done: texts.get("widgets.flow_done"),
             flow_skipped: texts.get("widgets.flow_skipped"),
             flow_cancelled: texts.get("widgets.flow_cancelled"),

@@ -7,6 +7,7 @@ The tools of RavenRS: apps that people install and use to build with RavenRS, ma
 | What | Where | Why |
 |---|---|---|
 | Its own version, not the workspace's | `version = "x.y.z"` in its `Cargo.toml`, with `publish = false` | raising it is what announces an update to the copies people installed |
+| A package named as the folder, or a short one it says | `name` in its `Cargo.toml`, the same as `package` in `tool.json` and `InstalledApp::package`: the folder's name (`raven-test-studio`), or a shorter command when the tool lives in the terminal, as `rpw` in `raven-pennyworth` | the installer builds that package and installs its binary by that name; `scripts/check-tools.py` compares `tool.json` with `Cargo.toml`, not with the folder |
 | The news of the version and the history of every version | `novidades.json` and `historico-de-novidades.json`, with `contribuidores` and `issues` | the app shows them, and the test `the_three_release_files_agree` keeps them and the version together |
 | Who it is to the installer and the updater | `src/versao.rs` with an `InstalledApp` of `ravenrs-app-update` | the same installer and updater as Raven Finanças and Raven Flows |
 | The installer | `install.cmd`, made from the shared template (`RAVENRS_WRITE_INSTALLER=1 cargo test --manifest-path tools/<tool>/Cargo.toml versao`) and checked by `the_installer_is_the_one_the_template_makes` | one file that installs by compiling on Windows, macOS and Linux |

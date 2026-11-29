@@ -247,6 +247,20 @@
   },
   {
    "crate": "ravenrs-app-library",
+   "tipo": "Finance",
+   "rts": {
+    "sem_tela": true
+   }
+  },
+  {
+   "crate": "ravenrs-app-library",
+   "tipo": "FinanceWords",
+   "rts": {
+    "sem_tela": true
+   }
+  },
+  {
+   "crate": "ravenrs-app-library",
    "tipo": "SettleInput",
    "rts": {
     "sem_tela": true
@@ -1808,6 +1822,16 @@
    "tipo": "DateTile",
    "rts": {
     "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-kit",
+   "tipo": "LedBar",
+   "rts": {
+    "ids": [
+     "leds:<label>"
+    ],
     "acoes": []
    }
   },

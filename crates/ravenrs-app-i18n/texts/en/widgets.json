@@ -223,6 +223,8 @@
  "widgets.flow_running": "Running",
  "widgets.track": "Track",
  "widgets.track_sector": "Sector",
+ "widgets.timeline_planned": "Planned",
+ "widgets.led_at_limit": "At the limit",
  "widgets.flow_shape_names.0": "Card",
  "widgets.flow_shape_names.1": "Rectangle",
  "widgets.flow_shape_names.2": "Rounded",

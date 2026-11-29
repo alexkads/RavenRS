@@ -163,7 +163,7 @@ use ravenrs_widgets_base::{
 use ravenrs_widgets_kit::{
     commands, counter, data, diagnostics, editors, expression_editor, files, filter_builder, form_layout,
     lookup, model_picker, nav, parameter_form, quad_field, quick_edit, receipt, release_notes, shortcuts,
-    status, tag_box, theme, tiles, wizard,
+    speedometer, status, tag_box, theme, tiles, wizard,
 };
 
 #[cfg(feature = "live")]
@@ -324,13 +324,14 @@ pub use scroll_scene::{ScrollLinked, ScrollScene, Sticky};
 pub use selection_mode::SelectionMode;
 pub use shortcuts::{ShortcutHintBar, ShortcutSheet};
 pub use sound::{Silence, Sound, SoundClip, SoundProvider};
+pub use speedometer::{Speedometer, SpeedometerStyle, needle_angle};
 pub use stack::{
     Footer, Grid, HStack, PageHeader, PropertyRow, ScrollEdgeArrow, ScrollView, Spacer, StatusBar, TitleBar,
     ToolRail, ToolRailItem, VStack, ZStack,
 };
 pub use status::{
-    DateTile, DaySeparator, Dot, EmptyState, HeroBanner, IconTile, MultiProgress, OverlayBadge, Rating,
-    ShimmerText,
+    DateTile, DaySeparator, Dot, EmptyState, HeroBanner, IconTile, LedBar, LedShape, MultiProgress,
+    OverlayBadge, Rating, ShimmerText,
 };
 pub use summary::Summary;
 pub use system_appearance::SystemAppearance;
@@ -340,7 +341,9 @@ pub use text_field::{Cursor, TextField, TextHistory};
 pub use theme::{ThemeEditor, ThemePicker};
 pub use tiles::{CardView, Tile, TileLayout, TileSpot};
 pub use time_link::TimeLink;
-pub use timeline::{Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineTrack};
+pub use timeline::{
+    TimeUnit, Timeline, TimelineEdit, TimelineItem, TimelineMarker, TimelineRange, TimelineTrack,
+};
 #[cfg(feature = "charts")]
 pub use track_geometry::{
     SegmentState, TRACK_FRAME, TRACK_HALF_WIDTH, TrackGeometry, TrackSample, TrackSegment, track_layout,

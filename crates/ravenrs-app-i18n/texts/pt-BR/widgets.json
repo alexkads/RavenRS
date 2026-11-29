@@ -223,6 +223,8 @@
  "widgets.flow_running": "Em execução",
  "widgets.track": "Pista",
  "widgets.track_sector": "Setor",
+ "widgets.timeline_planned": "Previsto",
+ "widgets.led_at_limit": "No limite",
  "widgets.flow_shape_names.0": "Cartão",
  "widgets.flow_shape_names.1": "Retângulo",
  "widgets.flow_shape_names.2": "Arredondado",

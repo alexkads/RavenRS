@@ -680,6 +680,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::ShimmerText::__live_expose(registry);
     crate::DaySeparator::__live_expose_fields(registry);
     crate::DaySeparator::__live_expose(registry);
+    crate::LedShape::__live_expose_variants(registry);
+    crate::LedBar::__live_expose_fields(registry);
+    crate::LedBar::__live_expose(registry);
     crate::TagBox::__live_expose_fields(registry);
     crate::TagBox::__live_expose(registry);
     crate::ThemePicker::__live_expose_fields(registry);
@@ -1001,10 +1004,13 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Scheduler::__live_expose_fields(registry);
     crate::Scheduler::__live_expose(registry);
     crate::Scheduler::__live_expose_part1(registry);
+    crate::TimeUnit::__live_expose_variants(registry);
     crate::TimelineItem::__live_expose_fields(registry);
     crate::TimelineItem::__live_expose(registry);
+    crate::TimelineItem::__live_expose_part1(registry);
     crate::TimelineTrack::__live_expose_fields(registry);
     crate::TimelineTrack::__live_expose(registry);
+    crate::TimelineRange::__live_expose_fields(registry);
     crate::TimelineMarker::__live_expose_fields(registry);
     crate::TimelineEdit::__live_expose_variants(registry);
     crate::Timeline::__live_expose_fields(registry);
@@ -1218,6 +1224,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::KeyBar>(registry);
     crate::live::view::<crate::Keyed<crate::AnyView>>(registry);
     crate::live::view::<crate::Label>(registry);
+    crate::live::view::<crate::LedBar>(registry);
     crate::live::view::<crate::Link>(registry);
     crate::live::view::<crate::List<Vec<crate::AnyView>>>(registry);
     crate::live::view::<crate::ListItem>(registry);
