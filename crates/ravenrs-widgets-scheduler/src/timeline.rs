@@ -187,6 +187,7 @@ impl TimelineItem {
     }
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part1"))]
 impl TimelineItem {
     fn tint(&self, theme: &Theme) -> ravenrs_core::Color {
         self.color.map_or_else(|| self.tone.color(theme), |role| theme.color(role))

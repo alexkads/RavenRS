@@ -953,13 +953,14 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Scheduler::__live_expose_fields(registry);
     crate::Scheduler::__live_expose(registry);
     crate::Scheduler::__live_expose_part1(registry);
+    crate::TimeUnit::__live_expose_variants(registry);
     crate::TimelineItem::__live_expose_fields(registry);
     crate::TimelineItem::__live_expose(registry);
+    crate::TimelineItem::__live_expose_part1(registry);
     crate::TimelineTrack::__live_expose_fields(registry);
     crate::TimelineTrack::__live_expose(registry);
-    crate::TimelineMarker::__live_expose_fields(registry);
     crate::TimelineRange::__live_expose_fields(registry);
-    crate::TimeUnit::__live_expose_variants(registry);
+    crate::TimelineMarker::__live_expose_fields(registry);
     crate::TimelineEdit::__live_expose_variants(registry);
     crate::Timeline::__live_expose_fields(registry);
     crate::Timeline::__live_expose(registry);
