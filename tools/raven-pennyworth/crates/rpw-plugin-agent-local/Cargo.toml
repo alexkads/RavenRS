@@ -1,0 +1,19 @@
+[package]
+name = "rpw-plugin-agent-local"
+description = "The plugin agent-local of Raven Pennyworth: brings a build agent up on the server's machine, as another user when the template says one."
+version = "0.1.0"
+edition.workspace = true
+# rpw-core needs 1.89 (ravenrs-flows-runtime, rusqlite 0.41).
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+ravenrs-app.workspace = true
+ravenrs-process.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

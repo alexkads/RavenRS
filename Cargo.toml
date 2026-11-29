@@ -2,7 +2,7 @@
 resolver = "3"
 # The tooling, and the canonical list of versions, dependencies, lints and profiles. Every layer of
 # camadas.toml is a workspace of its own (#1080): the library's in camadas/<layer>/ with their crates
-# in crates/ (#1086), the showcase, the applications and Raven CI in their folders.
+# in crates/ (#1086), the showcase, the applications and Raven Pennyworth in their folders.
 # `python3 scripts/camadas.py workspaces` lists them, and `python3 scripts/camadas.py deps --write`
 # copies the sections below into each one and writes `members` and `exclude` here.
 members = [

@@ -1,0 +1,22 @@
+[package]
+name = "rpw-plugin-api-trigger"
+description = "The plugin api-trigger of Raven Pennyworth: POST /api/ci/run asks for a build of a job that accepts it, with its parameters, for someone who may run builds."
+version = "0.1.0"
+edition.workspace = true
+# rpw-core, which the tests use, needs 1.89 (ravenrs-flows-runtime, rusqlite 0.41).
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+ravenrs-app.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
+ravenrs-app-server.workspace = true
+
+[lints]
+workspace = true

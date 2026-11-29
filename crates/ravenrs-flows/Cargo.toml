@@ -18,7 +18,7 @@ categories = ["gui", "data-structures"]
 default = ["canvas"]
 # The bridge to the FlowCanvas (to_graph, from_graph, Catalog::run_rules, card, port_name), over the
 # drawing model of ravenrs-graphics. Off, the crate runs flows with no drawing in its tree: what a
-# server or a plugin of Raven CI built on its own needs.
+# server or a plugin of Raven Pennyworth built on its own needs.
 canvas = ["dep:ravenrs-graphics"]
 
 [dependencies]

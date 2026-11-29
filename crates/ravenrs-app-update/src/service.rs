@@ -3,7 +3,7 @@
 //!
 //! # Its role
 //!
-//! Most apps of `tools/` open a window; a server (Raven CI) runs with no one logged in watching it.
+//! Most apps of `tools/` open a window; a server (Raven Pennyworth) runs with no one logged in watching it.
 //! What runs it is the system's own manager of services, and each system has its own: systemd on
 //! Linux, launchd on macOS, the Task Scheduler on Windows. A [`ServiceSpec`] says what to run once,
 //! and this module writes the file each manager reads and asks it to start, stop or say how it is.
@@ -38,16 +38,16 @@
 //! use std::path::PathBuf;
 //! use ravenrs_app_update::{ServiceManager, ServiceSpec, ServiceSystem};
 //!
-//! let spec = ServiceSpec::new("raven-ci", "dev.ravenrs.raven-ci", "Raven CI", PathBuf::from("/opt/raven-ci"))
+//! let spec = ServiceSpec::new("rpw", "dev.ravenrs.rpw", "Raven Pennyworth", PathBuf::from("/opt/rpw"))
 //!     .args(["servir", "--endereco", "0.0.0.0:8080"])
 //!     .memory_max("1G")
-//!     .logs(PathBuf::from("/var/log/raven-ci"));
+//!     .logs(PathBuf::from("/var/log/rpw"));
 //! assert!(spec.systemd_unit().contains("MemoryMax=1G"));
 //! let plan = ServiceManager::new(ServiceSystem::Systemd)
 //!     .dry_run(std::env::temp_dir().join("servicos-exemplo"))
 //!     .install(&spec)
 //!     .expect("planned");
-//! assert!(plan.commands.iter().any(|c| c.join(" ").contains("enable --now raven-ci")));
+//! assert!(plan.commands.iter().any(|c| c.join(" ").contains("enable --now rpw")));
 //! # let _ = std::fs::remove_dir_all(std::env::temp_dir().join("servicos-exemplo"));
 //! ```
 
@@ -57,11 +57,11 @@ use std::process::Command;
 /// What a service runs, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServiceSpec {
-    /// The name of the service for systemd and the Task Scheduler: `raven-ci`.
+    /// The name of the service for systemd and the Task Scheduler: `rpw`.
     pub name: String,
-    /// The label of launchd, in reverse DNS: `dev.ravenrs.raven-ci`.
+    /// The label of launchd, in reverse DNS: `dev.ravenrs.rpw`.
     pub label: String,
-    /// What people read: `Raven CI`.
+    /// What people read: `Raven Pennyworth`.
     pub description: String,
     /// The binary.
     pub program: PathBuf,
@@ -601,15 +601,15 @@ mod tests {
 
     fn spec() -> ServiceSpec {
         ServiceSpec::new(
-            "raven-ci",
-            "dev.ravenrs.raven-ci",
-            "Raven CI",
-            PathBuf::from("/opt/Raven CI/raven-ci"),
+            "rpw",
+            "dev.ravenrs.rpw",
+            "Raven Pennyworth",
+            PathBuf::from("/opt/Raven Pennyworth/rpw"),
         )
         .args(["--dados", "/srv/ci 100%", "servir", "--endereco", "0.0.0.0:8080"])
         .env("RUST_LOG", "info")
         .memory_max("1G")
-        .logs(PathBuf::from("/var/log/raven-ci"))
+        .logs(PathBuf::from("/var/log/rpw"))
     }
 
     #[test]
@@ -618,7 +618,7 @@ mod tests {
         assert!(unit.contains("MemoryMax=1G\n"), "{unit}");
         assert!(unit.contains("Restart=on-failure\n") && unit.contains("KillSignal=SIGTERM\n"));
         assert!(
-            unit.contains(r#"ExecStart="/opt/Raven CI/raven-ci" "--dados" "/srv/ci 100%%" "servir""#),
+            unit.contains(r#"ExecStart="/opt/Raven Pennyworth/rpw" "--dados" "/srv/ci 100%%" "servir""#),
             "{unit}"
         );
         assert!(unit.contains("Environment=\"RUST_LOG=info\"\n"));
@@ -630,12 +630,12 @@ mod tests {
     #[test]
     fn the_plist_of_launchd_keeps_it_alive_and_says_the_limit_is_not_enforced() {
         let plist = spec().launchd_plist();
-        assert!(plist.contains("<key>Label</key><string>dev.ravenrs.raven-ci</string>"));
-        assert!(plist.contains("<string>/opt/Raven CI/raven-ci</string>"));
+        assert!(plist.contains("<key>Label</key><string>dev.ravenrs.rpw</string>"));
+        assert!(plist.contains("<string>/opt/Raven Pennyworth/rpw</string>"));
         assert!(plist.contains("<key>RunAtLoad</key><true/>"));
         assert!(plist.contains("<key>SuccessfulExit</key><false/>"));
         assert!(plist.contains("O macOS não o aplica"));
-        assert!(plist.contains("/var/log/raven-ci/raven-ci.log"));
+        assert!(plist.contains("/var/log/rpw/rpw.log"));
     }
 
     #[test]
@@ -665,9 +665,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         let spec = spec().logs(folder.join("logs"));
         for (system, expected) in [
-            (ServiceSystem::Systemd, "systemctl --user enable --now raven-ci"),
+            (ServiceSystem::Systemd, "systemctl --user enable --now rpw"),
             (ServiceSystem::Launchd, "launchctl bootstrap gui/UID"),
-            (ServiceSystem::TaskScheduler, "schtasks /Create /TN raven-ci /XML"),
+            (ServiceSystem::TaskScheduler, "schtasks /Create /TN rpw /XML"),
         ] {
             let manager = ServiceManager::new(system).dry_run(folder.clone());
             let done = manager.install(&spec).expect("planned");

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- The bow tie of Raven Pennyworth drawn for 16 to 32 px: no folds, a full knot (falhou). -->
+  <rect width="256" height="256" rx="56" fill="#171b2e"/>
+  <path d="M108 108 L48 76 Q30 67 30 87 L30 169 Q30 189 48 180 L108 148 Z" fill="#f3efe6"/>
+  <path d="M148 108 L208 76 Q226 67 226 87 L226 169 Q226 189 208 180 L148 148 Z" fill="#f3efe6"/>
+  <rect x="98" y="94" width="60" height="68" rx="20" fill="#ef5b5b"/>
+</svg>
