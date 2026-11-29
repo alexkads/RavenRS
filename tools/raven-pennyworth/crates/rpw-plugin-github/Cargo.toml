@@ -1,0 +1,29 @@
+[package]
+name = "rpw-plugin-github"
+description = "The plugin github of Raven Pennyworth: finds the branches chosen and the open pull requests of a repository (forks left out), reads the pipeline of each head, and sends the status of a commit."
+version = "0.1.0"
+edition.workspace = true
+# rpw-core, which the tests use, needs 1.89 (ravenrs-flows-runtime, rusqlite 0.41).
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+ravenrs-app.workspace = true
+serde_json.workspace = true
+# The REST API of GitHub, over HTTPS.
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
+serde_json.workspace = true
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-credentials = { path = "../rpw-plugin-credentials" }
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+rpw-plugin-git = { path = "../rpw-plugin-git" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+ravenrs-git.workspace = true
+
+[lints]
+workspace = true
