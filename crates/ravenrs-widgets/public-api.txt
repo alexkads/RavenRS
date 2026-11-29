@@ -5,6 +5,7 @@ const EXPRESSION_KEY
 const FIELD_DRAG
 const FLOW_NODE_DRAG
 const HOLD_TO_CARRY
+const MAX_PARTICLES
 const SAMPLE
 enum AnchorPoint
 enum AvatarShape
@@ -42,6 +43,7 @@ enum FilterFieldKind
 enum FloatingCorner
 enum FlowChange
 enum Frequency
+enum GradientAxis
 enum GridExportFormat
 enum GridTableKind
 enum Hemisphere
@@ -903,6 +905,20 @@ field ParamField::name
 field ParamField::required
 field ParamField::shown_when
 field ParamValues::0
+field ParticleCamera::distance
+field ParticleCamera::perspective
+field ParticleCamera::pitch
+field ParticleCamera::spin
+field ParticleCamera::yaw
+field ParticleCamera::zoom
+field ParticlePhysics::damping
+field ParticlePhysics::radius
+field ParticlePhysics::reach
+field ParticlePhysics::repulsion
+field ParticlePhysics::stiffness
+field ParticlePhysics::swirl
+field ParticlePhysics::wake
+field ParticlePhysics::wake_fade
 field PatchLink::from
 field PatchLink::to
 field PickedFile::bytes
@@ -1177,6 +1193,7 @@ impl Clone for FlowSelection
 impl Clone for FlowViewport
 impl Clone for Frequency
 impl Clone for FullScreen
+impl Clone for GradientAxis
 impl Clone for GridCellStyle
 impl Clone for GridColumn
 impl Clone for GridCurrent
@@ -1230,6 +1247,10 @@ impl Clone for ParamField
 impl Clone for ParamKind
 impl Clone for ParamOptions
 impl Clone for ParamValues
+impl Clone for ParticleCamera
+impl Clone for ParticleField
+impl Clone for ParticlePhysics
+impl Clone for ParticleShape
 impl Clone for PatchLink
 impl Clone for PatchPanel
 impl Clone for PathStep
@@ -1455,6 +1476,7 @@ impl ComponentBook for PageHeader
 impl ComponentBook for PagedDocumentView
 impl ComponentBook for Pagination
 impl ComponentBook for ParameterForm
+impl ComponentBook for ParticleField
 impl ComponentBook for PatchPanel
 impl ComponentBook for Playground
 impl ComponentBook for Popover
@@ -1579,6 +1601,7 @@ impl Copy for FilterFieldKind
 impl Copy for FloatingCorner
 impl Copy for FlowViewport
 impl Copy for Frequency
+impl Copy for GradientAxis
 impl Copy for GridCellStyle
 impl Copy for GridExportFormat
 impl Copy for Hemisphere
@@ -1592,6 +1615,8 @@ impl Copy for ModelStatus
 impl Copy for Motion
 impl Copy for NoFilePicker
 impl Copy for NodeId
+impl Copy for ParticleCamera
+impl Copy for ParticlePhysics
 impl Copy for Placement
 impl Copy for QuadPaint
 impl Copy for RecurrenceEnd
@@ -1798,6 +1823,7 @@ impl Debug for FormLayout
 impl Debug for Frequency
 impl Debug for FullScreen
 impl Debug for GlassCard
+impl Debug for GradientAxis
 impl Debug for Grid
 impl Debug for GridCellStyle
 impl Debug for GridColumn
@@ -1885,6 +1911,10 @@ impl Debug for ParamKind
 impl Debug for ParamOptions
 impl Debug for ParamValues
 impl Debug for ParameterForm
+impl Debug for ParticleCamera
+impl Debug for ParticleField
+impl Debug for ParticlePhysics
+impl Debug for ParticleShape
 impl Debug for PatchLink
 impl Debug for PatchPanel
 impl Debug for PathStep
@@ -2138,6 +2168,7 @@ impl Default for FormGroup
 impl Default for FormLayout
 impl Default for Frequency
 impl Default for FullScreen
+impl Default for GradientAxis
 impl Default for GridCellStyle
 impl Default for GridCurrent
 impl Default for GridLayout
@@ -2160,6 +2191,8 @@ impl Default for NoFilePicker
 impl Default for NumberFormat
 impl Default for Paint
 impl Default for ParamValues
+impl Default for ParticleCamera
+impl Default for ParticlePhysics
 impl Default for Receipt
 impl Default for RecurrenceEnd
 impl Default for RecurrenceRule
@@ -2286,6 +2319,7 @@ impl Eq for FlowChange
 impl Eq for FlowIssue
 impl Eq for FlowSelection
 impl Eq for Frequency
+impl Eq for GradientAxis
 impl Eq for GridCellStyle
 impl Eq for GridExportFormat
 impl Eq for Hemisphere
@@ -2445,6 +2479,7 @@ impl PartialEq for FlowKind
 impl PartialEq for FlowSelection
 impl PartialEq for FlowViewport
 impl PartialEq for Frequency
+impl PartialEq for GradientAxis
 impl PartialEq for GridCellStyle
 impl PartialEq for GridExportFormat
 impl PartialEq for GridLayout
@@ -2473,6 +2508,9 @@ impl PartialEq for ParamField
 impl PartialEq for ParamKind
 impl PartialEq for ParamOptions
 impl PartialEq for ParamValues
+impl PartialEq for ParticleCamera
+impl PartialEq for ParticlePhysics
+impl PartialEq for ParticleShape
 impl PartialEq for PatchLink
 impl PartialEq for PathStep
 impl PartialEq for PickedFile
@@ -2692,6 +2730,7 @@ impl View for PageHeader
 impl View for PagedDocumentView
 impl View for Pagination
 impl View for ParameterForm
+impl View for ParticleField
 impl View for PatchPanel
 impl View for Playground
 impl View for Popover
@@ -4163,6 +4202,63 @@ method ParameterForm::on_apply
 method ParameterForm::on_discard
 method ParameterForm::on_load
 method ParameterForm::options
+method ParticleCamera::distance
+method ParticleCamera::flat
+method ParticleCamera::orbit
+method ParticleCamera::spin
+method ParticleCamera::zoom
+method ParticleField::bloom
+method ParticleField::camera
+method ParticleField::color
+method ParticleField::count
+method ParticleField::depth_of_field
+method ParticleField::drift
+method ParticleField::flow
+method ParticleField::fog
+method ParticleField::glow
+method ParticleField::gradient
+method ParticleField::height
+method ParticleField::intensity
+method ParticleField::label
+method ParticleField::lane
+method ParticleField::marker
+method ParticleField::morph_progress
+method ParticleField::morph_to
+method ParticleField::new
+method ParticleField::padding
+method ParticleField::palette
+method ParticleField::physics
+method ParticleField::scatter
+method ParticleField::seed
+method ParticleField::segments
+method ParticleField::size
+method ParticleField::spread
+method ParticleField::stagger
+method ParticleField::swell
+method ParticleField::trail
+method ParticleField::twinkle
+method ParticleField::width
+method ParticlePhysics::fluid
+method ParticlePhysics::gentle
+method ParticlePhysics::lively
+method ParticlePhysics::none
+method ParticleShape::circle
+method ParticleShape::closed_path
+method ParticleShape::cloud
+method ParticleShape::grid
+method ParticleShape::ground
+method ParticleShape::layered
+method ParticleShape::path
+method ParticleShape::path_in
+method ParticleShape::points
+method ParticleShape::racetrack
+method ParticleShape::racetrack_plain
+method ParticleShape::rect
+method ParticleShape::sphere
+method ParticleShape::sprite
+method ParticleShape::terrain
+method ParticleShape::tesseract
+method ParticleShape::text
 method PatchLink::new
 method PatchPanel::accept
 method PatchPanel::background
@@ -5395,6 +5491,10 @@ struct PaintCx
 struct ParamField
 struct ParamValues
 struct ParameterForm
+struct ParticleCamera
+struct ParticleField
+struct ParticlePhysics
+struct ParticleShape
 struct PatchLink
 struct PatchPanel
 struct PickedFile
@@ -5787,6 +5887,11 @@ variant Frequency::Monthly
 variant Frequency::Once
 variant Frequency::Weekly
 variant Frequency::Yearly
+variant GradientAxis::Along
+variant GradientAxis::Depth
+variant GradientAxis::Height
+variant GradientAxis::Horizontal
+variant GradientAxis::Vertical
 variant GridExportFormat::Csv
 variant GridExportFormat::Pdf
 variant GridExportFormat::Xlsx

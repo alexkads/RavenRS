@@ -127,6 +127,8 @@ pub use ravenrs_widgets_charts::flow_notation::{FlowChecks, FlowFileFormat, Flow
 #[cfg(feature = "flow")]
 pub use ravenrs_widgets_charts::flow_toolbox::FlowToolbox;
 #[cfg(feature = "charts")]
+use ravenrs_widgets_charts::particle;
+#[cfg(feature = "charts")]
 #[allow(unused_imports)]
 use ravenrs_widgets_charts::sankey;
 
@@ -285,6 +287,10 @@ pub use nav::{
 pub use overlay::{Dialog, DropdownMenu, HelpTip, MenuItem, Popover, Select, Tooltip};
 pub use page_motion::{Anchor, CountUp, Ticker};
 pub use parameter_form::{EXPRESSION_KEY, ParamField, ParamKind, ParamOptions, ParamValues, ParameterForm};
+#[cfg(feature = "charts")]
+pub use particle::{
+    GradientAxis, MAX_PARTICLES, ParticleCamera, ParticleField, ParticlePhysics, ParticleShape,
+};
 pub use patch_panel::{Jack, JackFlow, PatchLink, PatchPanel};
 #[cfg(feature = "code")]
 pub use playground::{Playground, RunOutput, Runner};
