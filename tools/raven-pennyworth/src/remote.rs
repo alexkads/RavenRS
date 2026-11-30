@@ -297,6 +297,29 @@ fn status(server: &Server, job: &str, number: Option<&&str>, args: &Args, out: &
     }
     for stage in answer["stages"].as_array().into_iter().flatten() {
         writeln!(out, "  {:<28}{}", text(stage, "name"), text(stage, "status"))?;
+        // What each running step is doing now (#1208).
+        for step in stage.get("steps").and_then(Value::as_array).into_iter().flatten() {
+            let Some(activity) = step.get("activity") else { continue };
+            writeln!(out, "    {}: {}", text(step, "title"), text(activity, "words"))?;
+            if let Some(stalled) = activity.get("stalled").and_then(Value::as_str) {
+                writeln!(out, "    ⚠ {stalled}")?;
+            }
+        }
+    }
+    let usage: Vec<&Value> = answer["usage"].as_array().into_iter().flatten().collect();
+    if !usage.is_empty() {
+        writeln!(out, "CPU e memória (pico · média · memória pico):")?;
+        for step in usage {
+            let number = |key: &str| step.get(key).and_then(Value::as_u64).unwrap_or_default();
+            writeln!(
+                out,
+                "  {:<28}{}% · {}% · {}",
+                text(step, "step"),
+                number("cpu_peak"),
+                number("cpu_avg"),
+                rpw_plugin_api::memory_words(number("rss_peak"))
+            )?;
+        }
     }
     for attachment in answer["attachments"].as_array().into_iter().flatten() {
         let size = attachment.get("size").and_then(Value::as_u64).unwrap_or_default();

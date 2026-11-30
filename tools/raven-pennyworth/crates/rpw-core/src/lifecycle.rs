@@ -188,6 +188,18 @@ impl BuildLog for BuildLogger {
             self.hidden.lock().unwrap_or_else(PoisonError::into_inner).push(value.to_owned());
         }
     }
+
+    fn usage(&self, step: &str, activity: &rpw_plugin_api::Activity) {
+        let point = model::UsagePoint {
+            at_ms: self.store.now_ms(),
+            cpu_pct: activity.cpu_pct,
+            rss_bytes: activity.rss_bytes,
+            processes: activity.processes,
+        };
+        if let Err(e) = model::insert_usage(&self.store.db(), &self.job, self.number, step, &point) {
+            self.server.write(&format!("o uso de CPU e memória de {} #{}: {e}", self.job, self.number));
+        }
+    }
 }
 
 /// `text` with each `${NOME}` of a parameter of the build swapped for its value; a name that is

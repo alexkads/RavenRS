@@ -42,6 +42,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use ravenrs_flows::{NodeContext, NodeError, Ports};
 use serde::{Deserialize, Serialize};
 
+use crate::Activity;
+
 /// Which build a scope is of, and where.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildContext {
@@ -91,6 +93,12 @@ pub trait BuildLog: Send + Sync {
 
     /// Hides `value` in every line from now on: a value a step made secret (a token it got).
     fn hide(&self, value: &str);
+
+    /// Keeps a sample of what the running step `step` used (its CPU and memory), so the build's
+    /// history has the series of each step (#1208). Nothing by default.
+    fn usage(&self, step: &str, activity: &Activity) {
+        let _ = (step, activity);
+    }
 }
 
 /// What is undone when a build ends: a lock let go, a container removed.
@@ -102,6 +110,7 @@ pub struct BuildScope {
     log: Arc<dyn BuildLog>,
     environment: BTreeMap<String, String>,
     at_end: Mutex<Vec<(String, AtEnd)>>,
+    activity: Mutex<BTreeMap<String, Activity>>,
 }
 
 impl std::fmt::Debug for BuildScope {
@@ -122,7 +131,7 @@ fn scopes() -> &'static Mutex<HashMap<String, Arc<BuildScope>>> {
 impl BuildScope {
     /// The scope of the build `context`, writing to `log`, whose steps get `environment`.
     pub fn new(context: BuildContext, log: Arc<dyn BuildLog>, environment: BTreeMap<String, String>) -> Self {
-        Self { context, log, environment, at_end: Mutex::default() }
+        Self { context, log, environment, at_end: Mutex::default(), activity: Mutex::default() }
     }
 
     /// Runs `undo` when the build ends, however it ends (passed, failed, cancelled, out of
@@ -140,6 +149,30 @@ impl BuildScope {
             self.log.line("", &format!("no fim do build: {what}"));
             undo();
         }
+    }
+
+    /// Keeps `activity` as the last sample of the running step `step` (the id of its node), or,
+    /// with `None`, forgets it, as when the step ends. The last is kept in memory, for what shows
+    /// the build now; each sample also goes to the log's [`usage`](BuildLog::usage), never to its
+    /// lines, so the history keeps the series of CPU and memory of each step (#1208).
+    pub fn set_activity(&self, step: &str, activity: Option<Activity>) {
+        if let Some(activity) = &activity {
+            self.log.usage(step, activity);
+        }
+        let mut held = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
+        match activity {
+            Some(activity) => {
+                held.insert(step.to_owned(), activity);
+            }
+            None => {
+                held.remove(step);
+            }
+        }
+    }
+
+    /// The last sample of each step running now, by the id of its node.
+    pub fn activities(&self) -> BTreeMap<String, Activity> {
+        self.activity.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
     /// Which build it is.
@@ -234,6 +267,7 @@ pub fn enter(scope: BuildScope) -> ScopeGuard {
 pub struct MemoryLog {
     lines: Mutex<Vec<(String, String)>>,
     hidden: Mutex<Vec<String>>,
+    usage: Mutex<Vec<(String, Activity)>>,
 }
 
 impl MemoryLog {
@@ -251,6 +285,11 @@ impl MemoryLog {
     pub fn texts(&self) -> Vec<String> {
         self.lines().into_iter().map(|(_, text)| text).collect()
     }
+
+    /// Every sample of usage kept, as `(step, activity)`.
+    pub fn usage(&self) -> Vec<(String, Activity)> {
+        self.usage.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
 }
 
 impl BuildLog for MemoryLog {
@@ -264,6 +303,10 @@ impl BuildLog for MemoryLog {
         if !value.is_empty() {
             self.hidden.lock().unwrap_or_else(PoisonError::into_inner).push(value.to_owned());
         }
+    }
+
+    fn usage(&self, step: &str, activity: &Activity) {
+        self.usage.lock().unwrap_or_else(PoisonError::into_inner).push((step.to_owned(), activity.clone()));
     }
 }
 

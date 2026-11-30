@@ -24,10 +24,16 @@
 //!   the whole JSON stays under [`MOST_BYTES`]: when it would pass, the lists are cut further and
 //!   `truncated` says so.
 //!
+//! - **What runs now** (#1208): each step running with a sample of its activity (processes,
+//!   CPU, memory, the time since its last line, the files it writes), in `running`; absent once
+//!   none runs.
+//! - **CPU e memória** (#1208): the peak and the average of the CPU and the peak of the memory of
+//!   each step that ran programs, from the series the build keeps, in `usage`.
+//!
 //! [`to_markdown`] writes the same as a `resumo.md` for a pull request, a person or a session
 //! that prefers text.
 
-use rpw_plugin_api::{BuildStatus, CiError};
+use rpw_plugin_api::{Activity, BuildStatus, CiError, memory_words};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -65,6 +71,12 @@ pub struct BuildSummary {
     pub reason: Option<String>,
     /// Each stage, with its status.
     pub stages: Vec<StageLine>,
+    /// The steps running now, with what each is doing (#1208).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<RunningStep>,
+    /// What each step that ran programs used: its peak and average CPU and its peak memory.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub usage: Vec<UsageLine>,
     /// The step that failed, with its last lines.
     pub failed: Option<FailedStep>,
     /// The tests, when the build kept a report of them.
@@ -84,6 +96,36 @@ pub struct StageLine {
     pub name: String,
     /// `done`, `failed`, `running`, `pending`.
     pub status: String,
+}
+
+/// A step running now and what it is doing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RunningStep {
+    /// Its stage.
+    pub stage: String,
+    /// Its node in the flow.
+    pub step: String,
+    /// What it is called.
+    pub title: String,
+    /// Its last sample: processes, CPU, memory, the time since its last line, files.
+    pub activity: Activity,
+}
+
+/// What a step used while it ran, from the series of its samples.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UsageLine {
+    /// Its node in the flow.
+    pub step: String,
+    /// What it is called.
+    pub title: String,
+    /// The highest CPU sampled, in percent of one core.
+    pub cpu_peak: u32,
+    /// The average CPU sampled.
+    pub cpu_avg: u32,
+    /// The most memory sampled, in bytes.
+    pub rss_peak: u64,
+    /// How many samples there were.
+    pub samples: usize,
 }
 
 /// The step that failed.
@@ -423,6 +465,35 @@ impl Ci {
                 .iter()
                 .map(|s| StageLine { name: s.name.clone(), status: s.status.clone() })
                 .collect(),
+            running: stages
+                .iter()
+                .flat_map(|stage| {
+                    stage.steps.iter().filter_map(|step| {
+                        Some(RunningStep {
+                            stage: stage.name.clone(),
+                            step: step.node.clone(),
+                            title: step.title.clone(),
+                            activity: step.activity.clone()?,
+                        })
+                    })
+                })
+                .collect(),
+            usage: self
+                .usage(job, number)?
+                .into_iter()
+                .map(|usage| UsageLine {
+                    title: stages
+                        .iter()
+                        .flat_map(|stage| &stage.steps)
+                        .find(|step| step.node == usage.step)
+                        .map_or_else(|| usage.step.clone(), |step| step.title.clone()),
+                    step: usage.step,
+                    cpu_peak: usage.cpu_peak,
+                    cpu_avg: usage.cpu_avg,
+                    rss_peak: usage.rss_peak,
+                    samples: usage.samples.len(),
+                })
+                .collect(),
             failed,
             tests: None,
             diagnostics: None,
@@ -478,6 +549,29 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
             _ => "·",
         };
         out.push_str(&format!("- {mark} {} ({})\n", stage.name, stage.status));
+    }
+    if !summary.running.is_empty() {
+        out.push_str("\n## Rodando agora\n\n");
+        for step in &summary.running {
+            out.push_str(&format!("- **{} › {}:** {}\n", step.stage, step.title, step.activity.words));
+            if let Some(stalled) = &step.activity.stalled {
+                out.push_str(&format!("  - ⚠️ {stalled}\n"));
+            }
+        }
+    }
+    if !summary.usage.is_empty() {
+        out.push_str(
+            "\n## CPU e memória\n\n| Passo | CPU pico | CPU média | Memória pico |\n|---|---:|---:|---:|\n",
+        );
+        for usage in &summary.usage {
+            out.push_str(&format!(
+                "| {} | {}% | {}% | {} |\n",
+                usage.title,
+                usage.cpu_peak,
+                usage.cpu_avg,
+                memory_words(usage.rss_peak)
+            ));
+        }
     }
     if let Some(failed) = &summary.failed {
         let at = if failed.stage.is_empty() {

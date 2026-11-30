@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use ravenrs_flows::{FlowDefinition, NodeRun, NodeStatus, RunOutcome};
 use ravenrs_flows_runtime::{RunRecord, RunStatus};
-use rpw_plugin_api::{AttachmentInfo, BuildStatus, CiError, STAGE_KEY};
+use rpw_plugin_api::{Activity, AttachmentInfo, BuildStatus, CiError, STAGE_KEY};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -77,6 +77,16 @@ CREATE TABLE IF NOT EXISTS ci_log (
     text TEXT NOT NULL,
     PRIMARY KEY (job, number, seq)
 );
+CREATE TABLE IF NOT EXISTS ci_usage (
+    job TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    step TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    cpu_pct INTEGER NOT NULL,
+    rss_bytes INTEGER NOT NULL,
+    processes INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ci_usage_by_build ON ci_usage (job, number);
 ";
 
 /// Makes the tables of the model when they are not there.
@@ -357,6 +367,11 @@ pub struct StepView {
     pub error: Option<String>,
     /// How many tries it took.
     pub attempts: u32,
+    /// What it is doing, while it runs (#1208): its processes, CPU, memory, the time since its
+    /// last line and the files it writes. Absent once it ended, and for a step that runs on an
+    /// agent or in an external plugin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
 }
 
 /// A stage of a build: its steps, in order.
@@ -590,6 +605,7 @@ pub(crate) fn delete_build(conn: &Connection, job: &str, number: u64) -> Result<
     conn.execute("DELETE FROM ci_attachments WHERE job = ?1 AND number = ?2", params![job, number])
         .map_err(db)?;
     conn.execute("DELETE FROM ci_log WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
+    conn.execute("DELETE FROM ci_usage WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
     conn.execute("DELETE FROM ci_builds WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
     Ok(())
 }
@@ -744,19 +760,31 @@ fn unstable_of(parts: &BTreeMap<String, NodeRun>) -> Option<String> {
     })
 }
 
-/// The stages of a build, in the order they first come in its flow, with what each step did.
-pub(crate) fn stages_of(flow: &FlowDefinition, parts: &BTreeMap<String, NodeRun>) -> Vec<Stage> {
+/// The stages of a build, in the order they first come in its flow, with what each step did and,
+/// in `activities`, what each running step is doing now.
+pub(crate) fn stages_of(
+    flow: &FlowDefinition,
+    parts: &BTreeMap<String, NodeRun>,
+    activities: &BTreeMap<String, Activity>,
+) -> Vec<Stage> {
     let mut stages: Vec<Stage> = Vec::new();
     for node in &flow.nodes {
         let Some(stage) = node.parameters.get(STAGE_KEY).and_then(Value::as_str) else { continue };
         let part = parts.get(&node.id);
+        let activity = activities.get(&node.id).cloned();
+        let mut status = part.map_or_else(|| "pending".to_owned(), |part| status_name(part.status));
+        // A step with a sample now is running, though its run says nothing of it yet.
+        if activity.is_some() && status == "pending" {
+            "running".clone_into(&mut status);
+        }
         let step = StepView {
             node: node.id.clone(),
             title: node.title.clone().unwrap_or_else(|| node.id.clone()),
             kind: node.kind.clone(),
-            status: part.map_or_else(|| "pending".to_owned(), |part| status_name(part.status)),
+            status,
             error: part.and_then(|part| part.error.clone()),
             attempts: part.map_or(0, |part| part.attempts),
+            activity,
         };
         match stages.iter_mut().find(|s| s.name == stage) {
             Some(existing) => existing.steps.push(step),
@@ -809,6 +837,97 @@ pub(crate) fn insert_log(conn: &Connection, job: &str, number: u64, line: &LogLi
     )
     .map_err(db)?;
     Ok(())
+}
+
+/// One sample of what a step used, as the history keeps it (#1208).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UsagePoint {
+    /// When it was taken, in ms since 1970.
+    pub at_ms: i64,
+    /// The CPU of the step's group, in percent of one core.
+    pub cpu_pct: u32,
+    /// The memory the group held, in bytes.
+    pub rss_bytes: u64,
+    /// How many processes it had.
+    pub processes: u32,
+}
+
+/// The series of CPU and memory of one step of a build, with its peak and average.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StepUsage {
+    /// The id of the step's node.
+    pub step: String,
+    /// The highest CPU sampled, in percent of one core.
+    pub cpu_peak: u32,
+    /// The average of the CPU sampled, rounded.
+    pub cpu_avg: u32,
+    /// The most memory sampled, in bytes.
+    pub rss_peak: u64,
+    /// Every sample, oldest first: one each few seconds while the step ran.
+    pub samples: Vec<UsagePoint>,
+}
+
+pub(crate) fn insert_usage(
+    conn: &Connection,
+    job: &str,
+    number: u64,
+    step: &str,
+    point: &UsagePoint,
+) -> Result<(), CiError> {
+    conn.execute(
+        "INSERT INTO ci_usage (job, number, step, at_ms, cpu_pct, rss_bytes, processes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            job,
+            number as i64,
+            step,
+            point.at_ms,
+            i64::from(point.cpu_pct),
+            i64::try_from(point.rss_bytes).unwrap_or(i64::MAX),
+            i64::from(point.processes)
+        ],
+    )
+    .map_err(db)?;
+    Ok(())
+}
+
+/// The series of each step of the build that kept any, in the order they began.
+pub(crate) fn usage_of(conn: &Connection, job: &str, number: u64) -> Result<Vec<StepUsage>, CiError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT step, at_ms, cpu_pct, rss_bytes, processes FROM ci_usage WHERE job = ?1 AND number = ?2 ORDER BY at_ms, rowid",
+        )
+        .map_err(db)?;
+    let rows = stmt
+        .query_map(params![job, number as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                UsagePoint {
+                    at_ms: row.get(1)?,
+                    cpu_pct: u32::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                    rss_bytes: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+                    processes: u32::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
+                },
+            ))
+        })
+        .map_err(db)?;
+    let mut steps: Vec<StepUsage> = Vec::new();
+    for row in rows {
+        let (step, point) = row.map_err(db)?;
+        match steps.iter_mut().find(|usage| usage.step == step) {
+            Some(usage) => usage.samples.push(point),
+            None => {
+                steps.push(StepUsage { step, cpu_peak: 0, cpu_avg: 0, rss_peak: 0, samples: vec![point] })
+            }
+        }
+    }
+    for usage in &mut steps {
+        usage.cpu_peak = usage.samples.iter().map(|p| p.cpu_pct).max().unwrap_or(0);
+        usage.rss_peak = usage.samples.iter().map(|p| p.rss_bytes).max().unwrap_or(0);
+        let total: u64 = usage.samples.iter().map(|p| u64::from(p.cpu_pct)).sum();
+        let count = usage.samples.len().max(1) as u64;
+        usage.cpu_avg = u32::try_from((total + count / 2) / count).unwrap_or(u32::MAX);
+    }
+    Ok(steps)
 }
 
 pub(crate) fn log_after(

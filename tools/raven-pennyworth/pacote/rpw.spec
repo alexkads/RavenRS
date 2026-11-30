@@ -144,6 +144,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Mon Nov 30 2026 Alex <alexkads@users.noreply.github.com> - 0.1.15-1
+- Each running step shows what it does, and its CPU and memory stay with the build
+
 * Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.14-1
 - The panel opened as an app signs in with the key this computer keeps
 

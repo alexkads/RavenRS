@@ -323,6 +323,7 @@ fn read(ci: &Ci, what: &str, query: &BTreeMap<String, String>) -> Result<ApiResp
                 "stage_times": times,
                 "started_ms": started,
                 "plugins": ci.plugins_of(job, n)?,
+                "usage": to_json(&ci.usage(job, n)?),
             })
         }
         "log" => {
