@@ -1091,7 +1091,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "ravenrs-barcode"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "qrcodegen",
  "serde",
@@ -1099,11 +1099,11 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-core"
-version = "27.1.28"
+version = "27.1.29"
 
 [[package]]
 name = "ravenrs-criteria"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "js-sys",
  "ravenrs-core",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-dfe"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "base64",
  "flate2",
@@ -1126,7 +1126,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-nfe"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "base64",
  "flate2",
@@ -1142,7 +1142,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-nfse"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-dfe",
  "rust_decimal",
@@ -1151,7 +1151,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-pagamento"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-process",
  "serde",
@@ -1162,7 +1162,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-pos"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-barcode",
  "ravenrs-criteria",
@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-process"
-version = "27.1.28"
+version = "27.1.29"
 
 [[package]]
 name = "rc2"

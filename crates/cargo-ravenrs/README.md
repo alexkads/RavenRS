@@ -4,7 +4,7 @@ Create a RavenRS app and give coding assistants the API, examples, design tokens
 instructions for the exact same release, without a separate MCP installation.
 
 ```sh
-cargo install --git https://github.com/alexkads/RavenRS --tag v27.1.28 --locked cargo-ravenrs
+cargo install --git https://github.com/alexkads/RavenRS --tag v27.1.29 --locked cargo-ravenrs
 cargo ravenrs new minha-loja --template app --target both --yes
 cd minha-loja
 cargo run
@@ -116,4 +116,4 @@ each configuration and verify idempotence, version checks, and the embedded sour
 The explicit ignored tests also build all four native templates in release and drive their
 test channels and initial scenarios, including frames and untouched SQLite storage.
 
-CLI, framework, templates and MCP use the same release version. The current Git tag is `v27.1.28`.
+CLI, framework, templates and MCP use the same release version. The current Git tag is `v27.1.29`.

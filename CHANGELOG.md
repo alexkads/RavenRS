@@ -4,6 +4,8 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [27.1.29] - 2026-11-30
+
 ### Breaking
 
 - `ravenrs-app-library`: `finance::FinanceActions` has a field now, so it is made with `FinanceActions::default()` or `FinanceActions::new(Finance)`, no longer as the bare name ([#1137](https://github.com/alexkads/RavenRS/issues/1137)).
