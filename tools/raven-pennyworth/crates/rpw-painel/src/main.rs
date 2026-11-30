@@ -41,7 +41,17 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
             let escolher = bandeja.escolhedor();
             move |id| escolher(id)
         });
-    let mut painel = rpw_painel::Painel::new(rpw_painel::RemoteClient::http(server), true).bandeja(bandeja);
+    // A key in RPW_TOKEN (what `rpw` opened as an app passes, the key it keeps for this computer)
+    // signs in with no screen; without one, or refused, the sign-in screen asks.
+    let key = rpw_plugin_api::legado::var("RPW_TOKEN").ok().filter(|key| !key.trim().is_empty());
+    let client = match &key {
+        Some(key) => rpw_painel::RemoteClient::http(server).with_token(key.trim()),
+        None => rpw_painel::RemoteClient::http(server),
+    };
+    let mut painel = rpw_painel::Painel::new(client, true).bandeja(bandeja);
+    if key.is_some() {
+        painel = painel.com_chave();
+    }
     if let Some(asked) = asked {
         match rpw_painel::Pagina::from_path(&asked) {
             Some(page) => painel = painel.abrir(page),
