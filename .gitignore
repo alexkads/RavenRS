@@ -1,6 +1,8 @@
 /target
-# The store of nextest in each layer: the configuration of the root holds for every workspace.
+# The store of nextest in every workspace (layers, apps, tools): the configuration of the root
+# holds for all of them since #1202, and each keeps its JUnit under its own target/nextest.
 /camadas/*/target/
+**/target/nextest/
 **/web/pkg/
 .DS_Store
 /target-*/
