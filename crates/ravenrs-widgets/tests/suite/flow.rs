@@ -2006,3 +2006,32 @@ fn a_canvas_in_a_column_of_no_height_still_shows() {
     let found = tree.nodes.iter().find(|n| n.name.as_deref() == Some("Fluxo de vendas")).expect("the canvas");
     assert!(found.bounds.height() >= 240.0, "it keeps a least height: {:?}", found.bounds);
 }
+
+#[test]
+fn a_running_card_with_the_icons_of_its_state_keeps_turning_and_a_finished_one_stands_still() {
+    let one = |status: FlowNodeStatus| {
+        FlowGraph::new().node(
+            FlowNode::new("a", "action", "Gate completo", 40.0, 40.0)
+                .size(220.0, 64.0)
+                .status(status),
+        )
+    };
+    // Painted once, then a second later: a live paint asks for the next frame by itself.
+    let asks_frames = |mut rig: Rig| {
+        let _ = rig.ui.scene();
+        rig.ui.set_time(1.0);
+        rig.ui.needs_redraw()
+    };
+    assert!(
+        asks_frames(rig_with(one(FlowNodeStatus::Running), |c| c.status_icons(true))),
+        "the ring over the tile of a running card turns"
+    );
+    assert!(
+        !asks_frames(rig_with(one(FlowNodeStatus::Success), |c| c.status_icons(true))),
+        "a finished card asks for no frames"
+    );
+    assert!(
+        !asks_frames(rig_with(one(FlowNodeStatus::Running), |c| c)),
+        "without the icons of its state the card draws its own kind, still"
+    );
+}
