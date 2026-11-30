@@ -5,7 +5,7 @@ fill Usuário = caio                                    | Escrever o usuário
 fill Senha = senha-do-teste-e2e                        | Escrever a senha
 click Entrar                                           | Entrar
 wait Pipelines deste servidor, com o último build de cada um. | O painel abre em Jobs
-check #cell:oficina/faxina:Job = oficina · faxina      | A faxina está na grade
+check #cell:oficina/faxina:Job = oficina · faxina sem objetivo escrito | A faxina está na grade, com o objetivo embaixo
 check #cell:oficina/faxina:Estado = Instável          | O último build dela está instável
 duplo-clique #row:oficina/faxina                       | Abrir o build da faxina
 wait Build #1                                          | A página do build abre

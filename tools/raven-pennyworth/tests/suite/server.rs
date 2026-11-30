@@ -81,7 +81,7 @@ fn agent() -> ureq::Agent {
     ureq::Agent::config_builder().http_status_as_error(false).build().new_agent()
 }
 
-fn get(running: &Running, path: &str, token: Option<&str>) -> (u16, Value) {
+pub(crate) fn get(running: &Running, path: &str, token: Option<&str>) -> (u16, Value) {
     let mut request = agent().get(&format!("http://{}{path}", running.address));
     if let Some(token) = token {
         request = request.header("Authorization", &format!("Bearer {token}"));

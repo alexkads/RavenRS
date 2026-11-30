@@ -1,5 +1,25 @@
 [
   {
+    "versao": "0.1.16",
+    "data": "2026-11-30",
+    "titulo": "Cada job diz para que serve e cada build diz por que foi pedido.",
+    "importante": false,
+    "novidades": [
+      "description em [pipeline] e em [[jobs]] do rpw.toml diz para que o job serve (a do job vale mais). Ela aparece embaixo do nome do job no painel, em rpw resumo e na ferramenta jobs do MCP. Sem ela, aparece \"sem objetivo escrito\", e rpw validar dá um aviso, não um erro.",
+      "rpw rodar JOB --objetivo \"TEXTO\", objective no POST /api/ci/run e objetivo no rodar do MCP dizem por que o build foi pedido, em até 200 caracteres (acima disso, 400 e nenhum build). O objetivo aparece no cabeçalho do build, na grade e na fila do painel, na linha objetivo: de rpw status, em rpw resumo e no MCP. Sem objetivo, o build mostra o do job.",
+      "Os gatilhos automáticos preenchem o objetivo sozinhos: \"PR #N: título\" e \"push em BRANCH: assunto\" no GitHub, \"agendado: EXPRESSÃO\" no cron e \"repete o #N: objetivo\" ao repetir.",
+      "A atividade do passo deixa de dizer \"parado\" quando o build trabalha fora do grupo do passo ou escreve num arquivo: conta os descendentes que saíram do grupo (como o SWBBuildService do xcodebuild e os seus clang), mostra \"escrevendo em ARQUIVO\" e, sem prova de que parou, diz só \"sem saída há X min\"."
+    ],
+    "por_que_atualizar": "Para saber o que está rodando e o que vem a seguir sem abrir os parâmetros nem perguntar a quem pediu, e para não ver um build do Xcode marcado como parado enquanto compila.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1214,
+      1208
+    ]
+  },
+  {
     "versao": "0.1.15",
     "data": "2026-11-30",
     "titulo": "O build mostra o que cada passo está fazendo e guarda o uso de CPU e memória.",

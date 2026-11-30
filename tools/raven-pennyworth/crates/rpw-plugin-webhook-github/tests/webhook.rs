@@ -14,11 +14,13 @@ use serde_json::{Value, json};
 #[derive(Default)]
 struct Asked {
     builds: Mutex<Vec<(String, String, Option<String>)>>,
+    objectives: Mutex<Vec<Option<String>>>,
     scans: Mutex<Vec<String>>,
 }
 
 impl Builds for Asked {
     fn request(&self, request: BuildRequest) -> Result<u64, CiError> {
+        self.objectives.lock().unwrap_or_else(PoisonError::into_inner).push(request.objective.clone());
         let mut builds = self.builds.lock().unwrap_or_else(PoisonError::into_inner);
         builds.push((request.job, request.cause, request.actor));
         Ok(builds.len() as u64)
@@ -109,6 +111,7 @@ fn push(branch: &str) -> Value {
         "deleted": false,
         "repository": { "full_name": "dono/site" },
         "pusher": { "name": "ana" },
+        "head_commit": { "message": "Corrige o login\n\nO token vencia antes da hora." },
     })
 }
 
@@ -121,6 +124,11 @@ fn a_signed_push_to_the_branch_of_a_job_asks_for_its_build_with_the_commit_and_w
     assert_eq!(
         setup.asked.builds(),
         [("site".to_owned(), "push de 0123456 em main (GitHub)".to_owned(), Some("ana".to_owned()))]
+    );
+    // The objective says the branch and the subject of the commit (#1214).
+    assert_eq!(
+        *setup.asked.objectives.lock().unwrap_or_else(PoisonError::into_inner),
+        [Some("push em main: Corrige o login".to_owned())]
     );
 
     let (status, body) = post(&setup, &delivery("push", &push("outra"), Some("s3gr3do-do-site"), "d2"));

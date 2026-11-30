@@ -156,6 +156,9 @@ pub fn schema() -> Value {
     let mut root = table(TOP, &["stages"], "O pipeline de um job do Raven Pennyworth: .rpw.toml", |field| {
         match field {
             "pipeline" => table(PIPELINE, &[], "O build inteiro", |field| match field {
+                "description" => text(
+                    "Para que serve o job, em uma frase: o painel, o resumo e o MCP mostram; o description do job em rpw.toml vence este",
+                ),
                 "timeout" => duration("O limite do build inteiro"),
                 "keep" => integer("Quantos builds o job guarda"),
                 "agent" => json!({ "description": "Onde o build roda", "oneOf": [

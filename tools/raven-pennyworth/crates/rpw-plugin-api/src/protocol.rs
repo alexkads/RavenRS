@@ -766,6 +766,9 @@ pub struct PipelineWire {
     /// Where the build runs.
     #[serde(default)]
     pub agent: Option<Use>,
+    /// What the job is for.
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 impl PipelineWire {
@@ -791,6 +794,7 @@ impl PipelineWire {
             timeout_ms: pipeline.timeout_ms,
             keep_builds: pipeline.keep_builds,
             agent: pipeline.agent,
+            description: pipeline.description,
         })
     }
 
@@ -811,6 +815,7 @@ impl PipelineWire {
             timeout_ms: self.timeout_ms,
             keep_builds: self.keep_builds,
             agent: self.agent,
+            description: self.description,
         })
     }
 }

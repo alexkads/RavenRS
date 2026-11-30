@@ -58,6 +58,13 @@ fn a_period_asks_for_builds_by_itself_with_its_cause() {
     let seen = wait_for(&ci, "noturno", 2);
     assert!(seen.len() >= 2, "{seen:?}");
     assert!(seen.iter().all(|cause| cause.starts_with("agenda a cada")), "{seen:?}");
+    // The objective says the schedule (#1214).
+    let objectives: Vec<Option<String>> =
+        ci.builds("noturno").expect("builds").into_iter().map(|build| build.objective).collect();
+    assert!(
+        objectives.iter().all(|o| o.as_deref().is_some_and(|o| o.starts_with("agendado: a cada"))),
+        "{objectives:?}"
+    );
     ci.unwatch_triggers();
     let after = causes(&ci, "noturno").len();
     std::thread::sleep(Duration::from_millis(500));

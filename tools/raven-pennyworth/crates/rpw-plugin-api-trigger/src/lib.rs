@@ -11,8 +11,12 @@
 //! - **Only the jobs that ask for it.** It is a [`Trigger`] whose id is `api`: a job whose settings
 //!   say `{"triggers": [{"id": "api"}]}` is watched, and only a watched job takes requests.
 //! - **The route** `POST /api/ci/run` takes `{"job": "apps/site", "parameters": {...},
-//!   "priority": 0}` and answers 201 with `{"job", "number"}`. A request equal to one still in the
-//!   queue joins it and gets its number. The job goes in the body since its name has `/` in it.
+//!   "priority": 0, "objective": "confere o login"}` and answers 201 with `{"job", "number"}`. A
+//!   request equal to one still in the queue joins it and gets its number. The job goes in the body
+//!   since its name has `/` in it.
+//! - **The objective** (#1214) says what the build is for, in up to 200 letters; past that the
+//!   request is refused with 400 and no build is made. With none, the build takes the job's
+//!   description.
 //! - **Who.** Someone signed in who may run builds ([`HttpRequest::may_run`]): an administrator or
 //!   someone with the role `Executores`; anyone else gets 403. The build keeps who asked.
 //! - **What goes wrong** says why: 404 for a job that does not take requests, 400 for a body or a
@@ -118,6 +122,15 @@ fn run(watched: &Watched, request: &HttpRequest) -> HttpResponse {
         Some(_) => return refuse(400, "parameters é um objeto, com um valor por parâmetro"),
     };
     let priority = body.get("priority").and_then(Value::as_i64).unwrap_or(0);
+    let objective = match body.get("objective") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => match rpw_plugin_api::objective_of(text) {
+            Ok(objective) => objective,
+            Err(CiError::Settings { field, reason }) => return refuse(400, format!("{field}: {reason}")),
+            Err(e) => return refuse(400, e.to_string()),
+        },
+        Some(_) => return refuse(400, "objective é um texto: para que serve este build"),
+    };
     let builds = watched.lock().unwrap_or_else(PoisonError::into_inner).get(job).cloned();
     let Some(builds) = builds else {
         return refuse(
@@ -127,6 +140,7 @@ fn run(watched: &Watched, request: &HttpRequest) -> HttpResponse {
     };
     let mut asked = BuildRequest::new(job, "pedido pela API").priority(i32::try_from(priority).unwrap_or(0));
     asked.parameters = parameters;
+    asked.objective = objective;
     if let Some(actor) = &request.actor {
         asked = asked.by(actor.clone());
     }

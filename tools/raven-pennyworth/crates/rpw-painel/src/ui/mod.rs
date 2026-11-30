@@ -101,6 +101,7 @@ pub(crate) struct S {
     job_keys: State<BTreeSet<String>>,
     dispatch_open: State<bool>,
     dispatch_job: State<String>,
+    dispatch_objective: State<String>,
     dispatch_values: State<ParamValues>,
     dispatch_error: State<String>,
     // A build (P-02).
@@ -215,6 +216,7 @@ impl Painel {
             job_keys: State::new(BTreeSet::new()),
             dispatch_open: State::new(false),
             dispatch_job: State::new(String::new()),
+            dispatch_objective: State::new(String::new()),
             dispatch_values: State::new(ParamValues::new()),
             dispatch_error: State::new(String::new()),
             log: LogBuffer::new(),

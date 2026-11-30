@@ -487,7 +487,7 @@ the vocabulary `check_settings` understands. A form of `ravenrs-app` with a kind
 | `route/handle` | `route` (the path declared), `request` (method, path, query, headers, `body` in base64, actor, roles) | `{status, content_type, body}`, the body in base64 |
 | `trigger/watch` | `id`, `job`, `settings` | nothing, or a settings error the job shows |
 | `trigger/unwatch` | `id`, `job` | nothing |
-| `format/read` | `id`, `job`, `text` | `{pipeline}` (the `FlowDefinition` in JSON, `start`, `parameters` as fields, `environment`, `post`, `publishers`, `timeout_ms`, `keep_builds`, `agent`) or `{errors: [{line, message}]}` |
+| `format/read` | `id`, `job`, `text` | `{pipeline}` (the `FlowDefinition` in JSON, `start`, `parameters` as fields, `environment`, `post`, `publishers`, `timeout_ms`, `keep_builds`, `agent`, `description`) or `{errors: [{line, message}]}` |
 | `agent/launch` | `id`, `request` | `{agent, name}`: `agent` is the handle of the two below |
 | `agent/alive` | `id`, `agent` | `true` or `false` |
 | `agent/stop` | `id`, `agent` | nothing |

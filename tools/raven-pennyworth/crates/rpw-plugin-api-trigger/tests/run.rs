@@ -63,6 +63,18 @@ impl Setup {
         (answer.status, body)
     }
 
+    fn get(&mut self, token: &str, path: &str, query: &[(&str, &str)]) -> (u16, Value) {
+        let request =
+            query.iter().fold(ApiRequest::new("GET", path).bearer(token), |request, (name, value)| {
+                request.query(name, value)
+            });
+        let answer = self.api.handle(request);
+        let body = answer
+            .raw
+            .map_or(answer.body, |(_, bytes)| serde_json::from_slice(&bytes).unwrap_or(Value::Null));
+        (answer.status, body)
+    }
+
     fn job(&self, name: &str, api: bool) {
         let pipeline = "Build: compila";
         let mut job = JobSpec::new(name, "fake-lines", pipeline);
@@ -116,4 +128,72 @@ fn a_job_that_does_not_take_requests_and_a_body_that_does_not_fit_are_said() {
     assert!(said["message"].as_str().unwrap_or_default().contains("não aceita pedidos pela API"), "{said}");
     assert_eq!(setup.run(Some(&bia), &json!({ "parameters": {} })).0, 400);
     assert_eq!(setup.run(Some(&bia), &json!({ "job": "fechado", "parameters": [1] })).0, 400);
+}
+
+/// The objective asked is kept apart from the cause, and the job's description stands in when
+/// none is asked (#1214).
+#[test]
+fn the_objective_asked_is_kept_and_the_job_s_description_stands_in() {
+    let mut setup = setup("objetivo");
+    let job = JobSpec::new("apps/site", "fake-lines", "Build: compila")
+        .settings(json!({ "triggers": [{ "id": "api" }] }))
+        .description("Publica o site")
+        .every_request();
+    setup.ci.save_job(job).expect("saved");
+    setup.ci.watch_triggers();
+    let bia = setup.token("bia");
+    let (status, said) =
+        setup.run(Some(&bia), &json!({ "job": "apps/site", "objective": "  confere o login  " }));
+    assert_eq!(status, 201, "{said}");
+    let asked = said["number"].as_u64().expect("a number");
+    let (_, said) = setup.run(Some(&bia), &json!({ "job": "apps/site" }));
+    let plain = said["number"].as_u64().expect("a number");
+    let build = setup.ci.build("apps/site", asked).expect("build");
+    assert_eq!(
+        (build.cause.as_str(), build.objective.as_deref()),
+        ("pedido pela API", Some("confere o login"))
+    );
+    let build = setup.ci.build("apps/site", plain).expect("build");
+    assert_eq!(build.objective.as_deref(), Some("Publica o site"), "the job's description stands in");
+    let (_, said) = setup.run(Some(&bia), &json!({ "job": "apps/site", "objective": 7 }));
+    assert!(said["message"].as_str().unwrap_or_default().contains("objective"), "{said}");
+}
+
+/// An objective past 200 letters is refused with 400 and the reason, and no build is made.
+#[test]
+fn an_objective_past_200_letters_is_refused_and_no_build_is_made() {
+    let mut setup = setup("objetivo-longo");
+    setup.job("apps/site", true);
+    setup.ci.watch_triggers();
+    let bia = setup.token("bia");
+    let (status, said) = setup.run(Some(&bia), &json!({ "job": "apps/site", "objective": "x".repeat(201) }));
+    assert_eq!(status, 400, "{said}");
+    let message = said["message"].as_str().unwrap_or_default();
+    assert!(message.contains("objective") && message.contains("201") && message.contains("200"), "{said}");
+    assert!(setup.ci.queue().expect("queue").is_empty());
+    assert!(setup.ci.builds("apps/site").expect("builds").is_empty());
+    let (status, _) = setup.run(Some(&bia), &json!({ "job": "apps/site", "objective": "y".repeat(200) }));
+    assert_eq!(status, 201, "200 letters fit");
+}
+
+/// Someone who only reads sees the objective of a build, and may not ask for one (#1214).
+#[test]
+fn someone_who_only_reads_sees_the_objective_and_may_not_run() {
+    let mut setup = setup("objetivo-leitor");
+    setup.job("apps/site", true);
+    setup.ci.watch_triggers();
+    let bia = setup.token("bia");
+    let (_, said) = setup.run(Some(&bia), &json!({ "job": "apps/site", "objective": "confere o login" }));
+    let number = said["number"].as_u64().expect("a number");
+    let caio = setup.token("caio");
+    let (status, said) =
+        setup.get(&caio, "/api/ci/build", &[("job", "apps/site"), ("number", &number.to_string())]);
+    assert_eq!(status, 200, "{said}");
+    assert_eq!(said["build"]["objective"], "confere o login");
+    let (status, said) = setup.get(&caio, "/api/ci/jobs", &[]);
+    assert_eq!(status, 200, "{said}");
+    assert!(said[0].get("objective").is_some(), "{said}");
+    let (status, _) = setup.run(Some(&caio), &json!({ "job": "apps/site", "objective": "outro" }));
+    assert_eq!(status, 403);
+    assert_eq!(setup.ci.builds("apps/site").expect("builds").len(), 1);
 }

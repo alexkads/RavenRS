@@ -127,6 +127,24 @@ pub(crate) fn prepare(conn: &Connection) -> Result<(), CiError> {
         conn.execute_batch("ALTER TABLE ci_builds ADD COLUMN counted INTEGER NOT NULL DEFAULT 0")
             .map_err(db)?;
     }
+    // And one made before #1214 kept neither what a job is for nor what a build is for.
+    add_column(conn, "ci_jobs", "description", "TEXT")?;
+    add_column(conn, "ci_builds", "objective", "TEXT")?;
+    Ok(())
+}
+
+/// Adds `column` of `kind` to `table` when the table does not have it.
+fn add_column(conn: &Connection, table: &str, column: &str, kind: &str) -> Result<(), CiError> {
+    let has: bool = conn
+        .query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info(?1) WHERE name = ?2",
+            params![table, column],
+            |row| row.get(0),
+        )
+        .map_err(db)?;
+    if !has {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}")).map_err(db)?;
+    }
     Ok(())
 }
 
@@ -231,6 +249,9 @@ pub struct JobSpec {
     pub keep_days: Option<u32>,
     /// A request equal to one still in the queue joins it (on by default).
     pub coalesce: bool,
+    /// What it is for, in words, as its own config says (#1214); the pipeline's
+    /// `[pipeline].description` stands in when `None` (see [`Ci::job_objective`](crate::Ci::job_objective)).
+    pub description: Option<String>,
 }
 
 impl JobSpec {
@@ -245,6 +266,7 @@ impl JobSpec {
             keep_builds: None,
             keep_days: None,
             coalesce: true,
+            description: None,
         }
     }
 
@@ -257,6 +279,12 @@ impl JobSpec {
     /// Keeping the last `builds` builds.
     pub fn keep_builds(mut self, builds: u32) -> Self {
         self.keep_builds = Some(builds);
+        self
+    }
+
+    /// Being for `description`.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -328,6 +356,9 @@ pub struct Build {
     pub status: BuildStatus,
     /// Why it was asked for.
     pub cause: String,
+    /// What it is for, in words (#1214): the one asked, else the job's description, when the
+    /// build was asked for.
+    pub objective: Option<String>,
     /// Who asked.
     pub actor: Option<String>,
     /// The values of its parameters.
@@ -417,9 +448,12 @@ pub(crate) struct BuildRow {
     /// What the pipeline said besides the flow: its environment, post steps, publishers and
     /// time limit, as [`Extras`](crate::lifecycle::Extras) writes them.
     pub extras: Value,
+    /// What the build is for.
+    pub objective: Option<String>,
 }
 
-const BUILD_COLUMNS: &str = "job, number, run_id, flow, cause, actor, parameters, origin, created_ms, extras";
+const BUILD_COLUMNS: &str =
+    "job, number, run_id, flow, cause, actor, parameters, origin, created_ms, extras, objective";
 
 fn build_row(row: &Row<'_>) -> rusqlite::Result<BuildRow> {
     let parameters: String = row.get(6)?;
@@ -434,16 +468,18 @@ fn build_row(row: &Row<'_>) -> rusqlite::Result<BuildRow> {
         origin: row.get::<_, Option<i64>>(7)?.map(|n| n as u64),
         created_ms: row.get(8)?,
         extras: serde_json::from_str(&row.get::<_, String>(9)?).unwrap_or(Value::Null),
+        objective: row.get(10)?,
     })
 }
 
 pub(crate) fn save_job(conn: &Connection, job: &JobSpec, now: i64) -> Result<(), CiError> {
     conn.execute(
-        "INSERT INTO ci_jobs (name, folder, title, format, pipeline, settings, keep_builds, keep_days, coalesce, created_ms, updated_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+        "INSERT INTO ci_jobs (name, folder, title, format, pipeline, settings, keep_builds, keep_days, coalesce, created_ms, updated_ms, description)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)
          ON CONFLICT (name) DO UPDATE SET folder = excluded.folder, title = excluded.title, format = excluded.format,
              pipeline = excluded.pipeline, settings = excluded.settings, keep_builds = excluded.keep_builds,
-             keep_days = excluded.keep_days, coalesce = excluded.coalesce, updated_ms = excluded.updated_ms",
+             keep_days = excluded.keep_days, coalesce = excluded.coalesce, updated_ms = excluded.updated_ms,
+             description = excluded.description",
         params![
             job.name,
             job.folder(),
@@ -454,7 +490,8 @@ pub(crate) fn save_job(conn: &Connection, job: &JobSpec, now: i64) -> Result<(),
             job.keep_builds,
             job.keep_days,
             job.coalesce,
-            now
+            now,
+            job.description
         ],
     )
     .map_err(db)?;
@@ -463,7 +500,7 @@ pub(crate) fn save_job(conn: &Connection, job: &JobSpec, now: i64) -> Result<(),
 
 pub(crate) fn job(conn: &Connection, name: &str) -> Result<JobSpec, CiError> {
     conn.query_row(
-        "SELECT name, title, format, pipeline, settings, keep_builds, keep_days, coalesce FROM ci_jobs WHERE name = ?1",
+        "SELECT name, title, format, pipeline, settings, keep_builds, keep_days, coalesce, description FROM ci_jobs WHERE name = ?1",
         params![name],
         |row| {
             let settings: String = row.get(4)?;
@@ -476,6 +513,7 @@ pub(crate) fn job(conn: &Connection, name: &str) -> Result<JobSpec, CiError> {
                 keep_builds: row.get(5)?,
                 keep_days: row.get(6)?,
                 coalesce: row.get(7)?,
+                description: row.get(8)?,
             })
         },
     )
@@ -552,7 +590,9 @@ pub(crate) fn next_number(conn: &Connection, job: &str) -> Result<u64, CiError> 
 
 pub(crate) fn insert_build(conn: &Connection, build: &BuildRow) -> Result<(), CiError> {
     conn.execute(
-        &format!("INSERT INTO ci_builds ({BUILD_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"),
+        &format!(
+            "INSERT INTO ci_builds ({BUILD_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+        ),
         params![
             build.job,
             build.number as i64,
@@ -563,7 +603,8 @@ pub(crate) fn insert_build(conn: &Connection, build: &BuildRow) -> Result<(), Ci
             Value::Object(build.parameters.clone()).to_string(),
             build.origin.map(|n| n as i64),
             build.created_ms,
-            build.extras.to_string()
+            build.extras.to_string(),
+            build.objective
         ],
     )
     .map_err(db)?;
