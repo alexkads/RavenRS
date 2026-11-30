@@ -1,16 +1,18 @@
 {
-  "versao": "0.1.14",
-  "titulo": "O painel aberto pelo app já entra, sem pedir usuário e senha.",
+  "versao": "0.1.15",
+  "titulo": "O build mostra o que cada passo está fazendo e guarda o uso de CPU e memória.",
   "importante": false,
   "novidades": [
-    "Aberto pelo app (Launchpad, Dock, menu Iniciar), o painel entra com a chave que este computador já guarda para o rpw (a de rpw ia instalar, em ~/.rpw/chave-do-servidor), sem a tela de usuário e senha. Uma chave que o servidor recusa traz a tela de entrar de volta.",
-    "A chave vai ao painel pelo ambiente (RPW_TOKEN), nunca pela linha de comando, e o rpw-painel aberto à mão também a aceita assim."
+    "Enquanto um passo roda, a cada 5 s o rpw mostra quantos processos ele tem e quais programas mais aparecem, a CPU, a memória, há quanto tempo saiu a última linha e quantos arquivos ele escreveu no último minuto, com a pasta mais ativa. Isso aparece no painel (no nó do estágio e em Detalhes), em rpw status, em rpw resumo --format json e na ferramenta build do MCP.",
+    "Um passo sem linha nova há 5 min e sem CPU ganha o aviso \"parado há X min, sem CPU\". Um passo calado, mas trabalhando, não ganha aviso.",
+    "A CPU e a memória de cada amostra ficam guardadas com o build: o painel desenha o gráfico durante o build e depois dele, e o resumo traz o pico e a média de cada passo.",
+    "activity_dir num passo sh escolhe a pasta cujos arquivos a atividade conta. Uma pasta fora do workspace e da pasta temporária é recusada, com o motivo. No Windows, o passo roda sem atividade."
   ],
-  "por_que_atualizar": "Para não ter de entrar no painel toda vez que ele abre.",
+  "por_que_atualizar": "Para saber se um build longo está trabalhando ou travado, sem abrir o log nem a máquina.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1175
+    1208
   ]
 }

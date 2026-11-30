@@ -381,3 +381,76 @@ fn a_server_killed_in_the_middle_of_a_step_leaves_it_to_the_next_one_to_stop() {
     let _ = Command::new("pkill").args(["-f", &marker]).status();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #1208: while a step runs, the API shows what it does, to a Leitor too and to no one without a
+/// token; once it ends, its activity goes and its CPU and memory stay, in the API, `rpw status`
+/// and the summary.
+#[test]
+#[cfg(unix)]
+fn a_running_step_shows_its_processes_to_a_reader_and_its_cpu_and_memory_stay_after() {
+    let running = start_with("atividade", |dir| {
+        let ci = rpw_core::Ci::open(dir).expect("a core");
+        let settings = json!({ "triggers": [{ "id": "api" }] });
+        let job = "[[stages]]\nname = \"Dorme\"\nsteps = [\"sh -c 'sleep 8 & sleep 8 & wait'\"]\n";
+        ci.save_job(rpw_core::JobSpec::new("atividade", "toml", job).settings(settings)).expect("atividade");
+    });
+    create_user(&running.dir, "leo", "Leitores");
+    let ana = token(&running, "ana");
+    let leo = token(&running, "leo");
+    assert_eq!(post(&running, "/api/ci/run", &ana, &json!({ "job": "atividade" })).0, 201);
+    let path = "/api/ci/build?job=atividade&number=1";
+    let activity_of = |body: &Value| -> Option<Value> {
+        body["stages"]
+            .as_array()?
+            .iter()
+            .flat_map(|stage| stage["steps"].as_array().into_iter().flatten())
+            .find_map(|step| step.get("activity").cloned())
+    };
+    let mut seen = Value::Null;
+    wait_for("the step shows its processes", Duration::from_secs(30), || {
+        let (_, body) = get(&running, path, Some(&leo));
+        match activity_of(&body) {
+            Some(activity) if activity["processes"].as_u64() >= Some(3) => {
+                seen = activity;
+                true
+            }
+            _ => false,
+        }
+    });
+    assert_eq!(seen["top"][0]["cmd"], "sleep", "sleep on top: {seen}");
+    assert_eq!(seen["top"][0]["n"], 2, "{seen}");
+    assert!(seen["words"].as_str().unwrap_or_default().contains("CPU"), "{seen}");
+    assert_eq!(get(&running, path, None).0, 401, "no token, no activity");
+    let address = format!("http://{}", running.address);
+    let status = raven(&running.dir)
+        .args(["status", "atividade", "1", "--servidor", &address])
+        .env("RPW_TOKEN", &leo)
+        .output()
+        .expect("runs");
+    let said = String::from_utf8_lossy(&status.stdout);
+    assert!(said.contains("processos (sleep 2"), "{said}");
+    wait_for("it ends", Duration::from_secs(40), || status_of(&running, &ana, "atividade", 1) == "succeeded");
+    let (_, body) = get(&running, path, Some(&leo));
+    assert_eq!(activity_of(&body), None, "the activity goes with the step: {body}");
+    let usage = body["usage"].as_array().cloned().unwrap_or_default();
+    assert_eq!(usage.len(), 1, "{body}");
+    assert!(usage[0]["samples"].as_array().is_some_and(|samples| !samples.is_empty()), "{body}");
+    assert!(usage[0]["rss_peak"].as_u64() > Some(0), "{body}");
+    let summary = raven(&running.dir)
+        .args(["resumo", "atividade", "1", "--servidor", &address, "--format", "json"])
+        .env("RPW_TOKEN", &leo)
+        .output()
+        .expect("runs");
+    let summary: Value = serde_json::from_slice(&summary.stdout).expect("json");
+    assert!(summary["usage"][0]["cpu_peak"].is_u64(), "{summary}");
+    let status = raven(&running.dir)
+        .args(["status", "atividade", "1", "--servidor", &address])
+        .env("RPW_TOKEN", &leo)
+        .output()
+        .expect("runs");
+    assert!(
+        String::from_utf8_lossy(&status.stdout).contains("CPU e memória"),
+        "{}",
+        String::from_utf8_lossy(&status.stdout)
+    );
+}

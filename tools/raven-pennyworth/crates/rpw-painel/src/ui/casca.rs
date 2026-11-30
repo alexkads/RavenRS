@@ -19,6 +19,10 @@ pub(super) const PHONE_BELOW: f32 = 480.0;
 /// Below this width the numbers of Jobs go in two columns (I7).
 pub(super) const TWO_COLUMNS_BELOW: f32 = 760.0;
 
+/// Every how many seconds a running build is read again for the activity of its steps, when the
+/// live channel brings the rest: the server takes a sample each 5 s.
+const ACTIVITY_EVERY: f64 = 5.0;
+
 impl Painel {
     /// The screen of signing in: the name, the password and why it did not work.
     pub(super) fn sign_in_screen(&self) -> AnyView {
@@ -246,21 +250,22 @@ impl S {
         self.width.get() < ICONS_BELOW
     }
 
-    /// With no live channel, a build that runs reads its new lines again each second.
+    /// With no live channel, a build that runs reads its new lines again each second. With it, the
+    /// lines come by themselves, and the build is read again every [`ACTIVITY_EVERY`] seconds for
+    /// what its running steps do (#1208), which no event says.
     pub(super) fn poll_without_live(self: &Rc<Self>, cx: &mut BuildCx<'_>) {
-        if matches!(self.live_state(), Some(LiveState::Connected)) {
-            return;
-        }
         let Pagina::Build(job, number) = self.page.get() else { return };
         let running = matches!(self.build.get()["build"]["status"].as_str(), Some("running" | "queued"));
         if !running {
             return;
         }
+        let every =
+            if matches!(self.live_state(), Some(LiveState::Connected)) { ACTIVITY_EVERY } else { 1.0 };
         let now = cx.now();
-        if now - self.polled_at.get() >= 1.0 {
+        if now - self.polled_at.get() >= every {
             self.polled_at.set(now);
             self.reload_build(&job, number);
         }
-        cx.wake_at(now + 1.0);
+        cx.wake_at(self.polled_at.get() + every);
     }
 }

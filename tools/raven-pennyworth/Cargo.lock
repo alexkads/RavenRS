@@ -4898,7 +4898,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",
@@ -5306,6 +5306,7 @@ version = "0.1.0"
 dependencies = [
  "ravenrs-app",
  "ravenrs-flows",
+ "ravenrs-metrics",
  "ravenrs-process",
  "rpw-plugin-api",
  "serde_json",

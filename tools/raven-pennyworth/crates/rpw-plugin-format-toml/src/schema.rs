@@ -94,6 +94,7 @@ fn step() -> Value {
             "nice" => integer("A prioridade: nice -n N (Linux e macOS)"),
             "credentials" => credentials(),
             "keep_daemons" => boolean("Deixa vivo o que o comando deixou rodando"),
+            "activity_dir" => text("A pasta cujos arquivos escritos a atividade do passo conta: no workspace ou na pasta temporária"),
             "unstable" => codes(),
             _ => json!({}),
         }),

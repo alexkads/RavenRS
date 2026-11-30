@@ -184,3 +184,88 @@ fn nice_runs_the_command_with_less_priority() {
     let expected = (base + 7).min(19).to_string();
     assert_eq!(build.log.texts().first().map(|t| t.trim().to_owned()).as_deref(), Some(expected.as_str()));
 }
+
+/// The activity of the step `sh` of `build` while `running` holds, sampled until `seen` says so.
+fn activity_while(
+    build: &Build,
+    node: NodeDef,
+    seen: impl Fn(&rpw_plugin_api::Activity) -> bool,
+) -> (Option<rpw_plugin_api::Activity>, Run) {
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| run_in(build, node, None));
+        let scope_of = BuildScope::find(&build.run).expect("the build is in scope");
+        let mut found = None;
+        let began = Instant::now();
+        while began.elapsed() < Duration::from_secs(12) && !running.is_finished() {
+            if let Some(activity) = scope_of.activities().get("sh")
+                && seen(activity)
+            {
+                found = Some(activity.clone());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let run = running.join().expect("the run");
+        (found, run)
+    })
+}
+
+#[test]
+#[cfg(unix)]
+fn a_running_step_shows_its_three_processes_and_none_once_it_ended() {
+    let build = build(&[]);
+    let (found, run) = activity_while(&build, sh("echo começou; sleep 3 & sleep 3 & wait"), |activity| {
+        activity.processes == 3
+    });
+    assert_eq!(run.nodes["sh"].status, NodeStatus::Done, "{:?}", run.nodes["sh"].error);
+    let activity = found.expect("a sample with the shell and its two sleeps");
+    assert_eq!(activity.top.first().map(|top| (top.cmd.as_str(), top.n)), Some(("sleep", 2)), "{activity:?}");
+    assert!(activity.words.starts_with("3 processos (sleep 2, sh 1)"), "{}", activity.words);
+    assert_eq!(activity.files_60s.map(|_| ()), Some(()), "the workspace is counted: {activity:?}");
+    assert!(BuildScope::find(&build.run).expect("in scope").activities().is_empty(), "it goes with the step");
+    assert!(
+        build.log.texts().iter().all(|text| !text.contains("processos")),
+        "the activity never goes to the lines of the log"
+    );
+    let usage = build.log.usage();
+    assert!(!usage.is_empty(), "each sample goes to the history of CPU and memory");
+    assert!(usage.iter().all(|(step, _)| step == "sh"), "{usage:?}");
+    assert!(usage.iter().any(|(_, sample)| sample.processes == 3), "{usage:?}");
+}
+
+#[test]
+#[cfg(unix)]
+fn a_folder_out_of_the_workspace_is_not_read_and_says_why() {
+    let build = build(&[]);
+    let node = sh("sleep 3").parameter("activity_dir", json!("/etc"));
+    let (found, _) = activity_while(&build, node, |_| true);
+    let activity = found.expect("a sample");
+    assert_eq!(activity.files_60s, None);
+    assert_eq!(
+        activity.files_note.as_deref(),
+        Some("/etc fica fora do workspace e das pastas que o job pode ler")
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn a_step_that_sends_its_output_to_a_file_shows_it_is_writing_there_and_is_not_stalled() {
+    // As `xcodebuild > build/rpw-xcodebuild.log 2>&1`: no line in the log, the file grows.
+    let build = build(&[]);
+    let script = "exec > saida.log 2>&1; i=0; while [ $i -lt 30 ]; do echo $i; sleep 0.2; i=$((i+1)); done";
+    let (found, run) = activity_while(&build, sh(script), |activity| activity.writing.is_some());
+    assert_eq!(run.nodes["sh"].status, NodeStatus::Done, "{:?}", run.nodes["sh"].error);
+    let activity = found.expect("a sample that sees the file being written");
+    assert_eq!(activity.writing.as_deref(), Some("saida.log"), "{activity:?}");
+    assert!(activity.words.contains("escrevendo em saida.log"), "{}", activity.words);
+    assert_eq!(activity.stalled, None);
+}
+
+#[test]
+#[cfg(windows)]
+fn windows_runs_the_step_with_no_activity() {
+    let build = build(&[]);
+    let (found, run) = activity_while(&build, sh("ping -n 3 127.0.0.1 >nul"), |_| true);
+    assert_eq!(run.nodes["sh"].status, NodeStatus::Done, "{:?}", run.nodes["sh"].error);
+    assert_eq!(found, None);
+}

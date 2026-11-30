@@ -137,10 +137,11 @@ impl S {
             .iter()
             .map(|st| {
                 format!(
-                    "{}|{}|{:?}",
+                    "{}|{}|{:?}|{}",
                     st["name"],
                     st["status"],
-                    stage_time(body, st["name"].as_str().unwrap_or(""))
+                    stage_time(body, st["name"].as_str().unwrap_or("")),
+                    stage_activity(st).unwrap_or_default()
                 )
             })
             .collect();
@@ -153,6 +154,10 @@ impl S {
             let id = format!("estagio-{i}");
             let name = stage["name"].as_str().unwrap_or_default();
             let detail = match (stage["status"].as_str(), stage_time(body, name)) {
+                // What its running step does now, or that it stopped (#1208).
+                (Some("running"), _) if stage_activity(stage).is_some() => {
+                    stage_activity(stage).unwrap_or_default()
+                }
                 (Some("running"), Some(took)) => format!("{} · rodando", texto::duration(took)),
                 (Some("running"), None) => "rodando".to_owned(),
                 (Some("skipped"), _) => "pulado".to_owned(),
@@ -195,6 +200,135 @@ impl S {
             .and_then(|st| st["name"].as_str().map(str::to_owned));
         self.stage_only.set(name);
     }
+}
+
+/// The activity of the first running step of `stage` in a few words: "40 proc · CPU 780%",
+/// "sem saída há 6 min" or "parado há 6 min, sem CPU" (#1208).
+fn stage_activity(stage: &Json) -> Option<String> {
+    let activity = stage["steps"].as_array()?.iter().find_map(|step| step.get("activity"))?;
+    let brief = activity["brief"].as_str().filter(|brief| !brief.is_empty());
+    Some(match activity["stalled"].as_str().or(brief) {
+        Some(words) => words.to_owned(),
+        None => format!(
+            "{} proc · CPU {}%",
+            activity["processes"].as_u64().unwrap_or(0),
+            activity["cpu_pct"].as_u64().unwrap_or(0)
+        ),
+    })
+}
+
+/// What each running step does now: a line "Atividade · <passo>" with its words, and the warning
+/// in its place when it stopped (#1208).
+fn activity_rows(body: &Json) -> Vec<AnyView> {
+    let mut rows: Vec<AnyView> = Vec::new();
+    for stage in body["stages"].as_array().into_iter().flatten() {
+        for step in stage["steps"].as_array().into_iter().flatten() {
+            let Some(activity) = step.get("activity") else { continue };
+            let title = step["title"].as_str().unwrap_or_default();
+            match activity["stalled"].as_str() {
+                Some(stalled) => rows.push(Box::new(
+                    Alert::new(format!("{title} {stalled}"), activity["words"].as_str().unwrap_or_default())
+                        .tone(Tone::Warning)
+                        .compact(),
+                )),
+                None => rows.push(Box::new(
+                    VStack::new((
+                        Text::new(format!("Atividade · {title}"))
+                            .style(TextStyle::Callout)
+                            .foreground(Semantic::InkMuted),
+                        Text::new(activity["words"].as_str().unwrap_or_default()).style(TextStyle::Callout),
+                    ))
+                    .spacing(2.0)
+                    .align(Align::Stretch),
+                )),
+            }
+        }
+    }
+    rows
+}
+
+/// The CPU and the memory of the steps that ran programs, one sample each 5 s, kept with the
+/// build: two lines while it runs and after, and the peak and the average of each step (#1208).
+fn usage_view(body: &Json) -> AnyView {
+    let steps: Vec<&Json> = body["usage"].as_array().into_iter().flatten().collect();
+    if steps.is_empty() {
+        return nada();
+    }
+    let title_of = |node: &str| -> String {
+        body["stages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|stage| stage["steps"].as_array().into_iter().flatten())
+            .find(|step| step["node"].as_str() == Some(node))
+            .and_then(|step| step["title"].as_str())
+            .unwrap_or(node)
+            .to_owned()
+    };
+    let mut points: Vec<(i64, f64, f64)> = steps
+        .iter()
+        .flat_map(|step| step["samples"].as_array().into_iter().flatten())
+        .map(|p| {
+            (
+                p["at_ms"].as_i64().unwrap_or(0),
+                p["cpu_pct"].as_f64().unwrap_or(0.0),
+                p["rss_bytes"].as_f64().unwrap_or(0.0) / (1024.0 * 1024.0 * 1024.0),
+            )
+        })
+        .collect();
+    points.sort_by_key(|p| p.0);
+    let first = points.first().map_or(0, |p| p.0);
+    let minutes: Vec<String> = points
+        .iter()
+        .map(|p| {
+            let s = (p.0 - first).max(0) / 1000;
+            format!("{}:{:02}", s / 60, s % 60)
+        })
+        .collect();
+    let cpu = Chart::new(ChartKind::Line)
+        .alt("CPU dos passos, em % de um núcleo")
+        .categories(minutes.clone())
+        .series("CPU %", points.iter().map(|p| p.1))
+        .format(|v| format!("{v:.0}%"))
+        .hide_legend()
+        .height(90.0);
+    let memory = Chart::new(ChartKind::Line)
+        .alt("Memória dos passos, em GB")
+        .categories(minutes)
+        .series("Memória GB", points.iter().map(|p| p.2))
+        .format(|v| format!("{v:.1} GB"))
+        .hide_legend()
+        .height(90.0);
+    let rows: Vec<PropertyRow> = steps
+        .iter()
+        .map(|step| {
+            PropertyRow::new(
+                title_of(step["step"].as_str().unwrap_or_default()),
+                format!(
+                    "CPU {}% · média {}% · {}",
+                    step["cpu_peak"].as_u64().unwrap_or(0),
+                    step["cpu_avg"].as_u64().unwrap_or(0),
+                    rpw_plugin_api::memory_words(step["rss_peak"].as_u64().unwrap_or(0))
+                ),
+            )
+        })
+        .collect();
+    Box::new(
+        VStack::new((
+            Divider::horizontal(),
+            Text::new("CPU E MEMÓRIA").style(TextStyle::Caption).foreground(Semantic::InkMuted),
+            Text::new("CPU").style(TextStyle::Callout).foreground(Semantic::InkMuted),
+            cpu,
+            Text::new("Memória").style(TextStyle::Callout).foreground(Semantic::InkMuted),
+            memory,
+            VStack::new(rows).spacing(8.0).align(Align::Stretch),
+            Text::new("Uma amostra a cada 5 s, guardada com o build.")
+                .style(TextStyle::Callout)
+                .foreground(Semantic::InkMuted),
+        ))
+        .spacing(8.0)
+        .align(Align::Stretch),
+    )
 }
 
 /// How long the stage `name` ran, by the lines its steps wrote.
@@ -788,7 +922,9 @@ fn details(body: &Json) -> AnyView {
             VStack::new((
                 Text::new("Detalhes").style(TextStyle::Headline),
                 VStack::new(rows).spacing(12.0).align(Align::Stretch),
+                VStack::new(activity_rows(body)).spacing(12.0).align(Align::Stretch),
                 reason,
+                usage_view(body),
                 Divider::horizontal(),
                 Text::new("PLUGINS NESTE BUILD").style(TextStyle::Caption).foreground(Semantic::InkMuted),
                 HStack::new(plugins.iter().map(|p| Badge::new(p.clone()).tone(Tone::Neutral)).collect::<Vec<_>>())

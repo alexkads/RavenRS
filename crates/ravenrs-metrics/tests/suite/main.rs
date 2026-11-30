@@ -3,5 +3,6 @@
 
 mod disk;
 mod format;
+mod group;
 mod threads;
 mod tree;

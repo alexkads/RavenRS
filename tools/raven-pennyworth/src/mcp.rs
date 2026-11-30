@@ -183,7 +183,7 @@ impl RpwServer {
 
     #[tool(
         name = "build",
-        description = "O resumo de um build, feito para ler pouco: estado, causa, commit, duração, o estágio e o passo que falharam com as últimas 30 linhas, os testes que falharam com a mensagem, os diagnósticos do cargo com arquivo e linha, e o que o build guardou. Menos de 8 KB.",
+        description = "O resumo de um build, feito para ler pouco: estado, causa, commit, duração, o estágio e o passo que falharam com as últimas 30 linhas, os testes que falharam com a mensagem, os diagnósticos do cargo com arquivo e linha, o que o build guardou, o que cada passo rodando faz agora (processos, CPU, memória, última linha, arquivos, e o aviso de parado) e o pico e a média de CPU e memória de cada passo. Menos de 8 KB.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn build_summary(&self, Parameters(input): Parameters<BuildOf>) -> CallToolResult {

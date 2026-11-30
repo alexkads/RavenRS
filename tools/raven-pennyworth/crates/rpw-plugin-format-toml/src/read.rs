@@ -41,6 +41,7 @@ pub(crate) const STEP: &[&str] = &[
     "nice",
     "credentials",
     "keep_daemons",
+    "activity_dir",
     "unstable",
 ];
 pub(crate) const CREDENTIAL_FILE: &[&str] = &["file", "name"];
@@ -387,6 +388,16 @@ impl Read<'_> {
                     } else {
                         self.reader
                             .error(&fields["keep_daemons"].span(), "keep_daemons só vale num passo sh");
+                    }
+                }
+                if let Some(dir) =
+                    fields.get("activity_dir").and_then(|d| self.reader.text(d, "activity_dir"))
+                {
+                    if def.kind == "sh" {
+                        def = def.parameter("activity_dir", json!(dir));
+                    } else {
+                        self.reader
+                            .error(&fields["activity_dir"].span(), "activity_dir só vale num passo sh");
                     }
                 }
                 if let Some(codes) = fields.get("unstable") {

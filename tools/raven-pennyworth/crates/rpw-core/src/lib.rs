@@ -71,7 +71,7 @@ use serde_json::Value;
 pub use host::{MemorySecrets, NoSecrets, Secrets, ServerLog};
 pub use lifecycle::WORKSPACES_DIR;
 pub use lifecycle::{BuildOrder, BuildSite};
-pub use model::{AttachmentRef, Build, Folder, JobSpec, LogLine, Stage, StepView};
+pub use model::{AttachmentRef, Build, Folder, JobSpec, LogLine, Stage, StepUsage, StepView, UsagePoint};
 pub use registry::{Memory, Origin, PluginState, PluginView, Registry, Requirement};
 pub use store::{AuditEntry, PluginRow, Store};
 
@@ -521,7 +521,17 @@ impl Ci {
         let row = model::build(&self.db(), job, number)?;
         let flow = FlowDefinition::from_json(&row.flow).map_err(|e| CiError::failed(e.to_string()))?;
         let parts = self.runtime().parts(&row.run_id).map_err(runtime_error)?;
-        Ok(model::stages_of(&flow, &parts))
+        // What the running steps do now, kept by the build's scope while it runs (#1208).
+        let activities =
+            rpw_plugin_api::BuildScope::find(&row.run_id).map(|scope| scope.activities()).unwrap_or_default();
+        Ok(model::stages_of(&flow, &parts, &activities))
+    }
+
+    /// The series of CPU and memory of each step of the build `number` of `job` that ran
+    /// programs, with the peak and the average, kept while it ran and after (#1208).
+    pub fn usage(&self, job: &str, number: u64) -> Result<Vec<StepUsage>, CiError> {
+        model::build(&self.db(), job, number)?;
+        model::usage_of(&self.db(), job, number)
     }
 
     /// When each stage of the build began and ended, by the lines its steps wrote: `(stage,
