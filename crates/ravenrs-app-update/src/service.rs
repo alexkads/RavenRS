@@ -296,6 +296,98 @@ fn xml(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+/// Undoes [`xml`].
+fn unxml(text: &str) -> String {
+    text.replace("&quot;", "\"").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+}
+
+/// The `<string>`s of `ProgramArguments` in a property list of launchd.
+fn plist_arguments(text: &str) -> Vec<String> {
+    let Some(start) = text.find("<key>ProgramArguments</key>") else { return Vec::new() };
+    let rest = &text[start..];
+    let Some(end) = rest.find("</array>") else { return Vec::new() };
+    rest[..end]
+        .split("<string>")
+        .skip(1)
+        .filter_map(|piece| piece.split_once("</string>").map(|(word, _)| unxml(word)))
+        .collect()
+}
+
+/// The words of `ExecStart` in a unit of systemd, undoing [`systemd_quote`] (and reading plain
+/// words too, for a unit written by hand).
+fn unit_command(text: &str) -> Vec<String> {
+    let Some(line) = text.lines().find_map(|line| line.trim().strip_prefix("ExecStart=")) else {
+        return Vec::new();
+    };
+    let mut words = Vec::new();
+    let mut chars = line.chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| c.is_whitespace()) {
+            chars.next();
+        }
+        let Some(&first) = chars.peek() else { break };
+        let mut word = String::new();
+        if first == '"' {
+            chars.next();
+            while let Some(c) = chars.next() {
+                match c {
+                    '"' => break,
+                    '\\' => word.extend(chars.next()),
+                    '%' | '$' if chars.peek() == Some(&c) => {
+                        chars.next();
+                        word.push(c);
+                    }
+                    c => word.push(c),
+                }
+            }
+        } else {
+            while let Some(&c) = chars.peek() {
+                if c.is_whitespace() {
+                    break;
+                }
+                word.push(c);
+                chars.next();
+            }
+        }
+        words.push(word);
+    }
+    words
+}
+
+/// The `<Command>` and the `<Arguments>` of a task of Windows, undoing [`windows_quote`].
+fn task_command(text: &str) -> Vec<String> {
+    let between = |open: &str, close: &str| {
+        text.split_once(open).and_then(|(_, rest)| rest.split_once(close)).map(|(inner, _)| unxml(inner))
+    };
+    let Some(command) = between("<Command>", "</Command>") else { return Vec::new() };
+    let mut words = vec![command];
+    let arguments = between("<Arguments>", "</Arguments>").unwrap_or_default();
+    let mut chars = arguments.chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| *c == ' ') {
+            chars.next();
+        }
+        if chars.peek().is_none() {
+            break;
+        }
+        let mut word = String::new();
+        let mut quoted = false;
+        while let Some(&c) = chars.peek() {
+            if c == ' ' && !quoted {
+                break;
+            }
+            chars.next();
+            match c {
+                '"' => quoted = !quoted,
+                '\\' if chars.peek() == Some(&'"') => word.extend(chars.next()),
+                c => word.push(c),
+            }
+        }
+        words.push(word);
+    }
+    words
+}
+
 /// The manager of services of a system.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceSystem {
@@ -504,6 +596,27 @@ impl ServiceManager {
         Ok(ran)
     }
 
+    /// The words the installed service of `spec` runs, the program first, read back from its file
+    /// (the property list of launchd, the unit of systemd, the task of Windows); `None` when it
+    /// is not installed or its file cannot be read. What lets an app find how its own service was
+    /// installed: the panel of a server finds the address `servico instalar` gave it.
+    pub fn installed_args(&self, spec: &ServiceSpec) -> Option<Vec<String>> {
+        let bytes = std::fs::read(self.file_of(spec)).ok()?;
+        let text = String::from_utf8_lossy(&bytes);
+        let words = match self.system {
+            ServiceSystem::Launchd => plist_arguments(&text),
+            ServiceSystem::Systemd => unit_command(&text),
+            ServiceSystem::TaskScheduler => task_command(&text),
+        };
+        (!words.is_empty()).then_some(words)
+    }
+
+    /// The value after `flag` in the installed service of `spec` (`--endereco` → `127.0.0.1:8090`).
+    pub fn installed_arg(&self, spec: &ServiceSpec, flag: &str) -> Option<String> {
+        let words = self.installed_args(spec)?;
+        words.windows(2).find(|pair| pair[0] == flag).map(|pair| pair[1].clone())
+    }
+
     /// How `spec` is.
     pub fn status(&self, spec: &ServiceSpec) -> Result<ServiceStatus, String> {
         let file = self.file_of(spec);
@@ -610,6 +723,45 @@ mod tests {
         .env("RUST_LOG", "info")
         .memory_max("1G")
         .logs(PathBuf::from("/var/log/rpw"))
+    }
+
+    #[test]
+    fn what_each_system_writes_is_read_back_as_it_was_given() {
+        let expected: Vec<String> =
+            ["/opt/Raven Pennyworth/rpw", "--dados", "/srv/ci 100%", "servir", "--endereco", "0.0.0.0:8080"]
+                .iter()
+                .map(|w| (*w).to_owned())
+                .collect();
+        assert_eq!(plist_arguments(&spec().launchd_plist()), expected);
+        assert_eq!(unit_command(&spec().systemd_unit()), expected);
+        assert_eq!(task_command(&spec().windows_task_xml()), expected);
+        // A word with a quote and a dollar comes back whole.
+        let odd =
+            ServiceSpec::new("a", "b", "c", PathBuf::from("/x")).args(["diz \"oi\"", "$HOME", "a&b<c>"]);
+        for words in [
+            plist_arguments(&odd.launchd_plist()),
+            unit_command(&odd.systemd_unit()),
+            task_command(&odd.windows_task_xml()),
+        ] {
+            assert_eq!(words, ["/x", "diz \"oi\"", "$HOME", "a&b<c>"], "{words:?}");
+        }
+        // A unit written by hand, with plain words.
+        assert_eq!(
+            unit_command("[Service]\nExecStart=/usr/bin/rpw servir --endereco 127.0.0.1:8090\n"),
+            ["/usr/bin/rpw", "servir", "--endereco", "127.0.0.1:8090"]
+        );
+    }
+
+    #[test]
+    fn the_installed_service_says_the_value_of_a_flag() {
+        let folder = std::env::temp_dir().join(format!("ravenrs-servico-lido-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let manager = ServiceManager::new(ServiceSystem::Launchd).dry_run(folder.clone());
+        assert_eq!(manager.installed_args(&spec()), None, "nothing installed yet");
+        manager.install(&spec()).expect("written");
+        assert_eq!(manager.installed_arg(&spec(), "--endereco").as_deref(), Some("0.0.0.0:8080"));
+        assert_eq!(manager.installed_arg(&spec(), "--nada"), None);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

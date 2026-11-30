@@ -734,6 +734,10 @@ impl Ci {
     pub fn work_once(&self, worker: &str) -> Result<Option<(String, u64)>, CiError> {
         let runtime = self.runtime();
         let Some(run_id) = self.claim_local(&runtime, worker)? else { return Ok(None) };
+        // A build is queued and then written, both under `requests`: a run taken in between has no
+        // row yet, and ran as a run that is no build, with no scope for its steps. Waiting for the
+        // same lock means the row is there.
+        drop(self.requests.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
         let row = model::build_by_run(&self.db(), &run_id)?;
         let Some(row) = row else {
             // A run of the same queue that is not a build: the Test Studio's, say.

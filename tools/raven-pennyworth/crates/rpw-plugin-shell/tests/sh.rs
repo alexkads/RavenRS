@@ -173,5 +173,14 @@ fn nice_runs_the_command_with_less_priority() {
     let node = sh("ps -o nice= -p $$").parameter("nice", json!(7));
     let run = run_in(&build, node, None);
     assert_eq!(run.nodes["sh"].status, NodeStatus::Done, "{:?}", run.nodes["sh"].error);
-    assert_eq!(build.log.texts().first().map(|t| t.trim().to_owned()).as_deref(), Some("7"));
+    // `nice -n 7` adds to the priority the test already runs with: under a job with `nice = 10`
+    // (the queue of the Mac) it is 17, and the system stops at 19.
+    let base: i32 = std::process::Command::new("sh")
+        .args(["-c", "ps -o nice= -p $$"])
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8_lossy(&out.stdout).trim().parse().ok())
+        .unwrap_or(0);
+    let expected = (base + 7).min(19).to_string();
+    assert_eq!(build.log.texts().first().map(|t| t.trim().to_owned()).as_deref(), Some(expected.as_str()));
 }

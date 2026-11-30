@@ -24,6 +24,7 @@
 #![allow(clippy::print_stdout, clippy::print_stderr, reason = "a tool run from the terminal")]
 
 mod agentes;
+mod app;
 mod apply;
 mod backup;
 mod chave;
@@ -58,6 +59,10 @@ fn main() {
             }
         }
         return;
+    }
+    // Opened by a click on the app (#1176): the panel of this computer's server.
+    if app::opened_as_app(&args) {
+        std::process::exit(app::open());
     }
     let mut out = std::io::stdout();
     let code = match cli::Invocation::parse(&args) {

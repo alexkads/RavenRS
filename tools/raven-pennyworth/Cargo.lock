@@ -4898,7 +4898,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",
