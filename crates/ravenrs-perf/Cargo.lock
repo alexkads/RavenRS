@@ -4379,6 +4379,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tiny-skia",
+ "tracing",
 ]
 
 [[package]]
