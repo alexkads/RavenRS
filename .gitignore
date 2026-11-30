@@ -1,4 +1,6 @@
 /target
+# The store of nextest in each layer: the configuration of the root holds for every workspace.
+/camadas/*/target/
 **/web/pkg/
 .DS_Store
 /target-*/

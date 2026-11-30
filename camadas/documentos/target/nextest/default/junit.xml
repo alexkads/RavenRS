@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuites name="nextest-run" tests="2" skipped="0" failures="0" errors="0" uuid="762ee352-fe75-4fd1-853c-4b8c1b0a116c" timestamp="2026-11-30T00:47:33.381-03:00" time="1.774">
-    <testsuite name="ravenrs-word" tests="1" skipped="0" errors="0" failures="0">
-        <testcase name="formats::tests::deep_nesting_is_bounded" classname="ravenrs-word" timestamp="2026-11-30T00:47:33.383-03:00" time="1.028"/>
-    </testsuite>
-    <testsuite name="ravenrs-word::docx_it" tests="1" skipped="0" errors="0" failures="0">
-        <testcase name="malformed::millions_of_attributes_on_one_paragraph_are_capped" classname="ravenrs-word::docx_it" timestamp="2026-11-30T00:47:34.411-03:00" time="0.745"/>
-    </testsuite>
-</testsuites>
