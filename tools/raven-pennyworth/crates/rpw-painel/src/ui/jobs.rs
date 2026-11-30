@@ -114,7 +114,7 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
             [
                 GridColumn::text("Job").hidden(),
                 GridColumn::text("Estado").width(130.0).template(|value| status_badge(&value.key_text())),
-                GridColumn::text("Job").fill().template(|value| job_name(&value.key_text())),
+                GridColumn::text("Job").fill().template(|value| job_with_objective(&value.key_text())),
                 GridColumn::text("Último build").width(110.0),
                 GridColumn::text("Gatilho").width(190.0),
                 GridColumn::text("Agente").width(160.0),
@@ -127,11 +127,13 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         .selected_keys(s.job_keys.binding())
         .striped(true)
         .empty_text("Nenhum job ainda. Crie um com Novo job.")
-        .name_column(2)
+        // The hidden key column has the name alone; the shown one has the objective under it.
+        .name_column(0)
         .on_row_open(opener)
         // As tall as its rows, as T1 draws it: the bar (50), the titles and the filters (38 each)
-        // and 36 a row; past twelve rows it scrolls.
-        .height(GRID_TOP + 36.0 * rows_shown as f32 + 1.0);
+        // and a row with the name and the objective under it; past twelve rows it scrolls.
+        .row_height(ROW_HEIGHT)
+        .height(GRID_TOP + ROW_HEIGHT * rows_shown as f32 + 1.0);
         Box::new(grid)
     };
     Box::new(
@@ -205,7 +207,7 @@ fn row_of(job: &Json, waiting: &[Json], now: i64) -> Vec<Cell> {
     vec![
         name.clone().into(),
         status.into(),
-        name.into(),
+        format!("{name}\n{}", objective_of(job)).into(),
         last["number"].as_u64().map_or_else(|| "—".to_owned(), |n| format!("#{n}")).into(),
         last["cause"].as_str().unwrap_or("Nunca rodou").to_owned().into(),
         agent.into(),
@@ -232,6 +234,27 @@ fn short_wait(why: &str) -> String {
     }
 }
 
+/// What a job is for, as its `description` says, or that nobody wrote it (#1214).
+fn objective_of(job: &Json) -> String {
+    job["description"].as_str().filter(|d| !d.trim().is_empty()).unwrap_or(NO_OBJECTIVE).to_owned()
+}
+
+/// What the overview says when a job has no description.
+const NO_OBJECTIVE: &str = "sem objetivo escrito";
+
+/// The job cell: its name and, muted under it, its objective (`name\nobjective`).
+fn job_with_objective(cell: &str) -> AnyView {
+    let (name, objective) = cell.split_once('\n').unwrap_or((cell, NO_OBJECTIVE));
+    Box::new(
+        VStack::new((
+            job_name(name),
+            Text::new(objective.to_owned()).foreground(Semantic::InkMuted).truncate(),
+        ))
+        .spacing(2.0)
+        .align(Align::Stretch),
+    )
+}
+
 /// A job's name as the grid shows it: what is above it, then the job, muted (`apps · site`).
 fn job_name(name: &str) -> AnyView {
     match name.rsplit_once('/') {
@@ -256,8 +279,12 @@ fn phone_card(s: &Rc<S>, row: &[Cell]) -> AnyView {
     Box::new(
         Card::new(
             VStack::new((
-                HStack::new((job_name(&key), Spacer::new(), status_badge(&row[1].key_text())))
-                    .align(Align::Center),
+                HStack::new((
+                    job_with_objective(&row[2].key_text()),
+                    Spacer::new(),
+                    status_badge(&row[1].key_text()),
+                ))
+                .align(Align::Center),
                 Text::new(format!("{} · {} · {}", row[3].key_text(), row[4].key_text(), row[8].key_text()))
                     .foreground(Semantic::InkMuted),
             ))
@@ -271,6 +298,9 @@ fn phone_card(s: &Rc<S>, row: &[Cell]) -> AnyView {
 
 /// How tall a grid is above its rows: the bar, the titles and the filters.
 const GRID_TOP: f32 = 50.0 + 38.0 + 38.0;
+
+/// How tall a job's row is: its name and its objective.
+const ROW_HEIGHT: f32 = 52.0;
 
 /// A number of the top of the page, in a card.
 fn stat(label: &str, value: String, detail: String) -> AnyView {
@@ -366,9 +396,10 @@ fn fields_of(s: &S, job: &str) -> Vec<ParamField> {
         .collect()
 }
 
-/// Asks for a build of `job`: with no parameters it goes straight to the queue, with some the
-/// dialog asks for them first (I1).
+/// Asks for a build of `job`: with no parameters it goes straight to the queue, with the job's
+/// description as its objective; with some the dialog asks for them and the objective first (I1).
 pub(super) fn ask_build(s: &Rc<S>, job: &str) {
+    s.dispatch_objective.set(String::new());
     if fields_of(s, job).is_empty() {
         send_build(s, job, serde_json::Map::new());
         return;
@@ -382,7 +413,12 @@ pub(super) fn ask_build(s: &Rc<S>, job: &str) {
 /// Sends the request for a build of `job` to the plugin api-trigger.
 fn send_build(s: &Rc<S>, job: &str, parameters: serde_json::Map<String, Json>) {
     let job = job.to_owned();
-    s.send("/api/ci/run", &json!({ "job": job, "parameters": parameters }), move |s, status, body| {
+    let mut asked = json!({ "job": job, "parameters": parameters });
+    let objective = s.dispatch_objective.get();
+    if !objective.trim().is_empty() {
+        asked["objective"] = Json::from(objective.trim());
+    }
+    s.send("/api/ci/run", &asked, move |s, status, body| {
         if (200..300).contains(&status) {
             let number = body["number"].as_u64().unwrap_or(0);
             s.dispatch_open.set(false);
@@ -394,6 +430,17 @@ fn send_build(s: &Rc<S>, job: &str, parameters: serde_json::Map<String, Json>) {
             s.message.set(why);
         }
     });
+}
+
+/// What the build will say with no objective written: the job's description, if any.
+fn objective_hint(s: &S, job: &str) -> String {
+    let overview = s.overview.get();
+    let description = overview["jobs"]
+        .as_array()
+        .and_then(|jobs| jobs.iter().find(|j| j["name"] == job))
+        .map(objective_of)
+        .unwrap_or_else(|| NO_OBJECTIVE.to_owned());
+    format!("Até 200 caracteres. Sem ele: {description}")
 }
 
 /// The dialog of I1: the parameters of the job, Cancelar and Disparar (⌘ Enter).
@@ -445,6 +492,10 @@ pub(super) fn dispatch_dialog(s: &Rc<S>) -> AnyView {
             .close_on_backdrop(false)
             .content(
                 VStack::new((
+                    Text::new("Objetivo deste build").font_weight(Weight::SEMIBOLD),
+                    TextField::new(s.dispatch_objective.binding())
+                        .placeholder(objective_hint(s, &job))
+                        .autofocus(),
                     ParameterForm::new(fields, s.dispatch_values.binding()).live(true),
                     queue,
                     problem,

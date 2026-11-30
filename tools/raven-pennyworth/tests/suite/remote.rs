@@ -9,7 +9,7 @@ use std::process::Output;
 use rpw_core::{Ci, JobSpec};
 use serde_json::{Value, json};
 
-use crate::server::{Running, create_user, raven, start_with, token};
+use crate::server::{Running, create_user, get, raven, start_with, token};
 
 /// `demo` passes and leaves `relatorio.txt`; `quebra` fails. Both take requests by the API.
 fn jobs(dir: &Path) {
@@ -304,4 +304,47 @@ fn the_summary_of_a_failed_build_says_what_failed_in_few_bytes() {
     let passed = remote(&running, Some(&key), &["rodar", "apps/demo", "--esperar"]);
     assert_eq!(passed.status.code(), Some(0), "{}", said(&passed));
     assert_eq!(remote(&running, Some(&key), &["resumo", "apps/demo"]).status.code(), Some(0));
+}
+
+/// What a build is for (#1214): `rodar --objetivo` is kept, `status` says it after the cause, the
+/// summary in JSON gives it, and so does the API the panel reads, to a reader too, who may not run.
+#[test]
+fn the_objective_of_a_build_is_said_by_status_the_summary_and_the_api() {
+    let running = start_with("remoto-objetivo", jobs);
+    let key = token(&running, "ana");
+    let ran = remote(
+        &running,
+        Some(&key),
+        &["rodar", "apps/demo", "--objetivo", "confere o relatório do e2e", "--esperar"],
+    );
+    assert_eq!(ran.status.code(), Some(0), "{}", said(&ran));
+
+    let status = said(&remote(&running, Some(&key), &["status", "apps/demo"]));
+    let lines: Vec<&str> = status.lines().collect();
+    let cause = lines.iter().position(|line| line.starts_with("causa:")).expect("the cause");
+    assert_eq!(lines.get(cause + 1).copied(), Some("objetivo:    confere o relatório do e2e"), "{status}");
+
+    let summary = remote(&running, Some(&key), &["resumo", "apps/demo", "--format", "json"]);
+    let value: Value = serde_json::from_slice(&summary.stdout).expect("json");
+    assert_eq!(value["objective"], "confere o relatório do e2e", "{value}");
+    let overview = remote(&running, Some(&key), &["resumo", "--format", "json"]);
+    let value: Value = serde_json::from_slice(&overview.stdout).expect("json");
+    let demo = value["jobs"].as_array().expect("jobs").iter().find(|j| j["job"] == "apps/demo").cloned();
+    let demo = demo.expect("apps/demo");
+    assert_eq!(demo["objective"], "confere o relatório do e2e", "{value}");
+    assert_eq!(demo["description"], "sem objetivo escrito", "{value}");
+
+    create_user(&running.dir, "caio", "Leitores");
+    let caio = token(&running, "caio");
+    let (code, build) = get(&running, "/api/ci/build?job=apps/demo&number=1", Some(&caio));
+    assert_eq!(code, 200, "{build}");
+    assert_eq!(build["build"]["objective"], "confere o relatório do e2e", "{build}");
+    let refused = remote(&running, Some(&caio), &["rodar", "apps/demo", "--objetivo", "outro"]);
+    assert_ne!(refused.status.code(), Some(0), "a reader may not run: {}", said(&refused));
+
+    let long = "x".repeat(201);
+    let refused = remote(&running, Some(&key), &["rodar", "apps/demo", "--objetivo", &long]);
+    assert_ne!(refused.status.code(), Some(0), "{}", said(&refused));
+    let (_, builds) = get(&running, "/api/ci/builds?job=apps/demo", Some(&key));
+    assert_eq!(builds.as_array().map(Vec::len), Some(1), "no build for what was refused: {builds}");
 }

@@ -210,6 +210,19 @@ fn the_schema_the_check_and_the_installation_need_no_server() {
         .output()
         .expect("runs");
     assert_eq!(checked.status.code(), Some(0), "{}", String::from_utf8_lossy(&checked.stdout));
+    // With no description it is still right, with a warning (#1214).
+    let said: Value = serde_json::from_slice(&checked.stdout).expect("json");
+    assert_eq!(said["valido"], true, "{said}");
+    assert!(said["avisos"][0].as_str().unwrap_or_default().contains("description"), "{said}");
+    std::fs::write(
+        &good,
+        "[pipeline]\ndescription = \"Testa o site\"\n\n[[stages]]\nname = \"a\"\nsteps = [\"echo x\"]\n",
+    )
+    .expect("written");
+    let checked = raven(&dir).args(["validar", &good.display().to_string()]).output().expect("runs");
+    let text = String::from_utf8_lossy(&checked.stdout);
+    assert_eq!(checked.status.code(), Some(0), "{text}");
+    assert!(!text.contains("aviso"), "{text}");
     let bad = dir.join("ruim.rpw.toml");
     std::fs::write(
         &bad,
@@ -240,6 +253,8 @@ fn the_schema_the_check_and_the_installation_need_no_server() {
     let said: Value = serde_json::from_slice(&checked.stdout).expect("json");
     assert_eq!(checked.status.code(), Some(1), "{said}");
     assert_eq!(said["formato"], "jobs", "{said}");
+    let warned = said["avisos"].to_string();
+    assert!(warned.contains("job certo: falta description"), "{said}");
     let errors = said["erros"].as_array().expect("errors");
     assert!(errors.iter().all(|e| e["job"] == "ruim"), "only the job that is wrong: {said}");
     assert!(

@@ -94,6 +94,8 @@ pub struct Pipeline {
     pub keep_builds: Option<u32>,
     /// Where the build runs, when the pipeline says: a label, a container, a pod.
     pub agent: Option<Use>,
+    /// What the job is for, in words, when the pipeline says (#1214).
+    pub description: Option<String>,
 }
 
 impl Pipeline {
@@ -109,6 +111,7 @@ impl Pipeline {
             timeout_ms: None,
             keep_builds: None,
             agent: None,
+            description: None,
         }
     }
 

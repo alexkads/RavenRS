@@ -144,6 +144,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Mon Nov 30 2026 Alex <alexkads@users.noreply.github.com> - 0.1.16-1
+- Each job says what it is for and each build says why it was asked
+
 * Mon Nov 30 2026 Alex <alexkads@users.noreply.github.com> - 0.1.15-1
 - Each running step shows what it does, and its CPU and memory stay with the build
 

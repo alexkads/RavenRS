@@ -422,7 +422,10 @@ pub(super) fn page(s: &Rc<S>, job: &str, number: u64) -> AnyView {
         Box::new(Breadcrumb::new(trail).on_navigate(back))
     };
 
-    let mut said = vec![build["cause"].as_str().unwrap_or_default().to_owned()];
+    // What the build is for comes first, then why it ran (#1214).
+    let objective =
+        build["objective"].as_str().filter(|o| !o.trim().is_empty()).unwrap_or("sem objetivo escrito");
+    let mut said = vec![objective.to_owned(), build["cause"].as_str().unwrap_or_default().to_owned()];
     if let Some(commit) = build["commit"].as_str() {
         said.push(format!("commit {}", commit.chars().take(7).collect::<String>()));
     }

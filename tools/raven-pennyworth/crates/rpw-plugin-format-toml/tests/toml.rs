@@ -198,6 +198,7 @@ fn the_options_of_the_pipeline_come_out_as_its_limit_its_keep_its_environment_an
 artifacts = ["target/*.tar.gz"]
 
 [pipeline]
+description = "Publica o site"
 timeout = "30m"
 keep = 10
 agent = { docker = { image = "rust:1" } }
@@ -215,6 +216,7 @@ always = ["./limpa.sh"]
     let pipeline = TomlFormat.read("site", text).expect("reads");
     assert_eq!(pipeline.timeout_ms, Some(30 * 60 * 1000));
     assert_eq!(pipeline.keep_builds, Some(10));
+    assert_eq!(pipeline.description.as_deref(), Some("Publica o site"));
     assert_eq!(pipeline.environment["CARGO_TERM_COLOR"], "always");
     assert_eq!(pipeline.publishers[0].id, "artifacts");
     assert_eq!(pipeline.publishers[0].settings, json!({ "paths": ["target/*.tar.gz"] }));
@@ -449,6 +451,43 @@ fn the_keep_of_the_pipeline_keeps_that_many_builds_and_the_job_s_own_number_wins
         assert_eq!(ci.build("seu", number).expect("build").status, BuildStatus::Succeeded);
     }
     assert_eq!(ci.builds("seu").expect("builds").len(), 3, "the job's own number wins");
+}
+
+/// The `description` of the pipeline is what the job is for, and the objective of a build that
+/// says none; the job's own description wins over it, and the objective asked wins over both
+/// (#1214).
+#[test]
+fn the_description_of_the_pipeline_is_the_objective_of_a_build_unless_the_job_or_the_request_says() {
+    let ci = ci();
+    let pipeline =
+        "[pipeline]\ndescription = \"Publica o site\"\n\n[[stages]]\nname = \"a\"\nsteps = [\"echo oi\"]\n";
+    let spec = JobSpec::new("site", "toml", pipeline).every_request();
+    ci.save_job(spec.clone()).expect("saved");
+    assert_eq!(ci.job_objective(&spec).as_deref(), Some("Publica o site"));
+    let number = ci.request_build(BuildRequest::new("site", "teste")).expect("asked").number;
+    assert_eq!(ci.build("site", number).expect("build").objective.as_deref(), Some("Publica o site"));
+    let own = spec.description("Publica o site de teste");
+    ci.save_job(own.clone()).expect("saved");
+    assert_eq!(ci.job_objective(&own).as_deref(), Some("Publica o site de teste"));
+    let number = ci.request_build(BuildRequest::new("site", "teste")).expect("asked").number;
+    assert_eq!(
+        ci.build("site", number).expect("build").objective.as_deref(),
+        Some("Publica o site de teste")
+    );
+    let asked = BuildRequest {
+        objective: Some("confere o rodapé".to_owned()),
+        ..BuildRequest::new("site", "teste")
+    };
+    let number = ci.request_build(asked).expect("asked").number;
+    assert_eq!(ci.build("site", number).expect("build").objective.as_deref(), Some("confere o rodapé"));
+    let long = BuildRequest { objective: Some("x".repeat(201)), ..BuildRequest::new("site", "teste") };
+    let refused = ci.request_build(long).expect_err("refused").to_string();
+    assert!(refused.contains("201") && refused.contains("200"), "{refused}");
+    assert_eq!(ci.builds("site").expect("builds").len(), 3, "no build for the refused one");
+    let none = JobSpec::new("sem", "toml", "[[stages]]\nname = \"a\"\nsteps = [\"echo oi\"]\n");
+    ci.save_job(none.clone()).expect("saved");
+    assert_eq!(ci.job_objective(&none), None);
+    ci.work_until_idle("e1").expect("runs");
 }
 
 /// What a command leaves in the background goes with the step, and the log names it; a step that

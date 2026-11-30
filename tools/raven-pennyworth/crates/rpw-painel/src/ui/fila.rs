@@ -356,6 +356,8 @@ fn queued_row(s: &Rc<S>, build: &Json, now_ms: i64) -> AnyView {
     let since = build["created_ms"].as_i64().map(|t| texto::ago(t, now_ms)).unwrap_or_default();
     let why = build["waiting"]["why"].as_str().unwrap_or("espera um executor livre").to_owned();
     let plugin = build["waiting"]["plugin"].as_str().map(str::to_owned);
+    let objective =
+        build["objective"].as_str().filter(|o| !o.trim().is_empty()).unwrap_or("sem objetivo escrito");
     let action: Option<AnyView> = match (&plugin, s.admin(), s.runs()) {
         (Some(plugin), true, _) => {
             let (s, plugin) = (s.clone(), plugin.clone());
@@ -401,7 +403,7 @@ fn queued_row(s: &Rc<S>, build: &Json, now_ms: i64) -> AnyView {
     let mut row = ListItem::new(format!("{} #{number}", job.replace('/', " · ")))
         .icon(if plugin.is_some() { IconName::Plug } else { IconName::Clock })
         .tone(Tone::Warning)
-        .subtitle(format!("{why} · pedido {since}"));
+        .subtitle(format!("{objective} · {why} · pedido {since}"));
     if let Some(action) = action {
         row = row.action(action);
     }

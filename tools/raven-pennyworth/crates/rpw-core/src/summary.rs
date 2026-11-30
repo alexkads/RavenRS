@@ -61,6 +61,8 @@ pub struct BuildSummary {
     pub status_words: String,
     /// Why it was asked for.
     pub cause: String,
+    /// What it is for (#1214): the objective asked, else the job's, else "sem objetivo escrito".
+    pub objective: String,
     /// Who asked.
     pub actor: Option<String>,
     /// The commit it fetched.
@@ -457,6 +459,11 @@ impl Ci {
             status: build.status,
             status_words: build.status.words().to_owned(),
             cause: build.cause.clone(),
+            objective: build
+                .objective
+                .clone()
+                .or_else(|| self.job(&build.job).ok().and_then(|spec| self.job_objective(&spec)))
+                .unwrap_or_else(|| crate::NO_OBJECTIVE.to_owned()),
             actor: build.actor.clone(),
             commit: build.commit.clone(),
             duration_ms,
@@ -526,7 +533,8 @@ impl Ci {
 /// The summary as Markdown: the `resumo.md` that goes with a pull request.
 pub fn to_markdown(summary: &BuildSummary) -> String {
     let mut out = format!("# {} #{}: {}\n\n", summary.job, summary.number, summary.status_words);
-    let mut facts = vec![format!("- **Causa:** {}", summary.cause)];
+    let mut facts =
+        vec![format!("- **Objetivo:** {}", summary.objective), format!("- **Causa:** {}", summary.cause)];
     if let Some(actor) = &summary.actor {
         facts.push(format!("- **Quem pediu:** {actor}"));
     }

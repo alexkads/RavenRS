@@ -59,6 +59,7 @@ pub(crate) struct Args {
     remove: bool,
     kind: Option<String>,
     description: Option<String>,
+    objective: Option<String>,
 }
 
 impl Args {
@@ -90,6 +91,7 @@ impl Args {
                 "--remover" => args.remove = true,
                 "--tipo" => args.kind = Some(value("--tipo")?),
                 "--descricao" => args.description = Some(value("--descricao")?),
+                "--objetivo" => args.objective = Some(value("--objetivo")?),
                 flag if flag.starts_with("--") => return Err(format!("opção desconhecida: {flag}")),
                 _ => args.words.push(word.clone()),
             }
@@ -190,13 +192,17 @@ fn write_json(out: &mut dyn Write, value: &Value) -> Result<(), Refused> {
     Ok(())
 }
 
-/// `rodar JOB [--param NOME=VALOR]... [--prioridade N] [--esperar]`.
+/// `rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--esperar]`. The
+/// objective (#1214) says what the build is for; the server refuses one past 200 letters.
 fn rodar(server: &Server, job: &str, args: &Args, out: &mut dyn Write) -> Said {
     let parameters: Map<String, Value> =
         args.params.iter().map(|(name, value)| (name.clone(), Value::String(value.clone()))).collect();
     let mut body = json!({ "job": job, "parameters": parameters });
     if let Some(priority) = args.priority {
         body["priority"] = json!(priority);
+    }
+    if let Some(objective) = &args.objective {
+        body["objective"] = json!(objective);
     }
     let answer = server.post("/api/ci/run", &body)?;
     let number = answer.get("number").and_then(Value::as_u64).unwrap_or_default();
@@ -280,6 +286,11 @@ fn status(server: &Server, job: &str, number: Option<&&str>, args: &Args, out: &
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
     writeln!(out, "{job} #{number}: {}", words(&text(build, "status")))?;
     writeln!(out, "causa:       {}", text(build, "cause"))?;
+    let objective = match build.get("objective").and_then(Value::as_str) {
+        Some(objective) => Some(objective.to_owned()),
+        None => job_objective(server, job)?,
+    };
+    writeln!(out, "objetivo:    {}", objective.as_deref().unwrap_or(rpw_core::NO_OBJECTIVE))?;
     if let Some(actor) = build.get("actor").and_then(Value::as_str) {
         writeln!(out, "pedido por:  {actor}")?;
     }
@@ -398,6 +409,36 @@ pub(crate) fn evidencia_json(
     serde_json::from_slice(&said).map_err(|e| Refused::local(e.to_string()))
 }
 
+/// The objective of `job` as the server says it: its description, or its pipeline's (#1214).
+fn job_objective(server: &Server, job: &str) -> Result<Option<String>, Refused> {
+    let jobs = server.get("/api/ci/jobs", &[])?;
+    Ok(jobs
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|spec| spec.get("name").and_then(Value::as_str) == Some(job))
+        .and_then(|spec| spec.get("objective").or_else(|| spec.get("description")))
+        .and_then(Value::as_str)
+        .map(str::to_owned))
+}
+
+/// A job of `resumo` and of the MCP's `resumo_geral`: its name, what it is for, and its last
+/// build with what that was for (#1214).
+fn row_of(job: &Value, name: String, latest: Option<&Value>) -> Value {
+    let said =
+        |value: Option<&Value>| value.and_then(Value::as_str).unwrap_or(rpw_core::NO_OBJECTIVE).to_owned();
+    let description = said(job.get("objective").or_else(|| job.get("description")));
+    json!({
+        "job": name,
+        "description": description,
+        "last": latest.and_then(|b| b.get("number")).cloned().unwrap_or(Value::Null),
+        "status": latest.and_then(|b| b.get("status")).cloned().unwrap_or(Value::Null),
+        "objective": latest.map(|b| {
+            b.get("objective").and_then(Value::as_str).map_or_else(|| description.clone(), str::to_owned)
+        }),
+    })
+}
+
 /// Every job with its last build, and the queue: what `resumo` shows and the MCP's
 /// `resumo_geral` gives.
 pub(crate) fn overview(server: &Server) -> Result<Value, Refused> {
@@ -411,17 +452,20 @@ pub(crate) fn overview(server: &Server) -> Result<Value, Refused> {
             .as_array()
             .and_then(|list| list.iter().max_by_key(|b| b.get("number").and_then(Value::as_u64)))
             .cloned();
-        rows.push(json!({
-            "job": name,
-            "last": latest.as_ref().and_then(|b| b.get("number")).cloned().unwrap_or(Value::Null),
-            "status": latest.as_ref().and_then(|b| b.get("status")).cloned().unwrap_or(Value::Null),
-        }));
+        rows.push(row_of(job, name, latest.as_ref()));
     }
     let queue: Vec<Value> = queue
         .as_array()
         .into_iter()
         .flatten()
-        .map(|b| json!({ "job": b.get("job"), "number": b.get("number"), "status": b.get("status") }))
+        .map(|b| {
+            json!({
+                "job": b.get("job"),
+                "number": b.get("number"),
+                "status": b.get("status"),
+                "objective": b.get("objective"),
+            })
+        })
         .collect();
     Ok(json!({ "jobs": rows, "queue": queue }))
 }
@@ -459,11 +503,7 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
             .as_array()
             .and_then(|list| list.iter().max_by_key(|b| b.get("number").and_then(Value::as_u64)))
             .cloned();
-        rows.push(json!({
-            "job": name,
-            "last": latest.as_ref().and_then(|b| b.get("number")).cloned().unwrap_or(Value::Null),
-            "status": latest.as_ref().and_then(|b| b.get("status")).cloned().unwrap_or(Value::Null),
-        }));
+        rows.push(row_of(job, name, latest.as_ref()));
     }
     if args.json {
         write_json(out, &json!({ "jobs": rows, "queue": queue, "drain": drain }))?;
@@ -488,6 +528,7 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
             }
             None => writeln!(out, "{name:<width$}sem builds")?,
         }
+        writeln!(out, "  {}", row["description"].as_str().unwrap_or(rpw_core::NO_OBJECTIVE))?;
     }
     let waiting = queue.as_array().map_or(0, Vec::len);
     writeln!(out, "na fila: {waiting}")?;

@@ -19,6 +19,7 @@ artifacts = ["target/release/site", "target/*.tar.gz"]
 junit = ["**/junit.xml"]
 
 [pipeline]
+description = "Compila e publica o site"
 timeout = "30m"
 keep = 10
 agent = { label = "linux" }
@@ -87,6 +88,7 @@ failure = ["./avisa.sh"]
 
 | Field | Value | What it does |
 |---|---|---|
+| `description` | a text | what the job is for, in one sentence. The panel shows it under the job's name, and `rpw resumo` and the MCP give it; a build asked with no objective takes it as its own (#1214). The `description` of the job in the server's `rpw.toml` (`[[jobs]]`) wins over it. With neither, they show "sem objetivo escrito", and `rpw validar` warns, without refusing the file |
 | `timeout` | a period: `30s`, `10m`, `1h30m`, `500ms` | the whole build; when it passes, the build is cancelled, saying why |
 | `keep` | a number | how many builds of the job are kept; the older ones go, with their logs and attachments |
 | `agent` | `"any"`, `{ label = "linux" }`, `{ docker = { … } }`, `{ kubernetes = { … } }` | where the build runs. `any` (the default) is any executor of the server or agent. A label waits for an agent with it, and a template of agents brings one up when none is connected ([Build agents](agents.md)). `docker` and `kubernetes` bring an agent up in a container or a pod for this build |

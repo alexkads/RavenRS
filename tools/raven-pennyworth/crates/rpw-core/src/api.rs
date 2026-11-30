@@ -303,7 +303,19 @@ fn missing_build(ci: &Ci, job: &str, n: u64) -> Json {
 /// The reading routes of the core.
 fn read(ci: &Ci, what: &str, query: &BTreeMap<String, String>) -> Result<ApiResponse, CiError> {
     let body = match what {
-        "jobs" => to_json(&ci.jobs()?),
+        // Each job with `objective`, what it is for: its own description or its pipeline's (#1214).
+        "jobs" => Json::Array(
+            ci.jobs()?
+                .iter()
+                .map(|job| {
+                    let mut said = to_json(job);
+                    if let Json::Object(fields) = &mut said {
+                        fields.insert("objective".to_owned(), json!(ci.job_objective(job)));
+                    }
+                    said
+                })
+                .collect(),
+        ),
         "builds" => to_json(&ci.builds(wanted(query, "job")?)?),
         "build" => {
             let (job, n) = (wanted(query, "job")?, number(query, "number")?);

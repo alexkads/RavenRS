@@ -39,12 +39,12 @@ claude plugin install rpw@ravenrs
 
 | Tool | Takes | Gives |
 |---|---|---|
-| `resumo_geral` | | every job with its last build, and the queue |
+| `resumo_geral` | | every job with what it is for (`description`) and its last build with its `objective`, and the queue |
 | `build` | `job`, `numero` (the last when not said) | the summary |
 | `log` | `job`, `numero`, `passo`, `depois`, `limite` (100, at most 400) | the last lines of one step, or those after a line, and `next_after` |
 | `fila_e_agentes` | | the queue with why each build waits, and the agents |
 | `historico` | `limite` | the last builds of every job |
-| `rodar` | `job`, `parametros`, `esperar`, `prazo_s` | the number, or, with `esperar`, the summary when the build ends |
+| `rodar` | `job`, `parametros`, `objetivo` (recommended), `esperar`, `prazo_s` | the number, or, with `esperar`, the summary when the build ends |
 | `cancelar`, `repetir` | `job`, `numero` | what the server did |
 | `validar_pipeline` | `texto`, `arquivo` | `{formato, valido, erros: [{linha, mensagem}]}` |
 | `converter_jenkinsfile` | `texto` | the TOML and the notes of what did not convert, with the line |
@@ -56,7 +56,13 @@ A tool that fails answers `{codigo, saida, mensagem}`, with the codes below.
 ## How a session should work
 
 1. **Run and wait in one call**: `rodar` with `esperar: true`. On the command line:
-   `rpw rodar JOB --esperar > /dev/null` in the background, then `rpw resumo JOB --format json`.
+   `rpw rodar JOB --objetivo "TEXTO" --esperar > /dev/null` in the background, then
+   `rpw resumo JOB --format json`.
+   **Always send the objective** (`--objetivo` on the command line, `objetivo` in the MCP's
+   `rodar`): what this build is for, in one sentence of up to 200 letters ("confere a correção do
+   login"). The panel shows it under the build, and `status` and the summary say it; a longer one
+   is refused with 400 and no build is made. With none, the build takes the job's `description`,
+   else it says "sem objetivo escrito" (#1214).
 2. **Read the summary.** It almost always says enough to fix the cause.
 3. **Open one step** only when it does not: `log` with `passo` (the `failed.step` of the summary)
    and a small `limite`.

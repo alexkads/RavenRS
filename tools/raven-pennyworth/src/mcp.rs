@@ -48,7 +48,8 @@ const WAIT_S: u64 = 30 * 60;
 
 const INSTRUCTIONS: &str = "Raven Pennyworth, o servidor de CI/CD. Para saber por que um build falhou, use build (o resumo: \
 o passo que falhou com as últimas linhas, os testes quebrados e os diagnósticos do cargo) e só abra log de um passo \
-quando o resumo não bastar. Para rodar e esperar, use rodar com esperar = true: a resposta é o resumo do fim. Antes \
+quando o resumo não bastar. Para rodar e esperar, use rodar com esperar = true: a resposta é o resumo do fim. Mande \
+sempre o objetivo em rodar: para que serve aquele build, numa frase. Antes \
 de aplicar um .rpw.toml, confira com validar_pipeline; esquema_pipeline diz cada campo. evidencia baixa os \
 artefatos, o log e o resumo.md de um build para anexar a um PR.";
 
@@ -89,6 +90,9 @@ struct RunOf {
     job: String,
     /// Os valores dos parâmetros, pelo nome.
     parametros: Option<Map<String, Value>>,
+    /// Recomendado: para que serve este build, em uma frase de até 200 caracteres ("confere a
+    /// correção do login"). O painel, o status e o resumo mostram; sem ele, vale o objetivo do job.
+    objetivo: Option<String>,
     /// Espera o build acabar e responde o resumo dele.
     esperar: Option<bool>,
     /// Quanto esperar, em segundos; 1800 quando não dito.
@@ -174,7 +178,7 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Cada job com o número e o estado do último build, e os builds na fila.",
+        description = "Cada job com para que serve (description), o número, o estado e o objetivo do último build, e os builds na fila.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn resumo_geral(&self, Parameters(_): Parameters<Nothing>) -> CallToolResult {
@@ -183,7 +187,7 @@ impl RpwServer {
 
     #[tool(
         name = "build",
-        description = "O resumo de um build, feito para ler pouco: estado, causa, commit, duração, o estágio e o passo que falharam com as últimas 30 linhas, os testes que falharam com a mensagem, os diagnósticos do cargo com arquivo e linha, o que o build guardou, o que cada passo rodando faz agora (processos, CPU, memória, última linha, arquivos, e o aviso de parado) e o pico e a média de CPU e memória de cada passo. Menos de 8 KB.",
+        description = "O resumo de um build, feito para ler pouco: estado, objetivo, causa, commit, duração, o estágio e o passo que falharam com as últimas 30 linhas, os testes que falharam com a mensagem, os diagnósticos do cargo com arquivo e linha, o que o build guardou, o que cada passo rodando faz agora (processos, CPU, memória, última linha, arquivos, e o aviso de parado) e o pico e a média de CPU e memória de cada passo. Menos de 8 KB.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn build_summary(&self, Parameters(input): Parameters<BuildOf>) -> CallToolResult {
@@ -248,12 +252,15 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Pede um build de um job, com parâmetros. Com esperar = true, espera ele acabar (até prazo_s) e responde o resumo do build; sem, responde o número.",
+        description = "Pede um build de um job, com parâmetros e o objetivo (recomendado: para que serve este build, até 200 caracteres). Com esperar = true, espera ele acabar (até prazo_s) e responde o resumo do build; sem, responde o número.",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
     async fn rodar(&self, Parameters(input): Parameters<RunOf>) -> CallToolResult {
         blocking(move |server| {
-            let body = json!({ "job": input.job, "parameters": input.parametros.unwrap_or_default() });
+            let mut body = json!({ "job": input.job, "parameters": input.parametros.unwrap_or_default() });
+            if let Some(objective) = &input.objetivo {
+                body["objective"] = json!(objective);
+            }
             let asked = server.post("/api/ci/run", &body)?;
             let number = asked.get("number").and_then(Value::as_u64).unwrap_or_default();
             if input.esperar != Some(true) {
