@@ -37,4 +37,4 @@ pub use scene::{
 #[cfg(not(target_arch = "wasm32"))]
 pub use storage::FileStorage;
 pub use storage::{MemoryStorage, Storage};
-pub use tray::{OPENS_WINDOW, TrayEntry, TrayMenu};
+pub use tray::{OPENS_WINDOW, TrayEntry, TrayIcon, TrayMenu};

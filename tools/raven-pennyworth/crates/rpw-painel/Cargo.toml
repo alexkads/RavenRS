@@ -19,9 +19,13 @@ binary = "rpw-painel"
 [dependencies]
 ravenrs = { workspace = true, features = ["code"] }
 ravenrs-app-remote.workspace = true
+# The icons beside the clock (#1163), drawn with its rasterizer: no image files to ship.
+ravenrs-graphics.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The icon beside the clock and the system's notifications, on the desktop (#1163).
+ravenrs = { workspace = true, features = ["code", "tray", "notifications"] }
 # The session of the tests: a real core in memory, answered by its API with no HTTP.
 rpw-core = { path = "../rpw-core" }
 rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }

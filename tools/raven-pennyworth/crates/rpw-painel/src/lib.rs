@@ -15,12 +15,14 @@
 //!
 //! The design is the one approved for #803 (D-01): pages T1 to T7 and interactions I1 to I7.
 
+pub mod bandeja;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod e2e;
 pub mod endereco;
 pub mod texto;
 mod ui;
 
+pub use bandeja::Bandeja;
 pub use endereco::Endereco;
 use ravenrs::prelude::*;
 pub use ravenrs_app_remote::RemoteClient;

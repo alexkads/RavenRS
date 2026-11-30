@@ -92,8 +92,11 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     ravenrs_core::FileStorage::__live_expose(registry);
     ravenrs_core::TrayEntry::__live_expose_variants(registry);
     ravenrs_core::TrayEntry::__live_expose(registry);
+    ravenrs_core::TrayIcon::__live_expose_fields(registry);
+    ravenrs_core::TrayIcon::__live_expose(registry);
     ravenrs_core::TrayMenu::__live_expose_fields(registry);
     ravenrs_core::TrayMenu::__live_expose(registry);
+    ravenrs_core::TrayMenu::__live_expose_part1(registry);
     ravenrs_style::Semantic::__live_expose_variants(registry);
     ravenrs_style::Palette::__live_expose_fields(registry);
     ravenrs_style::Palette::__live_expose(registry);

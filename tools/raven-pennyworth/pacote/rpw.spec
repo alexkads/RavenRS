@@ -144,6 +144,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.13-1
+- The panel stays beside the clock: the queue of tasks on its icon, the menu and the system's notices
+
 * Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.12-1
 - The upgrade drains the server first, so a build running is never killed (#1153)
 - What a server that died left of a step is stopped before the build resumes (#1172)

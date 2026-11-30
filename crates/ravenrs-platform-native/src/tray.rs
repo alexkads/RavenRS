@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use std::rc::Rc;
 
-use ravenrs_core::{ImageData, TrayEntry, TrayMenu};
+use ravenrs_core::{ImageData, TrayEntry, TrayIcon, TrayMenu};
 
 /// Keeps the app running beside the clock when its window is closed. Give it to
 /// [`AppIdentity::close_to_tray`](crate::AppIdentity::close_to_tray).
@@ -58,6 +58,7 @@ pub struct SystemTray {
     quit: String,
     menu: TrayMenu,
     on_select: Option<OnSelect>,
+    always: bool,
 }
 
 /// What hears a choice of the menu.
@@ -70,6 +71,7 @@ impl std::fmt::Debug for SystemTray {
             .field("open", &self.open)
             .field("quit", &self.quit)
             .field("menu", &self.menu)
+            .field("always", &self.always)
             .finish_non_exhaustive()
     }
 }
@@ -84,7 +86,21 @@ impl SystemTray {
             name,
             menu: TrayMenu::default(),
             on_select: None,
+            always: false,
         }
+    }
+
+    /// Keeps the icon beside the clock while the window is open too, for an app whose icon says
+    /// how things are, such as a queue of tasks. Without it the icon shows only while the window
+    /// is closed behind it, as before.
+    pub fn always_visible(mut self) -> Self {
+        self.always = true;
+        self
+    }
+
+    /// Whether the icon stays while the window is open.
+    pub fn is_always_visible(&self) -> bool {
+        self.always
     }
 
     /// Sets the words of the item that opens the window again.
@@ -130,6 +146,55 @@ impl SystemTray {
     pub(crate) fn rows(&self) -> Vec<Row> {
         rows(&self.open, &self.menu.entries(), &self.quit)
     }
+
+    /// How the icon looks now: the app's picture, or the one the app set, on a bar that is
+    /// `dark` or not, and its words.
+    #[cfg_attr(not(feature = "tray"), allow(dead_code, reason = "no icon to draw"))]
+    pub(crate) fn look(&self, app_icon: &ImageData, dark: bool) -> Look {
+        look(&self.name, app_icon, self.menu.icon().as_ref(), self.menu.title(), dark)
+    }
+}
+
+/// What the icon shows besides its menu.
+#[derive(Clone, PartialEq)]
+#[cfg_attr(not(feature = "tray"), allow(dead_code, reason = "no icon to draw"))]
+pub(crate) struct Look {
+    pub(crate) image: ImageData,
+    pub(crate) template: bool,
+    /// The words beside the icon, where the system draws them (macOS).
+    pub(crate) title: Option<String>,
+    /// The tooltip: the app's name, and the words where the system has no room beside the icon.
+    pub(crate) tooltip: String,
+}
+
+impl std::fmt::Debug for Look {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Look")
+            .field("size", &(self.image.width(), self.image.height()))
+            .field("template", &self.template)
+            .field("title", &self.title)
+            .field("tooltip", &self.tooltip)
+            .finish()
+    }
+}
+
+#[cfg_attr(not(feature = "tray"), allow(dead_code, reason = "no icon to draw"))]
+pub(crate) fn look(
+    name: &str,
+    app_icon: &ImageData,
+    icon: Option<&TrayIcon>,
+    title: Option<String>,
+    dark: bool,
+) -> Look {
+    let (image, template) = match icon {
+        Some(icon) => (icon.image(dark).clone(), icon.is_template()),
+        None => (app_icon.clone(), false),
+    };
+    let tooltip = match &title {
+        Some(words) => format!("{name} · {words}"),
+        None => name.to_owned(),
+    };
+    Look { image, template, title, tooltip }
 }
 
 /// What the person asked for, from the icon or from opening the app a second time.
@@ -226,6 +291,21 @@ fn level(entries: &[TrayEntry]) -> Vec<Row> {
     out
 }
 
+/// Whether two menus have the same items, with the same ids, in the same places: then the
+/// system's menu can take the new words, states and checks in place, and a menu open on screen
+/// stays open. Otherwise it is made again.
+#[cfg_attr(not(feature = "tray"), allow(dead_code, reason = "no icon to draw it on"))]
+pub(crate) fn same_shape(a: &[Row], b: &[Row]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|pair| match pair {
+            (Row::Item { id: x, .. }, Row::Item { id: y, .. })
+            | (Row::Check { id: x, .. }, Row::Check { id: y, .. }) => x == y,
+            (Row::Sub { rows: x, .. }, Row::Sub { rows: y, .. }) => same_shape(x, y),
+            (Row::Separator, Row::Separator) => true,
+            _ => false,
+        })
+}
+
 /// What a chosen id means.
 #[cfg_attr(not(feature = "tray"), allow(dead_code, reason = "nothing is chosen"))]
 pub(crate) fn action_of(id: &str) -> Option<TrayAction> {
@@ -241,19 +321,34 @@ pub(crate) fn action_of(id: &str) -> Option<TrayAction> {
 pub(crate) type Notify = Arc<dyn Fn(TrayAction) + Send + Sync>;
 
 /// Puts the icon on screen, until the result is dropped. `Err` says why there is none.
-pub(crate) fn show(tray: &SystemTray, id: &str, icon: &ImageData, notify: Notify) -> Result<Shown, String> {
-    system::show(tray, id, icon, notify).map(Shown)
+pub(crate) fn show(
+    tray: &SystemTray,
+    id: &str,
+    icon: &ImageData,
+    dark: bool,
+    notify: Notify,
+) -> Result<Shown, String> {
+    let look = tray.look(icon, dark);
+    system::show(tray, id, &look, notify).map(|shown| Shown { icon: shown, app_icon: icon.clone(), look })
 }
 
 /// An icon on screen.
-pub(crate) struct Shown(system::Icon);
+pub(crate) struct Shown {
+    icon: system::Icon,
+    app_icon: ImageData,
+    look: Look,
+}
 
 impl Shown {
-    /// Draws the menu again, after the app changed its entries.
-    pub(crate) fn refresh(&self, tray: &SystemTray) {
-        if let Err(e) = system::refresh(&self.0, tray) {
-            tracing::warn!(error = %e, "could not redraw the menu of the icon beside the clock");
+    /// Draws the menu again, after the app changed its entries, its icon or its words, and the
+    /// icon when it changed or the bar turned dark or light.
+    pub(crate) fn refresh(&mut self, tray: &SystemTray, dark: bool) {
+        let look = tray.look(&self.app_icon, dark);
+        let looks = if look == self.look { None } else { Some(&look) };
+        if let Err(e) = system::refresh(&self.icon, tray, looks) {
+            tracing::warn!(error = %e, "could not redraw the icon beside the clock");
         }
+        self.look = look;
     }
 }
 
@@ -267,65 +362,133 @@ mod system {
     };
     use tray_icon::{TrayIcon, TrayIconBuilder};
 
-    use super::{ImageData, Notify, Row, SystemTray, action_of};
+    use super::{Look, Notify, Row, SystemTray, action_of};
 
-    pub(super) type Icon = TrayIcon;
+    /// The icon, with the menu as it was made and what each line of it is, to change in place.
+    pub(super) struct Icon {
+        icon: TrayIcon,
+        made: std::cell::RefCell<(Vec<Row>, Vec<Handle>)>,
+    }
 
-    pub(super) fn show(
-        tray: &SystemTray,
-        _id: &str,
-        icon: &ImageData,
-        notify: Notify,
-    ) -> Result<Icon, String> {
+    /// A line of the system's menu, kept to change its words, state or check in place.
+    enum Handle {
+        Item(MenuItem),
+        Check(CheckMenuItem),
+        Sub(Submenu, Vec<Handle>),
+        Separator(PredefinedMenuItem),
+    }
+
+    /// Puts the new words, states and checks on the lines already made.
+    fn change_in_place(handles: &[Handle], rows: &[Row]) {
+        for (handle, row) in handles.iter().zip(rows) {
+            match (handle, row) {
+                (Handle::Item(item), Row::Item { label, enabled, .. }) => {
+                    item.set_text(label);
+                    item.set_enabled(*enabled);
+                }
+                (Handle::Check(item), Row::Check { label, checked, .. }) => {
+                    item.set_text(label);
+                    item.set_checked(*checked);
+                }
+                (Handle::Sub(sub, inner), Row::Sub { label, rows }) => {
+                    sub.set_text(label);
+                    change_in_place(inner, rows);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn picture(look: &Look) -> Result<tray_icon::Icon, String> {
+        tray_icon::Icon::from_rgba(look.image.pixels().to_vec(), look.image.width(), look.image.height())
+            .map_err(|e| e.to_string())
+    }
+
+    pub(super) fn show(tray: &SystemTray, _id: &str, look: &Look, notify: Notify) -> Result<Icon, String> {
         // Only the first one stays, and they all say the same.
         MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
             if let Some(action) = action_of(event.id.as_ref()) {
                 notify(action);
             }
         }));
-        let image = tray_icon::Icon::from_rgba(icon.pixels().to_vec(), icon.width(), icon.height())
-            .map_err(|e| e.to_string())?;
-        TrayIconBuilder::new()
-            .with_icon(image)
-            .with_tooltip(&tray.name)
-            .with_menu(Box::new(menu(&tray.rows())?))
-            .with_menu_on_left_click(true)
-            .build()
-            .map_err(|e| e.to_string())
+        let rows = tray.rows();
+        let (menu, handles) = menu(&rows)?;
+        let mut builder = TrayIconBuilder::new()
+            .with_icon(picture(look)?)
+            .with_icon_as_template(look.template)
+            .with_tooltip(&look.tooltip)
+            .with_menu(Box::new(menu))
+            .with_menu_on_left_click(true);
+        if let Some(title) = &look.title {
+            builder = builder.with_title(title);
+        }
+        let icon = builder.build().map_err(|e| e.to_string())?;
+        Ok(Icon { icon, made: std::cell::RefCell::new((rows, handles)) })
     }
 
-    pub(super) fn refresh(icon: &Icon, tray: &SystemTray) -> Result<(), String> {
-        icon.set_menu(Some(Box::new(menu(&tray.rows())?)));
+    pub(super) fn refresh(icon: &Icon, tray: &SystemTray, look: Option<&Look>) -> Result<(), String> {
+        let rows = tray.rows();
+        let mut made = icon.made.borrow_mut();
+        if made.0 != rows {
+            // The same lines change in place, so a menu open on screen stays open; new lines
+            // make it again.
+            if super::same_shape(&made.0, &rows) {
+                change_in_place(&made.1, &rows);
+            } else {
+                let (menu, handles) = menu(&rows)?;
+                icon.icon.set_menu(Some(Box::new(menu)));
+                made.1 = handles;
+            }
+            made.0 = rows;
+        }
+        if let Some(look) = look {
+            icon.icon
+                .set_icon_with_as_template(Some(picture(look)?), look.template)
+                .map_err(|e| e.to_string())?;
+            icon.icon.set_title(look.title.as_deref());
+            icon.icon.set_tooltip(Some(&look.tooltip)).map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 
-    fn menu(rows: &[Row]) -> Result<Menu, String> {
+    fn menu(rows: &[Row]) -> Result<(Menu, Vec<Handle>), String> {
         let menu = Menu::new();
-        for item in items(rows)? {
-            menu.append(item.as_ref()).map_err(|e| e.to_string())?;
+        let handles = items(rows)?;
+        for handle in &handles {
+            menu.append(as_item(handle)).map_err(|e| e.to_string())?;
         }
-        Ok(menu)
+        Ok((menu, handles))
     }
 
-    fn items(rows: &[Row]) -> Result<Vec<Box<dyn IsMenuItem>>, String> {
-        let mut out: Vec<Box<dyn IsMenuItem>> = Vec::new();
+    fn as_item(handle: &Handle) -> &dyn IsMenuItem {
+        match handle {
+            Handle::Item(item) => item,
+            Handle::Check(item) => item,
+            Handle::Sub(sub, _) => sub,
+            Handle::Separator(line) => line,
+        }
+    }
+
+    fn items(rows: &[Row]) -> Result<Vec<Handle>, String> {
+        let mut out = Vec::new();
         for row in rows {
             out.push(match row {
                 Row::Item { id, label, enabled, shortcut } => {
                     let keys = shortcut.as_deref().and_then(|s| Accelerator::from_str(s).ok());
-                    Box::new(MenuItem::with_id(id.as_str(), label, *enabled, keys))
+                    Handle::Item(MenuItem::with_id(id.as_str(), label, *enabled, keys))
                 }
                 Row::Check { id, label, checked } => {
-                    Box::new(CheckMenuItem::with_id(id.as_str(), label, true, *checked, None))
+                    Handle::Check(CheckMenuItem::with_id(id.as_str(), label, true, *checked, None))
                 }
                 Row::Sub { label, rows } => {
                     let sub = Submenu::new(label, true);
-                    for item in items(rows)? {
-                        sub.append(item.as_ref()).map_err(|e| e.to_string())?;
+                    let inner = items(rows)?;
+                    for handle in &inner {
+                        sub.append(as_item(handle)).map_err(|e| e.to_string())?;
                     }
-                    Box::new(sub)
+                    Handle::Sub(sub, inner)
                 }
-                Row::Separator => Box::new(PredefinedMenuItem::separator()),
+                Row::Separator => Handle::Separator(PredefinedMenuItem::separator()),
             });
         }
         Ok(out)
@@ -338,15 +501,15 @@ mod system;
 
 #[cfg(not(all(feature = "tray", any(target_os = "macos", target_os = "windows", target_os = "linux"))))]
 mod system {
-    use super::{ImageData, Notify, SystemTray};
+    use super::{Look, Notify, SystemTray};
 
     pub(super) type Icon = ();
 
-    pub(super) fn show(_: &SystemTray, _: &str, _: &ImageData, _: Notify) -> Result<Icon, String> {
+    pub(super) fn show(_: &SystemTray, _: &str, _: &Look, _: Notify) -> Result<Icon, String> {
         Err("this build has no tray icon".to_owned())
     }
 
-    pub(super) fn refresh(_: &Icon, _: &SystemTray) -> Result<(), String> {
+    pub(super) fn refresh(_: &Icon, _: &SystemTray, _: Option<&Look>) -> Result<(), String> {
         Ok(())
     }
 }
@@ -517,6 +680,31 @@ mod tests {
     }
 
     #[test]
+    fn new_words_keep_the_shape_and_new_lines_do_not() {
+        let menu = |label: &str, extra: bool| {
+            let mut entries = vec![
+                TrayEntry::status(label, None),
+                TrayEntry::submenu("Disparar", vec![TrayEntry::item("rpw:disparar:a", "a")]),
+                TrayEntry::check("rpw:avisar", "Avisar", true),
+            ];
+            if extra {
+                entries.push(TrayEntry::item("open:rpw:build:6:a", "a #6"));
+            }
+            rows("Abrir", &entries, "Sair")
+        };
+        assert!(same_shape(
+            &menu("Rodando: a #5 · há 4 min", false),
+            &menu("Rodando: a #5 · há 5 min", false)
+        ));
+        assert!(!same_shape(&menu("x", false), &menu("x", true)), "a line more makes the menu again");
+        let unchecked = rows("Abrir", &[TrayEntry::check("rpw:avisar", "Avisar", false)], "Sair");
+        let checked = rows("Abrir", &[TrayEntry::check("rpw:avisar", "Avisar", true)], "Sair");
+        assert!(same_shape(&unchecked, &checked), "a check that changes changes in place");
+        let other = rows("Abrir", &[TrayEntry::item("rpw:avisar", "Avisar")], "Sair");
+        assert!(!same_shape(&checked, &other), "another kind of line is another menu");
+    }
+
+    #[test]
     fn a_chosen_id_becomes_the_action_and_a_quiet_line_is_nothing() {
         assert_eq!(action_of(OPEN), Some(TrayAction::Open));
         assert_eq!(action_of(QUIT), Some(TrayAction::Quit));
@@ -531,6 +719,31 @@ mod tests {
         let tray = SystemTray::new("Notes").on_select(move |id| h.borrow_mut().push(id.to_owned()));
         tray.select("run");
         assert_eq!(*heard.borrow(), ["run"]);
+    }
+
+    #[test]
+    fn the_look_is_the_app_icon_until_the_app_sets_one() {
+        let app = ImageData::from_fn(2, 2, |_, _| ravenrs_core::Color::BLACK).expect("a picture");
+        let light =
+            ImageData::from_fn(2, 2, |_, _| ravenrs_core::Color::rgb(0.2, 0.3, 0.9)).expect("a picture");
+        let dark =
+            ImageData::from_fn(2, 2, |_, _| ravenrs_core::Color::rgb(0.6, 0.7, 1.0)).expect("a picture");
+        let plain = look("Raven Pennyworth", &app, None, None, true);
+        assert!(plain.image == app && !plain.template);
+        assert_eq!(plain.tooltip, "Raven Pennyworth");
+        let icon = TrayIcon::new(light.clone()).on_dark(dark.clone());
+        let on_dark = look("Raven Pennyworth", &app, Some(&icon), Some("2".into()), true);
+        assert!(on_dark.image == dark);
+        assert_eq!(on_dark.title.as_deref(), Some("2"));
+        assert_eq!(on_dark.tooltip, "Raven Pennyworth · 2", "where there is no room beside it");
+        assert!(look("x", &app, Some(&icon), None, false).image == light);
+        assert!(look("x", &app, Some(&TrayIcon::template(light)), None, false).template);
+    }
+
+    #[test]
+    fn an_icon_always_visible_is_asked_for_and_the_default_stays() {
+        assert!(!SystemTray::new("Notes").is_always_visible(), "as before");
+        assert!(SystemTray::new("Raven Pennyworth").always_visible().is_always_visible());
     }
 
     #[test]

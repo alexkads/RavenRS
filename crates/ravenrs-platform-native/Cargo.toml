@@ -40,6 +40,9 @@ tray-icon = { version = "0.24", default-features = false, optional = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSResponder"], optional = true }
+# The system's notifications with buttons and the choice that comes back (#1163): the crate
+# notify-rust 4.17 uses on macOS, which says what was chosen where notify-rust 4.17 does not.
+mac-notification-sys = { version = "0.6.15", optional = true }
 
 # In pure Rust over D-Bus, so that the tray asks for no GTK to compile.
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -49,7 +52,7 @@ ksni = { version = "0.3", default-features = false, features = ["async-io", "blo
 # `AppIdentity::close_to_tray` actually showing an icon.
 tray = ["dep:tray-icon", "dep:ksni", "dep:objc2", "dep:objc2-app-kit"]
 # `SystemNotifier` actually showing something.
-notifications = ["dep:notify-rust"]
+notifications = ["dep:notify-rust", "dep:mac-notification-sys"]
 
 [lints]
 workspace = true
