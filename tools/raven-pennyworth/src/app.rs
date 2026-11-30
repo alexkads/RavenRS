@@ -16,6 +16,9 @@
 //!   installed here (`rpw servico instalar --endereco`), read back from its file
 //!   ([`installed_server`]); else the default, `http://127.0.0.1:8080`. An address that listens
 //!   on every interface (`0.0.0.0`) is reached at `127.0.0.1`.
+//! - **Signed in already:** the key this computer keeps (`RPW_TOKEN`, or the one
+//!   `rpw ia instalar` saved in `~/.rpw/chave-do-servidor`) goes to the panel as `RPW_TOKEN`, in
+//!   its environment and never in its words, and the panel opens with no sign-in screen.
 //! - **The desktop panel:** `rpw-painel` beside this binary, in `~/.rpw/bin` (where the job
 //!   `rpw/atualizar` puts it) or on the `PATH`, started with `--servidor` and left running on its
 //!   own. A panel already open brings its window back, as its icon does with a single copy.
@@ -85,7 +88,13 @@ fn panel_program() -> Option<PathBuf> {
 pub fn open() -> i32 {
     let server = local_server();
     if let Some(panel) = panel_program() {
-        match start(&panel, &["--servidor", &server]) {
+        // The key this computer keeps (`RPW_TOKEN`, or the one `rpw ia instalar` saved) goes to
+        // the panel in its environment, never in its words: it opens signed in.
+        let key = rpw_plugin_api::legado::var("RPW_TOKEN")
+            .ok()
+            .filter(|key| !key.trim().is_empty())
+            .or_else(crate::chave::saved_key);
+        match start(&panel, &["--servidor", &server], key.as_deref()) {
             Ok(()) => return 0,
             Err(why) => eprintln!("o painel {} não abriu: {why}", panel.display()),
         }
@@ -100,9 +109,14 @@ pub fn open() -> i32 {
     }
 }
 
-/// Starts `program` with `args` on its own: it outlives this process.
-fn start(program: &Path, args: &[&str]) -> std::io::Result<()> {
-    std::process::Command::new(program)
+/// Starts `program` with `args` on its own, with `key` as `RPW_TOKEN` when there is one: it
+/// outlives this process.
+fn start(program: &Path, args: &[&str], key: Option<&str>) -> std::io::Result<()> {
+    let mut command = std::process::Command::new(program);
+    if let Some(key) = key {
+        command.env("RPW_TOKEN", key);
+    }
+    command
         .args(args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -114,11 +128,11 @@ fn start(program: &Path, args: &[&str]) -> std::io::Result<()> {
 /// Opens `url` in the default browser.
 fn open_in_browser(url: &str) -> std::io::Result<()> {
     if cfg!(target_os = "macos") {
-        start(Path::new("open"), &[url])
+        start(Path::new("open"), &[url], None)
     } else if cfg!(windows) {
-        start(Path::new("cmd"), &["/C", "start", "", url])
+        start(Path::new("cmd"), &["/C", "start", "", url], None)
     } else {
-        start(Path::new("xdg-open"), &[url])
+        start(Path::new("xdg-open"), &[url], None)
     }
 }
 

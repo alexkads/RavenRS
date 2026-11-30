@@ -1,5 +1,22 @@
 [
   {
+    "versao": "0.1.14",
+    "data": "2026-11-29",
+    "titulo": "O painel aberto pelo app já entra, sem pedir usuário e senha.",
+    "importante": false,
+    "novidades": [
+      "Aberto pelo app (Launchpad, Dock, menu Iniciar), o painel entra com a chave que este computador já guarda para o rpw (a de rpw ia instalar, em ~/.rpw/chave-do-servidor), sem a tela de usuário e senha. Uma chave que o servidor recusa traz a tela de entrar de volta.",
+      "A chave vai ao painel pelo ambiente (RPW_TOKEN), nunca pela linha de comando, e o rpw-painel aberto à mão também a aceita assim."
+    ],
+    "por_que_atualizar": "Para não ter de entrar no painel toda vez que ele abre.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1175
+    ]
+  },
+  {
     "versao": "0.1.13",
     "data": "2026-11-29",
     "titulo": "O painel fica ao lado do relógio, com a fila de tarefas no ícone e as notificações do sistema.",

@@ -144,6 +144,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.14-1
+- The panel opened as an app signs in with the key this computer keeps
+
 * Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.13-1
 - The panel stays beside the clock: the queue of tasks on its icon, the menu and the system's notices
 

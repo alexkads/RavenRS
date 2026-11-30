@@ -123,3 +123,28 @@ fn the_link_to_a_build_that_is_not_there_lands_on_the_jobs_saying_so() {
     drop(session);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_panel_opened_with_a_key_needs_no_sign_in_and_a_refused_key_asks_again() {
+    use ravenrs::prelude::*;
+    let dir = folder("chave");
+    let (_ci, client) = server(&dir).expect("the server of the tests");
+    signed(&client, "ana");
+    let (status, made) = post(&client, "/api/auth/keys", json!({ "name": "painel deste computador" }));
+    assert_eq!(status, 201, "{made}");
+    let key = made["key"].as_str().expect("the key").to_owned();
+
+    // A panel that never signed in, over a client that presents only the key.
+    let open = |token: &str| {
+        let painel = rpw_painel::Painel::new(client.clone().with_token(token), false).com_chave();
+        let mut ui = Ui::new(Localized::new(Labels::pt_br(), painel.clone()), Theme::raven_dark());
+        ui.set_viewport(Size::new(1440.0, 900.0), 1.0);
+        for _ in 0..6 {
+            ui.update();
+        }
+        painel.entrou()
+    };
+    assert!(open(&key), "a good key opens the panel signed in");
+    assert!(!open("rk_nada_falsa"), "a refused key brings the sign-in screen back");
+    let _ = std::fs::remove_dir_all(&dir);
+}

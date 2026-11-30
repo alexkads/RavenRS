@@ -68,6 +68,8 @@ pub(crate) struct S {
     password: State<String>,
     sign_in_error: State<String>,
     signed_in: State<bool>,
+    /// Opened with a key (`RemoteClient::with_token`): it signs in by itself on its first frame.
+    key_pending: Cell<bool>,
     roles: State<Vec<String>>,
     me: State<String>,
     // What the server said.
@@ -162,7 +164,8 @@ pub(crate) struct S {
     tray_down_since: RefCell<Option<f64>>,
 }
 
-/// The whole panel.
+/// The whole panel. A clone is the same panel: its state is shared.
+#[derive(Clone)]
 pub struct Painel {
     s: Rc<S>,
 }
@@ -186,6 +189,7 @@ impl Painel {
             password: State::new(String::new()),
             sign_in_error: State::new(String::new()),
             signed_in: State::new(false),
+            key_pending: Cell::new(false),
             roles: State::new(Vec::new()),
             me: State::new(String::new()),
             server: State::new(Json::Null),
@@ -278,6 +282,15 @@ impl Painel {
         self
     }
 
+    /// The panel signed in with the key its client already presents (`RemoteClient::with_token`),
+    /// with no sign-in screen: the desktop panel this computer's `rpw` opens with the key it keeps.
+    /// A key the server refuses brings the sign-in screen back.
+    #[must_use]
+    pub fn com_chave(self) -> Self {
+        self.s.key_pending.set(true);
+        self
+    }
+
     /// The panel opening on `page` instead of the jobs: what an address asked for. Not signed
     /// in, it goes there once someone signs in.
     #[must_use]
@@ -291,6 +304,12 @@ impl Painel {
     pub fn endereco(self, address: Endereco) -> Self {
         *self.s.address.borrow_mut() = Some(address);
         self
+    }
+
+    /// Whether someone is signed in now: with a password, or with the key of [`Painel::com_chave`]
+    /// that the server accepted.
+    pub fn entrou(&self) -> bool {
+        self.s.signed_in.get()
     }
 
     /// Why the build an address asked for is not there, while the page of jobs says it.
@@ -408,6 +427,23 @@ impl S {
         });
     }
 
+    /// What follows signing in, with a password or with a key: who it is, the shell, the page and
+    /// the live channel. A key the server refuses answers 401 to these, which shows the sign-in
+    /// screen again.
+    fn entered(self: &Rc<Self>) {
+        self.signed_in.set(true);
+        self.read("/api/me", |s, me| {
+            s.me.set(me["name"].as_str().unwrap_or_default().to_owned());
+            let roles = me["roles"]
+                .as_array()
+                .map(|r| r.iter().filter_map(|role| role.as_str().map(str::to_owned)).collect());
+            s.roles.set(roles.unwrap_or_default());
+        });
+        self.load_shell();
+        self.go(self.page.get());
+        self.listen();
+    }
+
     fn sign_in(self: &Rc<Self>) {
         let s = self.clone();
         let name = self.name.get();
@@ -416,17 +452,7 @@ impl S {
                 Ok(_) => {
                     s.password.set(String::new());
                     s.sign_in_error.set(String::new());
-                    s.signed_in.set(true);
-                    s.read("/api/me", |s, me| {
-                        s.me.set(me["name"].as_str().unwrap_or_default().to_owned());
-                        let roles = me["roles"]
-                            .as_array()
-                            .map(|r| r.iter().filter_map(|role| role.as_str().map(str::to_owned)).collect());
-                        s.roles.set(roles.unwrap_or_default());
-                    });
-                    s.load_shell();
-                    s.go(s.page.get());
-                    s.listen();
+                    s.entered();
                 }
                 Err(SignInError::Rejected) => {
                     s.sign_in_error.set("O nome ou a senha não conferem.".to_owned())
@@ -573,6 +599,9 @@ impl View for Painel {
             if let Some(address) = s.address.borrow().as_ref() {
                 address.wake_with(cx.ui_waker());
             }
+        }
+        if s.key_pending.take() {
+            s.entered();
         }
         // An address asked for a page: back, forward or a link. Not signed in, it is where the
         // panel goes once someone signs in.
