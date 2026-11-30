@@ -11,3 +11,15 @@ final-status-level = "slow"
 # Written to target/nextest/default/junit.xml at the repository root: nextest keeps its store there
 # whatever CARGO_TARGET_DIR says.
 path = "junit.xml"
+
+# Guards of time: a test that must end within N seconds, to catch a parser that went quadratic.
+# Among the thousands of tests of `cargo xtask release` the machine is full, and a debug build
+# under `nice` passed the 10 s of these with no regression (11.9 s, 23.3 s, 10.1 s in the release
+# of 27.1.29). Run alone, the guard measures the code, not the load.
+[[profile.default.overrides]]
+# By the whole names, not by package(): this file serves every workspace, and package() of one
+# that is not a member is an error there.
+filter = """test(=formats::tests::deep_nesting_is_bounded)
+    | test(=formats::tests::latex_labels_in_a_row_are_read_in_linear_time)
+    | test(=malformed::millions_of_attributes_on_one_paragraph_are_capped)"""
+threads-required = "num-test-threads"

@@ -154,6 +154,10 @@ fn clippy(check: &mut Check, selection: &[String]) -> Done {
     check.run("cargo", &strs(&args))
 }
 
+/// The configuration of nextest every workspace runs with, at the root of the repository, found
+/// from xtask's own folder so it holds whatever folder `cargo xtask` runs from.
+const NEXTEST_CONFIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../.config/nextest.toml");
+
 /// The tests of a selection on nextest, compiling and running apart so the table says where the
 /// time went, then the doctests, which nextest does not run, through `cargo test --doc`.
 ///
@@ -163,6 +167,10 @@ fn clippy(check: &mut Check, selection: &[String]) -> Done {
 fn tests(check: &mut Check, selection: &[String], documented: Option<&[String]>) -> Done {
     let whole_report = !check.mode.starts_with("dev");
     let mut compile = vec!["nextest".to_owned(), "run".to_owned()];
+    // One configuration for every workspace: nextest reads `.config/nextest.toml` from the root
+    // of the workspace it runs, and the layers (`camadas/*`) and apps are workspaces of their own,
+    // so without this only the root one followed the slow tests, the JUnit and the guards of time.
+    compile.extend(["--config-file".to_owned(), NEXTEST_CONFIG.to_owned()]);
     compile.extend(selection.iter().cloned());
     let mut run = compile.clone();
     compile.push("--no-run".to_owned());
