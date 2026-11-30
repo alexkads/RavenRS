@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use ravenrs_metrics::{GroupSampler, RecentFiles, recent_files};
+use ravenrs_metrics::{GroupSampler, RecentFiles, recent_files, written_files};
 use rpw_plugin_api::{Activity, BuildScope, TopCommand};
 
 /// When the first sample is taken, after the step starts: soon enough to show a short step.
@@ -56,6 +56,7 @@ impl Sampler {
                 .spawn(move || {
                     let mut group = GroupSampler::new(pid);
                     let mut files: Option<(Instant, RecentFiles)> = None;
+                    let mut writing: Option<(Instant, Option<Option<String>>)> = None;
                     let mut wait = FIRST_AFTER;
                     // Until it is told to stop, or its sender goes.
                     while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(wait) {
@@ -66,6 +67,11 @@ impl Sampler {
                             && files.as_ref().is_none_or(|(at, _)| at.elapsed() >= FILES_EVERY)
                         {
                             files = Some((Instant::now(), recent_files(folder, FILES_WITHIN, MOST_ENTRIES)));
+                        }
+                        if writing.as_ref().is_none_or(|(at, _)| at.elapsed() >= FILES_EVERY) {
+                            let read = written_files(&sample.pids, FILES_WITHIN)
+                                .map(|written| written.first().map(|path| shown(path, folder.as_ref().ok())));
+                            writing = Some((Instant::now(), read));
                         }
                         let quiet = last_line.lock().unwrap_or_else(PoisonError::into_inner).elapsed();
                         let (count, busiest, note) = match (&folder, &files) {
@@ -92,6 +98,7 @@ impl Sampler {
                             count,
                             busiest,
                             note,
+                            writing.as_ref().and_then(|(_, read)| read.clone()),
                         );
                         build.set_activity(&step, Some(activity));
                     }
@@ -117,6 +124,16 @@ impl Drop for Sampler {
         }
         self.build.set_activity(&self.step, None);
     }
+}
+
+/// A file as the activity names it: relative to the folder counted when inside it, whole
+/// otherwise.
+fn shown(path: &Path, folder: Option<&PathBuf>) -> String {
+    let real = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    folder
+        .map(|folder| folder.canonicalize().unwrap_or_else(|_| folder.clone()))
+        .and_then(|folder| real.strip_prefix(folder).ok().map(Path::to_path_buf))
+        .map_or_else(|| real.display().to_string(), |inside| inside.display().to_string())
 }
 
 /// A percentage, rounded, as a whole number.

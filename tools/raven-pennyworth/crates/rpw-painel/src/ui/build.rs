@@ -202,12 +202,13 @@ impl S {
     }
 }
 
-/// The activity of the first running step of `stage` in a few words: "40 proc · CPU 780%", or
-/// "parado há 6 min, sem CPU" (#1208).
+/// The activity of the first running step of `stage` in a few words: "40 proc · CPU 780%",
+/// "sem saída há 6 min" or "parado há 6 min, sem CPU" (#1208).
 fn stage_activity(stage: &Json) -> Option<String> {
     let activity = stage["steps"].as_array()?.iter().find_map(|step| step.get("activity"))?;
-    Some(match activity["stalled"].as_str() {
-        Some(stalled) => stalled.to_owned(),
+    let brief = activity["brief"].as_str().filter(|brief| !brief.is_empty());
+    Some(match activity["stalled"].as_str().or(brief) {
+        Some(words) => words.to_owned(),
         None => format!(
             "{} proc · CPU {}%",
             activity["processes"].as_u64().unwrap_or(0),

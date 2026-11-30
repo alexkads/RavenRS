@@ -248,6 +248,20 @@ fn a_folder_out_of_the_workspace_is_not_read_and_says_why() {
 }
 
 #[test]
+#[cfg(unix)]
+fn a_step_that_sends_its_output_to_a_file_shows_it_is_writing_there_and_is_not_stalled() {
+    // As `xcodebuild > build/rpw-xcodebuild.log 2>&1`: no line in the log, the file grows.
+    let build = build(&[]);
+    let script = "exec > saida.log 2>&1; i=0; while [ $i -lt 30 ]; do echo $i; sleep 0.2; i=$((i+1)); done";
+    let (found, run) = activity_while(&build, sh(script), |activity| activity.writing.is_some());
+    assert_eq!(run.nodes["sh"].status, NodeStatus::Done, "{:?}", run.nodes["sh"].error);
+    let activity = found.expect("a sample that sees the file being written");
+    assert_eq!(activity.writing.as_deref(), Some("saida.log"), "{activity:?}");
+    assert!(activity.words.contains("escrevendo em saida.log"), "{}", activity.words);
+    assert_eq!(activity.stalled, None);
+}
+
+#[test]
 #[cfg(windows)]
 fn windows_runs_the_step_with_no_activity() {
     let build = build(&[]);

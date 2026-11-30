@@ -43,10 +43,19 @@ pub struct Activity {
     /// job reads, or does not exist.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files_note: Option<String>,
-    /// "parado há 6 min, sem CPU" when it wrote no line for [`STALLED_AFTER_S`] and the CPU is at
-    /// about nothing; `None` otherwise.
+    /// The file the step holds open for writing and wrote last, within the last 60 s: where a
+    /// step that sends its output to a file (`> build.log`) is writing, with no line in the log.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writing: Option<String>,
+    /// "parado há 6 min, sem CPU" when it is proven stopped: no line for [`STALLED_AFTER_S`], the
+    /// CPU at about nothing, no file written in its folder in the last minute and none open for
+    /// writing written lately. Without that proof it is `None`, and [`brief`](Self::brief) says
+    /// only "sem saída há 6 min".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<String>,
+    /// The short line of a node of the flow, as [`brief`](Self::brief) gives it.
+    #[serde(default)]
+    pub brief: String,
     /// All of it in one line, as the panel and `rpw status` show it: "40 processos (clang 31,
     /// swift-frontend 6) · CPU 780% · 3,1 GB · última linha há 4 min · 32 arquivos/min em
     /// build/rpw-dd".
@@ -55,7 +64,8 @@ pub struct Activity {
 
 impl Activity {
     /// The activity of these numbers, with its [`words`](Self::words) and whether it is
-    /// [`stalled`](Self::stalled).
+    /// [`stalled`](Self::stalled). `writing` is the open file written lately, `Some(None)` when
+    /// the open files were read and none was, and `None` when they could not be read.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         processes: u32,
@@ -66,9 +76,13 @@ impl Activity {
         files_60s: Option<u64>,
         busiest_dir: Option<String>,
         files_note: Option<String>,
+        writing: Option<Option<String>>,
     ) -> Self {
-        let stalled = (last_line_s >= STALLED_AFTER_S && cpu_pct <= IDLE_CPU_PCT)
-            .then(|| format!("parado há {} min, sem CPU", last_line_s / 60));
+        let quiet = last_line_s >= STALLED_AFTER_S && cpu_pct <= IDLE_CPU_PCT;
+        // Stopped only with proof: nothing written in its folder nor in a file it holds open.
+        let nothing_written = files_60s == Some(0) && matches!(writing, Some(None));
+        let stalled =
+            (quiet && nothing_written).then(|| format!("parado há {} min, sem CPU", last_line_s / 60));
         let mut activity = Self {
             processes,
             top,
@@ -78,19 +92,26 @@ impl Activity {
             files_60s,
             busiest_dir,
             files_note,
+            writing: writing.flatten(),
             stalled,
+            brief: String::new(),
             words: String::new(),
         };
         activity.words = activity.describe();
+        activity.brief = activity.brief();
         activity
     }
 
-    /// A short line for a node of the flow: "3 proc · CPU 12%", or the warning when stalled.
+    /// A short line for a node of the flow: "3 proc · CPU 12%"; the warning when stalled; and
+    /// "sem saída há 6 min" when it is quiet with no proof that it stopped.
     pub fn brief(&self) -> String {
-        match &self.stalled {
-            Some(stalled) => stalled.clone(),
-            None => format!("{} proc · CPU {}%", self.processes, self.cpu_pct),
+        if let Some(stalled) = &self.stalled {
+            return stalled.clone();
         }
+        if self.last_line_s >= STALLED_AFTER_S && self.cpu_pct <= IDLE_CPU_PCT && self.writing.is_none() {
+            return format!("sem saída há {} min", self.last_line_s / 60);
+        }
+        format!("{} proc · CPU {}%", self.processes, self.cpu_pct)
     }
 
     fn describe(&self) -> String {
@@ -105,6 +126,9 @@ impl Activity {
         parts.push(format!("CPU {}%", self.cpu_pct));
         parts.push(memory_words(self.rss_bytes));
         parts.push(format!("última linha há {}", ago(self.last_line_s)));
+        if let Some(file) = &self.writing {
+            parts.push(format!("escrevendo em {file}"));
+        }
         match (self.files_60s, &self.files_note) {
             (Some(0), _) => parts.push("nenhum arquivo escrito no último minuto".to_owned()),
             (Some(count), _) => {
@@ -169,6 +193,7 @@ mod tests {
             Some(32),
             Some("build/rpw-dd".into()),
             None,
+            Some(None),
         );
         assert_eq!(
             activity.words,
@@ -180,14 +205,41 @@ mod tests {
     }
 
     #[test]
-    fn quiet_with_cpu_is_not_stalled_and_quiet_without_it_is() {
-        let working = Activity::new(3, vec![], 150, 1024 * 1024, 120, Some(0), None, None);
+    fn quiet_with_cpu_is_not_stalled_and_quiet_without_it_and_without_writing_is() {
+        let working = Activity::new(3, vec![], 150, 1024 * 1024, 120, Some(0), None, None, Some(None));
         assert!(working.words.contains("última linha há 2 min"), "{}", working.words);
         assert_eq!(working.stalled, None);
-        let stopped = Activity::new(1, vec![top("sleep", 1)], 0, 600 * 1024, 300, None, None, None);
+        let stopped =
+            Activity::new(1, vec![top("sleep", 1)], 0, 600 * 1024, 300, Some(0), None, None, Some(None));
         assert_eq!(stopped.stalled.as_deref(), Some("parado há 5 min, sem CPU"));
-        assert_eq!(stopped.brief(), "parado há 5 min, sem CPU");
+        assert_eq!(stopped.brief, "parado há 5 min, sem CPU");
         assert!(stopped.words.starts_with("1 processo (sleep 1)"), "{}", stopped.words);
+    }
+
+    #[test]
+    fn a_step_that_writes_its_output_to_a_file_is_never_stalled() {
+        // xcodebuild > build/rpw-xcodebuild.log: no line for 27 min, the CPU out of the group.
+        let writing = Activity::new(
+            2,
+            vec![top("sh", 1), top("xcodebuild", 1)],
+            1,
+            0,
+            27 * 60,
+            Some(0),
+            None,
+            None,
+            Some(Some("ios/build/rpw-xcodebuild.log".into())),
+        );
+        assert_eq!(writing.stalled, None);
+        assert!(writing.words.contains("escrevendo em ios/build/rpw-xcodebuild.log"), "{}", writing.words);
+        assert_eq!(writing.brief, "2 proc · CPU 1%");
+        // Files written in the folder are proof too.
+        let files = Activity::new(1, vec![], 0, 0, 27 * 60, Some(4), None, None, Some(None));
+        assert_eq!(files.stalled, None);
+        // Without a way to read the open files or the folder, it is only quiet.
+        let unknown = Activity::new(1, vec![], 0, 0, 27 * 60, None, None, None, None);
+        assert_eq!(unknown.stalled, None);
+        assert_eq!(unknown.brief, "sem saída há 27 min");
     }
 
     #[test]
@@ -201,6 +253,7 @@ mod tests {
             None,
             None,
             Some("/etc fica fora do workspace e das pastas que o job pode ler".into()),
+            Some(None),
         );
         assert!(
             refused.words.ends_with("arquivos: /etc fica fora do workspace e das pastas que o job pode ler")

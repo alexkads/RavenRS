@@ -59,3 +59,43 @@ fn the_files_written_lately_are_counted_where_most_are() {
     assert!(!bounded.complete);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+#[cfg(unix)]
+fn a_child_that_moves_to_a_group_of_its_own_still_counts_and_its_open_log_is_seen() {
+    use std::os::unix::process::CommandExt as _;
+    let root = std::env::temp_dir().join(format!("ravenrs-metrics-saida-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let log = root.join("build.log");
+    // With `set -m` the background job gets a group of its own, as xcodebuild's build service.
+    let script =
+        format!("set -m; (exec 3>'{}'; while :; do echo x >&3; sleep 0.2; done) & wait", log.display());
+    let mut child = std::process::Command::new("sh").args(["-c", &script]).process_group(0).spawn().unwrap();
+    let group = child.id();
+    let mut sampler = ravenrs_metrics::GroupSampler::new(group);
+    let mut writing = Vec::new();
+    let mut processes = 0;
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(100));
+        let sample = sampler.sample().expect("Unix reads groups");
+        processes = sample.processes;
+        writing = ravenrs_metrics::written_files(&sample.pids, Duration::from_secs(60)).unwrap_or_default();
+        if !writing.is_empty() {
+            break;
+        }
+    }
+    let members = ravenrs_metrics::group_processes(group).unwrap_or_default();
+    let _ = std::process::Command::new("pkill").args(["-9", "-P", &group.to_string()]).status();
+    for member in &members {
+        let _ = std::process::Command::new("kill").args(["-9", &member.pid.to_string()]).status();
+    }
+    let _ = child.wait();
+    assert!(processes >= 2, "the shell and its job in another group: {processes}");
+    let canonical = log.canonicalize().unwrap_or(log.clone());
+    assert!(
+        writing.iter().any(|path| path.canonicalize().unwrap_or(path.clone()) == canonical),
+        "{writing:?}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
