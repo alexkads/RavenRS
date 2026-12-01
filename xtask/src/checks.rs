@@ -327,22 +327,25 @@ fn folder_and_packages(line: &str) -> (&str, Vec<&str>) {
 }
 
 /// rustfmt, clippy and, unless `lint`, the tests of each workspace apart that `folders` names.
-/// Clippy for wasm32 on a browser application of [`WASM_APPS`], a workspace of its own.
+/// Clippy for wasm32 on a browser application of [`WASM_APPS`], a workspace of its own: the whole
+/// workspace, or only the packages [`WASM_APPS`] names when the rest is not for the browser.
 fn clippy_wasm_app(check: &mut Check, folder: &str) -> Done {
     let manifest = format!("{folder}/Cargo.toml");
-    check.run(
-        "cargo",
-        &[
-            "clippy",
-            "--manifest-path",
-            &manifest,
-            "--target",
-            "wasm32-unknown-unknown",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    )
+    let mut args = vec!["clippy", "--manifest-path", &manifest];
+    for package in wasm_packages(folder) {
+        args.extend(["-p", package]);
+    }
+    args.extend(["--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]);
+    check.run("cargo", &args)
+}
+
+/// The packages of `folder` that [`WASM_APPS`] builds for the browser; none means all of them.
+fn wasm_packages(folder: &str) -> &'static [&'static str] {
+    WASM_APPS.iter().find(|(app, _)| *app == folder).map_or(&[], |(_, packages)| *packages)
+}
+
+fn is_wasm_app(folder: &str) -> bool {
+    WASM_APPS.iter().any(|(app, _)| *app == folder)
 }
 
 fn check_apart(check: &mut Check, lines: &[String], with_tests: bool) -> Done {
@@ -368,7 +371,7 @@ fn check_apart(check: &mut Check, lines: &[String], with_tests: bool) -> Done {
         }
         // A browser application is checked for wasm32 too, before the pull request and not only in
         // the release: its web entry builds only there.
-        if WASM_APPS.contains(&folder) {
+        if is_wasm_app(folder) {
             check.step(&format!("{folder}: clippy (wasm32)"));
             clippy_wasm_app(check, folder)?;
         }
@@ -536,18 +539,21 @@ const WASM: &[&str] = &[
 ];
 
 /// The applications built for the browser, each in its own workspace (#1084).
-const WASM_APPS: &[&str] = &[
-    "tools/raven-feature-center",
-    "examples/component-gallery",
-    "examples/quick-app",
-    "examples/quick-plan",
-    "examples/calculator",
-    "examples/hello-world",
-    "tools/raven-report-designer",
-    "examples/spreadsheet",
-    "examples/tutorial-tasks",
-    "examples/tasks-sqlite",
-    "examples/lista-fixa-cockpit",
+/// A workspace with server and command-line packages names only the ones for the browser.
+const WASM_APPS: &[(&str, &[&str])] = &[
+    ("tools/raven-feature-center", &[]),
+    ("examples/component-gallery", &[]),
+    ("examples/quick-app", &[]),
+    ("examples/quick-plan", &[]),
+    ("examples/calculator", &[]),
+    ("examples/hello-world", &[]),
+    ("tools/raven-report-designer", &[]),
+    ("examples/spreadsheet", &[]),
+    ("examples/tutorial-tasks", &[]),
+    ("examples/tasks-sqlite", &[]),
+    ("examples/lista-fixa-cockpit", &[]),
+    // The panel only: the server, the agent and the plugins run on the machine (#1219).
+    ("tools/raven-pennyworth", &["rpw-painel"]),
 ];
 
 /// On their own: together with the rest, Cargo unifies features and rand_core asks for getrandom.
@@ -640,7 +646,7 @@ pub fn release(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
             check.run("cargo", &strs(&args))?;
         }
     }
-    for folder in WASM_APPS {
+    for (folder, _) in WASM_APPS {
         clippy_wasm_app(check, folder)?;
     }
 

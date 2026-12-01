@@ -308,7 +308,7 @@ fn usage_view(body: &Json) -> AnyView {
                     "CPU {}% · média {}% · {}",
                     step["cpu_peak"].as_u64().unwrap_or(0),
                     step["cpu_avg"].as_u64().unwrap_or(0),
-                    rpw_plugin_api::memory_words(step["rss_peak"].as_u64().unwrap_or(0))
+                    crate::texto::bytes(step["rss_peak"].as_u64().unwrap_or(0))
                 ),
             )
         })
