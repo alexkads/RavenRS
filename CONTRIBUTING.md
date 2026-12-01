@@ -103,7 +103,7 @@ A type with nothing on the screen is `{"sem_tela": true}`; one that does not kee
 
 The apps in `examples/` and `tools/` are the showcase of the library, so they follow its rules. An app is ready for review when it:
 
-1. **Composes the library's components only.** Its window frame is made of them: a tree is a `TreeView`, a list a `ListView`, a title bar a `TitleBar`, a status bar a `StatusBar`, a row of actions a `Toolbar`, a resizable split a `Splitter`, an empty list an `EmptyState`. Look in [docs/PARITY.md](docs/PARITY.md) and in the feature center before building a part from `Box`, stacks and text.
+1. **Composes the library's components only.** Its window frame is made of them: a tree is a `TreeView`, a list a `ListView`, a title bar a `TitleBar`, a status bar a `StatusBar`, a row of actions a `Toolbar`, a bar of tools along the side with its panel next to it a `ToolRail`, a resizable split a `Splitter`, an empty list an `EmptyState`. Look in [docs/PARITY.md](docs/PARITY.md) and in the feature center before building a part from `Box`, stacks and text.
 2. **Asks for what is missing instead of building it.** When no component does what the app needs, open an issue with the component template. The component, or the option an existing one lacks, lands first in its own pull request (see "Adding a component"), and the app uses it. A part built inside the app, or a wrapper around another component, is sent back.
 3. **Takes colors, radii and spacing from the theme**, like a component, and looks right in Raven Dark, Light and Glass.
 4. **Has its place in the layers:** its package goes into the apps section of `camadas.toml` in the same pull request, and `python3 scripts/camadas.py check` passes.
