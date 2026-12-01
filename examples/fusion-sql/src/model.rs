@@ -21,6 +21,7 @@ pub struct Output {
 /// A query tab: its own SQL, caret, connection and results.
 pub struct Tab {
     pub id: u64,
+    pub icon: IconName,
     pub title: State<String>,
     pub sql: State<String>,
     pub cursor: State<Cursor>,
@@ -72,14 +73,32 @@ impl Hub {
         self.tab(self.active.get())
     }
 
+    /// A new SQL tab, following the window default unless `connection` pins it.
     pub fn open_query(&self, connection: Option<String>) -> Rc<Tab> {
+        self.open_tab(connection, IconName::Code, None, None)
+    }
+
+    /// A tab that starts on `SELECT * FROM <table>`, as the explorer opens one.
+    pub fn open_table(&self, table: &str) {
+        let sql = format!("SELECT *\n  FROM {}\n WHERE ROWNUM <= 100", table.to_ascii_lowercase());
+        self.open_tab(None, IconName::Table, Some(format!("{table} [todas]")), Some(sql));
+    }
+
+    fn open_tab(
+        &self,
+        connection: Option<String>,
+        icon: IconName,
+        title: Option<String>,
+        sql: Option<String>,
+    ) -> Rc<Tab> {
         let id = self.next.get() + 1;
         self.next.set(id);
-        let title = format!("Query {id}");
+        let title = title.unwrap_or_else(|| format!("consulta_{id}.sql"));
         let tab = Rc::new(Tab {
             id,
+            icon,
             title: State::new(title),
-            sql: State::new(String::new()),
+            sql: State::new(sql.unwrap_or_default()),
             cursor: State::new(Cursor::default()),
             connection: State::new(connection),
             completions: State::new(Vec::new()),
@@ -91,7 +110,7 @@ impl Hub {
         });
         self.tabs.borrow_mut().push(tab.clone());
         self.active.set(id);
-        self.status.set("New query".to_owned());
+        self.status.set("Nova consulta".to_owned());
         tab
     }
 
@@ -113,7 +132,7 @@ impl Hub {
             store.set_active(name);
             let _ = store.save();
         }
-        self.status.set(format!("Using {name}"));
+        self.status.set(format!("Usando {name}"));
         self.error.set(None);
     }
 
@@ -133,32 +152,32 @@ impl Hub {
         store.upsert_connection(connection.clone());
         store.set_active(&connection.name);
         let _ = store.save();
-        self.status.set(format!("Saved connection {}", connection.name));
+        self.status.set(format!("Conexão {} salva", connection.name));
     }
 
     pub fn remove_connection(&self, name: &str) {
         let mut store = self.store.borrow_mut();
         store.remove_connection(name);
         let _ = store.save();
-        self.status.set(format!("Removed connection {name}"));
+        self.status.set(format!("Conexão {name} removida"));
     }
 
     pub fn add_favorite(&self, name: &str, sql: &str) {
         if sql.trim().is_empty() {
-            self.error.set(Some("Write a query before saving a favorite.".to_owned()));
+            self.error.set(Some("Escreva uma consulta antes de salvar um favorito.".to_owned()));
             return;
         }
         let mut store = self.store.borrow_mut();
         store.add_favorite(Favorite { name: name.trim().to_owned(), sql: sql.to_owned() });
         let _ = store.save();
-        self.status.set(format!("Saved favorite {name}"));
+        self.status.set(format!("Favorito {name} salvo"));
     }
 
     pub fn remove_favorite(&self, name: &str) {
         let mut store = self.store.borrow_mut();
         store.remove_favorite(name);
         let _ = store.save();
-        self.status.set(format!("Removed favorite {name}"));
+        self.status.set(format!("Favorito {name} removido"));
     }
 
     /// Executes `text` in the tab, if a connection is available.
@@ -169,7 +188,7 @@ impl Hub {
                 Some(connection) => connection,
                 None => {
                     self.error.set(Some(format!(
-                        "This tab is pinned to \"{name}\", which no longer exists. Pick another connection in the tab."
+                        "Esta aba está fixada em \"{name}\", que não existe mais. Escolha outra conexão na aba."
                     )));
                     return;
                 }
@@ -177,7 +196,7 @@ impl Hub {
             None => match self.store.borrow().active_connection().cloned() {
                 Some(connection) => connection,
                 None => {
-                    self.error.set(Some("Choose a connection before running a query.".to_owned()));
+                    self.error.set(Some("Escolha uma conexão antes de executar.".to_owned()));
                     return;
                 }
             },
@@ -188,15 +207,15 @@ impl Hub {
             return;
         }
         if text.trim().is_empty() {
-            self.error.set(Some("There is no SQL to execute.".to_owned()));
+            self.error.set(Some("Não há SQL para executar.".to_owned()));
             return;
         }
         let max_rows = self.store.borrow().data.settings.max_rows.max(1);
         *tab.executed.borrow_mut() = cleaned.clone();
         tab.running.set(true);
-        tab.note.set("Running…".to_owned());
+        tab.note.set("Executando…".to_owned());
         self.error.set(None);
-        self.status.set(format!("Running on {}", connection.name));
+        self.status.set(format!("Executando em {}", connection.name));
         self.tasks.run_query(tab.id, &connection, &cleaned, max_rows);
     }
 
@@ -221,7 +240,7 @@ impl Hub {
         };
         let cleaned = sql::clean_statement(&chosen);
         if cleaned.trim().is_empty() {
-            return RunPlan::Error("Place the caret in a statement, or select one.".to_owned());
+            return RunPlan::Error("Posicione o cursor em uma instrução, ou selecione uma.".to_owned());
         }
         let binds = sql::extract_binds(&cleaned);
         if binds.is_empty() {

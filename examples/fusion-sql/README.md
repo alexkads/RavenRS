@@ -67,6 +67,16 @@ runner upload needs BI Administrator or equivalent).
 cargo run --manifest-path examples/fusion-sql/Cargo.toml --release
 ```
 
+### See the interface without an Oracle account
+
+```bash
+cargo run --manifest-path examples/fusion-sql/Cargo.toml -- --demo
+```
+
+`--demo` opens the window with two made-up connections, pinned objects, history and a
+14-row result, using a store in the system temp folder. Nothing is written to your real
+`data.json`, and the query cannot reach a server until you add a real connection.
+
 macOS and Windows get the same native window (RavenRS draws with wgpu/winit; there is no
 webview). Linux builds too, though it has not been tried as much.
 

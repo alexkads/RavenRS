@@ -104,23 +104,115 @@ pub fn hover_text(text: &str, index: usize) -> Option<String> {
     ))
 }
 
-/// Writes what the grid's Export menu produced, after asking where.
-pub fn export_grid(format: GridExportFormat, table: GridTable) {
-    let Ok(file) = ravenrs_grid_export::export(&table, format, None) else {
-        return;
-    };
-    let extension = match format {
-        GridExportFormat::Csv => "csv",
-        GridExportFormat::Xlsx => "xlsx",
-        GridExportFormat::Pdf => "pdf",
-        _ => "dat",
-    };
-    let Some(path) = ravenrs::native::SaveDialog::new(&file.name)
-        .title("Export results")
-        .filter("File", &[extension])
-        .ask()
-    else {
-        return;
-    };
-    let _ = std::fs::write(path, file.bytes);
+/// One-based line and column of a caret that counts characters.
+pub fn line_and_column(text: &str, caret: usize) -> (usize, usize) {
+    let byte = char_to_byte(text, caret);
+    let before = &text[..byte];
+    let line = before.matches('\n').count() + 1;
+    let column = before.rsplit('\n').next().map_or(1, |line| line.chars().count() + 1);
+    (line, column)
+}
+
+/// Turns a query result into the grid's columns and rows: numeric columns are right
+/// aligned, status-like values become pills, and empty cells read as `(null)`.
+pub fn build_grid(result: &crate::oracle::SqlResult) -> (Vec<GridColumn>, Vec<Vec<Value>>) {
+    let sample = result.rows.len().min(80);
+    let mut numeric = Vec::with_capacity(result.columns.len());
+    for index in 0..result.columns.len() {
+        let mut seen = 0usize;
+        let mut numbers = 0usize;
+        for row in result.rows.iter().take(sample) {
+            let Some(value) = row.get(index) else {
+                continue;
+            };
+            if value.trim().is_empty() {
+                continue;
+            }
+            seen += 1;
+            if is_number(value).is_some() {
+                numbers += 1;
+            }
+        }
+        numeric.push(seen > 0 && numbers == seen);
+    }
+
+    let columns: Vec<GridColumn> = result
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            if numeric[index] {
+                GridColumn::number(name.clone()).width(140.0)
+            } else {
+                GridColumn::text(name.clone()).width(180.0).template(cell)
+            }
+        })
+        .collect();
+
+    let rows: Vec<Vec<Value>> = result
+        .rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .enumerate()
+                .map(|(index, value)| {
+                    if numeric.get(index).copied().unwrap_or(false) {
+                        is_number(value).map_or(Value::Empty, Value::Number)
+                    } else if value.is_empty() {
+                        Value::Empty
+                    } else {
+                        Value::Text(value.clone())
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    (columns, rows)
+}
+
+fn is_number(value: &str) -> Option<f64> {
+    let cleaned = value.trim().replace(' ', "");
+    let cleaned = if cleaned.contains(',') { cleaned.replace(',', "") } else { cleaned };
+    cleaned.parse::<f64>().ok().filter(|number| number.is_finite())
+}
+
+/// What a status-like value means, for the color of its pill.
+fn status_tone(value: &str) -> Option<Tone> {
+    let upper = value.trim().to_ascii_uppercase();
+    match upper.as_str() {
+        "APPROVED" | "PAID" | "COMPLETE" | "COMPLETED" | "ACTIVE" | "OK" | "SUCCESS" => Some(Tone::Success),
+        "NEEDS REAPPROVAL" | "PENDING" | "REQUIRED" | "HOLD" | "WAITING" | "IN PROCESS" => {
+            Some(Tone::Warning)
+        }
+        "CANCELLED" | "CANCELED" | "REJECTED" | "ERROR" | "FAILED" => Some(Tone::Danger),
+        _ => None,
+    }
+}
+
+fn cell(value: &Value) -> AnyView {
+    match value {
+        Value::Text(text) if let Some(tone) = status_tone(text) => {
+            Box::new(Badge::new(text.clone()).tone(tone))
+        }
+        Value::Text(text) if text.is_empty() => null_cell(),
+        Value::Text(text) => Box::new(Text::new(text.clone()).style(TextStyle::Body)),
+        Value::Number(number) => Box::new(Text::new(format!("{number}")).style(TextStyle::Body)),
+        Value::Empty => null_cell(),
+        _ => Box::new(Text::new(String::new())),
+    }
+}
+
+fn null_cell() -> AnyView {
+    Box::new(Text::new("(null)").style(TextStyle::Caption).foreground(Semantic::InkMuted))
+}
+
+/// The first words of a statement, for one-line lists.
+pub fn short(sql: &str, limit: usize) -> String {
+    let line = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() > limit {
+        let cut: String = line.chars().take(limit.saturating_sub(1)).collect();
+        format!("{cut}…")
+    } else {
+        line
+    }
 }

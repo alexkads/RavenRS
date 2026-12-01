@@ -1,33 +1,14 @@
-//! Dialogs: connections, the connection form, history, favorites, object search and binds.
+//! Dialogs: the connection manager and form, saving a favorite, and bind values.
 
 use ravenrs::prelude::*;
 
-use crate::app::App;
 use crate::model::run_binds;
-use crate::schema;
+use crate::state::App;
 use crate::store::Connection;
 
 /// Every dialog the window can show.
 pub fn overlays(app: &App) -> Vec<AnyView> {
-    vec![
-        connections(app),
-        connection_form(app),
-        history(app),
-        favorites(app),
-        objects(app),
-        favorite_name(app),
-        binds(app),
-    ]
-}
-
-fn short(sql: &str, limit: usize) -> String {
-    let line = sql.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > limit {
-        let cut: String = line.chars().take(limit.saturating_sub(1)).collect();
-        format!("{cut}…")
-    } else {
-        line
-    }
+    vec![connections(app), connection_form(app), favorite_name(app), binds(app)]
 }
 
 fn connections(app: &App) -> AnyView {
@@ -65,16 +46,16 @@ fn connections(app: &App) -> AnyView {
                 ))
                 .spacing(0.0),
                 Spacer::new(),
-                Button::new("Use")
+                Button::new("Usar")
                     .style(ButtonStyle::Ghost)
                     .size(ButtonSize::Mini)
                     .on_click(move || use_hub.set_active(&use_name)),
-                Button::new("New query").style(ButtonStyle::Ghost).size(ButtonSize::Mini).on_click(
+                Button::new("Abrir consulta").style(ButtonStyle::Ghost).size(ButtonSize::Mini).on_click(
                     move || {
                         query_hub.open_query(Some(query_name.clone()));
                     },
                 ),
-                Button::new("Edit").style(ButtonStyle::Ghost).size(ButtonSize::Mini).on_click(move || {
+                Button::new("Editar").style(ButtonStyle::Ghost).size(ButtonSize::Mini).on_click(move || {
                     e_name.set(edit_connection.name.clone());
                     e_url.set(edit_connection.url.clone());
                     e_user.set(edit_connection.username.clone());
@@ -84,7 +65,7 @@ fn connections(app: &App) -> AnyView {
                     *e_editing.borrow_mut() = Some(edit_connection.name.clone());
                     e_open.set(true);
                 }),
-                Button::new("Remove")
+                Button::new("Remover")
                     .style(ButtonStyle::Danger)
                     .size(ButtonSize::Mini)
                     .on_click(move || remove_hub.remove_connection(&remove_name)),
@@ -105,7 +86,7 @@ fn connections(app: &App) -> AnyView {
             form_note.clone(),
         );
         let (a_open, a_editing) = (form_open.clone(), editing.clone());
-        Button::new("Add connection").on_click(move || {
+        Button::new("Adicionar conexão").on_click(move || {
             a_name.set(String::new());
             a_url.set("https://".to_owned());
             a_user.set(String::new());
@@ -118,12 +99,12 @@ fn connections(app: &App) -> AnyView {
     };
     let close = open.clone();
     Box::new(
-        Dialog::new(open.binding(), "Connections")
+        Dialog::new(open.binding(), "Conexões")
             .width(860.0)
-            .description("One connection per Oracle Fusion environment. Each query tab remembers its own.")
+            .description("Uma conexão por ambiente do Oracle Fusion. Cada aba guarda a sua.")
             .content(ScrollView::new(rows).height(380.0))
             .action(add)
-            .action(Button::new("Close").style(ButtonStyle::Secondary).on_click(move || close.set(false))),
+            .action(Button::new("Fechar").style(ButtonStyle::Secondary).on_click(move || close.set(false))),
     )
 }
 
@@ -177,26 +158,26 @@ fn connection_form(app: &App) -> AnyView {
     let test = {
         let (n, u, us, s, se) = (name.clone(), url.clone(), user.clone(), sso.clone(), secret.clone());
         let (note, tasks, existing) = (note.clone(), hub.tasks.clone(), existing.clone());
-        Button::new("Test connection").style(ButtonStyle::Secondary).on_click(move || {
+        Button::new("Testar conexão").style(ButtonStyle::Secondary).on_click(move || {
             let connection = draft(&n, &u, &us, &s, &se, existing.as_ref());
             if connection.url.is_empty() || connection.username.is_empty() {
-                note.set("URL and user are required to test.".to_owned());
+                note.set("URL e usuário são obrigatórios para testar.".to_owned());
                 return;
             }
-            note.set("Testing…".to_owned());
+            note.set("Testando…".to_owned());
             tasks.test_connection(&connection);
         })
     };
     let install = {
         let (n, u, us, s, se) = (name.clone(), url.clone(), user.clone(), sso.clone(), secret.clone());
         let (note, tasks, existing) = (note.clone(), hub.tasks.clone(), existing.clone());
-        Button::new("Install runner").style(ButtonStyle::Secondary).on_click(move || {
+        Button::new("Instalar runner").style(ButtonStyle::Secondary).on_click(move || {
             let connection = draft(&n, &u, &us, &s, &se, existing.as_ref());
             if connection.url.is_empty() || connection.username.is_empty() {
-                note.set("URL and user are required to install.".to_owned());
+                note.set("URL e usuário são obrigatórios para instalar.".to_owned());
                 return;
             }
-            note.set("Installing the BI Publisher runner…".to_owned());
+            note.set("Instalando o runner do BI Publisher…".to_owned());
             tasks.install_runner(&connection);
         })
     };
@@ -204,10 +185,10 @@ fn connection_form(app: &App) -> AnyView {
         let (n, u, us, s, se) = (name.clone(), url.clone(), user.clone(), sso.clone(), secret.clone());
         let (note, hub, editing, open) = (note.clone(), hub.clone(), editing.clone(), open.clone());
         let existing = existing.clone();
-        Button::new("Save connection").on_click(move || {
+        Button::new("Salvar conexão").on_click(move || {
             let connection = draft(&n, &u, &us, &s, &se, existing.as_ref());
             if connection.name.is_empty() || connection.url.is_empty() || connection.username.is_empty() {
-                note.set("Name, URL and user are required.".to_owned());
+                note.set("Nome, URL e usuário são obrigatórios.".to_owned());
                 return;
             }
             let previous = editing.borrow().clone();
@@ -218,33 +199,28 @@ fn connection_form(app: &App) -> AnyView {
     };
     let cancel = open.clone();
     Box::new(
-        Dialog::new(open.binding(), "Connection")
+        Dialog::new(open.binding(), "Conexão")
             .width(620.0)
-            .description("The query runs with the user's BI Publisher permissions; installing the runner needs the BI Administrator role.")
+            .description("A consulta roda com as permissões de BI Publisher do usuário; instalar o runner exige o papel de BI Administrator.")
             .content(
                 VStack::new((
-                    FormField::new("Name", TextField::new(name.binding()).placeholder("DEV")),
+                    FormField::new("Nome", TextField::new(name.binding()).placeholder("DEV")),
                     FormField::new(
-                        "Oracle Cloud URL",
+                        "URL do Oracle Cloud",
                         TextField::new(url.binding()).placeholder("https://tenant.fa.us2.oraclecloud.com"),
                     ),
-                    FormField::new(
-                        "User",
-                        TextField::new(user.binding()).placeholder("you@example.com"),
-                    ),
+                    FormField::new("Usuário", TextField::new(user.binding()).placeholder("voce@exemplo.com")),
                     FormField::new(
                         "SSO",
-                        Toggle::new(sso.binding()).label("Use an SSO bearer token instead of a password"),
+                        Toggle::new(sso.binding()).label("Usar um token SSO em vez de senha"),
                     ),
                     FormField::new(
-                        "Secret",
+                        "Segredo",
                         TextField::new(secret.binding())
                             .secure()
-                            .placeholder("Password or token; empty keeps the stored one"),
+                            .placeholder("Senha ou token; vazio mantém o guardado"),
                     ),
-                    Text::new(note.get())
-                        .style(TextStyle::Caption)
-                        .foreground(Semantic::InkMuted),
+                    Text::new(note.get()).style(TextStyle::Caption).foreground(Semantic::InkMuted),
                 ))
                 .spacing(12.0),
             )
@@ -252,163 +228,10 @@ fn connection_form(app: &App) -> AnyView {
             .action(install)
             .action(save)
             .action(
-                Button::new("Cancel")
+                Button::new("Cancelar")
                     .style(ButtonStyle::Ghost)
                     .on_click(move || cancel.set(false)),
             ),
-    )
-}
-
-fn history(app: &App) -> AnyView {
-    let open = app.history_open.clone();
-    let hub = app.hub.clone();
-    let entries = hub.store.borrow().data.history.clone();
-    let mut rows: Vec<AnyView> = Vec::new();
-    for entry in entries {
-        let open_hub = hub.clone();
-        let open_sql = entry.sql.clone();
-        let close = open.clone();
-        let run_hub = hub.clone();
-        let run_sql = entry.sql.clone();
-        let close_run = open.clone();
-        rows.push(Box::new(
-            HStack::new((
-                VStack::new((
-                    Text::new(short(&entry.sql, 90)).style(TextStyle::Body),
-                    Text::new(format!(
-                        "{} · {} rows · {:.1}s · {}",
-                        entry.connection, entry.rows, entry.seconds, entry.date
-                    ))
-                    .style(TextStyle::Caption)
-                    .foreground(Semantic::InkMuted),
-                ))
-                .spacing(0.0),
-                Spacer::new(),
-                Button::new("Open").style(ButtonStyle::Ghost).size(ButtonSize::Mini).on_click(move || {
-                    if let Some(tab) = open_hub.active_tab() {
-                        tab.sql.set(open_sql.clone());
-                    }
-                    close.set(false);
-                }),
-                Button::new("Run query").style(ButtonStyle::Ghost).size(ButtonSize::Mini).on_click(
-                    move || {
-                        if let Some(tab) = run_hub.active_tab() {
-                            let text = run_sql.clone();
-                            tab.sql.set(text.clone());
-                            run_hub.execute(&tab, text);
-                        }
-                        close_run.set(false);
-                    },
-                ),
-            ))
-            .spacing(8.0)
-            .align(Align::Center)
-            .padding((8.0, 0.0)),
-        ));
-    }
-    let close = open.clone();
-    Box::new(
-        Dialog::new(open.binding(), "SQL history")
-            .width(880.0)
-            .content(ScrollView::new(rows).height(420.0))
-            .action(Button::new("Close").style(ButtonStyle::Secondary).on_click(move || close.set(false))),
-    )
-}
-
-fn favorites(app: &App) -> AnyView {
-    let open = app.favorites_open.clone();
-    let hub = app.hub.clone();
-    let entries = hub.store.borrow().data.favorites.clone();
-    let mut rows: Vec<AnyView> = Vec::new();
-    for favorite in entries {
-        let open_hub = hub.clone();
-        let sql = favorite.sql.clone();
-        let close = open.clone();
-        let remove_hub = hub.clone();
-        let remove_name = favorite.name.clone();
-        rows.push(Box::new(
-            HStack::new((
-                VStack::new((
-                    Text::new(favorite.name.clone()).style(TextStyle::Body),
-                    Text::new(short(&favorite.sql, 90))
-                        .style(TextStyle::Caption)
-                        .foreground(Semantic::InkMuted),
-                ))
-                .spacing(0.0),
-                Spacer::new(),
-                Button::new("Open").style(ButtonStyle::Ghost).size(ButtonSize::Mini).on_click(move || {
-                    if let Some(tab) = open_hub.active_tab() {
-                        tab.sql.set(sql.clone());
-                    }
-                    close.set(false);
-                }),
-                Button::new("Remove")
-                    .style(ButtonStyle::Danger)
-                    .size(ButtonSize::Mini)
-                    .on_click(move || remove_hub.remove_favorite(&remove_name)),
-            ))
-            .spacing(8.0)
-            .align(Align::Center)
-            .padding((8.0, 0.0)),
-        ));
-    }
-    let close = open.clone();
-    Box::new(
-        Dialog::new(open.binding(), "Favorites")
-            .width(780.0)
-            .content(ScrollView::new(rows).height(380.0))
-            .action(Button::new("Close").style(ButtonStyle::Secondary).on_click(move || close.set(false))),
-    )
-}
-
-fn objects(app: &App) -> AnyView {
-    let open = app.objects_open.clone();
-    let filter = app.object_filter.clone();
-    let hub = app.hub.clone();
-    let query = filter.get();
-    let names = schema::schema().suggest(&query, 120);
-    let mut rows: Vec<AnyView> = Vec::new();
-    for name in names {
-        let insert_hub = hub.clone();
-        let table = name.to_owned();
-        let columns = schema::schema().columns_of(&table).len();
-        rows.push(Box::new(
-            HStack::new((
-                Text::new(table.clone()).style(TextStyle::Body),
-                Spacer::new(),
-                Text::new(format!("{columns} columns"))
-                    .style(TextStyle::Caption)
-                    .foreground(Semantic::InkMuted),
-                Button::new("Insert").style(ButtonStyle::Ghost).size(ButtonSize::Mini).on_click(move || {
-                    if let Some(tab) = insert_hub.active_tab() {
-                        let mut text = tab.sql.get();
-                        if !text.trim().is_empty() && !text.chars().last().is_some_and(|c| c.is_whitespace())
-                        {
-                            text.push(' ');
-                        }
-                        text.push_str(&table);
-                        tab.sql.set(text);
-                    }
-                }),
-            ))
-            .spacing(8.0)
-            .align(Align::Center)
-            .padding((4.0, 0.0)),
-        ));
-    }
-    let close = open.clone();
-    Box::new(
-        Dialog::new(open.binding(), "Oracle Fusion objects")
-            .width(760.0)
-            .description("Search the bundled index (27k tables and views) and insert a name.")
-            .content(
-                VStack::new((
-                    TextField::new(filter.binding()).placeholder("PER_ALL_PEOPLE").autofocus(),
-                    ScrollView::new(rows).height(400.0),
-                ))
-                .spacing(8.0),
-            )
-            .action(Button::new("Close").style(ButtonStyle::Secondary).on_click(move || close.set(false))),
     )
 }
 
@@ -418,7 +241,7 @@ fn favorite_name(app: &App) -> AnyView {
     let hub = app.hub.clone();
     let save = {
         let (name, hub, open) = (name.clone(), hub.clone(), open.clone());
-        Button::new("Save favorite").on_click(move || {
+        Button::new("Salvar favorito").on_click(move || {
             let typed = name.get().trim().to_owned();
             if typed.is_empty() {
                 return;
@@ -433,14 +256,14 @@ fn favorite_name(app: &App) -> AnyView {
     };
     let cancel = open.clone();
     Box::new(
-        Dialog::new(open.binding(), "Save favorite")
+        Dialog::new(open.binding(), "Salvar favorito")
             .width(480.0)
             .content(FormField::new(
-                "Name",
-                TextField::new(name.binding()).placeholder("People by name").autofocus(),
+                "Nome",
+                TextField::new(name.binding()).placeholder("Pessoas por nome").autofocus(),
             ))
             .action(save)
-            .action(Button::new("Cancel").style(ButtonStyle::Ghost).on_click(move || cancel.set(false))),
+            .action(Button::new("Cancelar").style(ButtonStyle::Ghost).on_click(move || cancel.set(false))),
     )
 }
 
@@ -464,22 +287,22 @@ fn binds(app: &App) -> AnyView {
     };
     let run = {
         let (hub, binds, open) = (hub.clone(), binds.clone(), open.clone());
-        Button::new("Run query").on_click(move || {
+        Button::new("Executar consulta").on_click(move || {
             run_binds(&hub, &binds);
             open.set(false);
         })
     };
     let cancel = {
         let (binds, open) = (binds.clone(), open.clone());
-        Button::new("Cancel").style(ButtonStyle::Ghost).on_click(move || {
+        Button::new("Cancelar").style(ButtonStyle::Ghost).on_click(move || {
             *binds.borrow_mut() = None;
             open.set(false);
         })
     };
     Box::new(
-        Dialog::new(open.binding(), "Bind values")
+        Dialog::new(open.binding(), "Valores dos binds")
             .width(520.0)
-            .description("Each :bind is replaced by a quoted value before the query runs.")
+            .description("Cada :bind vira um valor entre aspas antes de a consulta rodar.")
             .content(VStack::new(fields).spacing(8.0))
             .action(run)
             .action(cancel),
