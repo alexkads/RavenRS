@@ -1459,6 +1459,7 @@ pub fn move_by_handle(
                 }
                 dragging.set(None);
             }
+            DragPhase::Cancel => dragging.set(None),
         }),
     );
     let place = place.clone();

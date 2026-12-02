@@ -400,7 +400,8 @@ impl View for SplitHandle {
                         let (from, base) = start.get();
                         value.set((base + sign * (position - from)).clamp(min, max));
                     }
-                    DragPhase::End => {
+                    // Its size stays where the pointer left it.
+                    DragPhase::End | DragPhase::Cancel => {
                         if let Some(on_end) = &on_end {
                             on_end();
                         }

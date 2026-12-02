@@ -965,6 +965,8 @@ impl App {
                     CursorIcon::RowResize => winit::window::CursorIcon::RowResize,
                     CursorIcon::NwseResize => winit::window::CursorIcon::NwseResize,
                     CursorIcon::NeswResize => winit::window::CursorIcon::NeswResize,
+                    CursorIcon::Grabbing => winit::window::CursorIcon::Grabbing,
+                    CursorIcon::NotAllowed => winit::window::CursorIcon::NotAllowed,
                     CursorIcon::Move => winit::window::CursorIcon::Move,
                     _ => winit::window::CursorIcon::Default,
                 });

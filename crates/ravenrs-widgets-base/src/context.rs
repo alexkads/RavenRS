@@ -140,6 +140,9 @@ pub enum DragPhase {
     Move,
     /// The pointer was released.
     End,
+    /// The drag was called off before the button came up, as when the window lost the keyboard:
+    /// nothing else comes from it, and nothing should be dropped.
+    Cancel,
 }
 
 /// A pointer drag on an element, in absolute logical pixels, with the element's frame.

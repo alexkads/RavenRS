@@ -1146,7 +1146,9 @@ impl Ui {
                 }
             }
             Event::FocusLost => {
-                self.dragging = None;
+                if let Some(widget) = self.dragging.take() {
+                    self.drag(widget, DragPhase::Cancel, self.pointer.unwrap_or_default());
+                }
                 self.carry = None;
                 if self.interaction.pressed.take().is_some() {
                     self.ask_build(BuildCause::Press);
@@ -1556,7 +1558,9 @@ impl Ui {
         let target = self.pointer.and_then(|p| self.hit_test(p));
         let element = target.map(|n| &self.elements[n.0 as usize]);
         let hovered = element.map(|e| e.widget);
-        self.cursor = element.and_then(|e| e.cursor).unwrap_or_default();
+        // What is dragged keeps its cursor, whatever it goes over.
+        let held = self.dragging.and_then(|w| self.elements.iter().find(|e| e.widget == w)?.cursor);
+        self.cursor = held.or(element.and_then(|e| e.cursor)).unwrap_or_default();
         let mut chain = Vec::new();
         let mut node = target;
         while let Some(n) = node {
