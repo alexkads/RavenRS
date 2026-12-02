@@ -290,6 +290,15 @@ fn receive(shared: &Shared, request: &HttpRequest) -> HttpResponse {
             let deleted = body.get("deleted").and_then(Value::as_bool).unwrap_or(false);
             let commit = body.get("after").and_then(Value::as_str).unwrap_or_default();
             let short: String = commit.chars().take(7).collect();
+            // What the build is for (#1214): the subject of the last commit, else its short id.
+            let subject = body
+                .pointer("/head_commit/message")
+                .and_then(Value::as_str)
+                .and_then(|message| message.lines().next())
+                .map(str::trim)
+                .filter(|subject| !subject.is_empty())
+                .unwrap_or(&short)
+                .to_owned();
             let pusher = body
                 .pointer("/pusher/name")
                 .or_else(|| body.pointer("/sender/login"))
@@ -302,6 +311,7 @@ fn receive(shared: &Shared, request: &HttpRequest) -> HttpResponse {
                     ignored.push(format!("{job}: a branch {branch} foi apagada"));
                 } else if matches_branch(branch, &watch.branches) {
                     let mut build = BuildRequest::new(&job, format!("push de {short} em {branch} (GitHub)"));
+                    build = build.objective(format!("push em {branch}: {subject}"));
                     if let Some(pusher) = &pusher {
                         build = build.by(pusher.clone());
                     }

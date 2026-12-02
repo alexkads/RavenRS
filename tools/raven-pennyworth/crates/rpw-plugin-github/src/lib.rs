@@ -222,7 +222,12 @@ impl BranchSource for Github {
             let name = branch.get("name").and_then(Value::as_str).unwrap_or_default();
             let commit = branch.pointer("/commit/sha").and_then(Value::as_str).unwrap_or_default();
             if !name.is_empty() && !commit.is_empty() && branch_chosen(name, &wanted) {
-                heads.push(Head { name: name.to_owned(), kind: HeadKind::Branch, commit: commit.to_owned() });
+                heads.push(Head {
+                    name: name.to_owned(),
+                    kind: HeadKind::Branch,
+                    commit: commit.to_owned(),
+                    title: None,
+                });
             }
         }
         if settings.get("pull_requests").and_then(Value::as_bool) != Some(false) {
@@ -240,6 +245,7 @@ impl BranchSource for Github {
                     name: format!("PR-{number}"),
                     kind: HeadKind::PullRequest { number, target: target.to_owned(), from_fork },
                     commit: commit.to_owned(),
+                    title: pull.get("title").and_then(Value::as_str).map(str::to_owned),
                 });
             }
         }

@@ -172,6 +172,7 @@ apps = "Aplicativos"
 
 [[jobs]]
 name = "apps/site"
+description = "Publica o site"      # what it is for; wins over the pipeline's [pipeline].description
 file = "pipelines/site.rpw.toml"    # or pipeline = """…"""; format = "toml" unless said
 keep_builds = 30
 settings = { triggers = [{ id = "cron", every = "1h" }, { id = "api" }], scm = { id = "git", url = "…" } }

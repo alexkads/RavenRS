@@ -226,11 +226,12 @@ impl E2e {
         self.press_with(key, Modifiers::default());
     }
 
-    /// Presses and releases `key` with modifiers held, such as Command for a shortcut.
+    /// Presses and releases `key` with modifiers held, such as Command for a shortcut. They are let
+    /// go with the key, so what comes next has none.
     pub fn press_with(&mut self, key: Key, modifiers: Modifiers) {
         self.observed_key();
         self.send(&Event::KeyDown { key: key.clone(), modifiers });
-        self.send(&Event::KeyUp { key, modifiers });
+        self.send(&Event::KeyUp { key, modifiers: Modifiers::default() });
     }
 
     /// Types `text` where the keyboard focus is, one key per character.

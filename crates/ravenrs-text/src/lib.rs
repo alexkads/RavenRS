@@ -230,6 +230,16 @@ impl TextSystem {
         system
     }
 
+    /// Another system with the fonts this one has now, sharing their data: for a second window.
+    pub fn sharing_fonts(&self) -> Self {
+        Self {
+            fonts: self.fonts.clone(),
+            layouts: LayoutContext::new(),
+            stats: TextStats::default(),
+            cache: LayoutCache::default(),
+        }
+    }
+
     fn register_static_font(&mut self, bytes: &'static [u8]) -> Vec<FamilyId> {
         let blob = Blob::new(Arc::new(bytes));
         self.fonts.collection.register_fonts(blob, None).into_iter().map(|(id, _)| id).collect()

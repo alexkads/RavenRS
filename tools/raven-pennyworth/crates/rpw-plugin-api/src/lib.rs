@@ -110,6 +110,7 @@
 //! builds and installs with no new `rpw`, and the core reaches each of its points over the
 //! methods of [`protocol`].
 
+mod activity;
 mod agent;
 mod build;
 mod cli;
@@ -134,6 +135,7 @@ mod trigger;
 #[cfg(feature = "testing")]
 pub mod testing;
 
+pub use activity::{Activity, IDLE_CPU_PCT, STALLED_AFTER_S, TopCommand, memory_words};
 pub use agent::{AgentArgs, AgentLauncher, LaunchRequest, LaunchedAgent, TOKEN_VARIABLE};
 pub use build::{BuildContext, BuildLog, BuildScope, MemoryLog, ScopeGuard, enter};
 pub use cli::CliCommand;
@@ -157,4 +159,4 @@ pub use scm::{
 pub use serve::{manifest, serve, serve_with};
 pub use settings::check_settings;
 pub use snapshot::{AgentSnapshot, BuildTotal, CiSnapshot, JobSnapshot, PluginSnapshot};
-pub use trigger::{BuildRequest, Builds, Trigger};
+pub use trigger::{BuildRequest, Builds, OBJECTIVE_MAX, Trigger, objective_cut, objective_of};

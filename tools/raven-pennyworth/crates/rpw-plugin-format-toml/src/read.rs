@@ -15,7 +15,7 @@ type Node<'i> = Spanned<DeValue<'i>>;
 /// The keys at the top of the file.
 pub(crate) const TOP: &[&str] =
     &["pipeline", "environment", "parameters", "stages", "post", "artifacts", "junit"];
-pub(crate) const PIPELINE: &[&str] = &["timeout", "keep", "agent"];
+pub(crate) const PIPELINE: &[&str] = &["description", "timeout", "keep", "agent"];
 pub(crate) const STAGE: &[&str] = &[
     "name",
     "steps",
@@ -41,6 +41,7 @@ pub(crate) const STEP: &[&str] = &[
     "nice",
     "credentials",
     "keep_daemons",
+    "activity_dir",
     "unstable",
 ];
 pub(crate) const CREDENTIAL_FILE: &[&str] = &["file", "name"];
@@ -389,6 +390,16 @@ impl Read<'_> {
                             .error(&fields["keep_daemons"].span(), "keep_daemons só vale num passo sh");
                     }
                 }
+                if let Some(dir) =
+                    fields.get("activity_dir").and_then(|d| self.reader.text(d, "activity_dir"))
+                {
+                    if def.kind == "sh" {
+                        def = def.parameter("activity_dir", json!(dir));
+                    } else {
+                        self.reader
+                            .error(&fields["activity_dir"].span(), "activity_dir só vale num passo sh");
+                    }
+                }
                 if let Some(codes) = fields.get("unstable") {
                     let codes = self.reader.codes(codes);
                     if def.kind == "sh" {
@@ -735,6 +746,11 @@ pub(crate) fn read(job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> 
 
     if let Some(options) = top.get("pipeline").and_then(|p| read.reader.table(p, "pipeline")) {
         let fields = read.reader.fields(options, PIPELINE, "pipeline");
+        pipeline.description = fields
+            .get("description")
+            .and_then(|d| read.reader.text(d, "pipeline.description"))
+            .map(|d| d.trim().to_owned())
+            .filter(|d| !d.is_empty());
         pipeline.timeout_ms = fields.get("timeout").and_then(|t| read.reader.duration(t, "timeout"));
         pipeline.keep_builds = fields
             .get("keep")

@@ -20,6 +20,38 @@ pub struct BuildRequest {
     pub actor: Option<String>,
     /// Builds of a higher priority leave the queue first.
     pub priority: i32,
+    /// What the build is for, in words (#1214): "confere a correção do login". The job's own
+    /// description stands in when it is not said; at most [`OBJECTIVE_MAX`] letters.
+    #[serde(default)]
+    pub objective: Option<String>,
+}
+
+/// The most letters the objective of a build takes.
+pub const OBJECTIVE_MAX: usize = 200;
+
+/// The objective `text` trimmed, `None` when empty; refused when longer than [`OBJECTIVE_MAX`].
+pub fn objective_of(text: &str) -> Result<Option<String>, CiError> {
+    let text = text.trim();
+    let letters = text.chars().count();
+    if letters > OBJECTIVE_MAX {
+        return Err(CiError::settings(
+            "objective",
+            format!("tem {letters} caracteres; o máximo é {OBJECTIVE_MAX}"),
+        ));
+    }
+    Ok((!text.is_empty()).then(|| text.to_owned()))
+}
+
+/// The objective `text` trimmed and cut at [`OBJECTIVE_MAX`] letters: for an objective a trigger
+/// writes, which is never refused.
+pub fn objective_cut(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().count() <= OBJECTIVE_MAX {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(OBJECTIVE_MAX - 1).collect();
+    cut.push('…');
+    cut
 }
 
 impl BuildRequest {
@@ -37,6 +69,13 @@ impl BuildRequest {
     /// Asked for by `actor`.
     pub fn by(mut self, actor: impl Into<String>) -> Self {
         self.actor = Some(actor.into());
+        self
+    }
+
+    /// For `objective` (cut at [`OBJECTIVE_MAX`] letters); nothing when it is empty.
+    pub fn objective(mut self, objective: impl AsRef<str>) -> Self {
+        let objective = objective_cut(objective.as_ref());
+        self.objective = (!objective.is_empty()).then_some(objective);
         self
     }
 
@@ -83,4 +122,20 @@ pub trait Trigger: Send + Sync {
 
     /// Stops asking for builds of `job`.
     fn unwatch(&self, job: &str);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_objective_past_200_letters_is_refused_and_one_written_by_a_trigger_is_cut() {
+        assert_eq!(objective_of("  ").unwrap(), None);
+        assert_eq!(objective_of(" confere o login ").unwrap().as_deref(), Some("confere o login"));
+        assert!(objective_of(&"á".repeat(200)).is_ok());
+        let refused = objective_of(&"á".repeat(201)).unwrap_err().to_string();
+        assert!(refused.contains("201") && refused.contains("200"), "{refused}");
+        let cut = BuildRequest::new("a", "b").objective("x".repeat(300)).objective.unwrap();
+        assert_eq!(cut.chars().count(), 200);
+    }
 }

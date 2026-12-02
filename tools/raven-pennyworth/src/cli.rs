@@ -50,9 +50,10 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   credencial listar       as credenciais, sem os valores, e quem as usa
   credencial apagar NOME  revoga e apaga
                           (os três vão ao servidor com --servidor URL ou RPW_SERVIDOR)
-  rodar JOB [--param NOME=VALOR]... [--prioridade N] [--esperar]
-                          pede um build ao servidor; --esperar segue o log até o fim
-  status JOB [NUMERO]     o build (o último, sem número): estado, etapas e anexos
+  rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--esperar]
+                          pede um build ao servidor; --objetivo diz para que serve (até 200
+                          caracteres; sem ele, vale o do job); --esperar segue o log até o fim
+  status JOB [NUMERO]     o build (o último, sem número): estado, objetivo, etapas e anexos
   log JOB NUMERO [--seguir]
                           o log do build; --seguir até ele acabar
   drenar [--prazo 30m] [--local] [--cancelar]

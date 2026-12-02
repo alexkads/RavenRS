@@ -112,6 +112,7 @@ impl Ci {
             child.title = Some(head.name.clone());
             child.keep_builds = model.keep_builds;
             child.keep_days = model.keep_days;
+            child.description = model.description.clone();
             self.save_job(child)?;
             let moved = seen.as_ref().and_then(Value::as_str) != Some(head.commit.as_str());
             if moved {
@@ -121,7 +122,8 @@ impl Ci {
                 } else {
                     format!("novo: {} em {short}", head.name)
                 };
-                let ticket = self.request_build(BuildRequest::new(&name, cause))?;
+                let ticket =
+                    self.request_build(BuildRequest::new(&name, cause).objective(objective_of_head(head)))?;
                 changes.push(format!("{name}: build #{} pedido", ticket.number));
             }
         }
@@ -214,8 +216,11 @@ impl Ci {
                 name: format!("PR-{number}"),
                 kind: HeadKind::PullRequest { number, target, from_fork: false },
                 commit: String::new(),
+                title: None,
             },
-            Some(Reference::Commit(commit)) => Head { name: commit.clone(), kind: HeadKind::Branch, commit },
+            Some(Reference::Commit(commit)) => {
+                Head { name: commit.clone(), kind: HeadKind::Branch, commit, title: None }
+            }
             Some(Reference::Branch(branch)) => self.tip(&source, &scm, &branch)?,
             Some(_) | None => self.tip(&source, &scm, &branch_of_name())?,
         };
@@ -240,6 +245,20 @@ impl Ci {
     }
 }
 
+/// What a build of `head` is for (#1214): "PR #12: título" for a pull request, "push em main: abc1234"
+/// for a branch.
+fn objective_of_head(head: &Head) -> String {
+    match &head.kind {
+        HeadKind::PullRequest { number, .. } => {
+            format!("PR #{number}: {}", head.title.as_deref().unwrap_or(&head.name))
+        }
+        _ => {
+            let short: String = head.commit.chars().take(7).collect();
+            format!("push em {}: {}", head.name, head.title.as_deref().unwrap_or(&short))
+        }
+    }
+}
+
 /// The head of the branch a pull request is built merged onto, to read its pipeline from when the
 /// pull request has none (#958): the one the scan found, with its commit, or else the branch by its
 /// name. `None` for a branch, and for a pull request the model builds alone
@@ -257,6 +276,7 @@ fn merged_onto(head: &Head, heads: &[Head], settings: &Value) -> Option<Head> {
         kind: HeadKind::Branch,
         // A provider that reads by commit takes a branch's name as well (`?ref=main`).
         commit: target.clone(),
+        title: None,
     }))
 }
 
@@ -339,12 +359,26 @@ mod tests {
             "scm": { "id": "git", "url": "https://x/repo.git", "depth": 1 },
             "triggers": [{ "id": "api" }, { "id": "scan", "every": "5m" }],
         });
-        let head = Head { name: "main".into(), kind: HeadKind::Branch, commit: "abc".into() };
+        let head = Head { name: "main".into(), kind: HeadKind::Branch, commit: "abc".into(), title: None };
         let child = child_settings(&model, &head);
         assert_eq!(child["triggers"], json!([{ "id": "api" }]));
         assert_eq!(child["scm"]["reference"], json!({ "branch": "main" }));
         assert_eq!(child["scm"]["depth"], 1);
         assert!(child.get("branches").is_none());
+    }
+
+    #[test]
+    fn the_build_of_a_head_says_its_pull_request_or_its_push() {
+        let pull = Head {
+            name: "PR-7".into(),
+            kind: HeadKind::PullRequest { number: 7, target: "main".into(), from_fork: false },
+            commit: "abc".into(),
+            title: Some("Corrige o login".into()),
+        };
+        assert_eq!(objective_of_head(&pull), "PR #7: Corrige o login");
+        let branch =
+            Head { name: "main".into(), kind: HeadKind::Branch, commit: "abcdef123".into(), title: None };
+        assert_eq!(objective_of_head(&branch), "push em main: abcdef1");
     }
 
     struct OnlyOldPipeline;
@@ -365,7 +399,7 @@ mod tests {
 
     #[test]
     fn a_repository_with_only_the_old_pipeline_file_has_it_read() {
-        let head = Head { name: "main".into(), kind: HeadKind::Branch, commit: "abc".into() };
+        let head = Head { name: "main".into(), kind: HeadKind::Branch, commit: "abc".into(), title: None };
         let read = |file: &str| pipeline_file(&OnlyOldPipeline, &json!({}), &head, file).unwrap();
         assert_eq!(read(".rpw.toml").as_deref(), Some("lido de .raven-ci.toml"));
         assert_eq!(read("ci/.rpw.toml").as_deref(), Some("lido de ci/.raven-ci.toml"));

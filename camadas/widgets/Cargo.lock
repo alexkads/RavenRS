@@ -1168,6 +1168,7 @@ name = "ravenrs-widgets-dock"
 version = "27.1.29"
 dependencies = [
  "proptest",
+ "ravenrs-animation",
  "ravenrs-core",
  "ravenrs-e2e",
  "ravenrs-layout",

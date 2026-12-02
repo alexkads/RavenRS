@@ -101,6 +101,10 @@ pub struct Head {
     pub kind: HeadKind,
     /// The commit at its tip.
     pub commit: String,
+    /// The title of a pull request, or the subject of a branch's last commit, when the source
+    /// knows it: the objective of its builds says it (#1214).
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 /// A way of finding the branches and pull requests of a repository, for jobs of many branches.

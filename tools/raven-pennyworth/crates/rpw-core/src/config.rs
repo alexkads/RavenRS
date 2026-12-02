@@ -22,6 +22,7 @@
 //!
 //!   [[jobs]]
 //!   name = "apps/site"
+//!   description = "Publica o site"     # what it is for; wins over the pipeline's (#1214)
 //!   file = "pipelines/site.rpw.toml"   # or pipeline = """…"""; format = "toml" unless said
 //!   keep_builds = 30
 //!   settings = { triggers = [{ id = "cron", every = "1h" }, { id = "api" }] }
@@ -88,6 +89,9 @@ pub struct JobConfig {
     /// What people see.
     #[serde(default)]
     pub title: Option<String>,
+    /// What it is for, in words (#1214): wins over the pipeline's `[pipeline].description`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// The format of its pipeline; `toml` when not said.
     #[serde(default)]
     pub format: Option<String>,
@@ -149,6 +153,8 @@ impl JobConfig {
             pipeline,
         );
         spec.title = self.title.clone();
+        spec.description =
+            self.description.as_deref().map(str::trim).filter(|d| !d.is_empty()).map(str::to_owned);
         spec.keep_builds = self.keep_builds;
         spec.keep_days = self.keep_days;
         spec.settings = match &self.settings {
@@ -310,13 +316,14 @@ mod tests {
     #[test]
     fn a_file_says_its_jobs_and_refuses_what_it_does_not_know() {
         let config = ServerConfig::parse(
-            "url = \"http://ci\"\n[plugins.cron]\nenabled = true\nsettings = { tick_ms = 50 }\n[folders]\napps = \"Aplicativos\"\n[[jobs]]\nname = \"apps/site\"\npipeline = \"x\"\nkeep_builds = 3\nsettings = { triggers = [{ id = \"api\" }] }\n",
+            "url = \"http://ci\"\n[plugins.cron]\nenabled = true\nsettings = { tick_ms = 50 }\n[folders]\napps = \"Aplicativos\"\n[[jobs]]\nname = \"apps/site\"\npipeline = \"x\"\ndescription = \"Publica o site\"\nkeep_builds = 3\nsettings = { triggers = [{ id = \"api\" }] }\n",
         )
         .expect("reads");
         assert_eq!(config.url.as_deref(), Some("http://ci"));
         assert_eq!(config.plugins["cron"].settings, Some(serde_json::json!({ "tick_ms": 50 })));
         let spec = config.jobs[0].spec().expect("a job");
         assert_eq!((spec.format.as_str(), spec.keep_builds), ("toml", Some(3)));
+        assert_eq!(spec.description.as_deref(), Some("Publica o site"));
         assert_eq!(spec.settings["triggers"][0]["id"], "api");
         let unknown = ServerConfig::parse("[[jobs]]\nname = \"a\"\npipeline = \"x\"\nagenda = 1\n")
             .expect_err("refused");

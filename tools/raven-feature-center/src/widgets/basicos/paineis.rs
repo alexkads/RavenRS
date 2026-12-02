@@ -1,5 +1,7 @@
 //! SplitPanes: panes side by side or stacked, a bar to drag between each two with limits, sizes the
-//! app keeps, a pane hidden and shown again, and panes that fold to their edge with an arrow.
+//! app keeps, a pane hidden and shown again, and panes that fold to their edge with an arrow. And
+//! SplitHandle, the bar alone, over a size the app holds.
+use ravenrs::layout::Axis;
 use ravenrs::prelude::*;
 
 /// The control registered in the center.
@@ -18,7 +20,46 @@ fn column(title: &'static str, detail: &'static str) -> impl View + 'static {
     .align(Align::Start)
 }
 
-/// Every public feature of SplitPanes on one page.
+/// The size the bar alone goes back to on a double click.
+pub const USUAL: f32 = 120.0;
+
+/// The bar alone, with every feature: the app holds the size and gives it to what it likes.
+fn lone_bar(cx: &mut BuildCx<'_>) -> impl View + 'static {
+    let height = cx.use_state(|| USUAL);
+    let lit = cx.use_state(|| false);
+    let said = cx.use_state(|| "Arraste a barra, ou use as setas com ela em foco.".to_owned());
+    let (ended, kept) = (said.clone(), height.clone());
+    let (back, usual) = (said.clone(), height.clone());
+    VStack::new((
+        Text::new("A barra sozinha").style(TextStyle::Headline),
+        Text::new("Muda um tamanho que é do app. Dois cliques, ou Enter, voltam ao de costume.")
+            .foreground(Semantic::InkMuted),
+        Toggle::new(lit.binding()).label("Linha em destaque"),
+        VStack::new((
+            VStack::new((column("Prévia", "Ocupa o que sobra"),)).grow(1.0).align(Align::Stretch),
+            SplitHandle::new(Axis::Vertical, height.binding())
+                .inverted()
+                .range(60.0, 200.0)
+                .label("Altura do console")
+                .highlighted(lit.get())
+                .on_end(move || ended.set(format!("Altura salva: {:.0}", kept.get())))
+                .on_reset(move || {
+                    usual.set(USUAL);
+                    back.set(format!("De volta à altura de costume: {USUAL:.0}"));
+                }),
+            VStack::new((column("Console", "Embaixo da barra, cresce quando ela sobe"),))
+                .height(height.get())
+                .align(Align::Stretch),
+        ))
+        .height(280.0)
+        .align(Align::Stretch),
+        Text::new(said.get()),
+    ))
+    .spacing(8.0)
+    .align(Align::Stretch)
+}
+
+/// Every public feature of SplitPanes and SplitHandle on one page.
 #[derive(Debug, Default)]
 pub struct SplitPanesPage;
 
@@ -30,6 +71,7 @@ impl View for SplitPanesPage {
         let details = cx.use_state(|| true);
         let (count, shown) = (saved.clone(), details.clone());
         let folded = sessions_folded.get();
+        let bar = lone_bar(cx);
         let widths: Vec<String> = sizes
             .get()
             .iter()
@@ -84,6 +126,7 @@ impl View for SplitPanesPage {
                 ))
                 .spacing(8.0)
                 .align(Align::Stretch),
+                bar,
             ))
             .spacing(16.0)
             .padding(16.0)

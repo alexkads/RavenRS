@@ -19,6 +19,7 @@ artifacts = ["target/release/site", "target/*.tar.gz"]
 junit = ["**/junit.xml"]
 
 [pipeline]
+description = "Compila e publica o site"
 timeout = "30m"
 keep = 10
 agent = { label = "linux" }
@@ -87,6 +88,7 @@ failure = ["./avisa.sh"]
 
 | Field | Value | What it does |
 |---|---|---|
+| `description` | a text | what the job is for, in one sentence. The panel shows it under the job's name, and `rpw resumo` and the MCP give it; a build asked with no objective takes it as its own (#1214). The `description` of the job in the server's `rpw.toml` (`[[jobs]]`) wins over it. With neither, they show "sem objetivo escrito", and `rpw validar` warns, without refusing the file |
 | `timeout` | a period: `30s`, `10m`, `1h30m`, `500ms` | the whole build; when it passes, the build is cancelled, saying why |
 | `keep` | a number | how many builds of the job are kept; the older ones go, with their logs and attachments |
 | `agent` | `"any"`, `{ label = "linux" }`, `{ docker = { … } }`, `{ kubernetes = { … } }` | where the build runs. `any` (the default) is any executor of the server or agent. A label waits for an agent with it, and a template of agents brings one up when none is connected ([Build agents](agents.md)). `docker` and `kubernetes` bring an agent up in a container or a pod for this build |
@@ -166,6 +168,7 @@ in the job's settings fetches the branch the person asked for.
 | `{ sh = "./e2e.sh", name = "Ponta a ponta", timeout = "5m", retry = 2, nice = 10 }` | the same, with a name, a limit, tries again and a priority | `shell` |
 | `{ sh = "./publica.sh", credentials = { NPM_TOKEN = "npm" } }` | the same, with credentials of the vault as variables, added to the stage's | `shell` |
 | `{ sh = "./servico.sh &", keep_daemons = true }` | what the command leaves running stays after the step; without it, it is stopped when the command ends and the log names it | `shell` |
+| `{ sh = "xcodebuild …", activity_dir = "build/rpw-dd" }` | the folder whose files the step's activity counts (the workspace when not given): while a step runs, every 5 s the panel, `rpw status`, `rpw resumo` and the MCP show its processes (with the descendants that left its group, as the `SWBBuildService` of `xcodebuild` and its compilers), CPU, memory, the time since its last line, the files written in the last minute and the file it holds open for writing ("escrevendo em build/rpw-xcodebuild.log", for a step that sends its output to a file). "parado há X min, sem CPU" comes only with proof: 5 min without a line nor CPU, no file written in the folder in the last minute and none open for writing written lately; without that proof the flow says only "sem saída há X min"; a folder out of the workspace and of the temporary folder is not read, and the activity says why. The CPU and memory of each sample stay with the build, as a series per step, with the peak and the average (#1208) | `shell` |
 | `{ sh = "./faxina.sh", unstable = [3] }` | ending with 3 leaves the build **unstable** (yellow) and the next steps run; another code that is not 0 fails it | `shell` |
 | `{ cargo = "clippy -p site -- -D warnings" }` | `cargo` with each diagnostic in the log and in an attachment | `cargo` |
 | `{ uses = "plugin/passo", with = { … } }` | a step of any plugin, by its name and kind | the plugin named |

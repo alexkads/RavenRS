@@ -108,45 +108,40 @@ As 13 camadas da biblioteca (`camadas/<nome>/Cargo.toml`, membros em `crates/`, 
 
 - `camadas.py workspaces` lista as pastas; `--mudados` dá só as que a mudança toca. O `lint`, o `dev` e o `pr` rodam rustfmt, clippy e (menos no `lint`) os testes só nos workspaces tocados. Uma mudança na biblioteca não compila app nenhum; o `release` percorre todos.
 - `camadas.py deps` confere que cada workspace separado tem a cópia em dia do `Cargo.toml` da raiz: versão, `[workspace.dependencies]` com os `path` reescritos, lints e perfis, entre as marcas `>>> camadas.py` e `<<< camadas.py`. Confere também que dois `Cargo.lock` não resolvem versões diferentes da mesma série de um crate externo. Depois de mudar a raiz (versão nova, dependência nova), rode `python3 scripts/camadas.py deps --write`. Ele escreve também o `members` e o `exclude` da raiz e o `workspace = "../../camadas/<nome>"` de cada crate da biblioteca: um crate novo entra numa seção de `camadas.toml` e o `--write` faz o resto. Ele também cria o `Cargo.lock` que faltar, copiando o da raiz para as versões serem as mesmas.
-- Todos compilam no `target/` da raiz (`[build] target-dir` em `.cargo/config.toml`), o do slot.
+- Todos compilam no `target/` da raiz (`[build] target-dir` em `.cargo/config.toml`), o da worktree.
 - Um app se roda pela raiz com `cargo run --manifest-path examples/<app>/Cargo.toml`, ou de dentro da pasta dele. `cargo run -p <app>` na raiz não acha mais o app.
 
-## Slots fixos e aquecidos (slot-a e slot-b)
+## Uma worktree por tarefa ou lote
 
-Desde 28/11/2026, por regra permanente do Alex (*"não tem como seguir nessa lentidão"*), tudo o que compila no RavenRS roda num de dois slots fixos (#1075):
-
-- `/Users/alexkads/Projects/RavenRS/.claude/worktrees/slot-a`
-- `/Users/alexkads/Projects/RavenRS/.claude/worktrees/slot-b`
-
-Cada slot usa o `target` padrão dentro dele, sem `CARGO_TARGET_DIR`, e esse **target não se apaga** ao fim da tarefa (a exceção está na regra global de limpeza). Antes, cada tarefa abria uma worktree com um diretório de build novo e o apagava ao terminar. Cada PR chegava a passar por 3 a 4 builds de 9 a 21 minutos, de 15 a 19 GB cada.
-
-Para trabalhar:
+Cada tarefa, ou lote de PRs do mesmo assunto, tem a sua worktree, com o nome do assunto e o `target` padrão dentro dela, sem `CARGO_TARGET_DIR`:
 
 ```bash
-git -C <slot> fetch -q
-git -C <slot> switch -c claude/<tarefa> origin/master   # ou: git -C <slot> switch <branch-do-PR>
-# ... editar, cargo nextest run -p <pacote>, cargo xtask dev ...
-git -C <slot> switch --detach origin/master             # ao terminar, slot limpo
+git fetch -q
+git worktree add .claude/worktrees/<assunto> -b claude/<assunto> origin/master
+cargo check --manifest-path camadas/<camada>/Cargo.toml -p <pacote>    # enquanto edita
+cargo test --manifest-path camadas/<camada>/Cargo.toml -p <pacote>
+cargo xtask dev                                         # antes do commit
+cargo clean                                             # na raiz da worktree, depois da última compilação
+git worktree remove .claude/worktrees/<assunto>         # depois de conferir que o PR está MERGED
 ```
 
-- Como o caminho não muda, o Cargo recompila só o que a troca de branch mexeu.
-- **Um agente por slot.** Se os dois estiverem ocupados, a tarefa espera. Não se cria uma worktree avulsa para compilar.
-- O branch preso numa worktree de outra sessão vem para o slot com `git switch --detach origin/<branch>` e volta com `git push origin HEAD:<branch>`.
-- O revisor não compila: lê o diff e o retorno de quem implementou. O `cargo xtask pr` roda uma vez por lote, num slot.
-- O trabalho que não compila (issues, docs, conferências) não ocupa slot.
+- **O fluxo é o da documentação oficial do Cargo** (Alex, 02/12/2026): o `target` padrão, o incremental do próprio Cargo e `cargo clean` para limpar. Referências: [Build Performance](https://doc.rust-lang.org/cargo/guide/build-performance.html) e [Build Cache](https://doc.rust-lang.org/cargo/reference/build-cache.html).
+- **O código também segue o material oficial** ([rust-lang.org/learn](https://rust-lang.org/learn/)): módulos, erros, testes, documentação e API estão na seção "Rust, by the official documentation" do `CONTRIBUTING.md`. Leia antes de escrever Rust aqui. O código antigo se ajusta quando uma mudança passa por ele, sem varredura.
+- **Um agente por worktree.** Os PRs do mesmo lote reaproveitam a mesma worktree, porque a primeira compilação de uma pasta nova é a mais cara.
+- O revisor não compila: lê o diff e o retorno de quem implementou. O `cargo xtask pr` roda uma vez por lote.
+- O trabalho que não compila (issues, docs, conferências) não precisa de target.
+- Os slots fixos `slot-a` e `slot-b` (#1075) foram abandonados em 02/12/2026, por decisão do Alex. Não os recrie.
 
 **Nunca dois checkouts no mesmo target.** O Cargo não põe o caminho de um crate local no hash dos artefatos, então duas pastas que dividem um `CARGO_TARGET_DIR` trocam artefatos. Isso já deu dois sintomas:
 
 - "can't find crate for `ravenrs`" num doctest;
 - um derive compilado com um `ravenrs-app-spec` antigo, de outro branch.
 
-O script grava a pasta da checkout em `<target>/.ravenrs-checkout` e avisa em amarelo quando o diretório foi usado por outra. Diante desse aviso, ou de um dos sintomas, confira se alguém apontou um `CARGO_TARGET_DIR` para o target de um slot. O target de um slot com o workspace inteiro compilado passa de 20 GB: confira o disco antes de um `pr` ou `release` (`df -h /System/Volumes/Data`).
-
-Fora dos slots, só numa checkout avulsa de outra máquina ou de quem contribui, vale o jeito antigo: um `CARGO_TARGET_DIR` próprio, por caminho absoluto, apagado ao terminar.
+O script grava a pasta da checkout em `<target>/.ravenrs-checkout` e avisa em amarelo quando o diretório foi usado por outra. Diante desse aviso, ou de um dos sintomas, confira se alguém apontou um `CARGO_TARGET_DIR` para o target de outra worktree. Um target com o workspace inteiro compilado passa de 20 GB: confira o disco antes de um `pr` ou `release` (`df -h /System/Volumes/Data`).
 
 ## Cache do compilador entre worktrees (xcache por padrão, Kache como alternativa)
 
-Com os slots, o caminho principal é o target que fica. O cache vale para uma worktree avulsa ou para o primeiro build de um slot. No macOS, os proc macros não são reaproveitados entre pastas diferentes (#1072). Cada worktree tem o seu diretório de build, então uma worktree nova compilava tudo de novo. Desde a #358, o `cargo xtask pr` põe o `ravenrs-xcache` na frente do `rustc` (seção abaixo). Com `RAVENRS_XCACHE=0` e o [Kache](https://github.com/kunobi-ninja/kache) instalado, o script usa o Kache como `RUSTC_WRAPPER`, e o que outra worktree já compilou volta do cache. A instalação é uma vez por máquina:
+O cache serve ao primeiro build de cada worktree. No macOS, os proc macros não são reaproveitados entre pastas diferentes (#1072). Cada worktree tem o seu diretório de build, então uma worktree nova compilava tudo de novo. Desde a #358, o `cargo xtask pr` põe o `ravenrs-xcache` na frente do `rustc` (seção abaixo). Com `RAVENRS_XCACHE=0` e o [Kache](https://github.com/kunobi-ninja/kache) instalado, o script usa o Kache como `RUSTC_WRAPPER`, e o que outra worktree já compilou volta do cache. A instalação é uma vez por máquina:
 
 ```bash
 cargo install kache --locked --version 2.1.1

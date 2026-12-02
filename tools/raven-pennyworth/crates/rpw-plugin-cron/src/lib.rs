@@ -10,7 +10,7 @@
 //!
 //! - **`cron`**: `{"id": "cron", "schedule": "0 3 * * *", "zone": "America/Sao_Paulo"}` (the zone of
 //!   the machine when none is said), or `{"id": "cron", "every": "1h"}`. When it comes due, a build
-//!   is asked for with the cause "agenda 0 3 * * *". A run missed while the server was stopped runs
+//!   is asked for with the cause "agenda 0 3 * * *" and the objective "agendado: 0 3 * * *". A run missed while the server was stopped runs
 //!   once, if it was due less than an hour ago.
 //! - **`poll`**: `{"id": "poll", "url": "https://…", "branch": "main", "every": "5m",
 //!   "credential": "github"}`. Each time it reads the commit of the branch with `git ls-remote`
@@ -65,6 +65,8 @@ struct Watch {
     builds: Arc<dyn Builds>,
     /// The cause of the builds a schedule asks for.
     cause: String,
+    /// What the builds a schedule asks for are for (#1214): "agendado: 0 3 * * *".
+    objective: String,
     poll: Option<Poll>,
     /// It asks for a scan of a job of many branches, not for a build.
     scan: bool,
@@ -181,19 +183,19 @@ fn period(settings: &Value, default: Option<&str>) -> Result<Option<SignedDurati
 
 impl Kind {
     fn cron(&self, settings: &Value, builds: Arc<dyn Builds>) -> Result<Watch, CiError> {
-        let (when, cause) = match (text(settings, "schedule"), period(settings, None)?) {
+        let (when, said) = match (text(settings, "schedule"), period(settings, None)?) {
             (Some(schedule), None) => {
                 let when = match text(settings, "zone") {
                     Some(zone) => When::cron(schedule, zone),
                     None => When::cron_local(schedule),
                 }
                 .map_err(|why| CiError::settings("schedule", format!("{schedule:?} não serve: {why}")))?;
-                (when, format!("agenda {schedule}"))
+                (when, schedule.to_owned())
             }
             (None, Some(every)) => {
                 let when =
                     When::every(every, Timestamp::now()).map_err(|why| CiError::settings("every", why))?;
-                (when, format!("agenda a cada {every:#}"))
+                (when, format!("a cada {every:#}"))
             }
             _ => {
                 return Err(CiError::settings(
@@ -203,7 +205,18 @@ impl Kind {
             }
         };
         let misfire = Misfire::Within(SignedDuration::from_hours(1));
-        Ok(Watch { kind: "cron", when, misfire, next: None, builds, cause, poll: None, scan: false })
+        let (cause, objective) = (format!("agenda {said}"), format!("agendado: {said}"));
+        Ok(Watch {
+            kind: "cron",
+            when,
+            misfire,
+            next: None,
+            builds,
+            cause,
+            objective,
+            poll: None,
+            scan: false,
+        })
     }
 
     fn poll(&self, settings: &Value, builds: Arc<dyn Builds>) -> Result<Watch, CiError> {
@@ -225,6 +238,7 @@ impl Kind {
             next: None,
             builds,
             cause,
+            objective: String::new(),
             poll: Some(poll),
             scan: false,
         })
@@ -243,6 +257,7 @@ impl Kind {
             next: None,
             builds,
             cause,
+            objective: String::new(),
             poll: None,
             scan: true,
         })
@@ -277,7 +292,7 @@ impl Trigger for Kind {
 
 /// What a pass decided to do for one trigger, done with no lock held.
 enum Due {
-    Ask { builds: Arc<dyn Builds>, job: String, cause: String },
+    Ask { builds: Arc<dyn Builds>, job: String, cause: String, objective: String },
     Scan { builds: Arc<dyn Builds>, job: String },
     Poll { builds: Arc<dyn Builds>, job: String, index: usize, poll: Poll },
 }
@@ -319,14 +334,21 @@ fn pass(state: &State, now: Timestamp) {
                 due.push(match &watch.poll {
                     Some(poll) => Due::Poll { builds, job: job.clone(), index, poll: poll.clone() },
                     None if watch.scan => Due::Scan { builds, job: job.clone() },
-                    None => Due::Ask { builds, job: job.clone(), cause: watch.cause.clone() },
+                    None => Due::Ask {
+                        builds,
+                        job: job.clone(),
+                        cause: watch.cause.clone(),
+                        objective: watch.objective.clone(),
+                    },
                 });
             }
         }
     }
     for one in due {
         match one {
-            Due::Ask { builds, job, cause } => ask(&builds, &job, cause, host.as_deref()),
+            Due::Ask { builds, job, cause, objective } => {
+                ask(&builds, &job, cause, &objective, host.as_deref())
+            }
             Due::Scan { builds, job } => {
                 if let Err(why) = builds.scan(&job)
                     && let Some(host) = &host
@@ -337,7 +359,9 @@ fn pass(state: &State, now: Timestamp) {
             Due::Poll { builds, job, index, poll } => match head_of(&poll, host.as_deref()) {
                 Ok(commit) if poll.last.as_deref() != Some(commit.as_str()) => {
                     let short: String = commit.chars().take(7).collect();
-                    ask(&builds, &job, format!("mudança em {}: {short}", poll.branch), host.as_deref());
+                    let cause = format!("mudança em {}: {short}", poll.branch);
+                    let objective = format!("push em {}: {short}", poll.branch);
+                    ask(&builds, &job, cause, &objective, host.as_deref());
                     if let Some(watch) =
                         lock(&state.watches).get_mut(&job).and_then(|list| list.get_mut(index))
                         && let Some(kept) = &mut watch.poll
@@ -356,8 +380,8 @@ fn pass(state: &State, now: Timestamp) {
     }
 }
 
-fn ask(builds: &Arc<dyn Builds>, job: &str, cause: String, host: Option<&dyn Host>) {
-    if let Err(why) = builds.request(BuildRequest::new(job, cause))
+fn ask(builds: &Arc<dyn Builds>, job: &str, cause: String, objective: &str, host: Option<&dyn Host>) {
+    if let Err(why) = builds.request(BuildRequest::new(job, cause).objective(objective))
         && let Some(host) = host
     {
         host.log(&format!("{job}: o build não pôde ser pedido: {why}"));

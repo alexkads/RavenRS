@@ -71,12 +71,15 @@ use serde_json::Value;
 pub use host::{MemorySecrets, NoSecrets, Secrets, ServerLog};
 pub use lifecycle::WORKSPACES_DIR;
 pub use lifecycle::{BuildOrder, BuildSite};
-pub use model::{AttachmentRef, Build, Folder, JobSpec, LogLine, Stage, StepView};
+pub use model::{AttachmentRef, Build, Folder, JobSpec, LogLine, Stage, StepUsage, StepView, UsagePoint};
 pub use registry::{Memory, Origin, PluginState, PluginView, Registry, Requirement};
 pub use store::{AuditEntry, PluginRow, Store};
 
 /// The name of the core's file in its folder of data.
 pub const DATABASE_FILE: &str = "rpw.sqlite";
+
+/// What a build or a job with no objective shows in its place (#1214).
+pub const NO_OBJECTIVE: &str = "sem objetivo escrito";
 
 /// The mark of a server draining, in its folder of data (#1153): see [`Ci::draining`].
 pub const DRAIN_FILE: &str = "drenando";
@@ -385,6 +388,8 @@ impl Ci {
     /// Asks for a build; its number, and whether it joined an equal build in the queue. The
     /// pipeline is read now, with the plugins on, and every step it uses has to be there.
     pub fn request_build(&self, mut request: BuildRequest) -> Result<Ticket, CiError> {
+        // An objective past its size is refused before anything is asked (#1214).
+        let asked = rpw_plugin_api::objective_of(request.objective.as_deref().unwrap_or_default())?;
         let job = self.job(&request.job)?;
         let from_scm = self.pipeline_from_scm(&job)?;
         let (format_id, text) = match &from_scm {
@@ -428,6 +433,10 @@ impl Ci {
                 problems.into_iter().next().unwrap_or_else(|| CiError::failed("parâmetros"))
             })?;
         }
+        let objective = asked
+            .or_else(|| job.description.clone())
+            .or_else(|| pipeline.description.clone())
+            .map(|text| rpw_plugin_api::objective_cut(&text));
         let input = lifecycle::start_item(&job.name, &request.parameters);
         let mut extras = lifecycle::Extras::of(&pipeline);
         extras.pipeline_from = from_scm.map(|(_, _, from)| from);
@@ -461,6 +470,7 @@ impl Ci {
                 origin: None,
                 created_ms: self.store.now_ms(),
                 extras,
+                objective,
             },
         )?;
         Ok(Ticket { number, joined: false })
@@ -477,6 +487,7 @@ impl Ci {
             number: row.number,
             status,
             cause: row.cause,
+            objective: row.objective,
             actor: row.actor,
             parameters: row.parameters,
             origin: row.origin,
@@ -521,7 +532,17 @@ impl Ci {
         let row = model::build(&self.db(), job, number)?;
         let flow = FlowDefinition::from_json(&row.flow).map_err(|e| CiError::failed(e.to_string()))?;
         let parts = self.runtime().parts(&row.run_id).map_err(runtime_error)?;
-        Ok(model::stages_of(&flow, &parts))
+        // What the running steps do now, kept by the build's scope while it runs (#1208).
+        let activities =
+            rpw_plugin_api::BuildScope::find(&row.run_id).map(|scope| scope.activities()).unwrap_or_default();
+        Ok(model::stages_of(&flow, &parts, &activities))
+    }
+
+    /// The series of CPU and memory of each step of the build `number` of `job` that ran
+    /// programs, with the peak and the average, kept while it ran and after (#1208).
+    pub fn usage(&self, job: &str, number: u64) -> Result<Vec<StepUsage>, CiError> {
+        model::build(&self.db(), job, number)?;
+        model::usage_of(&self.db(), job, number)
     }
 
     /// When each stage of the build began and ended, by the lines its steps wrote: `(stage,
@@ -654,6 +675,10 @@ impl Ci {
                 run_id,
                 flow: row.flow,
                 cause: format!("repetição do #{number}"),
+                objective: Some(rpw_plugin_api::objective_cut(&format!(
+                    "repete o #{number}: {}",
+                    row.objective.as_deref().unwrap_or(NO_OBJECTIVE)
+                ))),
                 actor: actor.map(str::to_owned),
                 parameters: row.parameters,
                 origin: Some(number),
@@ -761,6 +786,15 @@ impl Ci {
     /// How many builds the retention of `job` keeps, when it keeps a number (#969).
     pub fn kept_builds(&self, job: &str) -> Option<u32> {
         self.keep_builds_of(&self.job(job).ok()?)
+    }
+
+    /// What the job `spec` is for (#1214): its own description, from the configuration of the
+    /// server, or else its pipeline's `[pipeline].description`; `None` when neither says.
+    pub fn job_objective(&self, spec: &JobSpec) -> Option<String> {
+        spec.description.clone().or_else(|| {
+            let format = self.format(&spec.format).ok()?;
+            format.read(&spec.name, &spec.pipeline).ok()?.description
+        })
     }
 
     /// The job's own number, from the configuration of the server, or else the pipeline's `keep`

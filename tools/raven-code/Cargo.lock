@@ -2899,6 +2899,7 @@ dependencies = [
 name = "ravenrs-widgets-dock"
 version = "27.1.29"
 dependencies = [
+ "ravenrs-animation",
  "ravenrs-core",
  "ravenrs-layout",
  "ravenrs-reactive",

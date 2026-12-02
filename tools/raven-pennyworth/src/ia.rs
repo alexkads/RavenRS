@@ -16,7 +16,9 @@
 //! - **`validar ARQUIVO`** reads the file with the format its name says (`Jenkinsfile`, else
 //!   `.rpw.toml`), as the server would, and checks that every step is of a plugin that comes
 //!   with Raven Pennyworth. It ends with 0 when the file is right, 1 with the errors, 6 when the file
-//!   cannot be read. With `--format json`: `{arquivo, formato, valido, erros: [{linha, mensagem}]}`.
+//!   cannot be read. With `--format json`: `{arquivo, formato, valido, erros: [{linha, mensagem}],
+//!   avisos: [...]}`. A warning does not make the file wrong: a `.rpw.toml` with no
+//!   `[pipeline].description`, a job with no `description` and none in its pipeline (#1214).
 //! - **`ia instalar`** saves the key (from the standard input, `--chave -`) in [`key_file`](crate::chave::key_file), only
 //!   its owner reads it, and registers the server `rpw mcp` in Claude Code
 //!   (`claude mcp add --scope user`) with the address of the server; the key never goes to the
@@ -97,6 +99,42 @@ pub fn check(name: &str, text: &str) -> Result<(String, Vec<Value>), CiError> {
     Ok((id, errors))
 }
 
+/// What a pipeline with no description is warned (#1214).
+const NO_DESCRIPTION: &str = "falta description em [pipeline]: diga para que serve o job; sem ela, o painel, o resumo e o MCP mostram \"sem objetivo escrito\"";
+
+/// The warnings of the pipeline `text`, whose file is called `name`: a `.rpw.toml` that does not
+/// say what the job is for. A warning never makes the file wrong.
+pub fn warnings(name: &str, text: &str) -> Vec<String> {
+    let file = Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name);
+    if file == "Jenkinsfile" {
+        return Vec::new();
+    }
+    match rpw_plugin_format_toml::TomlFormat.read("validar", text) {
+        Ok(pipeline) if pipeline.description.is_none() => vec![NO_DESCRIPTION.to_owned()],
+        _ => Vec::new(),
+    }
+}
+
+/// The warnings of a file of jobs: each job that says no `description`, and whose pipeline,
+/// when it is in the file, says none either.
+fn jobs_warnings(file: &Path) -> Vec<String> {
+    let Ok(config) = rpw_core::config::ServerConfig::read(file) else { return Vec::new() };
+    config
+        .jobs
+        .iter()
+        .filter(|job| job.description.as_deref().is_none_or(|d| d.trim().is_empty()))
+        .filter(|job| match job.pipeline.as_deref() {
+            Some(pipeline) if job.format.as_deref().unwrap_or("toml") == "toml" => {
+                !warnings(".rpw.toml", pipeline).is_empty()
+            }
+            _ => true,
+        })
+        .map(|job| {
+            format!("job {}: falta description (nem o job nem o pipeline dizem para que serve)", job.name)
+        })
+        .collect()
+}
+
 /// Whether `text` is a file of jobs of `rpw aplicar` (`[[jobs]]`), not a pipeline (#946).
 fn is_jobs_file(text: &str) -> bool {
     text.lines().any(|line| line.trim() == "[[jobs]]")
@@ -146,12 +184,21 @@ fn validar(file: &Path, json: bool, out: &mut dyn Write) -> Result<i32, CiError>
             return Ok(Exit::Local.code());
         }
     };
-    let (format, errors) =
-        if is_jobs_file(&text) { check_jobs(file)? } else { check(&file.display().to_string(), &text)? };
+    let ((format, errors), warned) = if is_jobs_file(&text) {
+        (check_jobs(file)?, jobs_warnings(file))
+    } else {
+        let name = file.display().to_string();
+        (check(&name, &text)?, warnings(&name, &text))
+    };
     if json {
-        let said = json!({ "arquivo": file.display().to_string(), "formato": format, "valido": errors.is_empty(), "erros": errors });
+        let said = json!({ "arquivo": file.display().to_string(), "formato": format, "valido": errors.is_empty(), "erros": errors, "avisos": warned });
         writeln!(out, "{said}").map_err(failed)?;
-    } else if errors.is_empty() {
+        return Ok(if errors.is_empty() { Exit::Done.code() } else { Exit::BuildFailed.code() });
+    }
+    for warning in &warned {
+        writeln!(out, "{}: aviso: {warning}", file.display()).map_err(failed)?;
+    }
+    if errors.is_empty() {
         writeln!(out, "{}: certo ({format})", file.display()).map_err(failed)?;
     } else {
         for error in &errors {
@@ -249,7 +296,8 @@ fn guia(out: &mut dyn Write) -> Result<i32, CiError> {
         "Raven Pennyworth para sessões de IA (docs/ai.md)\n\
          \n\
          - MCP: rpw mcp (rpw ia instalar registra no Claude Code)\n\
-         - um build: rpw rodar JOB --esperar > /dev/null; rpw resumo JOB --format json\n\
+         - um build: rpw rodar JOB --objetivo \"para que serve este build\" --esperar > /dev/null; rpw resumo JOB --format json\n\
+         - sempre mande --objetivo (no MCP, objetivo em rodar): até 200 caracteres, o painel e o resumo mostram\n\
          - por que falhou: rpw resumo JOB [NUMERO] (o passo, as últimas linhas, os testes, os diagnósticos)\n\
          - um passo inteiro: rpw log JOB NUMERO, só quando o resumo não basta\n\
          - antes de aplicar: rpw validar .rpw.toml --format json; rpw esquema\n\

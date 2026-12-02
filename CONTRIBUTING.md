@@ -21,18 +21,7 @@ cargo run --manifest-path examples/component-gallery/Cargo.toml --release
 
 Every layer of `camadas.toml` (#1080) is a Cargo workspace of its own. The library's 13 layers (core; flows, fiscal engines and network clients, which use only the core, #1096; widgets, platform, documents, app, services, screens, fiscal screens, automation, local AI and video) have theirs in `camadas/<layer>/Cargo.toml`, while their crates stay in `crates/`: each crate says `workspace = "../../camadas/<layer>"` in its `[package]`, and a build reaches only its layer and the ones below (#1086). The applications in `examples/` and `tools/`, the showcase (feature center, gallery, ComponentBook) and Raven Pennyworth are workspaces of their own too, and the root is the tooling's layer, W14 (`xtask`, `ravenrs-lint`, `ravenrs-mcp`, `cargo-ravenrs`…, #1087). Run `cargo xtask` from the root: Cargo looks for the `xtask` package in the workspace of the folder you are in, and a layer's has none. Work on a crate from its folder (`cd crates/ravenrs-widgets-grid && cargo test`), or name its layer from the root: `cargo test --manifest-path camadas/widgets/Cargo.toml -p ravenrs-widgets-grid`. From the root, `-p` finds only the tooling and what it uses. Run an application through its manifest, from the root (`cargo run --manifest-path examples/family-finance/Cargo.toml`), or from its folder. Every workspace builds into the root's `target/` (`.cargo/config.toml`). Each one carries a copy of the root's versions, dependencies, lints and profiles, which `python3 scripts/camadas.py deps --write` writes after a change to the root `Cargo.toml`; `cargo xtask` fails while a copy is stale. A new package goes into a section of `camadas.toml` in the same pull request.
 
-Each worktree builds the ~780 external dependencies once. A compiler cache shares them between checkouts, so a new branch starts from the workspace crates only:
-
-```bash
-brew install sccache   # or: cargo install sccache --locked
-```
-
-then, in `~/.cargo/config.toml` (your machine, not the repository):
-
-```toml
-[build]
-rustc-wrapper = "sccache"
-```
+Each worktree builds the ~780 external dependencies once. The checks put the repository's own compiler cache, `ravenrs-xcache`, in front of rustc, so a new worktree restores what another one compiled (more below). There is nothing to install or configure for it, and no `rustc-wrapper` in your `~/.cargo/config.toml` is needed.
 
 The checks are tasks of `cargo xtask` (the `xtask/` crate), one per purpose, each taking no arguments. They are Rust, so they run the same on macOS, Linux and Windows. The project has no hosted CI.
 
@@ -110,6 +99,20 @@ cx.on_access(row, &[AccessAction::Expand, AccessAction::Collapse], move |action,
 
 A type with nothing on the screen is `{"sem_tela": true}`; one that does not keep the contract yet is `{"pendente": true, "issue": N}`, with the open issue of its family (#737 to #741).
 
+## Adding an app
+
+The apps in `examples/` and `tools/` are the showcase of the library, so they follow its rules. An app is ready for review when it:
+
+1. **Composes the library's components only.** Its window frame is made of them: a tree is a `TreeView`, a list a `ListView`, a title bar a `TitleBar`, a status bar a `StatusBar`, a row of actions a `Toolbar`, a bar of tools along the side with its panel next to it a `ToolRail`, a resizable split a `Splitter`, an empty list an `EmptyState`. Look in [docs/PARITY.md](docs/PARITY.md) and in the feature center before building a part from `Box`, stacks and text.
+2. **Asks for what is missing instead of building it.** When no component does what the app needs, open an issue with the component template. The component, or the option an existing one lacks, lands first in its own pull request (see "Adding a component"), and the app uses it. A part built inside the app, or a wrapper around another component, is sent back.
+3. **Takes colors, radii and spacing from the theme**, like a component, and looks right in Raven Dark, Light and Glass.
+4. **Has its place in the layers:** its package goes into the apps section of `camadas.toml` in the same pull request, and `python3 scripts/camadas.py check` passes.
+5. **Keeps the person's data in their configuration folder** (`~/Library/Application Support/<App>` on macOS, `%APPDATA%\<App>` on Windows, `$XDG_CONFIG_HOME/<app>` on Linux), never next to the binary or in the repository.
+6. **Keeps secrets in the operating system's keychain** (passwords, tokens, keys). A file of its own is not one, whatever its permissions: on Windows it has none.
+7. **Runs with no account.** An app that talks to an outside service has a demo mode with sample data, so it opens, and its scenarios run, with no server and no credentials.
+8. **Has a README** that says what it does, how to run it, where it keeps data and what it does not do yet, in its own terms (see "Code style").
+9. **Is tested as a person uses it**, with the five pieces of the next section.
+
 ## End-to-end scenarios of the apps
 
 Every app with a window in `examples/` and `tools/` (an independent workspace too) is tested by the Raven Test Studio as a person uses it, and `scripts/e2e-scenarios.py` checks in `cargo xtask pr` that the Studio finds and runs it (#702). A new app comes with the same five pieces, in the same pull request:
@@ -150,13 +153,39 @@ raven-test-studio --project examples/hello-world --run-all --no-cache --format j
 
 An app with no window of its own (it writes to the terminal or drives other apps) goes in `NO_SCREEN` of `scripts/e2e-scenarios.py`, with the issue that says what it would need; the script refuses it there once it keeps scenarios.
 
+## Rust, by the official documentation
+
+New and changed code follows what [rust-lang.org/learn](https://rust-lang.org/learn/) teaches. Code that is already here moves to it when a change touches it, not in a sweep of its own.
+
+- **Modules.** `foo.rs` and, for its children, `foo/`; not `foo/mod.rs`. Items stay private until something outside needs them. [Book, 7.5](https://doc.rust-lang.org/book/ch07-05-separating-modules-into-different-files.html)
+- **Packages.** The standard layout: `src/lib.rs`, `src/main.rs`, `src/bin/`, `tests/`, `examples/`, `benches/`. A binary is a thin `main.rs` over a library, so its logic can be tested. Targets are named in kebab-case, modules in snake_case. [Cargo Book](https://doc.rust-lang.org/cargo/guide/project-layout.html)
+- **Errors.** A function that can fail returns `Result`. A panic is for a broken contract, and the docs say when it happens. An invariant goes in the type, with a private field and a constructor that validates. [Book, 9.3](https://doc.rust-lang.org/book/ch09-03-to-panic-or-not-to-panic.html)
+- **Tests.** Unit tests sit beside the code, in `#[cfg(test)] mod tests`. Integration tests sit in `tests/` and use only the public API. [Book, 11.3](https://doc.rust-lang.org/book/ch11-03-test-organization.html)
+- **Docs.** Every public item has a one-line summary, then the detail, then an example that compiles, with `# Errors`, `# Panics` and `# Safety` where they apply. [rustdoc Book](https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html)
+- **Unsafe.** Where the exception below allows it: the smallest block, behind a safe function, with a `// SAFETY:` comment. [Book, 20.1](https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html)
+- **Dependencies.** `Cargo.lock` is committed and never edited by hand; `cargo update` changes it. [Cargo Book](https://doc.rust-lang.org/cargo/guide/cargo-toml-vs-cargo-lock.html)
+- **Public API.** Before changing it, read what Cargo counts as [a breaking change](https://doc.rust-lang.org/cargo/reference/semver.html). Deprecate before removing, and use `#[non_exhaustive]` on a public enum or struct that will grow.
+- **Toolchain.** `rust-toolchain.toml` follows `stable`: `rustup update stable` brings the latest. `rust-version` is the oldest one supported, and `cargo xtask release` checks it.
+
+Where the project differs, on purpose: lines go to 110 columns (`rustfmt.toml`), tests run on `cargo-nextest`, each package's integration tests are one binary, each layer is a workspace of its own with its own `Cargo.lock`, and the checks put `ravenrs-xcache` in front of rustc.
+
 ## Code style
 
 - `cargo fmt` formatting (see `rustfmt.toml`) and no clippy warnings.
 - No `unsafe` (the workspace forbids it; the one exception is the single call in `ravenrs-wayland-gestures`) and no `unwrap()`/`expect()` outside tests.
 - Comments explain why, not what. Keep functions small and names plain.
 - Public API: builder methods that take `self` and return `Self`, `Binding<T>` for values a control edits.
+- Docs, comments and pull requests describe the work on its own terms: what it does and why. Do not present a component or an app as a copy, clone or re-creation of another product, and do not name a product as its model.
 
 ## Licensing
 
 By contributing you agree that your contribution is dual-licensed under MIT and Apache-2.0, like the rest of the project, without additional terms.
+
+Anything you did not write yourself, code or data, comes in only under a license that allows it:
+
+- It must be compatible with MIT and Apache-2.0. Its license file goes beside it (as `crates/ravenrs-deck/LICENSES/` does), and the pull request names it.
+- Nothing taken out of proprietary software: no files unpacked from an installer, no decompiled code, and no data files, indexes, templates, images or sounds copied from another product. That holds even when the product is free to download and even when you only bundle the data.
+- Talking to a service is fine when the protocol comes from its public documentation, or from what you observe with your own account. The code and the data the app ships must still be yours.
+- Nothing that gets around another product's signup, activation or licensing.
+
+When in doubt, ask in the issue before writing the code.

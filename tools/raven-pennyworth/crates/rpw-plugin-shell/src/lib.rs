@@ -45,10 +45,19 @@
 //! A format makes a node of kind [`SH`] with the parameters `script` and, when it wants, `nice`.
 //! The plugin needs the permission `ci.process`.
 //!
+//! While the program runs, a sample of its process group is taken every 5 s (#1208): how many
+//! processes and which programs, the CPU and memory they use, how long since the last line and
+//! how many files the workspace had written in the last minute (or the folder of the parameter
+//! `activity_dir`, inside the workspace or the temporary folder; another is refused with the
+//! reason, without reading it). Only the last sample is kept, in the build's
+//! [`BuildScope::activities`], and it goes when the step ends; on Windows there is none.
+//!
 //! A step of another plugin that runs a program (`container` of `docker`, `kubectl` of
 //! `kubernetes`) watches it with [`watch`], the same loop `sh` uses: each line to the log, the
 //! program stopped when the build is cancelled or runs out of time, and the last lines of its
 //! errors kept for the message of a failure.
+
+mod activity;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -158,18 +167,34 @@ pub fn watch(
 ) -> Result<Watched, NodeError> {
     // The group is noted while it runs (#1172): a server that dies here leaves the note, and the
     // one that resumes the build stops what is left before running the step again.
-    let spec = match BuildScope::of(cx) {
-        Ok(build) => spec.note_group(build.context().groups_dir().join(note_name(&cx.node().id))),
-        Err(_) => spec,
+    let build = BuildScope::of(cx).ok();
+    let spec = match &build {
+        Some(build) => spec.note_group(build.context().groups_dir().join(note_name(&cx.node().id))),
+        None => spec,
     };
     let running = spec.spawn().map_err(|e| NodeError::new(format!("o comando não começou: {e}")))?;
     let control = running.control();
+    // What the step is doing, while it runs (#1208); dropped when this returns, which forgets it.
+    let sampler = build.map(|build| {
+        let asked = cx.parameter("activity_dir").and_then(Value::as_str);
+        let folder = activity::activity_folder(&build.context().workspace, asked);
+        activity::Sampler::start(build, cx.node().id.clone(), control.pid(), folder)
+    });
+    let heard = || {
+        if let Some(sampler) = &sampler {
+            sampler.line();
+        }
+    };
     let mut errors: std::collections::VecDeque<String> = std::collections::VecDeque::new();
     let mut stopped: Option<NodeError> = None;
     let end = loop {
         match running.next_within(LOOK_EVERY) {
-            Some(Event::Out(line)) => log(&line),
+            Some(Event::Out(line)) => {
+                heard();
+                log(&line);
+            }
             Some(Event::Err(line)) => {
+                heard();
                 log(&line);
                 if errors.len() == KEPT_ERRORS {
                     errors.pop_front();
@@ -193,6 +218,8 @@ pub fn watch(
         None => Ok(Watched { end, errors: errors.into(), leftovers: control.leftovers() }),
     }
 }
+
+pub use activity::SAMPLE_EVERY;
 
 /// The name of the note of the step `id`: its letters, with anything that is not a letter, a
 /// digit, `-` or `_` as `_`, so a step's name never leaves the folder of the notes.

@@ -240,7 +240,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Layout | `ScrollView` | Scrolling stack, vertical or horizontal | 2 |
 | Layout | `Section` | Titled group of content with an optional description | 2 |
 | Layout | `Spacer` | Flexible space that pushes its siblings apart | 1 |
-| Layout | `SplitHandle` | A bar to drag that changes a size | 2 |
+| Layout | `SplitHandle` | A bar to drag that changes a size | 3 |
 | Layout | `SplitPanes` | Any number of panes with a bar between each two, and limits | 3 |
 | Layout | `Splitter` | Two panes with a draggable divider | 2 |
 | Layout | `Sticky` | Stays below the top while its section scrolls past | 1 |
@@ -248,7 +248,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Layout | `ZStack` | Views on top of each other, in a box as large as the largest | 1 |
 | Layout | `QuadField` | A plane of squares that waves like a floor and stands up into a picture as the page scrolls | 4 |
 | Layout | `TileLayout` | A dashboard of tiles to drag and resize | 2 |
-| Layout | `DockArea` | Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, resize, collapse, close, and save their arrangement as text | 3 |
+| Layout | `DockArea` | Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, resize, collapse, close, and save their arrangement as text | 4 |
 | Display and feedback | `Badge` | Short label for a state or a count, in a tone that says what it means | 6 |
 | Display and feedback | `Alert` | A message about the page, with a tone, an icon and an optional title | 5 |
 | Display and feedback | `Avatar` | A person's initials or picture, in a circle or a rounded square | 4 |

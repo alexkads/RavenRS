@@ -161,4 +161,8 @@ pub enum CursorIcon {
     NeswResize,
     /// Four arrows, for what moves with the pointer, such as the header of a floating panel.
     Move,
+    /// A closed hand, for what is being dragged.
+    Grabbing,
+    /// A barred circle, over a place that does not take what is being dragged.
+    NotAllowed,
 }

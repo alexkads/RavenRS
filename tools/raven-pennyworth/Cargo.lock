@@ -4562,6 +4562,7 @@ dependencies = [
 name = "ravenrs-widgets-dock"
 version = "27.1.29"
 dependencies = [
+ "ravenrs-animation",
  "ravenrs-core",
  "ravenrs-layout",
  "ravenrs-reactive",
@@ -4898,7 +4899,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.14"
+version = "0.1.16"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",
@@ -5306,6 +5307,7 @@ version = "0.1.0"
 dependencies = [
  "ravenrs-app",
  "ravenrs-flows",
+ "ravenrs-metrics",
  "ravenrs-process",
  "rpw-plugin-api",
  "serde_json",

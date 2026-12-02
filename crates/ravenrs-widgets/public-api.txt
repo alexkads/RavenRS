@@ -353,9 +353,15 @@ field Labels::diagnostics_views
 field Labels::diagnostics_why
 field Labels::diagnostics_why_none
 field Labels::dismiss
+field Labels::dock_and_more
 field Labels::dock_area_name
 field Labels::dock_auto_hide
 field Labels::dock_auto_hide_item
+field Labels::dock_between
+field Labels::dock_border_bottom
+field Labels::dock_border_left
+field Labels::dock_border_right
+field Labels::dock_border_top
 field Labels::dock_bottom
 field Labels::dock_center
 field Labels::dock_close
@@ -366,18 +372,25 @@ field Labels::dock_dock_back
 field Labels::dock_documents
 field Labels::dock_documents_center
 field Labels::dock_empty
+field Labels::dock_float_here
 field Labels::dock_float_item
 field Labels::dock_floating
 field Labels::dock_hidden
 field Labels::dock_hide
+field Labels::dock_join
 field Labels::dock_left
 field Labels::dock_move_floating
 field Labels::dock_move_to
+field Labels::dock_move_window
 field Labels::dock_moved
+field Labels::dock_no_change
+field Labels::dock_not_here
+field Labels::dock_open_window
 field Labels::dock_options
 field Labels::dock_pin
 field Labels::dock_pinned
 field Labels::dock_reopen
+field Labels::dock_reorder
 field Labels::dock_resize
 field Labels::dock_resize_floating
 field Labels::dock_resize_pair
@@ -385,8 +398,13 @@ field Labels::dock_right
 field Labels::dock_show
 field Labels::dock_split_below
 field Labels::dock_split_right
+field Labels::dock_split_to_bottom
+field Labels::dock_split_to_left
+field Labels::dock_split_to_right
+field Labels::dock_split_to_top
 field Labels::dock_switcher
 field Labels::dock_tabs_name
+field Labels::dock_to_center
 field Labels::dock_tools
 field Labels::dock_tools_docks
 field Labels::dock_top
@@ -999,6 +1017,10 @@ field UiStats::layouts
 field UiStats::paints
 field UiStats::placements
 field UiStats::shapes
+field WindowPlace::front
+field WindowPlace::origin
+field WindowPlace::size
+field WindowPlace::unit
 field ZoomPanPaint::frame
 field ZoomPanPaint::placed
 field ZoomPanPaint::scale
@@ -1155,6 +1177,7 @@ impl Clone for ChartTooltip
 impl Clone for ChatAuthor
 impl Clone for ChatMedia
 impl Clone for ChatMessage
+impl Clone for ChildWindow
 impl Clone for Chronology
 impl Clone for ChronologyItem
 impl Clone for Clipboard
@@ -1179,6 +1202,7 @@ impl Clone for DayMark
 impl Clone for DaySeparator
 impl Clone for Diagnostics
 impl Clone for Divider
+impl Clone for DockArea
 impl Clone for DockChange
 impl Clone for DockChild
 impl Clone for DockCloseAction
@@ -1369,7 +1393,10 @@ impl Clone for Value
 impl Clone for Weather
 impl Clone for WidgetId
 impl Clone for WindowCloser
+impl Clone for WindowKey
 impl Clone for WindowPin
+impl Clone for WindowPlace
+impl Clone for Windows
 impl Clone for ZoomPanPaint
 impl Clone for ZoomView
 impl Clone for grid::CellAlign
@@ -1701,6 +1728,8 @@ impl Copy for UiActivity
 impl Copy for UiStats
 impl Copy for Weather
 impl Copy for WidgetId
+impl Copy for WindowKey
+impl Copy for WindowPlace
 impl Copy for ZoomPanPaint
 impl Copy for ZoomView
 impl Copy for grid::CellAlign
@@ -1761,6 +1790,7 @@ impl Debug for ChatAuthor
 impl Debug for ChatMedia
 impl Debug for ChatMessage
 impl Debug for Checkbox
+impl Debug for ChildWindow
 impl Debug for Chronology
 impl Debug for ChronologyItem
 impl Debug for Clipboard
@@ -2138,7 +2168,10 @@ impl Debug for VirtualList
 impl Debug for Weather
 impl Debug for WidgetId
 impl Debug for WindowCloser
+impl Debug for WindowKey
 impl Debug for WindowPin
+impl Debug for WindowPlace
+impl Debug for Windows
 impl Debug for Wizard
 impl Debug for WizardStep
 impl Debug for YearView
@@ -2312,6 +2345,7 @@ impl Default for Value
 impl Default for Weather
 impl Default for WindowCloser
 impl Default for WindowPin
+impl Default for Windows
 impl Default for ZoomView
 impl Default for grid::CellAlign
 impl Default for grid::ColumnLayout
@@ -2449,6 +2483,7 @@ impl Eq for Turn
 impl Eq for UiStats
 impl Eq for Weather
 impl Eq for WidgetId
+impl Eq for WindowKey
 impl Eq for grid::CellAlign
 impl Eq for grid::FilterLayout
 impl Eq for grid::GridCellStyle
@@ -2490,6 +2525,7 @@ impl Hash for Time
 impl Hash for TimePoint
 impl Hash for TimeScale
 impl Hash for WidgetId
+impl Hash for WindowKey
 impl Hash for grid::GridExportFormat
 impl Hash for grid::SortDirection
 impl Hash for grid::Summary
@@ -2653,6 +2689,8 @@ impl PartialEq for UiStats
 impl PartialEq for Value
 impl PartialEq for Weather
 impl PartialEq for WidgetId
+impl PartialEq for WindowKey
+impl PartialEq for WindowPlace
 impl PartialEq for ZoomPanPaint
 impl PartialEq for ZoomView
 impl PartialEq for grid::CellAlign
@@ -2932,6 +2970,7 @@ item CalendarView::ALL
 item Frequency::ALL
 item IconName::ALL
 item StatusBar::HEIGHT
+item WindowKey::MAIN
 method AccessibleControl::description
 method AccessibleControl::name
 method AccessibleControl::new
@@ -3093,8 +3132,11 @@ method BuildCx::viewport
 method BuildCx::wake_at
 method BuildCx::wheel_scrolls_sideways
 method BuildCx::widget_id
+method BuildCx::window
 method BuildCx::window_closer
+method BuildCx::window_key
 method BuildCx::window_pin
+method BuildCx::windows
 method BuildCx::with_foreground
 method BusySignal::is_busy
 method BusySignal::new
@@ -3298,6 +3340,12 @@ method Checkbox::mixed
 method Checkbox::new
 method Checkbox::optional
 method Checkbox::read_only
+method ChildWindow::called
+method ChildWindow::held
+method ChildWindow::min_size
+method ChildWindow::new
+method ChildWindow::on_close
+method ChildWindow::on_rect
 method Chronology::label
 method Chronology::new
 method Chronology::on_open
@@ -3582,14 +3630,17 @@ method DockLayout::closed_panels
 method DockLayout::contains
 method DockLayout::float
 method DockLayout::floating_home
+method DockLayout::floating_node
 method DockLayout::floating_panels
 method DockLayout::floating_rect
+method DockLayout::floating_windows
 method DockLayout::is_active
 method DockLayout::is_auto_hidden
 method DockLayout::is_floating
 method DockLayout::is_open
 method DockLayout::left
 method DockLayout::move_panel
+method DockLayout::move_window
 method DockLayout::new
 method DockLayout::node
 method DockLayout::panels
@@ -3598,14 +3649,17 @@ method DockLayout::pin
 method DockLayout::reconcile
 method DockLayout::reopen
 method DockLayout::right
+method DockLayout::screen_rect
 method DockLayout::set_auto_hidden_size
 method DockLayout::set_floating_rect
 method DockLayout::set_open
+method DockLayout::set_screen_rect
 method DockLayout::set_size
 method DockLayout::side_of
 method DockLayout::size
 method DockLayout::to_text
 method DockLayout::top
+method DockLayout::usual_size
 method DockNode::horizontal
 method DockNode::tabs
 method DockNode::vertical
@@ -4066,6 +4120,7 @@ method Label::new
 method Label::required
 method Label::text
 method Labels::calendar_events
+method Labels::dock_and_more_name
 method Labels::dock_auto_hide_name
 method Labels::dock_close_name
 method Labels::dock_closed_name
@@ -4073,6 +4128,7 @@ method Labels::dock_dock_back_name
 method Labels::dock_floating_name
 method Labels::dock_hidden_name
 method Labels::dock_hide_name
+method Labels::dock_join_name
 method Labels::dock_move_floating_name
 method Labels::dock_moved_to
 method Labels::dock_options_name
@@ -4781,10 +4837,12 @@ method SplitButton::new
 method SplitButton::on_click
 method SplitButton::size
 method SplitButton::style
+method SplitHandle::highlighted
 method SplitHandle::inverted
 method SplitHandle::label
 method SplitHandle::new
 method SplitHandle::on_end
+method SplitHandle::on_reset
 method SplitHandle::range
 method SplitPane::collapsed
 method SplitPane::collapsible
@@ -5210,6 +5268,7 @@ method Ui::update
 method Ui::view_costs
 method Ui::viewport
 method Ui::window_pin
+method Ui::windows
 method UiWaker::wake
 method VStack::align
 method VStack::grow
@@ -5255,6 +5314,15 @@ method WindowCloser::close
 method WindowPin::is_pinned
 method WindowPin::pin
 method WindowPin::toggle
+method WindowPlace::contains
+method WindowPlace::from_desktop
+method WindowPlace::to_desktop
+method Windows::current
+method Windows::place
+method Windows::place_of
+method Windows::screens
+method Windows::supported
+method Windows::visible
 method Wizard::finish_label
 method Wizard::new
 method Wizard::on_cancel
@@ -5422,6 +5490,7 @@ method testing::DataGridDriver::sort_by
 method testing::DataGridDriver::within
 method testing::DockDriver::dock_back
 method testing::DockDriver::float
+method testing::DockDriver::join
 method testing::DockDriver::new
 method testing::FlowCanvasDriver::connect
 method testing::FlowCanvasDriver::move_node
@@ -5520,6 +5589,7 @@ struct Chat
 struct ChatMedia
 struct ChatMessage
 struct Checkbox
+struct ChildWindow
 struct Chronology
 struct ChronologyItem
 struct Clipboard
@@ -5833,7 +5903,10 @@ struct ValueSlider
 struct VirtualList
 struct WidgetId
 struct WindowCloser
+struct WindowKey
 struct WindowPin
+struct WindowPlace
+struct Windows
 struct Wizard
 struct WizardStep
 struct YearView
@@ -6021,12 +6094,16 @@ variant DockChange::Collapse
 variant DockChange::Dock
 variant DockChange::Float
 variant DockChange::Move
+variant DockChange::OpenWindow
 variant DockChange::Pin
 variant DockChange::Place
 variant DockChange::Reopen
 variant DockChange::Resize
 variant DockCloseAction::Hide
 variant DockCloseAction::Remove
+variant DockDrop::Between
+variant DockDrop::Inner
+variant DockDrop::Outer
 variant DockDrop::Side
 variant DockDrop::Split
 variant DockDrop::Tab
@@ -6050,6 +6127,7 @@ variant DockSide::Top
 variant DockTabBar::Always
 variant DockTabBar::Never
 variant DockTabBar::WhenSeveral
+variant DragPhase::Cancel
 variant DragPhase::End
 variant DragPhase::Move
 variant DragPhase::Start

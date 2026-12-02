@@ -1201,6 +1201,8 @@ fn dispatch(state: &Rc<RefCell<State>>, scheduler: &Scheduler, event: Event) -> 
             CursorIcon::RowResize => "row-resize",
             CursorIcon::NwseResize => "nwse-resize",
             CursorIcon::NeswResize => "nesw-resize",
+            CursorIcon::Grabbing => "grabbing",
+            CursorIcon::NotAllowed => "not-allowed",
             CursorIcon::Move => "move",
             _ => "default",
         };

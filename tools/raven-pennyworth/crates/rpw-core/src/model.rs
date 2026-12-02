@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use ravenrs_flows::{FlowDefinition, NodeRun, NodeStatus, RunOutcome};
 use ravenrs_flows_runtime::{RunRecord, RunStatus};
-use rpw_plugin_api::{AttachmentInfo, BuildStatus, CiError, STAGE_KEY};
+use rpw_plugin_api::{Activity, AttachmentInfo, BuildStatus, CiError, STAGE_KEY};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -77,6 +77,16 @@ CREATE TABLE IF NOT EXISTS ci_log (
     text TEXT NOT NULL,
     PRIMARY KEY (job, number, seq)
 );
+CREATE TABLE IF NOT EXISTS ci_usage (
+    job TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    step TEXT NOT NULL,
+    at_ms INTEGER NOT NULL,
+    cpu_pct INTEGER NOT NULL,
+    rss_bytes INTEGER NOT NULL,
+    processes INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ci_usage_by_build ON ci_usage (job, number);
 ";
 
 /// Makes the tables of the model when they are not there.
@@ -116,6 +126,24 @@ pub(crate) fn prepare(conn: &Connection) -> Result<(), CiError> {
     if !has_counted {
         conn.execute_batch("ALTER TABLE ci_builds ADD COLUMN counted INTEGER NOT NULL DEFAULT 0")
             .map_err(db)?;
+    }
+    // And one made before #1214 kept neither what a job is for nor what a build is for.
+    add_column(conn, "ci_jobs", "description", "TEXT")?;
+    add_column(conn, "ci_builds", "objective", "TEXT")?;
+    Ok(())
+}
+
+/// Adds `column` of `kind` to `table` when the table does not have it.
+fn add_column(conn: &Connection, table: &str, column: &str, kind: &str) -> Result<(), CiError> {
+    let has: bool = conn
+        .query_row(
+            "SELECT COUNT(*) > 0 FROM pragma_table_info(?1) WHERE name = ?2",
+            params![table, column],
+            |row| row.get(0),
+        )
+        .map_err(db)?;
+    if !has {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}")).map_err(db)?;
     }
     Ok(())
 }
@@ -221,6 +249,9 @@ pub struct JobSpec {
     pub keep_days: Option<u32>,
     /// A request equal to one still in the queue joins it (on by default).
     pub coalesce: bool,
+    /// What it is for, in words, as its own config says (#1214); the pipeline's
+    /// `[pipeline].description` stands in when `None` (see [`Ci::job_objective`](crate::Ci::job_objective)).
+    pub description: Option<String>,
 }
 
 impl JobSpec {
@@ -235,6 +266,7 @@ impl JobSpec {
             keep_builds: None,
             keep_days: None,
             coalesce: true,
+            description: None,
         }
     }
 
@@ -247,6 +279,12 @@ impl JobSpec {
     /// Keeping the last `builds` builds.
     pub fn keep_builds(mut self, builds: u32) -> Self {
         self.keep_builds = Some(builds);
+        self
+    }
+
+    /// Being for `description`.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
         self
     }
 
@@ -318,6 +356,9 @@ pub struct Build {
     pub status: BuildStatus,
     /// Why it was asked for.
     pub cause: String,
+    /// What it is for, in words (#1214): the one asked, else the job's description, when the
+    /// build was asked for.
+    pub objective: Option<String>,
     /// Who asked.
     pub actor: Option<String>,
     /// The values of its parameters.
@@ -357,6 +398,11 @@ pub struct StepView {
     pub error: Option<String>,
     /// How many tries it took.
     pub attempts: u32,
+    /// What it is doing, while it runs (#1208): its processes, CPU, memory, the time since its
+    /// last line and the files it writes. Absent once it ended, and for a step that runs on an
+    /// agent or in an external plugin.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
 }
 
 /// A stage of a build: its steps, in order.
@@ -402,9 +448,12 @@ pub(crate) struct BuildRow {
     /// What the pipeline said besides the flow: its environment, post steps, publishers and
     /// time limit, as [`Extras`](crate::lifecycle::Extras) writes them.
     pub extras: Value,
+    /// What the build is for.
+    pub objective: Option<String>,
 }
 
-const BUILD_COLUMNS: &str = "job, number, run_id, flow, cause, actor, parameters, origin, created_ms, extras";
+const BUILD_COLUMNS: &str =
+    "job, number, run_id, flow, cause, actor, parameters, origin, created_ms, extras, objective";
 
 fn build_row(row: &Row<'_>) -> rusqlite::Result<BuildRow> {
     let parameters: String = row.get(6)?;
@@ -419,16 +468,18 @@ fn build_row(row: &Row<'_>) -> rusqlite::Result<BuildRow> {
         origin: row.get::<_, Option<i64>>(7)?.map(|n| n as u64),
         created_ms: row.get(8)?,
         extras: serde_json::from_str(&row.get::<_, String>(9)?).unwrap_or(Value::Null),
+        objective: row.get(10)?,
     })
 }
 
 pub(crate) fn save_job(conn: &Connection, job: &JobSpec, now: i64) -> Result<(), CiError> {
     conn.execute(
-        "INSERT INTO ci_jobs (name, folder, title, format, pipeline, settings, keep_builds, keep_days, coalesce, created_ms, updated_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+        "INSERT INTO ci_jobs (name, folder, title, format, pipeline, settings, keep_builds, keep_days, coalesce, created_ms, updated_ms, description)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)
          ON CONFLICT (name) DO UPDATE SET folder = excluded.folder, title = excluded.title, format = excluded.format,
              pipeline = excluded.pipeline, settings = excluded.settings, keep_builds = excluded.keep_builds,
-             keep_days = excluded.keep_days, coalesce = excluded.coalesce, updated_ms = excluded.updated_ms",
+             keep_days = excluded.keep_days, coalesce = excluded.coalesce, updated_ms = excluded.updated_ms,
+             description = excluded.description",
         params![
             job.name,
             job.folder(),
@@ -439,7 +490,8 @@ pub(crate) fn save_job(conn: &Connection, job: &JobSpec, now: i64) -> Result<(),
             job.keep_builds,
             job.keep_days,
             job.coalesce,
-            now
+            now,
+            job.description
         ],
     )
     .map_err(db)?;
@@ -448,7 +500,7 @@ pub(crate) fn save_job(conn: &Connection, job: &JobSpec, now: i64) -> Result<(),
 
 pub(crate) fn job(conn: &Connection, name: &str) -> Result<JobSpec, CiError> {
     conn.query_row(
-        "SELECT name, title, format, pipeline, settings, keep_builds, keep_days, coalesce FROM ci_jobs WHERE name = ?1",
+        "SELECT name, title, format, pipeline, settings, keep_builds, keep_days, coalesce, description FROM ci_jobs WHERE name = ?1",
         params![name],
         |row| {
             let settings: String = row.get(4)?;
@@ -461,6 +513,7 @@ pub(crate) fn job(conn: &Connection, name: &str) -> Result<JobSpec, CiError> {
                 keep_builds: row.get(5)?,
                 keep_days: row.get(6)?,
                 coalesce: row.get(7)?,
+                description: row.get(8)?,
             })
         },
     )
@@ -537,7 +590,9 @@ pub(crate) fn next_number(conn: &Connection, job: &str) -> Result<u64, CiError> 
 
 pub(crate) fn insert_build(conn: &Connection, build: &BuildRow) -> Result<(), CiError> {
     conn.execute(
-        &format!("INSERT INTO ci_builds ({BUILD_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)"),
+        &format!(
+            "INSERT INTO ci_builds ({BUILD_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)"
+        ),
         params![
             build.job,
             build.number as i64,
@@ -548,7 +603,8 @@ pub(crate) fn insert_build(conn: &Connection, build: &BuildRow) -> Result<(), Ci
             Value::Object(build.parameters.clone()).to_string(),
             build.origin.map(|n| n as i64),
             build.created_ms,
-            build.extras.to_string()
+            build.extras.to_string(),
+            build.objective
         ],
     )
     .map_err(db)?;
@@ -590,6 +646,7 @@ pub(crate) fn delete_build(conn: &Connection, job: &str, number: u64) -> Result<
     conn.execute("DELETE FROM ci_attachments WHERE job = ?1 AND number = ?2", params![job, number])
         .map_err(db)?;
     conn.execute("DELETE FROM ci_log WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
+    conn.execute("DELETE FROM ci_usage WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
     conn.execute("DELETE FROM ci_builds WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
     Ok(())
 }
@@ -744,19 +801,31 @@ fn unstable_of(parts: &BTreeMap<String, NodeRun>) -> Option<String> {
     })
 }
 
-/// The stages of a build, in the order they first come in its flow, with what each step did.
-pub(crate) fn stages_of(flow: &FlowDefinition, parts: &BTreeMap<String, NodeRun>) -> Vec<Stage> {
+/// The stages of a build, in the order they first come in its flow, with what each step did and,
+/// in `activities`, what each running step is doing now.
+pub(crate) fn stages_of(
+    flow: &FlowDefinition,
+    parts: &BTreeMap<String, NodeRun>,
+    activities: &BTreeMap<String, Activity>,
+) -> Vec<Stage> {
     let mut stages: Vec<Stage> = Vec::new();
     for node in &flow.nodes {
         let Some(stage) = node.parameters.get(STAGE_KEY).and_then(Value::as_str) else { continue };
         let part = parts.get(&node.id);
+        let activity = activities.get(&node.id).cloned();
+        let mut status = part.map_or_else(|| "pending".to_owned(), |part| status_name(part.status));
+        // A step with a sample now is running, though its run says nothing of it yet.
+        if activity.is_some() && status == "pending" {
+            "running".clone_into(&mut status);
+        }
         let step = StepView {
             node: node.id.clone(),
             title: node.title.clone().unwrap_or_else(|| node.id.clone()),
             kind: node.kind.clone(),
-            status: part.map_or_else(|| "pending".to_owned(), |part| status_name(part.status)),
+            status,
             error: part.and_then(|part| part.error.clone()),
             attempts: part.map_or(0, |part| part.attempts),
+            activity,
         };
         match stages.iter_mut().find(|s| s.name == stage) {
             Some(existing) => existing.steps.push(step),
@@ -809,6 +878,97 @@ pub(crate) fn insert_log(conn: &Connection, job: &str, number: u64, line: &LogLi
     )
     .map_err(db)?;
     Ok(())
+}
+
+/// One sample of what a step used, as the history keeps it (#1208).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UsagePoint {
+    /// When it was taken, in ms since 1970.
+    pub at_ms: i64,
+    /// The CPU of the step's group, in percent of one core.
+    pub cpu_pct: u32,
+    /// The memory the group held, in bytes.
+    pub rss_bytes: u64,
+    /// How many processes it had.
+    pub processes: u32,
+}
+
+/// The series of CPU and memory of one step of a build, with its peak and average.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StepUsage {
+    /// The id of the step's node.
+    pub step: String,
+    /// The highest CPU sampled, in percent of one core.
+    pub cpu_peak: u32,
+    /// The average of the CPU sampled, rounded.
+    pub cpu_avg: u32,
+    /// The most memory sampled, in bytes.
+    pub rss_peak: u64,
+    /// Every sample, oldest first: one each few seconds while the step ran.
+    pub samples: Vec<UsagePoint>,
+}
+
+pub(crate) fn insert_usage(
+    conn: &Connection,
+    job: &str,
+    number: u64,
+    step: &str,
+    point: &UsagePoint,
+) -> Result<(), CiError> {
+    conn.execute(
+        "INSERT INTO ci_usage (job, number, step, at_ms, cpu_pct, rss_bytes, processes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            job,
+            number as i64,
+            step,
+            point.at_ms,
+            i64::from(point.cpu_pct),
+            i64::try_from(point.rss_bytes).unwrap_or(i64::MAX),
+            i64::from(point.processes)
+        ],
+    )
+    .map_err(db)?;
+    Ok(())
+}
+
+/// The series of each step of the build that kept any, in the order they began.
+pub(crate) fn usage_of(conn: &Connection, job: &str, number: u64) -> Result<Vec<StepUsage>, CiError> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT step, at_ms, cpu_pct, rss_bytes, processes FROM ci_usage WHERE job = ?1 AND number = ?2 ORDER BY at_ms, rowid",
+        )
+        .map_err(db)?;
+    let rows = stmt
+        .query_map(params![job, number as i64], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                UsagePoint {
+                    at_ms: row.get(1)?,
+                    cpu_pct: u32::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                    rss_bytes: u64::try_from(row.get::<_, i64>(3)?).unwrap_or(0),
+                    processes: u32::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
+                },
+            ))
+        })
+        .map_err(db)?;
+    let mut steps: Vec<StepUsage> = Vec::new();
+    for row in rows {
+        let (step, point) = row.map_err(db)?;
+        match steps.iter_mut().find(|usage| usage.step == step) {
+            Some(usage) => usage.samples.push(point),
+            None => {
+                steps.push(StepUsage { step, cpu_peak: 0, cpu_avg: 0, rss_peak: 0, samples: vec![point] })
+            }
+        }
+    }
+    for usage in &mut steps {
+        usage.cpu_peak = usage.samples.iter().map(|p| p.cpu_pct).max().unwrap_or(0);
+        usage.rss_peak = usage.samples.iter().map(|p| p.rss_bytes).max().unwrap_or(0);
+        let total: u64 = usage.samples.iter().map(|p| u64::from(p.cpu_pct)).sum();
+        let count = usage.samples.len().max(1) as u64;
+        usage.cpu_avg = u32::try_from((total + count / 2) / count).unwrap_or(u32::MAX);
+    }
+    Ok(steps)
 }
 
 pub(crate) fn log_after(
