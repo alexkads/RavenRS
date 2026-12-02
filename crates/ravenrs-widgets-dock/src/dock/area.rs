@@ -7,7 +7,9 @@ use std::fmt;
 use std::rc::Rc;
 
 use ravenrs_animation::{Easing, Transition};
-use ravenrs_core::{Border, Color, CursorIcon, Insets, Key, Modifiers, Point, Quad, Rect, Role, Size};
+use ravenrs_core::{
+    Border, Color, CursorIcon, Effect, Insets, Key, Modifiers, Point, Quad, Rect, Role, Size,
+};
 use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
 use ravenrs_reactive::{Binding, State};
 use ravenrs_style::{Semantic, TextStyle};
@@ -35,6 +37,8 @@ use crate::{
 pub(super) const TAB_HEIGHT: f32 = 32.0;
 /// How long the tabs take to make room, in seconds.
 const TAB_SECONDS: f32 = 0.12;
+/// How strongly the body of a group shows while all of it is in the hand.
+const EMPTIED: f32 = 0.3;
 const TITLE_MAX_WIDTH: f32 = 180.0;
 /// How thick the strip that collapses a dock is.
 const TOGGLE: f32 = 12.0;
@@ -2026,7 +2030,13 @@ impl DockArea {
             .chain((0..active).rev())
             .filter_map(|index| group.panels.get(index))
             .find(|id| !out(id));
-        self.build_content(cx, shown.map(String::as_str))
+        let body = self.build_content(cx, shown.map(String::as_str));
+        if shown.is_none() && !group.panels.is_empty() {
+            // All of it is in the hand: the place stays, faint, until it is let go.
+            let faint = Effect::IDENTITY.with_opacity(EMPTIED);
+            cx.motion(body, Motion::new().effect(faint, Transition::Instant));
+        }
+        body
     }
 
     /// A panel, under the area itself and by id: what it keeps goes with it to any group or window.
