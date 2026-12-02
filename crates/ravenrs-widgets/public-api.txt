@@ -606,6 +606,7 @@ field Labels::grid_pin_column
 field Labels::grid_previous
 field Labels::grid_remove_group
 field Labels::grid_reset
+field Labels::grid_row
 field Labels::grid_rows
 field Labels::grid_rows_per_page
 field Labels::grid_save
@@ -4165,6 +4166,7 @@ method LogBuffer::section_detail
 method LogBuffer::text
 method LogView::controls
 method LogView::download
+method LogView::fill
 method LogView::follow_end
 method LogView::height
 method LogView::keyword

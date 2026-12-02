@@ -188,6 +188,14 @@ impl Painel {
                 .command(go("Credenciais", IconName::Key, Pagina::Credenciais))
                 .command(go("Usuários e papéis", IconName::Users, Pagina::Usuarios));
         }
+        if let Some(which) = s.arranjo_da_pagina().filter(|_| !s.phone()) {
+            let s = s.clone();
+            palette = palette.command(
+                Command::new("Restaurar painéis", move || s.restaurar(which))
+                    .group("Painéis")
+                    .icon(IconName::LayoutDashboard),
+            );
+        }
         if s.runs() {
             for job in s.overview.get()["jobs"].as_array().into_iter().flatten() {
                 let Some(name) = job["name"].as_str().map(str::to_owned) else { continue };
@@ -241,6 +249,19 @@ impl S {
     }
 
     /// Whether the window is as narrow as a phone's (T7).
+    /// Whether the page shown is a grid under its header, that fills the window (#1230).
+    pub(super) fn pagina_de_grade(&self) -> bool {
+        matches!(
+            self.page.get(),
+            Pagina::Jobs
+                | Pagina::Historico
+                | Pagina::Plugins
+                | Pagina::Credenciais
+                | Pagina::Usuarios
+                | Pagina::Plugin(..)
+        )
+    }
+
     pub(super) fn phone(&self) -> bool {
         self.width.get() < PHONE_BELOW
     }

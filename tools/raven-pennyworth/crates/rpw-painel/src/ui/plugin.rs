@@ -61,7 +61,7 @@ pub(super) fn page(s: &Rc<S>, name: &str) -> AnyView {
                 Alert::new("Esta página saiu", "O plugin que a punha foi desligado.").tone(Tone::Warning),
             ))
             .spacing(16.0)
-            .padding(24.0)
+            .padding(super::PAGE_PADDING)
             .align(Align::Stretch),
         );
     };
@@ -73,15 +73,21 @@ pub(super) fn page(s: &Rc<S>, name: &str) -> AnyView {
                 .badge(Badge::new(plugin.to_owned()).outline()),
             screen_view(s, &screen, None),
         ))
-        .spacing(16.0)
-        .padding(24.0)
-        .align(Align::Stretch),
+        .spacing(24.0)
+        .padding(super::PAGE_PADDING)
+        .align(Align::Stretch)
+        .grow(1.0),
     )
 }
 
 /// The pieces of `screen`, each with its caption over what its route answered.
 pub(super) fn screen_view(s: &Rc<S>, screen: &Json, build: Option<(&str, u64)>) -> AnyView {
     let data = s.plugin_data.get();
+    let items = screen["items"].as_array().map_or(0, Vec::len);
+    // One piece named as its screen needs no name of its own: the page or the tab says it (#1230).
+    // Alone, in the window, it fills the room.
+    let alone = items == 1;
+    let fill = alone && !s.phone();
     let pieces: Vec<AnyView> = screen["items"]
         .as_array()
         .into_iter()
@@ -89,6 +95,8 @@ pub(super) fn screen_view(s: &Rc<S>, screen: &Json, build: Option<(&str, u64)>) 
         .zip(sources(screen, build).into_iter().map(Some).chain(std::iter::repeat(None)))
         .map(|(item, source)| -> AnyView {
             let caption = item["caption"].as_str().unwrap_or_default().to_owned();
+            let caption =
+                (!alone || caption != screen["caption"].as_str().unwrap_or_default()).then_some(caption);
             let shown: AnyView = match source.as_deref().map(|src| (src, data.get(src))) {
                 None => {
                     Box::new(Text::new("Esta parte não tem rota de dados.").foreground(Semantic::InkMuted))
@@ -98,23 +106,24 @@ pub(super) fn screen_view(s: &Rc<S>, screen: &Json, build: Option<(&str, u64)>) 
                     Box::new(Text::new("Lendo…").foreground(Semantic::InkMuted))
                 }
                 Some((_, Some(Json::Null))) => Box::new(Text::new("Lendo…").foreground(Semantic::InkMuted)),
-                Some((_, Some(value))) => json_view(value),
+                Some((_, Some(value))) => json_view(value, fill),
             };
-            Box::new(
-                VStack::new((Text::new(caption).style(TextStyle::Headline), shown))
-                    .spacing(8.0)
-                    .align(Align::Stretch),
-            )
+            let title: AnyView =
+                caption.map_or_else(nada, |c| Box::new(Text::new(c).style(TextStyle::Headline)));
+            let piece = VStack::new((title, shown)).spacing(8.0).align(Align::Stretch);
+            Box::new(if fill { piece.grow(1.0) } else { piece })
         })
         .collect();
     if pieces.is_empty() {
         return nada();
     }
-    Box::new(VStack::new(pieces).spacing(16.0).align(Align::Stretch))
+    let all = VStack::new(pieces).spacing(16.0).align(Align::Stretch);
+    Box::new(if fill { all.grow(1.0) } else { all })
 }
 
-/// JSON as the panel shows it: records in a grid, one record in rows, anything else as text.
-pub(super) fn json_view(value: &Json) -> AnyView {
+/// JSON as the panel shows it: records in a grid, one record in rows, anything else as text. The
+/// grid fills its parent when `fill`, else it is 320 tall.
+pub(super) fn json_view(value: &Json, fill: bool) -> AnyView {
     match value {
         Json::Array(items) if items.iter().all(Json::is_object) && !items.is_empty() => {
             let mut columns: Vec<String> = Vec::new();
@@ -127,9 +136,18 @@ pub(super) fn json_view(value: &Json) -> AnyView {
             }
             let rows: Vec<Vec<ravenrs::prelude::Value>> =
                 items.iter().map(|item| columns.iter().map(|c| text_of(&item[c]).into()).collect()).collect();
-            let grid_columns: Vec<GridColumn> =
-                columns.iter().map(|c| GridColumn::text(c.clone()).width(180.0)).collect();
-            Box::new(DataGrid::new(GridData::new(rows), grid_columns).height(320.0))
+            // Its keys are the titles, first letter up; the last column takes what is left.
+            let last = columns.len() - 1;
+            let grid_columns: Vec<GridColumn> = columns
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let column = GridColumn::text(capitalized(c));
+                    if i == last { column.fill() } else { column.width(180.0) }
+                })
+                .collect();
+            let grid = DataGrid::new(GridData::new(rows), grid_columns).striped(true);
+            if fill { Box::new(grid) } else { Box::new(grid.height(320.0)) }
         }
         Json::Object(fields) => Box::new(
             VStack::new(
@@ -143,6 +161,12 @@ pub(super) fn json_view(value: &Json) -> AnyView {
         }
         other => Box::new(Text::new(text_of(other))),
     }
+}
+
+/// `word` with its first letter up, as a title of a column.
+fn capitalized(word: &str) -> String {
+    let mut letters = word.chars();
+    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
 }
 
 /// A value of JSON in one line.

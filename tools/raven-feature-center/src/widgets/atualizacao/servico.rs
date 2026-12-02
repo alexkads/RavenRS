@@ -76,8 +76,9 @@ impl View for ServicePage {
         let here =
             ServiceManager::current().map_or_else(|| "nenhum".to_owned(), |m| m.system().words().to_owned());
         let place = format!("Arquivo: {}", manager.file_of(&made).display());
-        let (install, state, remove) = (manager.clone(), manager.clone(), manager);
-        let (install_spec, state_spec, remove_spec) = (made.clone(), made.clone(), made);
+        let (install, state, read, remove) = (manager.clone(), manager.clone(), manager.clone(), manager);
+        let (install_spec, state_spec, read_spec, remove_spec) =
+            (made.clone(), made.clone(), made.clone(), made);
         let system_button = |label: &'static str, index: u32| {
             let pick = system.clone();
             Button::new(label)
@@ -88,7 +89,8 @@ impl View for ServicePage {
             let state = state.clone();
             Box::new(move || state.update(|on| *on = !*on))
         };
-        let (said_install, said_state, said_remove) = (said.clone(), said.clone(), said.clone());
+        let (said_install, said_state, said_read, said_remove) =
+            (said.clone(), said.clone(), said.clone(), said.clone());
         let toggle = |label: &'static str, on: bool, flip: Box<dyn Fn()>| {
             Button::new(format!("{label}: {}", if on { "sim" } else { "não" }))
                 .style(ButtonStyle::Secondary)
@@ -148,6 +150,16 @@ impl View for ServicePage {
                                 status.said
                             ),
                             Err(why) => format!("Recusado: {why}"),
+                        });
+                    }),
+                    Button::new("Ler o instalado").style(ButtonStyle::Secondary).on_click(move || {
+                        said_read.set(match read.installed_args(&read_spec) {
+                            Some(words) => format!(
+                                "Instalado com: {} · endereço: {}",
+                                words.join(" "),
+                                read.installed_arg(&read_spec, "--endereco").unwrap_or_else(|| "nenhum".to_owned())
+                            ),
+                            None => "Nada instalado para ler".to_owned(),
                         });
                     }),
                     Button::new("Remover").style(ButtonStyle::Secondary).on_click(move || {

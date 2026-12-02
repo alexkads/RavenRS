@@ -20,6 +20,7 @@ mod config;
 mod fila;
 mod historico;
 mod jobs;
+mod paineis;
 mod plugin;
 
 /// The role that administers the server.
@@ -163,6 +164,9 @@ pub(crate) struct S {
     tray_notices: Cell<bool>,
     tray_before: RefCell<Json>,
     tray_down_since: RefCell<Option<f64>>,
+    // The panels of the docked pages (#1225): where their arrangements are kept, and each one read.
+    storage: RefCell<Rc<dyn ravenrs::core::Storage>>,
+    docks: RefCell<[Option<State<DockLayout>>; 4]>,
 }
 
 /// The whole panel. A clone is the same panel: its state is shared.
@@ -272,6 +276,8 @@ impl Painel {
             tray_notices: Cell::new(true),
             tray_before: RefCell::new(Json::Null),
             tray_down_since: RefCell::new(None),
+            storage: RefCell::new(Rc::new(ravenrs::core::MemoryStorage::default())),
+            docks: RefCell::new([None, None, None, None]),
         };
         Self { s: Rc::new(s) }
     }
@@ -281,6 +287,16 @@ impl Painel {
     #[must_use]
     pub fn bandeja(self, link: crate::Bandeja) -> Self {
         *self.s.bandeja.borrow_mut() = Some(link);
+        self
+    }
+
+    /// The panel keeping the arrangement of its panels in `storage` (#1225): a folder of the
+    /// person's on the desktop, the browser's IndexedDB on the web. Without it, the arrangement
+    /// lasts while the panel is open.
+    #[must_use]
+    pub fn guardando(self, storage: Rc<dyn ravenrs::core::Storage>) -> Self {
+        *self.s.storage.borrow_mut() = storage;
+        self.s.docks.borrow_mut().fill(None);
         self
     }
 
@@ -649,6 +665,15 @@ impl View for Painel {
             Pagina::Usuarios => admin::users(s),
             Pagina::Plugin(name) => plugin::page(s, &name),
         };
+        // The pages of panels fill the room under the header with their dock (#1225), and the
+        // pages of a grid with their grid (#1230): neither scrolls, the grid scrolls inside. The
+        // others, and every page on a phone, scroll as they always did.
+        let fills = s.arranjo_da_pagina().is_some() || s.pagina_de_grade();
+        let page_room: AnyView = if fills && !s.phone() {
+            Box::new(VStack::new((Keyed::new(kind, content),)).align(Align::Stretch).grow(1.0))
+        } else {
+            Box::new(ScrollView::new((Keyed::new(kind, content),)).grow(1.0))
+        };
         // On a phone the menu hides behind a button on a bar of its own, and the status bar goes (T7).
         let top: AnyView = if s.phone() {
             let search = s.palette_open.clone();
@@ -673,10 +698,7 @@ impl View for Painel {
                 top,
                 HStack::new((
                     self.sidebar(),
-                    VStack::new((ScrollView::new((Keyed::new(kind, content),)).grow(1.0), status))
-                        .spacing(0.0)
-                        .align(Align::Stretch)
-                        .grow(1.0),
+                    VStack::new((page_room, status)).spacing(0.0).align(Align::Stretch).grow(1.0),
                 ))
                 .spacing(0.0)
                 .align(Align::Stretch)

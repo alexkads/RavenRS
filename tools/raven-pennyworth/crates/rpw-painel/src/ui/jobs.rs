@@ -101,7 +101,6 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
     };
 
     let rows: Vec<Vec<Cell>> = jobs.iter().map(|job| row_of(job, &waiting, now)).collect();
-    let rows_shown = rows.len().clamp(1, 12);
     let list: AnyView = if s.phone() {
         Box::new(VStack::new(rows.iter().map(|row| phone_card(s, row)).collect::<Vec<_>>()).spacing(12.0))
     } else {
@@ -130,17 +129,16 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         // The hidden key column has the name alone; the shown one has the objective under it.
         .name_column(0)
         .on_row_open(opener)
-        // As tall as its rows, as T1 draws it: the bar (50), the titles and the filters (38 each)
-        // and a row with the name and the objective under it; past twelve rows it scrolls.
-        .row_height(ROW_HEIGHT)
-        .height(GRID_TOP + ROW_HEIGHT * rows_shown as f32 + 1.0);
+        // The rest of the page, under the numbers (#1230): the rows scroll inside it.
+        .row_height(ROW_HEIGHT);
         Box::new(grid)
     };
     Box::new(
         VStack::new((gone, header, numbers, notice, list))
             .spacing(24.0)
             .padding(if s.phone() { Insets::uniform(16.0) } else { super::PAGE_PADDING })
-            .align(Align::Stretch),
+            .align(Align::Stretch)
+            .grow(1.0),
     )
 }
 
@@ -207,7 +205,11 @@ fn row_of(job: &Json, waiting: &[Json], now: i64) -> Vec<Cell> {
     vec![
         name.clone().into(),
         status.into(),
-        format!("{name}\n{}", objective_of(job)).into(),
+        match objective_of(job) {
+            Some(objective) => format!("{name}\n{objective}"),
+            None => name.clone(),
+        }
+        .into(),
         last["number"].as_u64().map_or_else(|| "—".to_owned(), |n| format!("#{n}")).into(),
         last["cause"].as_str().unwrap_or("Nunca rodou").to_owned().into(),
         agent.into(),
@@ -234,17 +236,19 @@ fn short_wait(why: &str) -> String {
     }
 }
 
-/// What a job is for, as its `description` says, or that nobody wrote it (#1214).
-fn objective_of(job: &Json) -> String {
-    job["description"].as_str().filter(|d| !d.trim().is_empty()).unwrap_or(NO_OBJECTIVE).to_owned()
+/// What a job is for, as its `description` says (#1214); none when nobody wrote it.
+fn objective_of(job: &Json) -> Option<String> {
+    job["description"].as_str().filter(|d| !d.trim().is_empty()).map(str::to_owned)
 }
 
 /// What the overview says when a job has no description.
 const NO_OBJECTIVE: &str = "sem objetivo escrito";
 
-/// The job cell: its name and, muted under it, its objective (`name\nobjective`).
+/// The job cell: its name and, muted under it, its objective (`name\nobjective`), when it has one.
 fn job_with_objective(cell: &str) -> AnyView {
-    let (name, objective) = cell.split_once('\n').unwrap_or((cell, NO_OBJECTIVE));
+    let Some((name, objective)) = cell.split_once('\n') else {
+        return job_name(cell);
+    };
     Box::new(
         VStack::new((
             job_name(name),
@@ -260,12 +264,12 @@ fn job_name(name: &str) -> AnyView {
     match name.rsplit_once('/') {
         Some((above, own)) => Box::new(
             HStack::new((
-                Text::new(above.replace('/', " · ")).font_weight(Weight::SEMIBOLD),
-                Text::new(format!("· {own}")).foreground(Semantic::InkMuted),
+                Text::new(above.replace('/', " · ")).font_weight(Weight::SEMIBOLD).truncate(),
+                Text::new(format!("· {own}")).foreground(Semantic::InkMuted).truncate(),
             ))
             .spacing(4.0),
         ),
-        None => Box::new(Text::new(name.to_owned()).font_weight(Weight::SEMIBOLD)),
+        None => Box::new(Text::new(name.to_owned()).font_weight(Weight::SEMIBOLD).truncate()),
     }
 }
 
@@ -295,9 +299,6 @@ fn phone_card(s: &Rc<S>, row: &[Cell]) -> AnyView {
         .on_click(open),
     )
 }
-
-/// How tall a grid is above its rows: the bar, the titles and the filters.
-const GRID_TOP: f32 = 50.0 + 38.0 + 38.0;
 
 /// How tall a job's row is: its name and its objective.
 const ROW_HEIGHT: f32 = 52.0;
@@ -438,7 +439,7 @@ fn objective_hint(s: &S, job: &str) -> String {
     let description = overview["jobs"]
         .as_array()
         .and_then(|jobs| jobs.iter().find(|j| j["name"] == job))
-        .map(objective_of)
+        .and_then(objective_of)
         .unwrap_or_else(|| NO_OBJECTIVE.to_owned());
     format!("Até 200 caracteres. Sem ele: {description}")
 }
