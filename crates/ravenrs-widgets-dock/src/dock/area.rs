@@ -246,8 +246,13 @@ pub enum DockTabBar {
 /// the center of a space. Bars between them resize with the pointer or the keyboard, docks collapse from the
 /// strips on their edges, and panels close and come back.
 ///
-/// A tab goes anywhere with a drag, with the target marked: to another group, to one side of a
-/// group, or to a border that has no dock showing. Without a pointer, the arrows walk between tabs,
+/// A tab goes anywhere with a drag. While it moves, buttons show where it can land: on a group or
+/// one side of it, at a border of the area, on a row of tabs, or on the bar between two panels. The
+/// one under the pointer marks the very box the panel would take, and the words under what is in
+/// the hand say what letting go does. Let go over none of them, it [floats](Self::floatable) there;
+/// with Ctrl (Cmd on a Mac) held, nothing takes it and it only floats. Escape puts it back. A
+/// double click on a bar gives its dock the usual size, or its panels the same room. Without a
+/// pointer, the arrows walk between tabs,
 /// Alt with an arrow moves one within its group, Alt and Shift with an arrow send it to the dock on
 /// that side (and with Enter, to the center), the menu of a tab or of the button at the end of the
 /// strip has "Move to…", and Delete closes.
@@ -390,10 +395,10 @@ impl DockArea {
     }
 
     /// Whether panels can float over the area in boxes of their own (they can by default): "Float"
-    /// in the menu of a panel, Ctrl+Alt+F (Cmd+Alt+F on a Mac), or a tab dragged with Ctrl held or
-    /// let go outside the area. A floating panel moves by its header, resizes by its edges, and
-    /// goes back by its button, a double click on its header, Ctrl+Alt+F, or its header dragged
-    /// onto the tabs of a group or the border of a dock.
+    /// in the menu of a panel, Ctrl+Alt+F (Cmd+Alt+F on a Mac), or a tab let go over no target.
+    /// A floating box takes other panels as tabs. It moves by its header, resizes by its edges, and
+    /// goes back by its button, a double click on its header, Ctrl+Alt+F, or its header let go on a
+    /// target. Without this, a drag lands on the target nearest the pointer.
     pub fn floatable(mut self, on: bool) -> Self {
         self.floatable = on;
         self
@@ -823,7 +828,7 @@ impl Actions {
     }
 
     /// Lands what is held, with focus on it and where it went said.
-    pub(super) fn land(&self, held: &Held, to: &DockDrop) -> bool {
+    pub(super) fn land(&self, held: &Held, title: &str, to: &DockDrop) -> bool {
         let panel = held.front.clone();
         let change = if held.window || self.layout.get().is_floating(&panel) {
             DockChange::Dock { panel, to: to.clone() }
@@ -839,8 +844,11 @@ impl Actions {
         });
         if landed {
             *self.focus.borrow_mut() = Some(held.front.clone());
-            if let Some(side) = self.layout.get().side_of(&held.front) {
+            let layout = self.layout.get();
+            if let Some(side) = layout.side_of(&held.front) {
                 self.spoken.set(self.labels.dock_moved_to(side));
+            } else {
+                self.spoken.set(self.labels.dock_floating_name(title));
             }
         }
         landed
@@ -2170,7 +2178,15 @@ impl View for RailTab<'_> {
         );
         let (toggler, opened) = (actions.clone(), id.clone());
         cx.on_click(node, Rc::new(move || toggler.toggle_open(&opened)));
-        cx.cursor(node, CursorIcon::Pointer);
+        let held = self.rail.drag.get().filter(|drag| drag.moving && drag.holds(&id));
+        cx.cursor(
+            node,
+            match held {
+                Some(drag) if drag.refused() => CursorIcon::NotAllowed,
+                Some(_) => CursorIcon::Grabbing,
+                None => CursorIcon::Pointer,
+            },
+        );
         cx.focusable(node, radius);
         let semantics = Semantics::new(Role::Button).name(labels.dock_hidden_name(&title, side)).expanded(on);
         cx.semantics(node, if unsaved { semantics.description(labels.unsaved.clone()) } else { semantics });

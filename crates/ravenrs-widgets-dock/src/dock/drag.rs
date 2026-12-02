@@ -249,7 +249,7 @@ impl Dragger {
                 settle::back(&self.actions.frames, done.from, done.held.window);
             }
             (Some(aim), _) => {
-                self.actions.land(&done.held, &aim.target);
+                self.actions.land(&done.held, &self.title, &aim.target);
             }
             (None, Some(rect)) if self.window.is_some() => {
                 if rect != done.from {

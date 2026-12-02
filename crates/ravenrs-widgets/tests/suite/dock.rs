@@ -1392,3 +1392,162 @@ fn a_floating_panel_drawn_to_an_edge_marks_it_while_it_moves() {
     settle(&mut ui);
     assert_eq!(ui.cursor(), CursorIcon::Move, "the header moves it, and says so");
 }
+
+/// The buttons of the guide that show, from the top left.
+fn guide(ui: &Ui) -> Vec<Rect> {
+    let mut rects: Vec<Rect> = ui
+        .scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Quad(q)
+                if q.border.is_some()
+                    && q.rect.width() == q.rect.height()
+                    && matches!(q.rect.width(), 24.0 | 32.0) =>
+            {
+                Some(q.rect)
+            }
+            _ => None,
+        })
+        .collect();
+    rects.sort_by(|a, b| (a.y(), a.x()).partial_cmp(&(b.y(), b.x())).expect("numbers"));
+    rects
+}
+
+/// The box the mark fills.
+fn marked(ui: &Ui) -> Option<Rect> {
+    let accent = Theme::raven_dark().color(Semantic::Accent);
+    ui.scene().primitives().iter().find_map(|p| match p {
+        Primitive::Quad(q) if q.border == Some(Border { width: 2.0, color: accent }) => Some(q.rect),
+        _ => None,
+    })
+}
+
+fn group_of(ui: &mut Ui, content: &str) -> Rect {
+    named(ui, &format!("content {content}")).bounds
+}
+
+#[test]
+fn a_tab_let_go_over_no_target_floats_there_with_no_key() {
+    let layout = State::new(start());
+    let mut ui = dock_ui(&layout);
+    let from = center(&tab(&mut ui, "Search"));
+    let photo = group_of(&mut ui, "photo");
+    let to = Point::new(photo.x() + 30.0, photo.max_y() - 60.0);
+    drag_to(&mut ui, from, to);
+    assert!(!guide(&ui).is_empty(), "the places it can land in show");
+    assert_eq!(marks(&ui), 0, "and none has it");
+    release(&mut ui, to);
+    assert!(layout.get().floating_rect("search").is_some_and(|rect| rect.contains(to)));
+    assert!(guide(&ui).is_empty());
+}
+
+#[test]
+fn escape_puts_back_a_tab_and_a_window() {
+    let layout = State::new(floating_start());
+    let before = layout.get();
+    let mut ui = dock_ui(&layout);
+    for name in ["Search", "Move Layers"] {
+        let from = center(&named(&mut ui, name));
+        let to = Point::new(from.x + 90.0, from.y + 200.0);
+        drag_to(&mut ui, from, to);
+        press(&mut ui, Key::Escape, Modifiers::default());
+        release(&mut ui, to);
+        assert_eq!(layout.get(), before, "{name}");
+        assert!(guide(&ui).is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn a_floating_box_takes_other_panels_as_tabs_and_moves_with_them() {
+    let layout = State::new(floating_start());
+    let mut ui = dock_ui(&layout);
+    let from = center(&tab(&mut ui, "Search"));
+    let body = group_of(&mut ui, "layers").center();
+    drag_to(&mut ui, from, body);
+    release(&mut ui, body);
+    let now = layout.get();
+    assert!(now.is_floating("search") && now.is_floating("layers"));
+    assert_eq!(now.floating_windows().len(), 1, "one box with both");
+    assert_eq!(now.floating_rect("layers"), Some(Rect::new(300.0, 100.0, 240.0, 200.0)));
+    assert!(of_role(&mut ui, Role::Tab).iter().any(|n| n.name.as_deref() == Some("Layers")));
+}
+
+#[test]
+fn a_panel_lands_between_the_two_a_bar_divides() {
+    let layout = State::new(start());
+    let mut ui = dock_ui(&layout);
+    let bar = named(&mut ui, "Resize left dock").bounds;
+    let at = Point::new(bar.center().x, bar.max_y() - 90.0);
+    let from = center(&tab(&mut ui, "Log"));
+    drag_to(&mut ui, from, at);
+    let mark = marked(&ui).expect("a mark");
+    release(&mut ui, at);
+    let now = layout.get();
+    assert_eq!(now.side_of("log"), Some(DockSide::Left));
+    assert!(
+        matches!(now.node(DockSide::Left), Some(DockNode::Split { children, .. }) if children.len() == 2)
+    );
+    let landed = group_of(&mut ui, "log");
+    assert!((landed.x() - mark.x()).abs() <= 1.0, "where it was marked: {landed:?} in {mark:?}");
+    assert!((landed.width() - mark.width()).abs() <= 2.0, "and as wide: {landed:?} in {mark:?}");
+}
+
+#[test]
+fn the_button_at_a_border_makes_the_outermost_column_of_an_open_dock() {
+    let layout = State::new(start());
+    let mut ui = dock_ui(&layout);
+    let from = center(&tab(&mut ui, "Log"));
+    let photo = group_of(&mut ui, "photo");
+    drag_to(&mut ui, from, Point::new(photo.x() + 30.0, photo.max_y() - 60.0));
+    let left = guide(&ui).into_iter().min_by(|a, b| a.x().total_cmp(&b.x())).expect("a guide");
+    drag_to_more(&mut ui, left.center());
+    release(&mut ui, left.center());
+    let now = layout.get();
+    assert_eq!(now.side_of("log"), Some(DockSide::Left));
+    assert!(now.size(DockSide::Left) > 280.0, "the dock grows for it");
+    assert!(group_of(&mut ui, "log").x() < group_of(&mut ui, "folders").x());
+}
+
+#[test]
+fn a_row_of_tabs_makes_room_and_reordering_marks_nothing() {
+    let layout = State::new(DockLayout::new().center(DockNode::tabs(["photo", "grid", "log"])));
+    let mut ui = dock_ui(&layout);
+    let from = center(&tab(&mut ui, "Photo"));
+    let (grid, end) = (tab(&mut ui, "Grid").bounds, tab(&mut ui, "Log").bounds);
+    let target = Point::new(end.max_x() - 1.0, end.center().y);
+    drag_to(&mut ui, from, target);
+    assert_eq!(marks(&ui), 0);
+    assert!(tab(&mut ui, "Grid").bounds.x() < grid.x(), "the others close up");
+    assert!(tab(&mut ui, "Photo").bounds.x() > tab(&mut ui, "Log").bounds.x(), "its room is at the end");
+    assert_eq!(ui.cursor(), CursorIcon::Grabbing);
+    release(&mut ui, target);
+    assert_eq!(layout.get().panels(), ["grid", "log", "photo"]);
+}
+
+#[test]
+fn a_place_that_refuses_shows_it_and_says_why_when_let_go() {
+    let layout = State::new(documents_start());
+    let before = layout.get();
+    let mut ui = dock_ui_of(documents_area(&layout));
+    let tool = center(&tab(&mut ui, "Files"));
+    let document = center(&tab(&mut ui, "client.rs"));
+    drag_to(&mut ui, document, tool);
+    assert_eq!(ui.cursor(), CursorIcon::NotAllowed);
+    release(&mut ui, tool);
+    assert_eq!(layout.get(), before);
+    assert_eq!(refusals(&mut ui).len(), 1);
+}
+
+#[test]
+fn a_double_click_on_a_bar_gives_the_usual_size() {
+    let layout = State::new(start());
+    let (view, asked, ends) = guarded(&layout, |_| false);
+    let mut ui = ui(view);
+    let bar = center(&named(&mut ui, "Resize left dock"));
+    ui.handle_event(&Event::DoubleClick { position: bar });
+    settle(&mut ui);
+    assert_eq!(layout.get().size(DockSide::Left), DockLayout::usual_size(DockSide::Left));
+    assert_eq!(*asked.borrow(), [DockChange::Resize { side: DockSide::Left }]);
+    assert_eq!(ends.get(), 1);
+}
