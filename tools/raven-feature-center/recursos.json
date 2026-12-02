@@ -57,7 +57,7 @@
 {"crate": "ravenrs-app-sql", "tipo": "TenantImport", "pagina": "Mover para outro banco", "recursos": ["audit", "new", "run"]},
 {"crate": "ravenrs-app-sqlite", "tipo": "Backups", "pagina": "Mover para outro banco", "recursos": ["copies", "copies_in", "export", "inspect", "keep", "keep_copy", "restore", "save"]},
 {"crate": "ravenrs-app-update", "tipo": "NewsDialog", "pagina": "Novidades da versão", "recursos": ["at", "details_open", "is_open", "new", "on_open_file", "show_details", "show_installed", "show_latest", "view"]},
-{"crate": "ravenrs-app-update", "tipo": "ServiceManager", "pagina": "Serviço do sistema", "recursos": ["current", "dry_run", "file_of", "install", "new", "status", "system", "uninstall"]},
+{"crate": "ravenrs-app-update", "tipo": "ServiceManager", "pagina": "Serviço do sistema", "recursos": ["current", "dry_run", "file_of", "install", "installed_arg", "installed_args", "new", "status", "system", "uninstall"]},
 {"crate": "ravenrs-app-update", "tipo": "ServiceSpec", "pagina": "Serviço do sistema", "recursos": ["args", "check", "env", "for_app", "launchd_plist", "logs", "memory_max", "new", "system", "systemd_unit", "windows_task_xml"]},
 {"crate": "ravenrs-app-ui", "tipo": "ActionButton", "pendente": true, "issue": 579, "conhecidos": ["hide_when_off", "new", "size", "style"]},
 {"crate": "ravenrs-app-ui", "tipo": "ActionContainer", "pendente": true, "issue": 579, "conhecidos": ["keys_elsewhere", "new"]},

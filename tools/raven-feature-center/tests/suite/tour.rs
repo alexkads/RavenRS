@@ -1892,6 +1892,8 @@ fn the_service_page_writes_the_file_of_each_system_and_plans_with_no_command_run
     );
     c.press("Planejar a instalação");
     assert!(c.says("systemctl enable --now raven-exemplo"), "{:?}", c.texts());
+    c.press("Ler o instalado");
+    assert!(c.says("endereço: 0.0.0.0:8080"), "{:?}", c.texts());
     c.press("Ver o estado");
     assert!(c.says("Estado: instalado") && c.says("systemctl is-active raven-exemplo"), "{:?}", c.texts());
     c.press("Remover");
