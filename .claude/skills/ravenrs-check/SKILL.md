@@ -126,6 +126,7 @@ git worktree remove .claude/worktrees/<assunto>         # depois de conferir que
 ```
 
 - **O fluxo é o da documentação oficial do Cargo** (Alex, 02/12/2026): o `target` padrão, o incremental do próprio Cargo e `cargo clean` para limpar. Referências: [Build Performance](https://doc.rust-lang.org/cargo/guide/build-performance.html) e [Build Cache](https://doc.rust-lang.org/cargo/reference/build-cache.html).
+- **O código também segue o material oficial** ([rust-lang.org/learn](https://rust-lang.org/learn/)): módulos, erros, testes, documentação e API estão na seção "Rust, by the official documentation" do `CONTRIBUTING.md`. Leia antes de escrever Rust aqui. O código antigo se ajusta quando uma mudança passa por ele, sem varredura.
 - **Um agente por worktree.** Os PRs do mesmo lote reaproveitam a mesma worktree, porque a primeira compilação de uma pasta nova é a mais cara.
 - O revisor não compila: lê o diff e o retorno de quem implementou. O `cargo xtask pr` roda uma vez por lote.
 - O trabalho que não compila (issues, docs, conferências) não precisa de target.
