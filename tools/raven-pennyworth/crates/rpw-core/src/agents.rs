@@ -1208,9 +1208,15 @@ impl Ci {
             {
                 continue;
             }
-            if let Some(row) = model::build_by_run(&self.db(), &run)?
-                && needs_agent(&row)
-            {
+            let mut row = model::build_by_run(&self.db(), &run)?;
+            if row.is_none() {
+                // A build is queued and then written, both under `requests` (#1248): until it is
+                // written no one knows whether it names an agent. A run with no row after the wait
+                // is no build.
+                drop(self.requests.lock().unwrap_or_else(PoisonError::into_inner));
+                row = model::build_by_run(&self.db(), &run)?;
+            }
+            if row.as_ref().is_some_and(needs_agent) {
                 continue;
             }
             if runtime.claim_id(&run, worker).map_err(runtime_error)? {
@@ -2080,6 +2086,44 @@ impl DeniedIsUnauthorized for ApiResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A build is queued and then written, both under `requests`: an executor of the server that
+    /// looks in between waits to know whether it names an agent.
+    #[test]
+    fn a_build_still_being_written_is_not_taken_by_the_servers_executor_before_it_says_its_agent() {
+        use ravenrs_flows::NodeDef;
+        use ravenrs_flows_runtime::Request;
+
+        let ci = Arc::new(Ci::new(crate::CiOptions::default()).expect("a core"));
+        let flow = FlowDefinition::new("apps/site", "apps/site").node(NodeDef::new("start", "manual"));
+        let asking = ci.requests.lock().expect("the lock");
+        let run_id =
+            ci.runtime().enqueue(Request::new(flow.clone()).starting("start", Vec::new())).expect("queued");
+        let looking = ci.clone();
+        let executor = std::thread::spawn(move || looking.claim_local(&looking.runtime(), "executor-1"));
+        std::thread::sleep(Duration::from_millis(200));
+        let agent = Some(Use { id: "label".into(), plugin: None, settings: json!({ "label": "linux" }) });
+        model::insert_build(
+            &ci.db(),
+            &BuildRow {
+                job: "apps/site".into(),
+                number: 1,
+                run_id: run_id.clone(),
+                flow: flow.to_json(),
+                cause: "teste".into(),
+                actor: None,
+                parameters: serde_json::Map::new(),
+                origin: None,
+                created_ms: 0,
+                extras: Extras { agent, ..Extras::default() }.to_value(),
+                objective: None,
+            },
+        )
+        .expect("written");
+        drop(asking);
+        assert_eq!(executor.join().expect("no panic").expect("looked"), None, "it waits for its agent");
+        assert_eq!(ci.runtime().get(&run_id).expect("the run").status, RunStatus::Queued);
+    }
 
     #[test]
     fn a_key_of_an_agent_is_known_by_its_user_and_its_role() {

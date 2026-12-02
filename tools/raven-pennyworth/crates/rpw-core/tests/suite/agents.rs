@@ -15,8 +15,9 @@ use ravenrs_flows::{
 use rpw_core::agents::{AgentLine, End, Hello, Join, LogBatch, ROLE_AGENT};
 use rpw_core::{Ci, CiOptions, Executors, JobSpec, api};
 use rpw_plugin_api::{
-    AgentLauncher, Attachment, BuildRequest, BuildStatus, CiPlugin, FormatError, LaunchRequest,
-    LaunchedAgent, PLUGIN_KEY, Pipeline, PipelineFormat, ROLE_ADMIN, ROLE_READ, STAGE_KEY, Use,
+    AgentLauncher, Attachment, BuildRequest, BuildStatus, Checkout, CheckoutRequest, CiPlugin, FormatError,
+    LaunchRequest, LaunchedAgent, PLUGIN_KEY, Pipeline, PipelineFormat, ROLE_ADMIN, ROLE_READ, STAGE_KEY,
+    Scm, Use,
 };
 use serde_json::{Value, json};
 
@@ -94,6 +95,25 @@ thread_local! {
     static MID_TAKE: std::cell::RefCell<Option<MidTake>> = const { std::cell::RefCell::new(None) };
 }
 
+/// The code `devagar`: counts its fetches by its url, and each takes 2.5 s.
+struct Slow;
+
+impl Scm for Slow {
+    fn id(&self) -> &str {
+        "devagar"
+    }
+
+    fn checkout(
+        &self,
+        request: &CheckoutRequest,
+        _: &dyn Fn(&str),
+    ) -> Result<Checkout, rpw_plugin_api::CiError> {
+        *counted().lock().expect("lock").entry(request.url.clone()).or_default() += 1;
+        std::thread::sleep(Duration::from_millis(2500));
+        Ok(Checkout { commit: "abc".into(), branch: None, merged_onto: None })
+    }
+}
+
 struct Plugin;
 
 impl Module for Plugin {
@@ -109,6 +129,10 @@ impl Module for Plugin {
 impl CiPlugin for Plugin {
     fn steps(&self, catalog: &mut Catalog) {
         catalog.add(Conta);
+    }
+
+    fn scms(&self) -> Vec<Arc<dyn Scm>> {
+        vec![Arc::new(Slow)]
     }
 
     fn pipeline_formats(&self) -> Vec<Arc<dyn PipelineFormat>> {
@@ -377,8 +401,9 @@ fn a_build_run_on_an_agent_ends_on_the_server_with_its_log_once_and_its_attachme
 fn a_step_longer_than_the_lease_runs_once_with_two_executors() {
     let disk = OnDisk::new("agentes-lease");
     let ci = Arc::new(core(&disk, None));
-    ci.set_lease(Duration::from_millis(300));
-    let number = job(&ci, "apps/longo", json!({ "steps": [{ "sleep_ms": 1500, "marca": "longo" }] }));
+    // Renewed every half a second: a full machine may hold the renewal back for a while.
+    ci.set_lease(Duration::from_secs(2));
+    let number = job(&ci, "apps/longo", json!({ "steps": [{ "sleep_ms": 5000, "marca": "longo" }] }));
     let executors = Executors::start(ci.clone(), 2, Duration::from_millis(20));
     let until = std::time::Instant::now() + Duration::from_secs(20);
     while !ci.build("apps/longo", number).expect("build").status.ended() && std::time::Instant::now() < until
@@ -388,6 +413,30 @@ fn a_step_longer_than_the_lease_runs_once_with_two_executors() {
     executors.stop();
     assert_eq!(ci.build("apps/longo", number).expect("build").status, BuildStatus::Succeeded);
     assert_eq!(counted().lock().expect("lock")["longo"], 1, "the second executor never took it");
+}
+
+/// Fetching the code writes nothing either: the second executor took the build and deleted the
+/// folder the first was still fetching into.
+#[test]
+fn code_that_takes_longer_than_the_lease_to_fetch_is_fetched_once_with_two_executors() {
+    let disk = OnDisk::new("agentes-lease-codigo");
+    let ci = Arc::new(core(&disk, None));
+    ci.set_lease(Duration::from_secs(1));
+    let spec =
+        JobSpec::new("apps/codigo", "agentes", json!({ "steps": [{ "marca": "codigo-passo" }] }).to_string())
+            .settings(json!({ "scm": { "id": "devagar", "url": "codigo-busca" } }));
+    ci.save_job(spec).expect("saved");
+    let number = ci.request_build(BuildRequest::new("apps/codigo", "teste")).expect("asked").number;
+    let executors = Executors::start(ci.clone(), 2, Duration::from_millis(20));
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while !ci.build("apps/codigo", number).expect("build").status.ended() && std::time::Instant::now() < until
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    executors.stop();
+    let build = ci.build("apps/codigo", number).expect("build");
+    assert_eq!(build.status, BuildStatus::Succeeded, "{build:?}");
+    assert_eq!(counted().lock().expect("lock")["codigo-busca"], 1, "the second executor never took it");
 }
 
 #[test]

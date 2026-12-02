@@ -14,7 +14,9 @@
     "Cada estágio diz quanto durou de verdade: o servidor guarda quando cada passo começa e termina, e o que leva menos de um segundo aparece em milissegundos, nunca \"0 s\".",
     "O Toggle do RavenRS não desliza mais ao aparecer: só o valor que muda faz o pino andar, e uma grade que se arruma não o arrasta junto.",
     "O DataGrid do RavenRS diz \"1 de 1 linha\" no singular.",
-    "Um agente lançado por modelo não é mais derrubado por ociosidade enquanto pega um build, o que deixava o build preso."
+    "Um agente lançado por modelo não é mais derrubado por ociosidade enquanto pega um build, o que deixava o build preso.",
+    "Um build que pede um agente não é mais tomado pelo executor do servidor logo depois do pedido.",
+    "Com mais de um executor, um build que leva mais de um minuto para buscar o código não é mais tomado por outro no meio da busca."
   ],
   "por_que_atualizar": "Para ver mais linhas de uma vez em cada grade e ler as páginas sem os avisos repetidos.",
   "contribuidores": [
@@ -22,6 +24,7 @@
   ],
   "issues": [
     1230,
-    1247
+    1247,
+    1248
   ]
 }
