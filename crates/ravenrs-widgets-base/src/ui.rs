@@ -263,7 +263,7 @@ pub struct Ui {
     windows: crate::Windows,
     child_windows: Vec<crate::WindowRequest>,
     /// For the runtime of a child window, what it shows.
-    child_root: Option<crate::windows::WindowRoot>,
+    child_root: Option<crate::context::WindowRoot>,
     /// Where the focus was before this build moved it.
     moved_focus_from: Option<Option<WidgetId>>,
     activity: Vec<crate::context::ActivityObserver>,
@@ -788,7 +788,7 @@ impl Ui {
     /// its viewport, and the later requests with [`Ui::show_window`].
     #[doc(hidden)]
     pub fn for_window(&self, request: &crate::WindowRequest) -> Ui {
-        let root = crate::windows::WindowRoot(Rc::new(RefCell::new(request.clone())));
+        let root = crate::context::WindowRoot(Rc::new(RefCell::new(request.clone())));
         let mut ui = Ui::new(root.clone(), *self.theme.peek());
         ui.child_root = Some(root);
         ui.theme = self.theme.clone();

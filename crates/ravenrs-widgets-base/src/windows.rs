@@ -1,7 +1,6 @@
-//! More than one window of the same app, sharing its state: what a view asks for and what it
-//! can know about where the windows are.
+//! More than one window of the same app, sharing its state: what a view can know about where the
+//! windows are. What it asks for is [`ChildWindow`](crate::ChildWindow).
 
-use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
@@ -10,13 +9,10 @@ use std::rc::Rc;
 use ravenrs_core::{Point, Rect, Size};
 use ravenrs_reactive::State;
 
-use crate::{BuildCx, NodeId, View, WidgetId};
-
-/// What a view gives the views inside it, one value per type.
-pub(crate) type Scoped = HashMap<TypeId, Rc<dyn Any>>;
+use crate::ids::WidgetId;
 
 /// One window of the app, as [`Windows`] knows it. The main window has its own key,
-/// [`WindowKey::MAIN`]; the others get theirs from [`BuildCx::window`].
+/// [`WindowKey::MAIN`]; the others get theirs from [`BuildCx::window`](crate::BuildCx::window).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct WindowKey(u64);
@@ -76,7 +72,8 @@ struct Shared {
 }
 
 /// The app's windows on the desktop: whether there can be more than one, where each one is and
-/// where the screens are. A view gets it from [`BuildCx::windows`].
+/// where the screens are. A view gets it from
+/// [`BuildCx::windows`](crate::BuildCx::windows).
 ///
 /// ```
 /// use ravenrs_core::Rect;
@@ -129,7 +126,7 @@ impl fmt::Debug for Windows {
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Windows {
     /// Whether the platform opens more windows. False on the web and in tests that do not say
-    /// otherwise: [`BuildCx::window`] does nothing then, so the view shows the content itself.
+    /// otherwise: [`BuildCx::window`](crate::BuildCx::window) does nothing then, so the view shows the content itself.
     pub fn supported(&self) -> bool {
         self.shared.supported.get()
     }
@@ -232,169 +229,5 @@ impl Windows {
 
     pub(crate) fn seen_from(&self, window: WindowKey) -> Self {
         Self { shared: self.shared.clone(), me: window }
-    }
-}
-
-/// A window that shows a view, next to the one that asks for it: what [`BuildCx::window`] opens
-/// and keeps open while it is asked for.
-///
-/// It has no frame of the system: the view fills it whole, title and buttons included, and moves
-/// or resizes it by asking for another rectangle.
-#[derive(Clone)]
-#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
-pub struct ChildWindow {
-    pub(crate) key: u64,
-    title: String,
-    rect: Rect,
-    min_size: Option<Size>,
-    held: bool,
-    called: u32,
-    view: Rc<dyn View>,
-    on_rect: Option<Rc<dyn Fn(Rect)>>,
-    on_close: Option<Rc<dyn Fn()>>,
-}
-
-impl fmt::Debug for ChildWindow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ChildWindow")
-            .field("key", &self.key)
-            .field("title", &self.title)
-            .field("rect", &self.rect)
-            .field("held", &self.held)
-            .finish_non_exhaustive()
-    }
-}
-
-#[cfg_attr(feature = "live", ravenrs_live::expose)]
-impl ChildWindow {
-    /// A window showing `view` at `rect`, whose origin is on the desktop (see [`WindowPlace`])
-    /// and whose size is in logical pixels. `key` tells it from the others the same view asks
-    /// for, and `title` is what the system lists it as.
-    pub fn new(key: u64, title: impl Into<String>, rect: Rect, view: impl View + 'static) -> Self {
-        Self {
-            key,
-            title: title.into(),
-            rect,
-            min_size: None,
-            held: false,
-            called: 0,
-            view: Rc::new(view),
-            on_rect: None,
-            on_close: None,
-        }
-    }
-
-    /// The smallest size the system may give it.
-    pub fn min_size(mut self, size: Size) -> Self {
-        self.min_size = Some(size);
-        self
-    }
-
-    /// The pointer is carrying it: it stays above every window and does not take the keyboard,
-    /// so the gesture that carries it goes on. Let go of, it comes to the front as any other.
-    pub fn held(mut self, held: bool) -> Self {
-        self.held = held;
-        self
-    }
-
-    /// Each time the number changes, the window comes to the front and takes the keyboard.
-    pub fn called(mut self, times: u32) -> Self {
-        self.called = times;
-        self
-    }
-
-    /// Called when the system moved or resized it, with the rectangle it has now. Ask for that
-    /// one from then on, or it goes back.
-    pub fn on_rect(mut self, changed: impl Fn(Rect) + 'static) -> Self {
-        self.on_rect = Some(Rc::new(changed));
-        self
-    }
-
-    /// Called when the system asks to close it, as with a keyboard shortcut. It closes when the
-    /// view stops asking for it.
-    pub fn on_close(mut self, close: impl Fn() + 'static) -> Self {
-        self.on_close = Some(Rc::new(close));
-        self
-    }
-}
-
-/// A [`ChildWindow`] a build asked for, with what its content takes from around it: what the
-/// platform opens, moves and closes windows by.
-#[doc(hidden)]
-#[derive(Clone)]
-pub struct WindowRequest {
-    pub key: WindowKey,
-    window: ChildWindow,
-    labels: Rc<crate::Labels>,
-    scoped: Rc<Scoped>,
-}
-
-impl fmt::Debug for WindowRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("WindowRequest").field("key", &self.key).field("window", &self.window).finish()
-    }
-}
-
-#[cfg_attr(feature = "live", ravenrs_live::expose)]
-impl WindowRequest {
-    pub(crate) fn new(
-        key: WindowKey,
-        window: ChildWindow,
-        labels: Rc<crate::Labels>,
-        scoped: Scoped,
-    ) -> Self {
-        Self { key, window, labels, scoped: Rc::new(scoped) }
-    }
-
-    /// Whether `other` is this same request: the view was not built again in between.
-    pub fn same(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.window.view, &other.window.view)
-    }
-
-    pub fn title(&self) -> &str {
-        &self.window.title
-    }
-
-    pub fn rect(&self) -> Rect {
-        self.window.rect
-    }
-
-    pub fn min_size(&self) -> Option<Size> {
-        self.window.min_size
-    }
-
-    pub fn is_held(&self) -> bool {
-        self.window.held
-    }
-
-    pub fn calls(&self) -> u32 {
-        self.window.called
-    }
-
-    /// The system gave the window another rectangle.
-    pub fn moved(&self, rect: Rect) {
-        if let Some(on_rect) = &self.window.on_rect {
-            on_rect(rect);
-        }
-    }
-
-    /// The system asked to close it.
-    pub fn close(&self) {
-        if let Some(on_close) = &self.window.on_close {
-            on_close();
-        }
-    }
-}
-
-/// What a child window shows: the view of its latest request, with the words and the values the
-/// views around it have.
-#[derive(Clone)]
-pub(crate) struct WindowRoot(pub(crate) Rc<RefCell<WindowRequest>>);
-
-impl View for WindowRoot {
-    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
-        let request = self.0.borrow().clone();
-        cx.in_the_place_of(&request.labels, &request.scoped);
-        cx.child(&*request.window.view)
     }
 }

@@ -132,10 +132,12 @@ pub use choice::{
 };
 pub use clipboard::{Clipboard, ClipboardProvider, MemoryClipboard};
 pub use color_picker::ColorPicker;
+#[doc(hidden)]
+pub use context::WindowRequest;
 pub use context::{
-    AccessHandler, ActivityObserver, BuildCx, BusySignal, Carrying, Drag, DragHandler, DragPayload,
-    DragPhase, DrawFn, DropCheck, DropHandler, KeyHandler, LiveFn, NodeId, Paint, PaintCx, Placement,
-    QuadPaint, RichFn, Semantics, UiActivity, WidgetId,
+    AccessHandler, ActivityObserver, BuildCx, BusySignal, Carrying, ChildWindow, Drag, DragHandler,
+    DragPayload, DragPhase, DrawFn, DropCheck, DropHandler, KeyHandler, LiveFn, NodeId, Paint, PaintCx,
+    Placement, QuadPaint, RichFn, Semantics, UiActivity, WidgetId,
 };
 pub use date::{Date, days_in_month, is_leap_year};
 pub use display::{
@@ -194,7 +196,5 @@ pub use time_link::TimeLink;
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};
 pub use view::{AnyView, Component, FnView, Keyed, Responsive, View, ViewSeq, responsive, view_fn};
-#[doc(hidden)]
-pub use windows::WindowRequest;
-pub use windows::{ChildWindow, WindowKey, WindowPlace, Windows};
+pub use windows::{WindowKey, WindowPlace, Windows};
 pub use zoom::{ZoomControl, ZoomView};

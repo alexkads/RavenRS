@@ -305,6 +305,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Clipboard::__live_expose(registry);
     crate::ColorPicker::__live_expose_fields(registry);
     crate::ColorPicker::__live_expose(registry);
+    crate::ChildWindow::__live_expose_fields(registry);
+    crate::ChildWindow::__live_expose(registry);
+    crate::WindowRequest::__live_expose(registry);
     crate::QuadPaint::__live_expose_fields(registry);
     crate::QuadPaint::__live_expose(registry);
     crate::Paint::__live_expose_variants(registry);
@@ -538,9 +541,6 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::WindowPlace::__live_expose(registry);
     crate::Windows::__live_expose_fields(registry);
     crate::Windows::__live_expose(registry);
-    crate::ChildWindow::__live_expose_fields(registry);
-    crate::ChildWindow::__live_expose(registry);
-    crate::WindowRequest::__live_expose(registry);
     crate::ZoomView::__live_expose_fields(registry);
     crate::ZoomView::__live_expose(registry);
     crate::ZoomControl::__live_expose_fields(registry);

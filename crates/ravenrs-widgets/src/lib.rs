@@ -195,10 +195,12 @@ pub use code_editor::{
 };
 pub use color_picker::ColorPicker;
 pub use commands::{ConfirmDialog, FloatingToolbar, SplitButton, Toolbar, ToolbarAction};
+#[doc(hidden)]
+pub use context::WindowRequest;
 pub use context::{
-    AccessHandler, ActivityObserver, BuildCx, BusySignal, Carrying, Drag, DragHandler, DragPayload,
-    DragPhase, DrawFn, DropCheck, DropHandler, KeyHandler, LiveFn, NodeId, Paint, PaintCx, Placement,
-    QuadPaint, RichFn, Semantics, UiActivity, WidgetId,
+    AccessHandler, ActivityObserver, BuildCx, BusySignal, Carrying, ChildWindow, Drag, DragHandler,
+    DragPayload, DragPhase, DrawFn, DropCheck, DropHandler, KeyHandler, LiveFn, NodeId, Paint, PaintCx,
+    Placement, QuadPaint, RichFn, Semantics, UiActivity, WidgetId,
 };
 pub use conversation::{Attachment, AttachmentStrip, AudioPlayerButton, SelectionBar};
 pub use counter::{KeyBar, KeyBarItem, Scan, ScanField};
@@ -354,9 +356,7 @@ pub use tree::{TreeNode, TreeView};
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};
 pub use view::{AnyView, Component, FnView, Keyed, Responsive, View, ViewSeq, responsive, view_fn};
-#[doc(hidden)]
-pub use windows::WindowRequest;
-pub use windows::{ChildWindow, WindowKey, WindowPlace, Windows};
+pub use windows::{WindowKey, WindowPlace, Windows};
 pub use wizard::{IndicatorStep, StepBadge, StepIndicator, StepState, Wizard, WizardStep};
 pub use year_view::{DayMark, YearView};
 pub use zoom::{ZoomControl, ZoomView};

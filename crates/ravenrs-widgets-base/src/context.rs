@@ -1,3 +1,5 @@
+mod child_window;
+
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -13,6 +15,9 @@ use ravenrs_layout::{LayoutError, LayoutId, LayoutStyle, LayoutTree};
 use ravenrs_reactive::State;
 use ravenrs_style::Theme;
 use ravenrs_text::{TextAttrs, TextLayout, TextSystem};
+
+pub(crate) use child_window::WindowRoot;
+pub use child_window::{ChildWindow, WindowRequest};
 
 use crate::View;
 pub use crate::ids::{NodeId, WidgetId};
@@ -807,7 +812,7 @@ pub struct BuildCx<'a> {
     ui_waker: crate::UiWaker,
     /// Values a view gives the views built inside it, one per type, such as the sidebar a row is
     /// in. Keyed by type so this builder does not need to know the components that use it.
-    scoped: crate::windows::Scoped,
+    scoped: child_window::Scoped,
     #[doc(hidden)]
     pub shortcuts: Vec<Shortcut>,
     /// What the views asked before the window closes; see [`Self::on_close_request`].
@@ -823,7 +828,7 @@ pub struct BuildCx<'a> {
     pub windows: crate::Windows,
     /// The windows asked for with [`Self::window`], for the platform.
     #[doc(hidden)]
-    pub child_windows: Vec<crate::WindowRequest>,
+    pub child_windows: Vec<WindowRequest>,
     #[doc(hidden)]
     pub activity: Vec<ActivityObserver>,
     #[doc(hidden)]
@@ -1007,9 +1012,9 @@ impl<'a> BuildCx<'a> {
     /// Does nothing where [`Windows::supported`](crate::Windows::supported) is false. The key it
     /// returns is the window's in [`Windows::place_of`](crate::Windows::place_of), and is the
     /// same on every build.
-    pub fn window(&mut self, window: crate::ChildWindow) -> crate::WindowKey {
+    pub fn window(&mut self, window: ChildWindow) -> crate::WindowKey {
         let key = self.window_key(window.key);
-        let request = crate::WindowRequest::new(key, window, self.labels.clone(), self.scoped.clone());
+        let request = WindowRequest::new(key, window, self.labels.clone(), self.scoped.clone());
         self.child_windows.push(request);
         key
     }
@@ -1020,7 +1025,7 @@ impl<'a> BuildCx<'a> {
     }
 
     /// Takes the words and the values of where a child window was asked for.
-    pub(crate) fn in_the_place_of(&mut self, labels: &Rc<crate::Labels>, scoped: &crate::windows::Scoped) {
+    pub(crate) fn in_the_place_of(&mut self, labels: &Rc<crate::Labels>, scoped: &child_window::Scoped) {
         self.labels = labels.clone();
         self.scoped = scoped.clone();
     }
