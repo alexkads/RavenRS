@@ -6,38 +6,46 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
+use ravenrs_animation::{Easing, Transition};
 use ravenrs_core::{Border, Color, CursorIcon, Insets, Key, Modifiers, Point, Quad, Rect, Role, Size};
 use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
 use ravenrs_reactive::{Binding, State};
 use ravenrs_style::{Semantic, TextStyle};
 
-use super::geometry::{self, Arranged, BarKind, BarPlace, DropAim, GroupPlace, Metrics};
-use super::layout::{DockChange, DockDrop, DockEdge, DockLayout, DockSide};
+use super::drag::{self, Drag, Dragger, Shown};
+use super::geometry::{self, BarKind, BarPlace, GroupPlace, Metrics};
+use super::layout::{DockChange, DockDrop, DockEdge, DockLayout, DockSide, Tree};
+use super::settle::{self, Settle, Settling};
+use super::targets::{self, Held, On};
 use crate::commands::menu_trigger;
 use crate::context::Placement;
-use crate::context::{BuildCx, DragPhase, NodeId, Paint, QuadPaint, Semantics};
+use crate::context::{BuildCx, NodeId, Paint, QuadPaint, Semantics};
+use crate::motion::Motion;
 use crate::overlay::Entry;
 use crate::reorder;
 use crate::stack::ScrollEdgeArrow;
 use crate::util::{self, FocusTarget, Roving};
-use crate::view::{AnyView, Keyed, View};
+use crate::view::{AnyView, Keyed, View, ViewSeq};
 use crate::{
     Button, ButtonSize, ButtonStyle, ContextMenu, IconButton, IconName, Labels, MenuItem, QuarterTurn,
     SplitHandle, Text, Turn,
 };
 
-const TAB_HEIGHT: f32 = 32.0;
+pub(super) const TAB_HEIGHT: f32 = 32.0;
+/// How long the tabs take to make room, in seconds.
+const TAB_SECONDS: f32 = 0.12;
 const TITLE_MAX_WIDTH: f32 = 180.0;
 /// How thick the strip that collapses a dock is.
 const TOGGLE: f32 = 12.0;
 /// What keeps the keys of the different kinds of things under the area apart.
-const KEY_PANEL: u8 = 1;
-const KEY_STRIP: u8 = 2;
+pub(super) const KEY_PANEL: u8 = 1;
+pub(super) const KEY_STRIP: u8 = 2;
 const KEY_BAR: u8 = 3;
 const KEY_TOGGLE: u8 = 4;
 const KEY_RAIL: u8 = 5;
 const KEY_RAIL_TAB: u8 = 6;
-const KEY_FLOATING: u8 = 7;
+pub(super) const KEY_FLOATING: u8 = 7;
+pub(super) const KEY_GUIDE: u8 = 8;
 /// How long the pointer rests on a tab of a rail before its panel opens, in seconds.
 const HOVER_OPEN: f64 = 0.4;
 /// How long after the pointer leaves a panel it opened that the panel goes back, in seconds.
@@ -49,7 +57,7 @@ const OPEN_MARGIN: f32 = 48.0;
 const UNSAVED_DOT: f32 = 7.0;
 
 /// The dot of a panel with unsaved changes; screen readers hear it from the tab, not from the dot.
-fn unsaved_dot(cx: &mut BuildCx<'_>) -> NodeId {
+pub(super) fn unsaved_dot(cx: &mut BuildCx<'_>) -> NodeId {
     let dot = cx.child(&crate::Dot::new().tone(crate::Tone::Accent).size(UNSAVED_DOT));
     cx.semantics(dot, Semantics::hidden());
     dot
@@ -105,13 +113,13 @@ fn change_panel(change: &DockChange) -> Option<&String> {
 }
 
 /// The least a floating panel gets.
-const FLOAT_MIN: Size = Size::new(200.0, 120.0);
+pub(super) const FLOAT_MIN: Size = Size::new(200.0, 120.0);
 /// How close an edge draws a floating panel to it.
-const MAGNET: f32 = 8.0;
+pub(super) const MAGNET: f32 = 8.0;
 /// How far each new floating panel opens from the one before.
 const CASCADE: f32 = 24.0;
 /// How thick the edges are that resize a floating panel.
-const GRAB: f32 = 6.0;
+pub(super) const GRAB: f32 = 6.0;
 
 /// How long the reason of a refusal shows, in seconds, unless another gesture comes first.
 const NOTICE_SECONDS: f64 = 4.0;
@@ -281,13 +289,13 @@ pub struct DockArea {
     panels: Vec<DockPanel>,
     content: Rc<dyn Fn(&str) -> AnyView>,
     height: Option<f32>,
-    metrics: Metrics,
+    pub(super) metrics: Metrics,
     movable: bool,
     auto_hide: bool,
     floatable: bool,
     free_placement: bool,
     on_documents_empty: Option<Rc<dyn Fn() -> AnyView>>,
-    tab_bar: DockTabBar,
+    pub(super) tab_bar: DockTabBar,
     on_end: Option<OnEnd>,
     guard: Option<DockGuard>,
     label: Option<String>,
@@ -457,11 +465,11 @@ impl DockArea {
         self
     }
 
-    fn panel(&self, id: &str) -> Option<&DockPanel> {
+    pub(super) fn panel(&self, id: &str) -> Option<&DockPanel> {
         self.panels.iter().find(|panel| panel.id == id)
     }
 
-    fn title_of<'a>(&'a self, id: &'a str) -> &'a str {
+    pub(super) fn title_of<'a>(&'a self, id: &'a str) -> &'a str {
         self.panel(id).map_or(id, |panel| panel.title.as_str())
     }
 
@@ -470,7 +478,7 @@ impl DockArea {
     }
 }
 
-fn strip_height(tab_bar: DockTabBar, panels: usize) -> f32 {
+pub(super) fn strip_height(tab_bar: DockTabBar, panels: usize) -> f32 {
     match tab_bar {
         DockTabBar::Always => TAB_HEIGHT,
         DockTabBar::WhenSeveral if panels > 1 => TAB_HEIGHT,
@@ -479,7 +487,7 @@ fn strip_height(tab_bar: DockTabBar, panels: usize) -> f32 {
 }
 
 /// A key for something under the area that stays the same wherever it goes.
-fn key_of(kind: u8, text: &str) -> u64 {
+pub(super) fn key_of(kind: u8, text: &str) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64 ^ u64::from(kind);
     for byte in text.bytes() {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
@@ -488,7 +496,7 @@ fn key_of(kind: u8, text: &str) -> u64 {
 }
 
 /// Places a node exactly where the geometry says.
-fn placed(rect: Rect) -> LayoutStyle {
+pub(super) fn placed(rect: Rect) -> LayoutStyle {
     LayoutStyle {
         absolute: Some((rect.x(), rect.y())),
         width: Some(rect.width().max(0.0)),
@@ -503,67 +511,50 @@ fn placed(rect: Rect) -> LayoutStyle {
 /// Where things were last painted. What a drag aims at has to be compared with the pointer, and
 /// a tab inside a strip that scrolls is known only then.
 #[derive(Debug, Default)]
-struct Frames {
-    root: Cell<Rect>,
-    tabs: RefCell<HashMap<String, Rect>>,
+pub(super) struct Frames {
+    pub(super) root: Cell<Rect>,
+    pub(super) tabs: RefCell<HashMap<String, Rect>>,
+    /// The last arrangement built, for what moves to start from.
+    pub(super) shown: RefCell<Option<Rc<Shown>>>,
+    /// Where what is in the hand was last shown, relative to the area.
+    pub(super) look: RefCell<Option<settle::Look>>,
+    pub(super) settle: RefCell<Settle>,
 }
 
-/// A tab being dragged.
+/// What the parts of one build share.
+#[derive(Clone, Copy)]
+pub(super) struct Parts<'a> {
+    pub(super) layout: &'a DockLayout,
+    pub(super) actions: &'a Actions,
+    pub(super) frames: &'a Rc<Frames>,
+    pub(super) drag: &'a State<Option<Drag>>,
+    pub(super) sizing: &'a State<Option<Sizing>>,
+    pub(super) arranged: &'a Rc<Shown>,
+}
+
+/// A window being resized by an edge.
 #[derive(Clone, Debug, PartialEq)]
-struct TabDrag {
-    panel: String,
-    pressed_at: Point,
-    moving: bool,
-    aim: Option<DropAim>,
-    /// Where it would float if let go now, relative to the area.
-    floating: Option<Rect>,
-}
-
-/// What the pointer does to a floating panel: moves it by its header, or resizes it by an edge.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Grab {
-    left: bool,
-    right: bool,
-    top: bool,
-    bottom: bool,
-}
-
-#[cfg_attr(feature = "live", ravenrs_live::expose)]
-impl Grab {
-    const MOVE: Self = Self { left: true, right: true, top: true, bottom: true };
-
-    fn moves(self) -> bool {
-        self == Self::MOVE
-    }
-}
-
-/// A floating panel being moved or resized.
-#[derive(Clone, Debug, PartialEq)]
-struct FloatDrag {
-    panel: String,
-    grab: Grab,
-    pressed_at: Point,
-    from: Rect,
-    rect: Rect,
-    aim: Option<DropAim>,
-    /// Where it touches an edge it was drawn to.
-    lines: Vec<Rect>,
+pub(super) struct Sizing {
+    pub(super) window: u32,
+    pub(super) pressed_at: Point,
+    pub(super) from: Rect,
+    pub(super) rect: Rect,
 }
 
 /// Why the app refused the last change, and where it shows.
 #[derive(Clone, Debug, PartialEq)]
-struct Notice {
-    reason: String,
+pub(super) struct Notice {
+    pub(super) reason: String,
     /// Its corner, relative to the area.
-    at: Point,
+    pub(super) at: Point,
     /// When it first showed, which its first build learns.
-    since: Rc<Cell<Option<f64>>>,
+    pub(super) since: Rc<Cell<Option<f64>>>,
 }
 
 /// Where each panel may go: documents to the center and tools to the docks, once the area has
 /// documents and the app has not freed them.
 #[derive(Clone, Default)]
-struct Places {
+pub(super) struct Places {
     kinds: Rc<HashMap<String, DockPanelKind>>,
     enforced: bool,
 }
@@ -578,7 +569,7 @@ impl Places {
     }
 
     /// Why this panel cannot go to that place, if it cannot.
-    fn refusal(&self, labels: &Labels, id: &str, side: DockSide) -> Option<String> {
+    pub(super) fn refusal(&self, labels: &Labels, id: &str, side: DockSide) -> Option<String> {
         if !self.enforced {
             return None;
         }
@@ -602,34 +593,35 @@ fn target_side(layout: &DockLayout, target: &DockDrop) -> Option<DockSide> {
 
 /// The hidden panel open over the rest, and whether the pointer opened it by resting on its tab.
 #[derive(Clone, Debug, PartialEq)]
-struct Opened {
+pub(super) struct Opened {
     panel: String,
     by_hover: bool,
 }
 
 /// What the parts of the area change the arrangement through.
 #[derive(Clone)]
-struct Actions {
-    layout: Binding<DockLayout>,
+pub(super) struct Actions {
+    pub(super) layout: Binding<DockLayout>,
     on_end: Option<OnEnd>,
     guard: Option<DockGuard>,
-    notice: State<Option<Notice>>,
-    frames: Rc<Frames>,
+    pub(super) notice: State<Option<Notice>>,
+    pub(super) frames: Rc<Frames>,
     /// The arrangement as a bar's drag found it, until the drag is let go.
     resizing: Rc<RefCell<Option<DockLayout>>>,
-    spoken: State<String>,
+    pub(super) spoken: State<String>,
     /// The panel whose tab takes focus when it is next built.
-    focus: Rc<RefCell<Option<String>>>,
+    pub(super) focus: Rc<RefCell<Option<String>>>,
     /// The hidden panel open over the rest.
-    opened: State<Option<Opened>>,
+    pub(super) opened: State<Option<Opened>>,
     /// Whether focus goes into the panel that opens next.
     focus_open: Rc<Cell<bool>>,
     /// The tab of a rail the pointer is on.
     hover_tab: Rc<RefCell<Option<String>>>,
-    places: Places,
+    pub(super) places: Places,
     /// The panels, the most lately used first, for Ctrl+Tab. Not saved.
     recent: Rc<RefCell<Vec<String>>>,
-    labels: Rc<Labels>,
+    pub(super) labels: Rc<Labels>,
+    pub(super) metrics: Metrics,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -641,6 +633,12 @@ impl Actions {
         let mut next = before.clone();
         if !edit(&mut next) || !self.allowed(&before, &next, &change) {
             return false;
+        }
+        if !matches!(
+            change,
+            DockChange::Activate { .. } | DockChange::Place { .. } | DockChange::Resize { .. }
+        ) {
+            settle::start(&self.frames);
         }
         self.layout.set(next.clone());
         if let Some(on_end) = &self.on_end {
@@ -698,7 +696,7 @@ impl Actions {
 
     /// Where the reason of a refusal shows: under the tab of the panel it is about, or else at the
     /// top of the area, and never past its right edge.
-    fn notice_at(&self, change: &DockChange) -> Point {
+    pub(super) fn notice_at(&self, change: &DockChange) -> Point {
         let root = self.frames.root.get();
         let margin = 8.0;
         let panel = change_panel(change);
@@ -713,7 +711,7 @@ impl Actions {
     }
 
     /// Lets go of the reason of the last refusal, as a new gesture starts.
-    fn forget_notice(&self) {
+    pub(super) fn forget_notice(&self) {
         self.notice.set_if_changed(None);
     }
 
@@ -732,13 +730,13 @@ impl Actions {
     }
 
     /// Ends what a bar changed: asks the app once, and either saves it or puts the sizes back.
-    fn settle_resize(&self, side: DockSide) {
+    fn settle_resize(&self, change: DockChange) {
         let Some(before) = self.resizing.borrow_mut().take() else { return };
         let after = self.layout.get();
         if before == after {
             return;
         }
-        if self.allowed(&before, &after, &DockChange::Resize { side }) {
+        if self.allowed(&before, &after, &change) {
             if let Some(on_end) = &self.on_end {
                 on_end(&after);
             }
@@ -758,11 +756,6 @@ impl Actions {
         true
     }
 
-    /// Whether this panel may go there, without a word.
-    fn may_go(&self, layout: &DockLayout, id: &str, target: &DockDrop) -> bool {
-        target_side(layout, target).is_none_or(|side| self.places.refusal(&self.labels, id, side).is_none())
-    }
-
     /// Sends a panel somewhere, keeping focus on its tab and saying where it went.
     fn send(&self, id: &str, target: DockDrop) -> bool {
         if self.refuses(id, &target) {
@@ -779,7 +772,7 @@ impl Actions {
         moved
     }
 
-    fn close(&self, id: &str, next: Option<String>, title: &str) -> bool {
+    pub(super) fn close(&self, id: &str, next: Option<String>, title: &str) -> bool {
         let closed = self.apply(DockChange::Close { panel: id.to_owned() }, |layout| layout.close(id));
         if closed {
             *self.focus.borrow_mut() = next;
@@ -819,7 +812,7 @@ impl Actions {
     }
 
     /// Lifts a panel out to float at `rect`, with focus on its header.
-    fn float(&self, id: &str, title: &str, rect: Rect) -> bool {
+    pub(super) fn float(&self, id: &str, title: &str, rect: Rect) -> bool {
         let floated = self.apply(DockChange::Float { panel: id.to_owned() }, |layout| layout.float(id, rect));
         if floated {
             self.opened.set(None);
@@ -829,30 +822,58 @@ impl Actions {
         floated
     }
 
-    /// Puts a floating panel back into the tree at `to`, with focus on its tab.
-    fn dock(&self, id: &str, to: DockDrop) -> bool {
-        if self.refuses(id, &to) {
+    /// Lands what is held, with focus on it and where it went said.
+    pub(super) fn land(&self, held: &Held, to: &DockDrop) -> bool {
+        let panel = held.front.clone();
+        let change = if held.window || self.layout.get().is_floating(&panel) {
+            DockChange::Dock { panel, to: to.clone() }
+        } else {
+            DockChange::Move { panel, to: to.clone() }
+        };
+        let landed = self.apply(change, |layout| match targets::dropped(layout, held, to, &self.metrics) {
+            Some(next) => {
+                *layout = next;
+                true
+            }
+            None => false,
+        });
+        if landed {
+            *self.focus.borrow_mut() = Some(held.front.clone());
+            if let Some(side) = self.layout.get().side_of(&held.front) {
+                self.spoken.set(self.labels.dock_moved_to(side));
+            }
+        }
+        landed
+    }
+
+    /// Puts all a window holds back, each panel where it came from, in one change.
+    pub(super) fn dock_window(&self, panels: &[String], front: &str) -> bool {
+        let layout = self.layout.get();
+        let Some(home) = layout.floating_home(front) else { return false };
+        let homes = panels.iter().filter_map(|id| Some((id, layout.floating_home(id)?)));
+        if homes.into_iter().any(|(id, home)| self.refuses(id, &home)) {
             return false;
         }
-        let change = DockChange::Dock { panel: id.to_owned(), to: to.clone() };
-        let docked = self.apply(change, |layout| layout.move_panel(id, to));
+        let docked = self.apply(DockChange::Dock { panel: front.to_owned(), to: home }, |layout| {
+            let mut moved = false;
+            for id in panels {
+                if let Some(home) = layout.floating_home(id) {
+                    moved |= layout.move_panel(id, home);
+                }
+            }
+            moved
+        });
         if docked {
-            *self.focus.borrow_mut() = Some(id.to_owned());
-            if let Some(side) = self.layout.get().side_of(id) {
+            *self.focus.borrow_mut() = Some(front.to_owned());
+            if let Some(side) = self.layout.get().side_of(front) {
                 self.spoken.set(self.labels.dock_moved_to(side));
             }
         }
         docked
     }
 
-    /// Puts a floating panel back where it came from.
-    fn dock_home(&self, id: &str) -> bool {
-        let home = self.layout.get().floating_home(id);
-        home.is_some_and(|home| self.dock(id, home))
-    }
-
     /// Moves or resizes a floating panel.
-    fn place(&self, id: &str, rect: Rect) -> bool {
+    pub(super) fn place(&self, id: &str, rect: Rect) -> bool {
         self.apply(DockChange::Place { panel: id.to_owned() }, |layout| {
             let before = layout.floating_rect(id);
             layout.set_floating_rect(id, rect);
@@ -862,7 +883,7 @@ impl Actions {
 
     /// Brings a floating panel in front of the others. Not a change to ask about or to save at
     /// once: the order goes with the next change that is saved.
-    fn raise(&self, id: &str) {
+    pub(super) fn raise(&self, id: &str) {
         let mut layout = self.layout.get();
         if layout.bring_to_front(id) {
             self.layout.set(layout);
@@ -892,7 +913,7 @@ fn pin_key(key: &Key, modifiers: Modifiers) -> bool {
 
 /// Whether the key is the one that floats a panel or docks it back: Ctrl+Alt+F, or Cmd+Alt+F on a
 /// Mac.
-fn float_key(key: &Key, modifiers: Modifiers) -> bool {
+pub(super) fn float_key(key: &Key, modifiers: Modifiers) -> bool {
     let command = if crate::apple_keys() { modifiers.meta } else { modifiers.ctrl };
     let is_f = matches!(key, Key::Character(c) if c.eq_ignore_ascii_case("f"))
         || modifiers.base_key.is_some_and(|c| c.eq_ignore_ascii_case(&'f'));
@@ -916,10 +937,10 @@ fn can_hide(area: &DockArea, layout: &DockLayout, id: &str) -> bool {
 }
 
 /// The items of a panel's menu.
-fn panel_items(
+pub(super) fn panel_items(
     area: &DockArea,
     layout: &DockLayout,
-    arranged: &Arranged,
+    arranged: &Shown,
     actions: &Actions,
     id: &str,
 ) -> Vec<MenuItem> {
@@ -928,7 +949,7 @@ fn panel_items(
     if area.movable {
         // These menus are made on every build, so what each place allows is read off the tree
         // rather than tried on a copy of it.
-        let own_group = arranged.groups.iter().find(|group| group.panels.iter().any(|panel| panel == id));
+        let own_group = arranged.group_of(id);
         let mut places = Vec::new();
         // A place it may not go shows greyed, with why.
         let mut barred = Vec::new();
@@ -941,13 +962,12 @@ fn panel_items(
                 Some(reason) => barred.push((labels.dock_place(side).to_owned(), reason)),
             }
         }
-        for group in &arranged.groups {
+        for group in arranged.groups() {
             if own_group.is_some_and(|own| std::ptr::eq(own, group)) {
                 continue;
             }
             let Some(first) = group.panels.first() else { continue };
-            if !actions.may_go(layout, id, &DockDrop::Side(layout.side_of(first).unwrap_or(DockSide::Center)))
-            {
+            if layout.side_of(first).is_some_and(|side| actions.places.refusal(labels, id, side).is_some()) {
                 continue;
             }
             let shown = group.panels.get(group.active).unwrap_or(first);
@@ -975,9 +995,9 @@ fn panel_items(
     }
     if area.floatable && !layout.is_floating(id) {
         let (actions, owned, title) = (actions.clone(), id.to_owned(), area.title_of(id).to_owned());
-        let was = arranged.groups.iter().find(|group| group.panels.iter().any(|panel| panel == id));
+        let was = arranged.group_of(id);
         let was = was.map_or(FLOAT_MIN, |group| group.rect.size);
-        let rect = float_box(arranged.size, was, layout.floating_panels().len());
+        let rect = float_box(arranged.area.size, was, layout.floating_panels().len());
         items.push(MenuItem::new(labels.dock_float_item.clone()).on_select(move || {
             actions.float(&owned, &title, rect);
         }));
@@ -995,7 +1015,7 @@ fn panel_items(
         }));
     }
     let document = area.panel(id).is_some_and(|panel| panel.kind == DockPanelKind::Document);
-    let own_group = arranged.groups.iter().find(|group| group.panels.iter().any(|panel| panel == id));
+    let own_group = arranged.group_of(id);
     let others: Vec<(String, String)> = own_group
         .map(|group| {
             group
@@ -1044,90 +1064,6 @@ fn offered_back<'a>(area: &DockArea, layout: &'a DockLayout) -> Vec<&'a str> {
     layout.closed_panels().into_iter().filter(|id| !gone(id)).collect()
 }
 
-/// What a tab's drag does: it aims as it goes, and moves on release.
-struct DragContext {
-    actions: Actions,
-    state: State<Option<TabDrag>>,
-    frames: Rc<Frames>,
-    arranged: Rc<Arranged>,
-    tab_bar: DockTabBar,
-    /// The keys held as it goes: with Ctrl it floats instead of landing.
-    modifiers: Rc<Cell<Modifiers>>,
-    /// Its title and its size, when it floats; none when the area does not float panels.
-    floats: Option<(String, Size)>,
-}
-
-#[cfg_attr(feature = "live", ravenrs_live::expose)]
-impl DragContext {
-    fn aim_at(&self, id: &str, position: Point) -> Option<DropAim> {
-        let root = self.frames.root.get();
-        let at = Point::new(position.x - root.x(), position.y - root.y());
-        let tabs = self.frames.tabs.borrow();
-        let tab_bar = self.tab_bar;
-        let strip = move |group: &GroupPlace| strip_height(tab_bar, group.panels.len());
-        let tab = |panel: &str| {
-            tabs.get(panel).map(|f| Rect::new(f.x() - root.x(), f.y() - root.y(), f.width(), f.height()))
-        };
-        let found = geometry::aim(&self.arranged, at, &strip, &tab)?;
-        let mut layout = self.actions.layout.get();
-        // Where it may not go, and a drop that would leave things as they are, mark nothing.
-        if !self.actions.may_go(&layout, id, &found.target) {
-            return None;
-        }
-        layout.move_panel(id, found.target.clone()).then_some(found)
-    }
-
-    fn handler(self, id: String) -> crate::context::DragHandler {
-        Rc::new(move |drag| match drag.phase {
-            DragPhase::Start => self.state.set(Some(TabDrag {
-                panel: id.clone(),
-                pressed_at: drag.position,
-                moving: false,
-                aim: None,
-                floating: None,
-            })),
-            DragPhase::Move => {
-                // Nothing here when it was called off with Escape.
-                let Some(mut now) = self.state.get() else { return };
-                let (dx, dy) = (drag.position.x - now.pressed_at.x, drag.position.y - now.pressed_at.y);
-                now.moving |= dx.hypot(dy) > reorder::DRAG_THRESHOLD;
-                if now.moving {
-                    let root = self.frames.root.get();
-                    let held = self.modifiers.get();
-                    let outside = !root.contains(drag.position);
-                    match &self.floats {
-                        Some((_, was)) if held.ctrl || held.meta || outside => {
-                            let size = self.arranged.size;
-                            let (width, height) = (was.width, was.height);
-                            let at = Point::new(drag.position.x - root.x(), drag.position.y - root.y());
-                            let rect = Rect::new(at.x - width / 2.0, at.y - 12.0, width, height);
-                            now.aim = None;
-                            now.floating = Some(geometry::clamp_floating(rect, size, FLOAT_MIN));
-                        }
-                        _ => {
-                            now.aim = self.aim_at(&id, drag.position);
-                            now.floating = None;
-                        }
-                    }
-                }
-                self.state.set_if_changed(Some(now));
-            }
-            DragPhase::End => {
-                if let Some(done) = self.state.get() {
-                    if let Some(aim) = done.aim {
-                        self.actions.send(&id, aim.target);
-                    } else if let (Some(rect), Some((title, _))) = (done.floating, &self.floats) {
-                        self.actions.float(&id, title, rect);
-                    }
-                }
-                self.state.set(None);
-            }
-            // The base may add more; they act as nothing here.
-            _ => {}
-        })
-    }
-}
-
 /// A tab.
 struct TabView<'a> {
     area: &'a DockArea,
@@ -1137,8 +1073,8 @@ struct TabView<'a> {
     on: bool,
     actions: &'a Actions,
     frames: &'a Rc<Frames>,
-    drag: &'a State<Option<TabDrag>>,
-    arranged: &'a Rc<Arranged>,
+    drag: &'a State<Option<Drag>>,
+    arranged: &'a Rc<Shown>,
     roving: Roving,
 }
 
@@ -1148,8 +1084,16 @@ impl View for TabView<'_> {
         let labels = cx.labels();
         let (panel, on) = (self.panel, self.on);
         let hovered = cx.is_hover_within();
-        let dragged = self.drag.get().is_some_and(|d| d.moving && d.panel == panel.id);
-        let ink = theme.color(if on { Semantic::Ink } else { Semantic::InkMuted });
+        let drag_now = self.drag.get().filter(|drag| drag.moving);
+        let moving = drag_now.is_some();
+        let dragged = drag_now.as_ref().is_some_and(|drag| drag.holds(&panel.id));
+        let dashes = theme.color(Semantic::InkMuted);
+        // It is in the hand, and leaves its room behind.
+        let ink = if dragged {
+            Color::TRANSPARENT
+        } else {
+            theme.color(if on { Semantic::Ink } else { Semantic::InkMuted })
+        };
         let attrs = util::attrs(&theme, TextStyle::Callout, None);
         let title_width = (cx.measure_text(&panel.title, &attrs).width.ceil() + 1.0).min(TITLE_MAX_WIDTH);
         let gap = theme.spacing.s2;
@@ -1169,8 +1113,10 @@ impl View for TabView<'_> {
         cx.semantics(title, Semantics::hidden());
         parts.push(title);
         if panel.unsaved {
-            parts.push(unsaved_dot(cx));
             width += UNSAVED_DOT + gap;
+            if !dragged {
+                parts.push(unsaved_dot(cx));
+            }
         }
         let (id, group_panels) = (panel.id.clone(), &self.group.panels);
         // Whoever is beside it takes focus when it closes from the keyboard.
@@ -1187,10 +1133,12 @@ impl View for TabView<'_> {
                 .on_click(move || {
                     actions.close(&id, None, &title);
                 });
-            parts.push(cx.child(&button));
+            if !dragged {
+                parts.push(cx.child(&button));
+            }
         }
         let fill = if dragged {
-            theme.color(Semantic::Accent).with_alpha(0.16)
+            Color::TRANSPARENT
         } else if on {
             theme.color(Semantic::Surface)
         } else if hovered {
@@ -1213,11 +1161,17 @@ impl View for TabView<'_> {
             &parts,
             Paint::Custom(Rc::new(move |frame, scene| {
                 frames.tabs.borrow_mut().insert(recorded.clone(), frame);
-                if fill.a > 0.0 {
+                if dragged {
+                    drag::dashed(tab_gap(frame), radius, 1.0, dashes, scene);
+                } else if fill.a > 0.0 {
                     scene.push_quad(Quad::new(frame, fill).radius(radius));
                 }
             })),
         );
+        if moving {
+            let slide = Transition::tween(TAB_SECONDS, Easing::EaseOut);
+            cx.motion(node, Motion::new().layout(slide));
+        }
         let (actions, to_show) = (self.actions.clone(), id.clone());
         cx.on_click(
             node,
@@ -1226,7 +1180,15 @@ impl View for TabView<'_> {
                 actions.apply(change, |layout| !layout.is_active(&to_show) && layout.activate(&to_show));
             }),
         );
-        cx.cursor(node, CursorIcon::Pointer);
+        let refused = drag_now.as_ref().is_some_and(Drag::refused);
+        cx.cursor(
+            node,
+            match (dragged, refused) {
+                (true, true) => CursorIcon::NotAllowed,
+                (true, false) => CursorIcon::Grabbing,
+                _ => CursorIcon::Pointer,
+            },
+        );
         cx.focusable(node, radius);
         let semantics = Semantics::new(Role::Tab).name(panel.title.clone()).selected(on);
         cx.semantics(
@@ -1240,17 +1202,22 @@ impl View for TabView<'_> {
         }
         let movable = self.area.movable;
         if movable {
-            let was = float_box(self.arranged.size, self.group.rect.size, 0).size;
-            let context = DragContext {
+            let was = float_box(self.arranged.area.size, self.group.rect.size, 0).size;
+            let dragger = Dragger {
                 actions: self.actions.clone(),
                 state: self.drag.clone(),
-                frames: self.frames.clone(),
-                arranged: self.arranged.clone(),
+                shown: self.arranged.clone(),
                 tab_bar: self.area.tab_bar,
                 modifiers: cx.modifiers(),
-                floats: self.area.floatable.then(|| (panel.title.clone(), was)),
+                floats: self.area.floatable,
+                panels: vec![id.clone()],
+                front: id.clone(),
+                title: panel.title.clone(),
+                window: None,
+                divided: false,
+                size: was,
             };
-            cx.on_drag(node, context.handler(id.clone()));
+            cx.on_drag(node, dragger.handler());
         }
         let (index, count) = (self.index, group_panels.len());
         let first = group_panels.first().cloned().unwrap_or_default();
@@ -1260,11 +1227,11 @@ impl View for TabView<'_> {
         let hides = can_hide(self.area, &self.actions.layout.get(), &id);
         let floats = self.area.floatable.then(|| {
             let floating = self.actions.layout.get().floating_panels().len();
-            float_box(self.arranged.size, self.group.rect.size, floating)
+            float_box(self.arranged.area.size, self.group.rect.size, floating)
         });
         let before: crate::KeyHandler = Rc::new(move |key, modifiers| {
             if *key == Key::Escape && called_off.peek().is_some() {
-                called_off.set(None);
+                drag::call_off(&actions, &called_off);
                 return true;
             }
             if hides && pin_key(key, modifiers) {
@@ -1361,14 +1328,104 @@ impl View for TabWithMenu<'_> {
 }
 
 /// The tabs of a group, and the button with the menu of the one that shows.
-struct Strip<'a> {
+pub(super) struct Strip<'a> {
     area: &'a DockArea,
     group: &'a GroupPlace,
     layout: &'a DockLayout,
     actions: &'a Actions,
     frames: &'a Rc<Frames>,
-    drag: &'a State<Option<TabDrag>>,
-    arranged: &'a Rc<Arranged>,
+    drag: &'a State<Option<Drag>>,
+    arranged: &'a Rc<Shown>,
+    /// In the header of a window, which has its own ground.
+    bare: bool,
+}
+
+/// What is in a row of tabs during a drag.
+enum Place {
+    /// The tab of the panel at this index of the group.
+    Tab(usize),
+    /// The room for what is in the hand, this wide.
+    Gap(f32),
+}
+
+impl Strip<'_> {
+    /// The tabs as they show: what is in the hand has its room where it would land.
+    fn in_order(&self) -> Vec<Place> {
+        let panels = &self.group.panels;
+        let mut places: Vec<Place> = (0..panels.len()).map(Place::Tab).collect();
+        let Some(drag) = self.drag.get().filter(|drag| drag.moving && !drag.refused()) else {
+            return places;
+        };
+        let Some(On::Tabs { group, at }) = drag.found.aim.as_ref().map(|aim| &aim.on) else { return places };
+        if !panels.contains(group) {
+            return places;
+        }
+        let held = |id: &String| drag.holds(id);
+        let own = panels.iter().position(held);
+        // The place counts the tabs that stay.
+        let staying = (0..panels.len()).filter(|index| panels.get(*index).is_some_and(|id| !held(id)));
+        let staying: Vec<usize> = staying.collect();
+        let before = staying.get(*at).copied();
+        match own {
+            Some(own) => {
+                places = staying.into_iter().map(Place::Tab).collect();
+                places.insert((*at).min(places.len()), Place::Tab(own));
+            }
+            None => places.insert(before.unwrap_or(panels.len()), Place::Gap(drag.held.tab)),
+        }
+        places
+    }
+}
+
+/// The tabs of a row, each with the identity of its panel: one that changes places in the middle
+/// of a drag is still the one the pointer holds.
+struct StripRow<'a>(Vec<(u64, StripItem<'a>)>);
+
+impl ViewSeq for StripRow<'_> {
+    fn build_each(&self, cx: &mut BuildCx<'_>, out: &mut Vec<NodeId>) {
+        for (key, item) in &self.0 {
+            out.push(cx.keyed_child(*key, item));
+        }
+    }
+}
+
+/// A tab, or the room for one.
+enum StripItem<'a> {
+    Tab(TabWithMenu<'a>),
+    Gap(f32),
+}
+
+impl View for StripItem<'_> {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        match self {
+            Self::Tab(tab) => tab.build(cx),
+            Self::Gap(width) => {
+                let theme = *cx.theme();
+                let accent = theme.color(Semantic::Accent);
+                let radius = theme.radii.md;
+                let node = cx.container(
+                    LayoutStyle {
+                        height: Some(TAB_HEIGHT),
+                        width: Some(*width),
+                        min_width: Some(*width),
+                        ..LayoutStyle::leaf()
+                    },
+                    &[],
+                    Paint::Custom(Rc::new(move |frame, scene| {
+                        let fill = Quad::new(tab_gap(frame), accent.with_alpha(0.18));
+                        scene.push_quad(fill.radius(radius).border(1.0, accent));
+                    })),
+                );
+                cx.semantics(node, Semantics::hidden());
+                node
+            }
+        }
+    }
+}
+
+/// The box a tab leaves behind in its row.
+fn tab_gap(frame: Rect) -> Rect {
+    Rect::new(frame.x(), frame.y() + 2.0, frame.width(), (frame.height() - 4.0).max(0.0))
 }
 
 impl View for Strip<'_> {
@@ -1376,20 +1433,21 @@ impl View for Strip<'_> {
         let theme = *cx.theme();
         let labels = cx.labels();
         let focus_to = util::roving_cell(cx, None);
-        let tabs: Vec<Keyed<TabWithMenu<'_>>> = self
-            .group
-            .panels
-            .iter()
-            .enumerate()
-            .map(|(index, id)| {
-                Keyed::new(
-                    key_of(KEY_PANEL, id),
-                    TabWithMenu { strip: self, index, focus_to: focus_to.clone() },
-                )
+        let tabs: Vec<(u64, StripItem<'_>)> = self
+            .in_order()
+            .into_iter()
+            .map(|place| match place {
+                Place::Tab(index) => {
+                    let id = self.group.panels.get(index).map(String::as_str).unwrap_or_default();
+                    let tab = TabWithMenu { strip: self, index, focus_to: focus_to.clone() };
+                    (key_of(KEY_PANEL, id), StripItem::Tab(tab))
+                }
+                Place::Gap(width) => (key_of(KEY_STRIP, "gap"), StripItem::Gap(width)),
             })
             .collect();
-        let tabs =
-            cx.child(&ScrollEdgeArrow::new(tabs).spacing(2.0).fade(Semantic::Canvas).height(TAB_HEIGHT));
+        let tabs = cx.child(
+            &ScrollEdgeArrow::new(StripRow(tabs)).spacing(2.0).fade(Semantic::Canvas).height(TAB_HEIGHT),
+        );
         let tabs = cx.container(
             LayoutStyle {
                 grow: 1.0,
@@ -1426,6 +1484,7 @@ impl View for Strip<'_> {
             LayoutStyle {
                 height: Some(TAB_HEIGHT),
                 min_width: Some(0.0),
+                grow: if self.bare { 1.0 } else { 0.0 },
                 align: Align::Center,
                 spacing: theme.spacing.s1,
                 padding: Insets { top: 0.0, bottom: 0.0, left: 0.0, right: theme.spacing.s1 },
@@ -1433,15 +1492,15 @@ impl View for Strip<'_> {
                 ..LayoutStyle::stack(Axis::Horizontal)
             },
             &nodes,
-            Paint::Quad(QuadPaint::new(theme.color(Semantic::Canvas))),
+            if self.bare { Paint::None } else { Paint::Quad(QuadPaint::new(theme.color(Semantic::Canvas))) },
         )
     }
 }
 
 /// The button at the end of a strip, so that all a tab's menu has is reached from the keyboard.
-struct Options {
-    entries: Vec<Entry>,
-    name: String,
+pub(super) struct Options {
+    pub(super) entries: Vec<Entry>,
+    pub(super) name: String,
 }
 
 impl View for Options {
@@ -1564,8 +1623,8 @@ impl View for DockArea {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
         let labels = cx.labels();
-        let drag: State<Option<TabDrag>> = cx.use_state(|| None);
-        let float_drag: State<Option<FloatDrag>> = cx.use_state(|| None);
+        let drag: State<Option<Drag>> = cx.use_state(|| None);
+        let sizing: State<Option<Sizing>> = cx.use_state(|| None);
         let switch: State<Option<Switch>> = cx.use_state(|| None);
         let recent: Rc<RefCell<Vec<String>>> =
             cx.use_state(|| Rc::new(RefCell::new(Vec::new()))).peek().clone();
@@ -1600,21 +1659,35 @@ impl View for DockArea {
             places: Places::of(self),
             recent: recent.clone(),
             labels: labels.clone(),
+            metrics: self.metrics.clone(),
         };
         // Known from the second build on; until then the window is the best guess there is.
         let size = cx.scroll_viewport().unwrap_or_else(|| {
             let window = cx.viewport();
             Size::new(window.width, self.height.unwrap_or(window.height))
         });
-        let arranged = Rc::new(geometry::arrange(&layout, size, &self.metrics));
-        let mut nodes = Vec::with_capacity(arranged.groups.len() * 2 + arranged.bars.len() + 5);
-        for group in &arranged.groups {
-            nodes.push(self.build_group(cx, group, &layout, &actions, &frames, &drag, &arranged));
+        let arranged = Rc::new(self.arrange(&layout, size, sizing.get().as_ref()));
+        let parts = Parts {
+            layout: &layout,
+            actions: &actions,
+            frames: &frames,
+            drag: &drag,
+            sizing: &sizing,
+            arranged: &arranged,
+        };
+        let settling = Settling::now(cx, &frames);
+        let hand = self.in_hand(cx, parts);
+        let main = &arranged.area;
+        let mut nodes = Vec::with_capacity(main.groups.len() * 2 + main.bars.len() + 5);
+        for group in &main.groups {
+            nodes.push(self.build_group(cx, group, settling.group(group), parts));
         }
-        for bar in &arranged.bars {
-            nodes.push(self.build_bar(cx, bar, &actions));
+        if settling.done() {
+            for bar in &main.bars {
+                nodes.push(self.build_bar(cx, bar, bar.rect, parts));
+            }
         }
-        for (side, rect) in &arranged.toggles {
+        for (side, rect) in &main.toggles {
             let toggle = EdgeToggle {
                 rect: *rect,
                 side: *side,
@@ -1623,8 +1696,8 @@ impl View for DockArea {
             };
             nodes.push(cx.keyed_child(key_of(KEY_TOGGLE, labels.dock_place(*side)), &toggle));
         }
-        let mut rails = Vec::with_capacity(arranged.rails.len());
-        for (side, rect) in &arranged.rails {
+        let mut rails = Vec::with_capacity(main.rails.len());
+        for (side, rect) in &main.rails {
             let rail = Rail {
                 area: self,
                 side: *side,
@@ -1641,50 +1714,12 @@ impl View for DockArea {
         }
         self.open_hidden(cx, &layout, &actions, &rails, size);
         if layout.node(DockSide::Center).is_none() {
-            let empty = EmptyCenter { area: self, layout: &layout, actions: &actions, rect: arranged.center };
+            let empty = EmptyCenter { area: self, layout: &layout, actions: &actions, rect: main.center };
             nodes.push(cx.child(&empty));
         }
-        let floating = layout.floating_panels();
-        let shown: Vec<(String, Rect)> = floating
-            .iter()
-            .filter_map(|id| {
-                let rect = layout.floating_rect(id)?;
-                Some(((*id).to_owned(), geometry::clamp_floating(rect, size, FLOAT_MIN)))
-            })
-            .collect();
-        for (id, rect) in &shown {
-            let others: Vec<Rect> = shown.iter().filter(|(other, _)| other != id).map(|(_, r)| *r).collect();
-            let view = FloatingView {
-                area: self,
-                id: id.clone(),
-                rect: *rect,
-                others,
-                actions: &actions,
-                arranged: &arranged,
-                layout: &layout,
-                frames: &frames,
-                float_drag: &float_drag,
-            };
-            nodes.push(cx.keyed_child(key_of(KEY_FLOATING, id), &view));
-        }
-        if let Some(aim) = drag.get().and_then(|d| d.aim) {
-            nodes.push(mark(cx, aim.mark));
-        }
-        if let Some(drag) = float_drag.get() {
-            if let Some(aim) = &drag.aim {
-                nodes.push(mark(cx, aim.mark));
-            }
-            // The edges it was drawn to, in the color of a warning, while it moves.
-            let warning = theme.color(Semantic::Warning);
-            for line in &drag.lines {
-                let node = cx.container(placed(*line), &[], Paint::Quad(QuadPaint::new(warning)));
-                cx.semantics(node, Semantics::hidden());
-                nodes.push(node);
-            }
-        }
-        if let Some(rect) = drag.get().and_then(|d| d.floating) {
-            nodes.push(float_outline(cx, rect));
-        }
+        let lifted = self.build_windows(cx, parts, &settling, hand.as_ref(), &mut nodes);
+        self.build_guide(cx, parts, &mut nodes);
+        self.build_flying(cx, &settling, &arranged, &mut nodes);
         self.switch_panels(cx, &layout, &actions, &switch, &mut nodes);
         // Why the app refused the last change, until the next gesture or a few seconds on.
         if let Some(shown) = notice.get() {
@@ -1713,6 +1748,8 @@ impl View for DockArea {
         let announcement = spoken.get();
         nodes.push(reorder::announcer(cx, announcement));
         let recorded = frames.clone();
+        self.build_hand(cx, parts, hand, lifted, &mut nodes);
+        *frames.shown.borrow_mut() = Some(arranged.clone());
         let node = cx.container(
             LayoutStyle {
                 height: self.height,
@@ -1858,28 +1895,58 @@ impl DockArea {
         cx.flush_overlay(*anchor, placement, &open_panel, Some(Rc::new(move || opened.set(None))));
     }
 
-    #[allow(clippy::too_many_arguments, reason = "the parts of one build, private to it")]
-    fn build_group(
+    /// A group at `rect`: its tabs, unless the area shows none, and the panel that shows.
+    pub(super) fn build_group(
         &self,
         cx: &mut BuildCx<'_>,
         group: &GroupPlace,
-        layout: &DockLayout,
-        actions: &Actions,
-        frames: &Rc<Frames>,
-        drag: &State<Option<TabDrag>>,
-        arranged: &Rc<Arranged>,
+        rect: Rect,
+        parts: Parts<'_>,
     ) -> NodeId {
-        let theme = *cx.theme();
-        let mut parts = Vec::with_capacity(2);
+        let mut nodes = Vec::with_capacity(2);
         let first = group.panels.first().map(String::as_str).unwrap_or_default();
-        if self.strip_height(group.panels.len()) > 0.0 {
-            let strip = Strip { area: self, group, layout, actions, frames, drag, arranged };
-            parts.push(cx.keyed_child(key_of(KEY_STRIP, first), &strip));
+        let always = matches!(group.tree, Tree::Window(_));
+        if always || self.strip_height(group.panels.len()) > 0.0 {
+            nodes.push(cx.keyed_child(key_of(KEY_STRIP, first), &self.strip(group, parts, false)));
         }
-        let shown = group.panels.get(group.active).map(String::as_str).unwrap_or_default();
-        // Under the area itself and by id: what a panel keeps goes with it to any group.
-        let content = (self.content)(shown);
-        let content = cx.keyed_child(key_of(KEY_PANEL, shown), content.as_ref());
+        nodes.push(self.build_body(cx, group, parts));
+        let node = cx.container(placed(rect), &nodes, Paint::None);
+        cx.clip(node);
+        node
+    }
+
+    pub(super) fn strip<'a>(&'a self, group: &'a GroupPlace, parts: Parts<'a>, bare: bool) -> Strip<'a> {
+        Strip {
+            area: self,
+            group,
+            layout: parts.layout,
+            actions: parts.actions,
+            frames: parts.frames,
+            drag: parts.drag,
+            arranged: parts.arranged,
+            bare,
+        }
+    }
+
+    /// What the group shows. While its panel is in the hand, the one beside it.
+    pub(super) fn build_body(&self, cx: &mut BuildCx<'_>, group: &GroupPlace, parts: Parts<'_>) -> NodeId {
+        let drag = parts.drag.get();
+        let out = |id: &String| drag.as_ref().is_some_and(|drag| drag.lifts(id));
+        let active = group.active.min(group.panels.len().saturating_sub(1));
+        let shown = (active..group.panels.len())
+            .chain((0..active).rev())
+            .filter_map(|index| group.panels.get(index))
+            .find(|id| !out(id));
+        self.build_content(cx, shown.map(String::as_str))
+    }
+
+    /// A panel, under the area itself and by id: what it keeps goes with it to any group or window.
+    pub(super) fn build_content(&self, cx: &mut BuildCx<'_>, id: Option<&str>) -> NodeId {
+        let surface = cx.theme().color(Semantic::Surface);
+        let content = id.map(|id| {
+            let content = (self.content)(id);
+            cx.keyed_child(key_of(KEY_PANEL, id), content.as_ref())
+        });
         let body = cx.container(
             LayoutStyle {
                 grow: 1.0,
@@ -1890,18 +1957,25 @@ impl DockArea {
                 overflow_hidden: true,
                 ..LayoutStyle::stack(Axis::Vertical)
             },
-            &[content],
-            Paint::Quad(QuadPaint::new(theme.color(Semantic::Surface))),
+            content.as_slice(),
+            Paint::Quad(QuadPaint::new(surface)),
         );
         cx.clip(body);
-        cx.semantics(body, Semantics::new(Role::TabPanel).name(self.title_of(shown).to_owned()));
-        parts.push(body);
-        let node = cx.container(placed(group.rect), &parts, Paint::None);
-        cx.clip(node);
-        node
+        if let Some(id) = id {
+            cx.semantics(body, Semantics::new(Role::TabPanel).name(self.title_of(id).to_owned()));
+        }
+        body
     }
 
-    fn build_bar(&self, cx: &mut BuildCx<'_>, bar: &BarPlace, actions: &Actions) -> NodeId {
+    /// The bar between two parts, shown at `rect`.
+    pub(super) fn build_bar(
+        &self,
+        cx: &mut BuildCx<'_>,
+        bar: &BarPlace,
+        rect: Rect,
+        parts: Parts<'_>,
+    ) -> NodeId {
+        let actions = parts.actions;
         let labels = cx.labels();
         let value = bar.value;
         let (name, key, inverted) = match &bar.kind {
@@ -1910,23 +1984,26 @@ impl DockArea {
                 format!("{side:?}"),
                 matches!(side, DockSide::Right | DockSide::Bottom),
             ),
-            BarKind::Split { side, path, index, names, .. } => (
+            BarKind::Split { tree, path, index, names, .. } => (
                 labels.dock_resize_between(self.title_of(&names.0), self.title_of(&names.1)),
-                format!("{side:?}{path:?}{index}"),
+                format!("{tree:?}{path:?}{index}"),
                 false,
             ),
         };
         let (kind, writer) = (bar.kind.clone(), actions.clone());
-        let side = match &bar.kind {
-            BarKind::Dock(side) | BarKind::Split { side, .. } => *side,
+        let change = match &bar.kind {
+            BarKind::Dock(side) | BarKind::Split { tree: Tree::Side(side), .. } => {
+                DockChange::Resize { side: *side }
+            }
+            BarKind::Split { names, .. } => DockChange::Place { panel: names.0.clone() },
         };
         let binding = Binding::new(
             move || value,
             move |next: f32| {
                 writer.resize(|layout| match &kind {
                     BarKind::Dock(side) => layout.set_size(*side, next),
-                    BarKind::Split { side, path, index, both, .. } => {
-                        layout.resize_split(*side, path, *index, next, *both);
+                    BarKind::Split { tree, path, index, both, .. } => {
+                        layout.resize_tree(*tree, path, *index, next, *both);
                     }
                 });
             },
@@ -1935,11 +2012,25 @@ impl DockArea {
         if inverted {
             handle = handle.inverted();
         }
-        let actions = actions.clone();
-        let handle = handle.on_end(move || actions.settle_resize(side));
+        let over = parts.drag.get().is_some_and(|drag| {
+            !drag.refused() && drag.found.aim.is_some_and(|aim| aim.on == On::Bar(bar.rect))
+        });
+        let (ends, resets) = (actions.clone(), actions.clone());
+        let (usual, done) = (bar.kind.clone(), change.clone());
+        let handle =
+            handle.highlighted(over).on_end(move || ends.settle_resize(change.clone())).on_reset(move || {
+                settle::start(&resets.frames);
+                resets.resize(|layout| match &usual {
+                    BarKind::Dock(side) => layout.set_size(*side, DockLayout::usual_size(*side)),
+                    BarKind::Split { tree, path, .. } => {
+                        layout.even_split(*tree, path);
+                    }
+                });
+                resets.settle_resize(done.clone());
+            });
         let handle = cx.keyed_child(key_of(KEY_BAR, &key), &handle);
         // The bar stretches across its stack, so the stack goes the way the bar's own axis does.
-        let style = LayoutStyle { axis: Some(bar.axis), ..placed(bar.rect) };
+        let style = LayoutStyle { axis: Some(bar.axis), ..placed(rect) };
         cx.container(style, &[handle], Paint::None)
     }
 }
@@ -1952,8 +2043,8 @@ struct Rail<'a> {
     layout: &'a DockLayout,
     actions: &'a Actions,
     frames: &'a Rc<Frames>,
-    drag: &'a State<Option<TabDrag>>,
-    arranged: &'a Rc<Arranged>,
+    drag: &'a State<Option<Drag>>,
+    arranged: &'a Rc<Shown>,
 }
 
 impl View for Rail<'_> {
@@ -2089,20 +2180,29 @@ impl View for RailTab<'_> {
         }
         if rail.area.movable {
             let deep = rail.layout.auto_hidden_size(&id).unwrap_or(FLOAT_MIN.width);
-            let was = float_box(rail.arranged.size, Size::new(deep, FLOAT_MIN.height * 2.0), 0).size;
-            let context = DragContext {
+            let was = float_box(rail.arranged.area.size, Size::new(deep, FLOAT_MIN.height * 2.0), 0).size;
+            let dragger = Dragger {
                 actions: actions.clone(),
                 state: rail.drag.clone(),
-                frames: rail.frames.clone(),
-                arranged: rail.arranged.clone(),
+                shown: rail.arranged.clone(),
                 tab_bar: rail.area.tab_bar,
                 modifiers: cx.modifiers(),
-                floats: rail.area.floatable.then(|| (title.clone(), was)),
+                floats: rail.area.floatable,
+                panels: vec![id.clone()],
+                front: id.clone(),
+                title: title.clone(),
+                window: None,
+                divided: false,
+                size: was,
             };
-            cx.on_drag(node, context.handler(id.clone()));
+            cx.on_drag(node, dragger.handler());
         }
-        let (pinner, pinned) = (actions.clone(), id);
+        let (pinner, pinned, called_off) = (actions.clone(), id, rail.drag.clone());
         let before: crate::KeyHandler = Rc::new(move |key, modifiers| {
+            if *key == Key::Escape && called_off.peek().is_some() {
+                drag::call_off(&pinner, &called_off);
+                return true;
+            }
             if pin_key(key, modifiers) {
                 pinner.pin(&pinned, &title);
                 return true;
@@ -2237,7 +2337,7 @@ impl View for OpenPanel<'_> {
             handle = handle.inverted();
         }
         let settler = actions.clone();
-        let handle = cx.child(&handle.on_end(move || settler.settle_resize(side)));
+        let handle = cx.child(&handle.on_end(move || settler.settle_resize(DockChange::Resize { side })));
         let parts = match side {
             DockSide::Right | DockSide::Bottom => [handle, column],
             _ => [column, handle],
@@ -2271,370 +2371,6 @@ impl View for OpenPanel<'_> {
                 false
             }),
         );
-        node
-    }
-}
-
-/// Where a tab would float if let go now: an outline of the box it would take.
-fn float_outline(cx: &mut BuildCx<'_>, rect: Rect) -> NodeId {
-    let theme = *cx.theme();
-    let ring = theme.color(Semantic::FocusRing);
-    let paint = QuadPaint {
-        corner_radius: theme.radii.md,
-        border: Some(Border { width: 2.0, color: ring }),
-        ..QuadPaint::new(ring.with_alpha(0.08))
-    };
-    let node = cx.container(placed(rect), &[], Paint::Quad(paint));
-    cx.semantics(node, Semantics::hidden());
-    node
-}
-
-/// A panel floating over the area, in a box of its own: a header that moves it, with its name and
-/// its buttons, what it shows, and edges that resize it.
-struct FloatingView<'a> {
-    area: &'a DockArea,
-    id: String,
-    /// Where it shows, relative to the area, already kept inside it.
-    rect: Rect,
-    /// Where the other floating panels show, for its edges to draw to.
-    others: Vec<Rect>,
-    actions: &'a Actions,
-    arranged: &'a Rc<Arranged>,
-    layout: &'a DockLayout,
-    frames: &'a Rc<Frames>,
-    float_drag: &'a State<Option<FloatDrag>>,
-}
-
-#[cfg_attr(feature = "live", ravenrs_live::expose)]
-impl FloatingView<'_> {
-    /// What a drag of the header (`Grab::MOVE`) or of an edge does: it follows the pointer, and
-    /// is asked about once, when let go.
-    fn grab_handler(&self, grab: Grab, modifiers: Rc<Cell<Modifiers>>) -> crate::context::DragHandler {
-        let (state, actions, id) = (self.float_drag.clone(), self.actions.clone(), self.id.clone());
-        let (from, others, size) = (self.rect, self.others.clone(), self.arranged.size);
-        let (frames, arranged, tab_bar) = (self.frames.clone(), self.arranged.clone(), self.area.tab_bar);
-        Rc::new(move |drag| match drag.phase {
-            DragPhase::Start => {
-                actions.raise(&id);
-                actions.forget_notice();
-                let pressed_at = drag.position;
-                state.set(Some(FloatDrag {
-                    panel: id.clone(),
-                    grab,
-                    pressed_at,
-                    from,
-                    rect: from,
-                    aim: None,
-                    lines: Vec::new(),
-                }));
-            }
-            DragPhase::Move => {
-                // Nothing here when it was called off with Escape.
-                let Some(mut now) = state.get() else { return };
-                let (dx, dy) = (drag.position.x - now.pressed_at.x, drag.position.y - now.pressed_at.y);
-                if grab.moves() {
-                    let moved = Rect::new(from.x() + dx, from.y() + dy, from.width(), from.height());
-                    let (snapped, lines) = geometry::snap_floating(moved, size, &others, MAGNET);
-                    now.rect = geometry::clamp_floating(snapped, size, FLOAT_MIN);
-                    now.lines = lines;
-                    let root = frames.root.get();
-                    let at = Point::new(drag.position.x - root.x(), drag.position.y - root.y());
-                    let tabs = frames.tabs.borrow();
-                    let strip = move |group: &GroupPlace| strip_height(tab_bar, group.panels.len());
-                    let tab = |panel: &str| {
-                        tabs.get(panel)
-                            .map(|f| Rect::new(f.x() - root.x(), f.y() - root.y(), f.width(), f.height()))
-                    };
-                    let layout = actions.layout.get();
-                    now.aim = geometry::float_aim(&arranged, at, &strip, &tab, modifiers.get().shift)
-                        .filter(|aim| actions.may_go(&layout, &id, &aim.target));
-                } else {
-                    let (mut x0, mut y0, mut x1, mut y1) = (from.x(), from.y(), from.max_x(), from.max_y());
-                    if grab.left {
-                        x0 = (x0 + dx).min(x1 - FLOAT_MIN.width).max(0.0);
-                    }
-                    if grab.right {
-                        x1 = (x1 + dx).max(x0 + FLOAT_MIN.width).min(size.width);
-                    }
-                    if grab.top {
-                        y0 = (y0 + dy).min(y1 - FLOAT_MIN.height).max(0.0);
-                    }
-                    if grab.bottom {
-                        y1 = (y1 + dy).max(y0 + FLOAT_MIN.height).min(size.height);
-                    }
-                    now.rect = Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0));
-                }
-                state.set_if_changed(Some(now));
-            }
-            DragPhase::End => {
-                if let Some(done) = state.get() {
-                    state.set(None);
-                    match done.aim {
-                        Some(aim) => {
-                            actions.dock(&id, aim.target);
-                        }
-                        None if done.rect != done.from => {
-                            actions.place(&id, done.rect);
-                        }
-                        None => {}
-                    }
-                }
-            }
-            // The base may add more; they act as nothing here.
-            _ => {}
-        })
-    }
-}
-
-/// An edge or a corner of a floating panel, which resizes it.
-struct Grabber<'a> {
-    view: &'a FloatingView<'a>,
-    which: Grab,
-    /// Where it is, relative to the panel.
-    at: Rect,
-    cursor: CursorIcon,
-    lit: bool,
-    modifiers: Rc<Cell<Modifiers>>,
-}
-
-impl View for Grabber<'_> {
-    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
-        let theme = *cx.theme();
-        let (which, at, lit) = (self.which, self.at, self.lit);
-        let corner = (which.left || which.right) && (which.top || which.bottom);
-        let (dot, ring) = (theme.color(Semantic::Ink), theme.color(Semantic::Accent));
-        let node = cx.container(
-            LayoutStyle {
-                absolute: Some((at.x(), at.y())),
-                width: Some(at.width().max(0.0)),
-                height: Some(at.height().max(0.0)),
-                ..LayoutStyle::leaf()
-            },
-            &[],
-            Paint::Custom(Rc::new(move |frame, scene| {
-                // The corners show a small square while the panel is under the pointer.
-                if lit && corner {
-                    let square = Rect::new(frame.center().x - 4.0, frame.center().y - 4.0, 8.0, 8.0);
-                    scene.push_quad(Quad::new(square, dot).radius(2.0).border(1.0, ring));
-                }
-            })),
-        );
-        cx.cursor(node, self.cursor);
-        cx.on_drag(node, self.view.grab_handler(which, self.modifiers.clone()));
-        cx.semantics(node, Semantics::hidden());
-        node
-    }
-}
-
-impl View for FloatingView<'_> {
-    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
-        let theme = *cx.theme();
-        let labels = cx.labels();
-        let (id, actions) = (self.id.clone(), self.actions);
-        let title = self.area.title_of(&id).to_owned();
-        let dragging = self.float_drag.get().filter(|drag| drag.panel == id);
-        let rect = dragging.as_ref().map_or(self.rect, |drag| drag.rect);
-        let lit = cx.is_hover_within() || dragging.is_some();
-        let muted = theme.color(Semantic::InkMuted);
-
-        // The header: a grip, the name, and the buttons.
-        let grip = cx.container(
-            LayoutStyle { width: Some(10.0), height: Some(14.0), ..LayoutStyle::leaf() },
-            &[],
-            Paint::Custom(Rc::new(move |frame, scene| {
-                for row in 0..3 {
-                    for column in 0..2 {
-                        let at = Point::new(
-                            frame.x() + 2.0 + column as f32 * 4.0,
-                            frame.y() + 2.0 + row as f32 * 4.5,
-                        );
-                        scene.push_quad(Quad::new(Rect::new(at.x, at.y, 2.0, 2.0), muted).radius(1.0));
-                    }
-                }
-            })),
-        );
-        cx.semantics(grip, Semantics::hidden());
-        let attrs = util::attrs(&theme, TextStyle::Callout, Some(ravenrs_style::Weight::SEMIBOLD));
-        let name = cx.text_truncated(
-            &title,
-            &attrs,
-            theme.color(Semantic::Ink),
-            LayoutStyle { grow: 1.0, min_width: Some(0.0), ..LayoutStyle::leaf() },
-        );
-        cx.semantics(name, Semantics::hidden());
-        let mut parts = vec![grip, name];
-        let unsaved = self.area.panel(&id).is_some_and(|panel| panel.unsaved);
-        if unsaved {
-            parts.insert(2, unsaved_dot(cx));
-        }
-        let (back, home) = (actions.clone(), id.clone());
-        let button = IconButton::new(IconName::Minimize2)
-            .label(labels.dock_dock_back_name(&title))
-            .style(ButtonStyle::Ghost)
-            .size(ButtonSize::Mini)
-            .on_click(move || {
-                back.dock_home(&home);
-            });
-        parts.push(cx.child(&button));
-        let items = panel_items(self.area, self.layout, self.arranged, actions, &id);
-        if !items.is_empty() {
-            let entries: Vec<Entry> = items.into_iter().map(Entry::Item).collect();
-            parts.push(cx.child(&Options { entries, name: labels.dock_options_name(&title) }));
-        }
-        let closable = self.area.panel(&id).is_some_and(|panel| panel.closable);
-        if closable {
-            let (closer, gone, named) = (actions.clone(), id.clone(), title.clone());
-            let button = IconButton::new(IconName::X)
-                .label(labels.dock_close_name(&title))
-                .style(ButtonStyle::Ghost)
-                .size(ButtonSize::Mini)
-                .on_click(move || {
-                    closer.close(&gone, None, &named);
-                });
-            parts.push(cx.child(&button));
-        }
-        let radius = theme.radii.md;
-        let header = cx.container(
-            LayoutStyle {
-                height: Some(TAB_HEIGHT),
-                align: Align::Center,
-                spacing: theme.spacing.s1,
-                padding: Insets { top: 0.0, bottom: 0.0, left: theme.spacing.s2, right: theme.spacing.s1 },
-                align_self: Some(Align::Stretch),
-                ..LayoutStyle::stack(Axis::Horizontal)
-            },
-            &parts,
-            Paint::Quad(QuadPaint {
-                corner_radius: radius,
-                ..QuadPaint::new(theme.color(Semantic::SurfaceElevated))
-            }),
-        );
-        cx.focusable(header, radius);
-        cx.cursor(header, CursorIcon::Move);
-        cx.semantics(header, Semantics::new(Role::Button).name(labels.dock_move_floating_name(&title)));
-        cx.test_id(header, &format!("floating-move:{id}"));
-        let modifiers = cx.modifiers();
-        cx.on_drag(header, self.grab_handler(Grab::MOVE, modifiers.clone()));
-        let (back, home) = (actions.clone(), id.clone());
-        cx.on_double_click(
-            header,
-            Rc::new(move || {
-                back.dock_home(&home);
-            }),
-        );
-        if actions.focus.borrow().as_deref() == Some(id.as_str()) {
-            actions.focus.borrow_mut().take();
-            cx.request_focus_node(header);
-        }
-        // From the keyboard: the arrows move it, Alt with them resizes it, Ctrl+Alt+F puts it back.
-        let (keys, keyed, called_off) = (actions.clone(), id.clone(), self.float_drag.clone());
-        let (named, size) = (title.clone(), self.arranged.size);
-        cx.on_key(
-            header,
-            Rc::new(move |key, modifiers| {
-                if *key == Key::Escape && called_off.peek().is_some() {
-                    called_off.set(None);
-                    return true;
-                }
-                if float_key(key, modifiers) {
-                    keys.dock_home(&keyed);
-                    return true;
-                }
-                if *key == Key::Delete && closable {
-                    keys.close(&keyed, None, &named);
-                    return true;
-                }
-                let step = if modifiers.shift { 32.0 } else { 8.0 };
-                let (dx, dy) = match key {
-                    Key::ArrowLeft => (-step, 0.0),
-                    Key::ArrowRight => (step, 0.0),
-                    Key::ArrowUp => (0.0, -step),
-                    Key::ArrowDown => (0.0, step),
-                    _ => return false,
-                };
-                let next = if modifiers.alt {
-                    Rect::new(rect.x(), rect.y(), rect.width() + dx, rect.height() + dy)
-                } else {
-                    Rect::new(rect.x() + dx, rect.y() + dy, rect.width(), rect.height())
-                };
-                keys.place(&keyed, geometry::clamp_floating(next, size, FLOAT_MIN));
-                true
-            }),
-        );
-
-        // What it shows.
-        let content = (self.area.content)(&id);
-        let content = cx.keyed_child(key_of(KEY_PANEL, &id), content.as_ref());
-        let body = cx.container(
-            LayoutStyle {
-                grow: 1.0,
-                height: Some(0.0),
-                min_height: Some(0.0),
-                min_width: Some(0.0),
-                align: Align::Stretch,
-                overflow_hidden: true,
-                ..LayoutStyle::stack(Axis::Vertical)
-            },
-            &[content],
-            Paint::None,
-        );
-        cx.clip(body);
-        cx.semantics(body, Semantics::new(Role::TabPanel).name(title.clone()));
-        let column = cx.container(
-            LayoutStyle {
-                width: Some(rect.width()),
-                height: Some(rect.height()),
-                align: Align::Stretch,
-                ..LayoutStyle::stack(Axis::Vertical)
-            },
-            &[header, body],
-            Paint::None,
-        );
-
-        // The edges and the corners that resize it, a little outside the box.
-        let (w, h, g) = (rect.width(), rect.height(), GRAB);
-        let grab = |left, right, top, bottom| Grab { left, right, top, bottom };
-        let handles = [
-            (grab(true, false, false, false), Rect::new(-g / 2.0, g, g, h - 2.0 * g), CursorIcon::ColResize),
-            (
-                grab(false, true, false, false),
-                Rect::new(w - g / 2.0, g, g, h - 2.0 * g),
-                CursorIcon::ColResize,
-            ),
-            (grab(false, false, true, false), Rect::new(g, -g / 2.0, w - 2.0 * g, g), CursorIcon::RowResize),
-            (
-                grab(false, false, false, true),
-                Rect::new(g, h - g / 2.0, w - 2.0 * g, g),
-                CursorIcon::RowResize,
-            ),
-            (grab(true, false, true, false), Rect::new(-g, -g, 2.0 * g, 2.0 * g), CursorIcon::NwseResize),
-            (
-                grab(false, true, false, true),
-                Rect::new(w - g, h - g, 2.0 * g, 2.0 * g),
-                CursorIcon::NwseResize,
-            ),
-            (grab(false, true, true, false), Rect::new(w - g, -g, 2.0 * g, 2.0 * g), CursorIcon::NeswResize),
-            (grab(true, false, false, true), Rect::new(-g, h - g, 2.0 * g, 2.0 * g), CursorIcon::NeswResize),
-        ];
-        let mut children = vec![column];
-        for (which, at, cursor) in handles {
-            // Each its own view: a view drags by one element only.
-            let handle = Grabber { view: self, which, at, cursor, lit, modifiers: modifiers.clone() };
-            children.push(cx.child(&handle));
-        }
-        let node = cx.container(
-            placed(rect),
-            &children,
-            Paint::Quad(QuadPaint {
-                corner_radius: radius,
-                border: Some(Border { width: 1.0, color: theme.color(Semantic::Border) }),
-                shadow: Some(theme.elevation.raised),
-                ..QuadPaint::new(theme.color(Semantic::Surface))
-            }),
-        );
-        let semantics = Semantics::new(Role::Dialog).name(labels.dock_floating_name(&title));
-        cx.semantics(node, if unsaved { semantics.description(labels.unsaved.clone()) } else { semantics });
-        cx.test_id(node, &format!("floating:{id}"));
         node
     }
 }
@@ -2765,23 +2501,4 @@ impl View for Switcher<'_> {
         cx.semantics(node, Semantics::new(Role::Dialog).name(labels.dock_switcher.clone()));
         node
     }
-}
-
-/// The mark of where a drop lands: a line between tabs, or the room a panel would take.
-fn mark(cx: &mut BuildCx<'_>, rect: Rect) -> NodeId {
-    let theme = *cx.theme();
-    let accent = theme.color(Semantic::Accent);
-    let line = rect.width() <= 2.5;
-    let paint = if line {
-        QuadPaint { corner_radius: 1.0, ..QuadPaint::new(accent) }
-    } else {
-        QuadPaint {
-            corner_radius: theme.radii.sm,
-            border: Some(Border { width: 2.0, color: accent }),
-            ..QuadPaint::new(accent.with_alpha(0.18))
-        }
-    };
-    let node = cx.container(placed(rect), &[], Paint::Quad(paint));
-    cx.semantics(node, Semantics::hidden());
-    node
 }

@@ -255,7 +255,8 @@ fn dropping_on_the_side_of_a_group_splits_it() {
         .expect("the panel")
         .bounds;
     let from = center(&tab(&mut ui, "Search"));
-    let target = Point::new(body.max_x() - 4.0, body.center().y);
+    // The button on the right of the cross in the middle of the panel.
+    let target = Point::new(body.center().x + 36.0, body.center().y);
     drag_to(&mut ui, from, target);
     assert_eq!(marks(&ui), 1);
     release(&mut ui, target);
@@ -281,7 +282,7 @@ fn a_tab_reorders_within_its_group_by_drag() {
 fn a_drop_that_changes_nothing_marks_nothing_and_a_click_stays_a_click() {
     let layout =
         State::new(DockLayout::new().center(DockNode::tabs(["photo"])).left(DockNode::tabs(["log"]), 200.0));
-    let mut ui = dock_ui(&layout);
+    let mut ui = ui(area(&layout).floatable(false));
     let before = layout.get();
     let from = center(&tab(&mut ui, "Photo"));
     let on_itself = Point::new(from.x + 8.0, from.y + 60.0);
@@ -476,7 +477,7 @@ fn the_arrangement_survives_saving_and_restoring() {
     drag_to(&mut ui, from, to);
     release(&mut ui, to);
     let text = saved.borrow().clone();
-    assert!(text.contains("\"version\": 4"), "{text}");
+    assert!(text.contains("\"version\": 5"), "{text}");
     let restored = DockLayout::parse(&text).expect("it reads");
     assert_eq!(restored, layout.get());
 
@@ -510,7 +511,7 @@ fn an_unknown_id_in_what_was_saved_is_left_out_and_the_rest_goes_on() {
 
 #[test]
 fn a_text_that_cannot_be_read_gives_an_error_not_a_panic() {
-    for text in ["", "ravenrs", "{", "{}", "null", r#"{"version":"x"}"#, r#"{"version":5}"#] {
+    for text in ["", "ravenrs", "{", "{}", "null", r#"{"version":"x"}"#, r#"{"version":6}"#] {
         let error = DockLayout::parse(text).expect_err(text);
         assert!(!error.to_string().is_empty());
     }
@@ -537,7 +538,7 @@ fn a_panel_can_go_to_an_empty_center_by_a_drag() {
     let layout = State::new(DockLayout::new().left(DockNode::tabs(["grid"]), 200.0));
     let mut ui = dock_ui(&layout);
     let from = center(&tab(&mut ui, "Grid"));
-    let target = Point::new(600.0, 300.0);
+    let target = Point::new(500.0, 300.0);
     drag_to(&mut ui, from, target);
     assert_eq!(marks(&ui), 1);
     release(&mut ui, target);
@@ -782,7 +783,8 @@ fn a_drop_at_the_very_top_opens_the_top_dock_and_its_strip_collapses_it() {
     let layout = State::new(start());
     let mut ui = dock_ui(&layout);
     let (from, grid) = (center(&tab(&mut ui, "Search")), tab(&mut ui, "Grid").bounds);
-    let target = Point::new(grid.max_x() + 40.0, grid.y() + 1.0);
+    // The button of that edge, under the tabs.
+    let target = Point::new(400.0, grid.y() + 68.0);
     drag_to(&mut ui, from, target);
     assert_eq!(marks(&ui), 1, "the room the top dock would take");
     release(&mut ui, target);
@@ -888,12 +890,18 @@ fn resting_the_pointer_on_the_rail_opens_the_panel_and_leaving_lets_it_go() {
     let pin = center(&named(&mut ui, "Auto-hide Layers"));
     click_at(&mut ui, pin, Modifiers::default());
     settle(&mut ui);
+    // The panels around it have taken their places by then.
+    for frame in 1..=20 {
+        ui.set_time(10.0 + f64::from(frame) * 0.05);
+        ui.update();
+    }
+    assert_eq!(ui.next_wake(), None);
     let on_rail = center(&named(&mut ui, "Layers, hidden in the right dock"));
     ui.handle_event(&Event::PointerMove { position: on_rail });
     ui.update();
     assert!(!has(&mut ui, "Pin Layers"), "not at once");
-    assert_eq!(ui.next_wake(), Some(10.4));
-    ui.set_time(10.4);
+    assert_eq!(ui.next_wake(), Some(11.4));
+    ui.set_time(11.4);
     ui.update();
     ui.update();
     assert!(has(&mut ui, "Pin Layers"), "after a moment of rest");
@@ -901,7 +909,7 @@ fn resting_the_pointer_on_the_rail_opens_the_panel_and_leaving_lets_it_go() {
     ui.update();
     ui.update();
     assert!(has(&mut ui, "Pin Layers"), "not at once either");
-    ui.set_time(11.1);
+    ui.set_time(12.1);
     ui.update();
     ui.update();
     assert!(!has(&mut ui, "Pin Layers"), "a moment after the pointer left");

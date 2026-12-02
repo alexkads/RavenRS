@@ -2,8 +2,12 @@
 //! UI, apart from the drawing.
 
 mod area;
+mod drag;
+mod floating;
 mod geometry;
 mod layout;
+mod settle;
+mod targets;
 
 pub use area::{DockArea, DockCloseAction, DockGuard, DockPanel, DockPanelKind, DockTabBar};
 pub use layout::{DockChange, DockChild, DockDrop, DockEdge, DockLayout, DockLayoutError, DockNode};

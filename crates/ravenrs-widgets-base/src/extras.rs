@@ -317,6 +317,8 @@ pub struct SplitHandle {
     inverted: bool,
     label: Option<String>,
     on_end: Option<Rc<dyn Fn()>>,
+    on_reset: Option<Rc<dyn Fn()>>,
+    highlighted: bool,
 }
 
 impl fmt::Debug for SplitHandle {
@@ -330,7 +332,17 @@ impl SplitHandle {
     /// A bar between things laid out along `axis`, which writes the size it controls to
     /// `value`. It lies across that axis: along `Axis::Horizontal`, it stands upright.
     pub fn new(axis: Axis, value: Binding<f32>) -> Self {
-        Self { axis, value, min: 0.0, max: f32::MAX, inverted: false, label: None, on_end: None }
+        Self {
+            axis,
+            value,
+            min: 0.0,
+            max: f32::MAX,
+            inverted: false,
+            label: None,
+            on_end: None,
+            on_reset: None,
+            highlighted: false,
+        }
     }
 
     /// The smallest and the largest the size can get.
@@ -357,6 +369,19 @@ impl SplitHandle {
         self.on_end = Some(Rc::new(handler));
         self
     }
+
+    /// Runs on a double click on the bar, or Enter with focus on it: the moment to put back the
+    /// usual size.
+    pub fn on_reset(mut self, handler: impl Fn() + 'static) -> Self {
+        self.on_reset = Some(Rc::new(handler));
+        self
+    }
+
+    /// Draws its line in the accent, as while something dragged would land between the two panes.
+    pub fn highlighted(mut self, highlighted: bool) -> Self {
+        self.highlighted = highlighted;
+        self
+    }
 }
 
 impl View for SplitHandle {
@@ -364,10 +389,14 @@ impl View for SplitHandle {
         let theme = *cx.theme();
         let vertical = self.axis == Axis::Vertical;
         let lit = cx.is_hovered() || cx.is_focus_visible();
-        let (line, grip) = (
-            theme.color(Semantic::Border),
-            theme.color(if lit { Semantic::InkMuted } else { Semantic::Border }),
-        );
+        let (line, grip) = if self.highlighted {
+            (theme.color(Semantic::Accent), theme.color(Semantic::Accent))
+        } else {
+            (
+                theme.color(Semantic::Border),
+                theme.color(if lit { Semantic::InkMuted } else { Semantic::Border }),
+            )
+        };
         let style = if vertical {
             LayoutStyle { height: Some(SPLIT_BAR), align_self: Some(Align::Stretch), ..LayoutStyle::leaf() }
         } else {
@@ -409,10 +438,17 @@ impl View for SplitHandle {
                 }
             }),
         );
-        let (value, on_end) = (self.value.clone(), self.on_end.clone());
+        if let Some(reset) = self.on_reset.clone() {
+            cx.on_double_click(node, reset);
+        }
+        let (value, on_end, on_reset) = (self.value.clone(), self.on_end.clone(), self.on_reset.clone());
         cx.on_key(
             node,
             Rc::new(move |key, modifiers| {
+                if let (Key::Enter, Some(reset)) = (key, &on_reset) {
+                    reset();
+                    return true;
+                }
                 let next = match key {
                     Key::Home => min,
                     Key::End => max,

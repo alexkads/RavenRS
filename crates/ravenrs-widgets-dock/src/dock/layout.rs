@@ -543,7 +543,8 @@ impl From<SavedFloating> for Floating {
 
 /// Which tree of an arrangement: a place of the area, or a window out of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Tree {
+#[doc(hidden)]
+pub enum Tree {
     Side(DockSide),
     Window(u32),
 }
