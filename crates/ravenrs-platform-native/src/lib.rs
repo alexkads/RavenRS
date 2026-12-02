@@ -1,9 +1,12 @@
 #![doc = include_str!("../README.md")]
 
 mod access;
+mod children;
 mod diagnostics;
 mod files;
+mod input;
 mod notice;
+mod pane;
 mod sound;
 mod tray;
 
@@ -25,24 +28,24 @@ impl ravenrs_widgets::ClipboardProvider for SystemClipboard {
 
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-use std::rc::Rc;
-
-use ravenrs_core::{
-    AccessTree, CursorIcon, Event, FrameSample, ImageData, Key, Modifiers, Point, PointerButton, Size,
-};
-use ravenrs_render::{GpuContext, GpuError, Renderer, preferred_surface_format, surface_report, wgpu};
+use ravenrs_core::{Event, ImageData, Modifiers, Size};
+use ravenrs_render::GpuError;
 use ravenrs_style::Theme;
-use ravenrs_widgets::{Diagnostics, DiagnosticsHost, Driving, Labels, Localized, Ui, UiDriver, View};
+use ravenrs_widgets::{
+    Diagnostics, DiagnosticsHost, Driving, Labels, Localized, Ui, UiDriver, View, WindowKey,
+};
 use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
-use winit::event::StartCause;
-use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::event::{ElementState, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy, OwnedDisplayHandle};
-use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
+use winit::keyboard::{Key as WinitKey, ModifiersState};
 use winit::platform::modifier_supplement::KeyEventExtModifierSupplement as _;
 use winit::window::{Icon, Window, WindowAttributes, WindowId};
+
+use children::Child;
+use input::{is_diagnostics_shortcut, is_person_input, map_key};
+use pane::{Access, Pane, WindowState};
 
 pub use diagnostics::diagnose;
 pub use files::{OpenDialog, SaveDialog, open_url, open_with_system};
@@ -50,8 +53,6 @@ pub use notice::{MOST_ACTIONS, NoticeChoice, SystemNotice, SystemNotifier};
 pub use ravenrs_core::{TrayEntry, TrayMenu};
 pub use tray::SystemTray;
 
-/// Wheel pixels that ask for twice the size, with Ctrl held.
-const WHEEL_PER_ZOOM: f32 = 400.0;
 /// Set to anything, the diagnostics panel is open from the start.
 const DIAGNOSTICS_VARIABLE: &str = "RAVENRS_DIAG";
 
@@ -556,12 +557,12 @@ fn run_window(
         display: event_loop.owned_display_handle(),
         diagnostics,
         proxy: event_loop.create_proxy(),
-        access: None,
-        ui,
+        main: Pane::new(WindowKey::MAIN, ui),
+        children: Vec::new(),
+        focus_moved: false,
         options,
         icon,
         app_id,
-        window: None,
         screen_window,
         tray,
         tray_notify,
@@ -571,11 +572,8 @@ fn run_window(
         away_in_tray: false,
         place: None,
         maximized: false,
-        pointer: None,
         modifiers: Modifiers::default(),
-        last_click: None,
         started: std::time::Instant::now(),
-        looking: false,
         driving: if driver.is_some() { Driving::Driven } else { Driving::Released },
         driver,
         error: None,
@@ -587,37 +585,21 @@ fn run_window(
     }
 }
 
-struct WindowState {
-    // Field order matters: the surface must drop before the window.
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
-    gpu: GpuContext,
-    renderer: Renderer,
-    device_lost: Arc<AtomicBool>,
-    cursor: CursorIcon,
-    window: Arc<Window>,
-}
-
-/// The AccessKit adapter of the window and what it last sent.
-struct Access {
-    adapter: accesskit_winit::Adapter,
-    /// A screen reader asked for the tree; updates are sent while true.
-    active: bool,
-    last: Option<AccessTree>,
-}
-
 struct App {
     /// Lets the GL backend reach the window system; without it, EGL has no
     /// display to present on and only software rendering may be left on Wayland.
     display: OwnedDisplayHandle,
     diagnostics: Diagnostics,
-    ui: Ui,
+    /// The window the app opened with.
+    main: Pane,
+    /// The ones its views opened since.
+    children: Vec<Child>,
+    /// A window lost the keyboard during a pointer drag, and where it went is still to be seen.
+    focus_moved: bool,
     proxy: EventLoopProxy<UserEvent>,
-    access: Option<Access>,
     options: WindowOptions,
     icon: Option<ImageData>,
     app_id: Option<String>,
-    window: Option<WindowState>,
     /// The window full screen applies to, once there is one.
     screen_window: ScreenWindow,
     tray: Option<SystemTray>,
@@ -635,14 +617,8 @@ struct App {
     /// Where the window was when closed behind the icon, for opening it there.
     place: Option<PhysicalPosition<i32>>,
     maximized: bool,
-    /// Last pointer position in logical pixels.
-    pointer: Option<Point>,
     modifiers: Modifiers,
-    /// Time and place of the last primary release, to detect double clicks.
-    last_click: Option<(std::time::Instant, Point)>,
     started: std::time::Instant,
-    /// The diagnostics panel is open, so the frames are being looked at closely.
-    looking: bool,
     /// What drives the interface from outside, for [`run_driven`].
     driver: Option<Box<dyn UiDriver>>,
     /// Who is in control: the person, unless a driver is.
@@ -733,7 +709,7 @@ impl App {
             attributes = attributes.with_window_level(winit::window::WindowLevel::AlwaysOnTop);
         }
         attributes = attributes.with_decorations(self.options.decorations);
-        self.ui.window_pin().opened(self.options.always_on_top);
+        self.main.ui.window_pin().opened(self.options.always_on_top);
         attributes = attributes.with_maximized(self.maximized);
         if let Some(min) = self.options.min_size {
             attributes = attributes.with_min_inner_size(LogicalSize::new(min.width, min.height));
@@ -741,23 +717,26 @@ impl App {
         if let Some(id) = &self.app_id {
             attributes = with_app_id(attributes, id);
         }
-        if let Some(image) = &self.icon {
-            match Icon::from_rgba(image.pixels().to_vec(), image.width(), image.height()) {
-                Ok(icon) => attributes = attributes.with_window_icon(Some(icon)),
-                Err(e) => tracing::warn!(error = %e, "could not use the window icon"),
-            }
-        }
+        attributes = attributes.with_window_icon(self.window_icon());
         let window =
             Arc::new(event_loop.create_window(attributes).map_err(|e| PlatformError::Window(e.to_string()))?);
         let adapter =
             accesskit_winit::Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
-        self.access = Some(Access { adapter, active: false, last: None });
+        self.main.access = Some(Access { adapter, active: false, last: None });
         *self.screen_window.borrow_mut() = Arc::downgrade(&window);
         if let Some(theme) = window.theme() {
             self.system_dark = theme == winit::window::Theme::Dark;
-            self.ui.set_system_dark(self.system_dark);
+            self.main.ui.set_system_dark(self.system_dark);
         }
-        self.init_gpu(window)
+        self.main.init_gpu(&self.display, window, None, Some(&self.diagnostics))
+    }
+
+    /// The app's picture for the title bar and the task bar.
+    fn window_icon(&self) -> Option<Icon> {
+        let image = self.icon.as_ref()?;
+        Icon::from_rgba(image.pixels().to_vec(), image.width(), image.height())
+            .inspect_err(|e| tracing::warn!(error = %e, "could not use the window icon"))
+            .ok()
     }
 
     /// Closes the window behind the icon, keeping the UI and its state. `false` if the
@@ -767,7 +746,7 @@ impl App {
     /// Wayland cannot hide one, so there it is destroyed, and that system shows a new
     /// window only once it has something to show.
     fn close_to_tray(&mut self, event_loop: &ActiveEventLoop) -> bool {
-        let (Some(tray), Some(icon), Some(state)) = (&self.tray, &self.icon, &self.window) else {
+        let (Some(tray), Some(icon), Some(state)) = (&self.tray, &self.icon, &self.main.window) else {
             return false;
         };
         if self.tray_icon.is_none() {
@@ -784,6 +763,7 @@ impl App {
         let window = &state.window;
         if !self.on_wayland() {
             window.set_visible(false);
+            self.show_children(false);
             self.away_in_tray = false;
             leave_the_front(event_loop);
             return true;
@@ -794,10 +774,14 @@ impl App {
         self.maximized = window.is_maximized();
         // These hold the window, which only closes when the last of them lets go.
         state.gpu.device.set_device_lost_callback(|_, _| {});
-        self.ui.set_waker(|| {});
-        self.access = None;
-        self.pointer = None;
-        self.window = None;
+        self.main.ui.set_waker(|| {});
+        // They draw with its device, and open again when it does.
+        for child in self.children.drain(..) {
+            self.main.ui.windows().forget(child.pane.key);
+        }
+        self.main.access = None;
+        self.main.pointer = None;
+        self.main.window = None;
         true
     }
 
@@ -834,11 +818,11 @@ impl App {
             tray.select(id);
         }
         // The app may keep the choice for its next build, which runs now even with no window.
-        self.ui.ui_waker().wake();
+        self.main.ui.ui_waker().wake();
         let clock = self.clock();
-        self.ui.set_time(clock);
-        self.ui.update();
-        if let Some(state) = &self.window {
+        self.main.ui.set_time(clock);
+        self.main.ui.update();
+        if let Some(state) = &self.main.window {
             state.window.request_redraw();
         }
     }
@@ -848,11 +832,12 @@ impl App {
         if !self.tray.as_ref().is_some_and(SystemTray::is_always_visible) {
             self.tray_icon = None;
         }
-        if let Some(state) = &self.window {
+        if let Some(state) = &self.main.window {
             state.window.set_visible(true);
             state.window.set_minimized(false);
             state.window.focus_window();
             state.window.request_redraw();
+            self.show_children(true);
             return;
         }
         match self.create_window(event_loop) {
@@ -869,7 +854,7 @@ impl App {
     /// shaders and the glyphs, is drawn while hidden, so that nobody sees it black.
     fn show_window(&mut self, state: WindowState) {
         let window = state.window.clone();
-        self.window = Some(state);
+        self.main.window = Some(state);
         self.show_tray_icon_always();
         if cfg!(target_os = "macos") {
             self.redraw();
@@ -878,190 +863,24 @@ impl App {
         window.focus_window();
         // What was drawn while hidden does not count for the system.
         window.request_redraw();
+        self.main.ui.windows().set_supported(true);
+        self.main.tell_place();
+        self.main.ui.windows().raised(WindowKey::MAIN);
     }
 
-    /// Sends the accessibility tree to the screen reader if one is listening
-    /// and the tree changed.
-    fn update_access(&mut self) {
-        let Some(access) = &mut self.access else { return };
-        if !access.active {
-            return;
-        }
-        let tree = self.ui.access_tree();
-        if access.last.as_ref() == Some(&tree) {
-            return;
-        }
-        let scale = f64::from(self.ui.scale());
-        access.adapter.update_if_active(|| access::tree_update(&tree, scale));
-        access.last = Some(tree);
-    }
-
-    fn init_gpu(&mut self, window: Arc<Window>) -> Result<WindowState, PlatformError> {
-        let instance = diagnostics::new_instance(Some(&self.display), false);
-        let surface =
-            instance.create_surface(window.clone()).map_err(|e| GpuError::Surface(e.to_string()))?;
-        let gpu = pollster::block_on(GpuContext::new(&instance, Some(&surface)))?;
-        let caps = surface.get_capabilities(&gpu.adapter);
-        let format = preferred_surface_format(&caps.formats)
-            .ok_or_else(|| GpuError::Surface("the surface reports no supported formats".into()))?;
-        let size = window.inner_size();
-        let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format,
-            width: size.width.max(1),
-            height: size.height.max(1),
-            present_mode: wgpu::PresentMode::AutoVsync,
-            desired_maximum_frame_latency: 2,
-            alpha_mode: caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Auto),
-            view_formats: vec![],
-            color_space: wgpu::SurfaceColorSpace::Auto,
-        };
-        surface.configure(&gpu.device, &config);
-        let described = surface_report(&caps, format, config.present_mode);
-        let (display, adapter) = (self.display.clone(), gpu.adapter.clone());
-        self.diagnostics.set_report_source(move || {
-            diagnostics::gather(Some(&display), &adapter, Some(described.clone()))
-        });
-        let device_lost = Arc::new(AtomicBool::new(false));
-        let (lost, lost_window) = (device_lost.clone(), window.clone());
-        gpu.device.set_device_lost_callback(move |reason, message| {
-            tracing::error!(?reason, message, "GPU device lost; recreating it");
-            lost.store(true, Ordering::SeqCst);
-            lost_window.request_redraw();
-        });
-        let mut renderer = Renderer::new(&gpu.device, &gpu.queue, format);
-        // Cables swing on the GPU: one compute dispatch a frame for all of them.
-        if let Some(cables) = ravenrs_render::GpuCables::new(&gpu.device, &gpu.queue) {
-            renderer.set_cables(Some(cables.drawer()));
-            self.ui.set_cable_world(Box::new(cables));
-        }
-
-        let redraw = window.clone();
-        self.ui.set_waker(move || redraw.request_redraw());
-        self.update_viewport(&window, size);
-        window.request_redraw();
-        tracing::info!(?format, width = size.width, height = size.height, "window ready");
-        Ok(WindowState { surface, config, gpu, renderer, device_lost, cursor: CursorIcon::Default, window })
-    }
-
-    fn update_viewport(&mut self, window: &Window, size: PhysicalSize<u32>) {
-        let scale = window.scale_factor() as f32;
-        let logical = Size::new(size.width as f32 / scale, size.height as f32 / scale);
-        self.ui.set_viewport(logical, scale);
-    }
-
-    fn dispatch(&mut self, event: Event) {
-        let clock = self.clock();
-        self.ui.set_time(clock);
-        let redraw = self.ui.handle_event(&event);
-        if let Some(state) = &mut self.window {
-            let cursor = self.ui.cursor();
-            if cursor != state.cursor {
-                state.window.set_cursor(match cursor {
-                    CursorIcon::Default => winit::window::CursorIcon::Default,
-                    CursorIcon::Pointer => winit::window::CursorIcon::Pointer,
-                    CursorIcon::Text => winit::window::CursorIcon::Text,
-                    CursorIcon::ColResize => winit::window::CursorIcon::ColResize,
-                    CursorIcon::RowResize => winit::window::CursorIcon::RowResize,
-                    CursorIcon::NwseResize => winit::window::CursorIcon::NwseResize,
-                    CursorIcon::NeswResize => winit::window::CursorIcon::NeswResize,
-                    CursorIcon::Grabbing => winit::window::CursorIcon::Grabbing,
-                    CursorIcon::NotAllowed => winit::window::CursorIcon::NotAllowed,
-                    CursorIcon::Move => winit::window::CursorIcon::Move,
-                    _ => winit::window::CursorIcon::Default,
-                });
-                state.cursor = cursor;
-            }
-            if redraw {
-                state.window.request_redraw();
-            }
-        }
-    }
-
+    /// A frame of the main window.
     fn redraw(&mut self) {
         // Some systems still ask for frames of a hidden window. Coming back draws what changed.
         if self.in_tray {
             return;
         }
-        let lost = self.window.as_ref().is_some_and(|s| s.device_lost.load(Ordering::SeqCst));
-        if lost && let Some(old) = self.window.take() {
-            let window = old.window.clone();
-            drop(old);
-            match self.init_gpu(window) {
-                Ok(state) => self.window = Some(state),
-                Err(e) => tracing::error!(error = %e, "GPU recovery failed"),
-            }
-        }
         let clock = self.clock();
-        self.ui.set_time(clock);
-        let Some(state) = &mut self.window else { return };
-        let scale = self.ui.scale();
-        // Looking costs a little, so it only happens while the panel is open.
-        let looking = self.diagnostics.is_open();
-        if looking != self.looking {
-            self.looking = looking;
-            let start = self.started;
-            let clock: Option<Rc<dyn Fn() -> f64>> =
-                looking.then(|| Rc::new(move || start.elapsed().as_secs_f64()) as Rc<dyn Fn() -> f64>);
-            self.ui.set_phase_clock(clock);
-            self.ui.set_view_profiling(looking);
-            state.renderer.set_gpu_timing(looking);
+        let lost = self.main.lost_gpu();
+        self.main.redraw(clock, self.started, &self.display, None, Some(&self.diagnostics));
+        if lost {
+            // The others draw with the same device.
+            self.children.iter().for_each(|child| child.pane.request_redraw());
         }
-        let started = std::time::Instant::now();
-        let scene = self.ui.update();
-        let updated = started.elapsed();
-        let frame = match state.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
-                state.surface.configure(&state.gpu.device, &state.config);
-                frame
-            }
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                state.surface.configure(&state.gpu.device, &state.config);
-                state.window.request_redraw();
-                return;
-            }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return,
-            other => {
-                tracing::error!(?other, "could not acquire a frame");
-                return;
-            }
-        };
-        let acquired = started.elapsed();
-        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let stats = state.renderer.render(scene, &view, (state.config.width, state.config.height), scale);
-        let rendered = started.elapsed();
-        state.window.pre_present_notify();
-        state.gpu.queue.present(frame);
-        tracing::debug!(
-            update = ?updated,
-            acquire = ?acquired - updated,
-            render = ?rendered - acquired,
-            present = ?started.elapsed() - rendered,
-            ?stats,
-            "frame rendered"
-        );
-        let total = started.elapsed();
-        if looking {
-            self.diagnostics.set_view_costs(self.ui.view_costs());
-        }
-        self.diagnostics.record(FrameSample {
-            work: self.ui.take_frame_work(),
-            render_work: stats.work(),
-            update: updated,
-            acquire: acquired - updated,
-            render: rendered - acquired,
-            present: total - rendered,
-            quads: stats.quads,
-            glyphs: stats.glyphs,
-            draw_calls: stats.draw_calls,
-            size: (state.config.width, state.config.height),
-            scale,
-        });
-        if self.ui.needs_redraw() {
-            state.window.request_redraw();
-        }
-        self.update_access();
     }
 }
 
@@ -1096,86 +915,14 @@ impl App {
         let Some(driver) = &mut self.driver else { return };
         let now = self.started.elapsed().as_secs_f64();
         let now = driver.time(now);
-        self.driving = driver.drive(&mut self.ui, now);
+        self.driving = driver.drive(&mut self.main.ui, now);
         if self.driving == Driving::Done {
             event_loop.exit();
             return;
         }
-        if let Some(state) = &self.window {
+        if let Some(state) = &self.main.window {
             state.window.request_redraw();
         }
-    }
-}
-
-/// What the person does to the interface, which does not reach it while a driver is in control.
-/// Losing the focus is among it: the person may click the terminal to step the test.
-fn is_person_input(event: &WindowEvent) -> bool {
-    matches!(
-        event,
-        WindowEvent::CursorMoved { .. }
-            | WindowEvent::CursorLeft { .. }
-            | WindowEvent::MouseInput { .. }
-            | WindowEvent::MouseWheel { .. }
-            | WindowEvent::PinchGesture { .. }
-            | WindowEvent::ModifiersChanged(_)
-            | WindowEvent::KeyboardInput { .. }
-            | WindowEvent::Focused(_)
-            | WindowEvent::HoveredFile(_)
-            | WindowEvent::HoveredFileCancelled
-            | WindowEvent::DroppedFile(_)
-            | WindowEvent::Touch(_)
-    )
-}
-
-/// Ctrl+Shift+D, or Cmd+Shift+D on a Mac, opens the diagnostics panel.
-fn is_diagnostics_shortcut(key: &WinitKey, modifiers: Modifiers) -> bool {
-    (modifiers.ctrl || modifiers.meta)
-        && modifiers.shift
-        && matches!(key, WinitKey::Character(c) if c.eq_ignore_ascii_case("d"))
-}
-
-fn map_key(key: &WinitKey) -> Key {
-    match key {
-        WinitKey::Named(NamedKey::Enter) => Key::Enter,
-        WinitKey::Named(NamedKey::Space) => Key::Space,
-        WinitKey::Named(NamedKey::Tab) => Key::Tab,
-        WinitKey::Named(NamedKey::Escape) => Key::Escape,
-        WinitKey::Named(NamedKey::Backspace) => Key::Backspace,
-        WinitKey::Named(NamedKey::Delete) => Key::Delete,
-        WinitKey::Named(NamedKey::Home) => Key::Home,
-        WinitKey::Named(NamedKey::End) => Key::End,
-        WinitKey::Named(NamedKey::PageUp) => Key::PageUp,
-        WinitKey::Named(NamedKey::PageDown) => Key::PageDown,
-        WinitKey::Named(NamedKey::ArrowLeft) => Key::ArrowLeft,
-        WinitKey::Named(NamedKey::ArrowRight) => Key::ArrowRight,
-        WinitKey::Named(NamedKey::ArrowUp) => Key::ArrowUp,
-        WinitKey::Named(NamedKey::ArrowDown) => Key::ArrowDown,
-        WinitKey::Named(NamedKey::F1) => Key::Function(1),
-        WinitKey::Named(NamedKey::F2) => Key::Function(2),
-        WinitKey::Named(NamedKey::F3) => Key::Function(3),
-        WinitKey::Named(NamedKey::F4) => Key::Function(4),
-        WinitKey::Named(NamedKey::F5) => Key::Function(5),
-        WinitKey::Named(NamedKey::F6) => Key::Function(6),
-        WinitKey::Named(NamedKey::F7) => Key::Function(7),
-        WinitKey::Named(NamedKey::F8) => Key::Function(8),
-        WinitKey::Named(NamedKey::F9) => Key::Function(9),
-        WinitKey::Named(NamedKey::F10) => Key::Function(10),
-        WinitKey::Named(NamedKey::F11) => Key::Function(11),
-        WinitKey::Named(NamedKey::F12) => Key::Function(12),
-        WinitKey::Character(c) if c.as_str() == " " => Key::Space,
-        WinitKey::Character(c) => Key::Character(c.to_string()),
-        other => Key::Other(format!("{other:?}")),
-    }
-}
-
-fn map_button(button: MouseButton) -> PointerButton {
-    match button {
-        MouseButton::Left => PointerButton::Primary,
-        MouseButton::Right => PointerButton::Secondary,
-        MouseButton::Middle => PointerButton::Auxiliary,
-        MouseButton::Back => PointerButton::Other(3),
-        MouseButton::Forward => PointerButton::Other(4),
-        MouseButton::Other(n) => PointerButton::Other(n),
     }
 }
 
@@ -1204,24 +951,22 @@ impl App {
 
 impl ApplicationHandler<UserEvent> for App {
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
-        if let StartCause::ResumeTimeReached { .. } = cause
-            && let Some(state) = &self.window
-        {
-            state.window.request_redraw();
+        if let StartCause::ResumeTimeReached { .. } = cause {
+            self.panes().filter(|pane| pane.ui.next_wake().is_some()).for_each(Pane::request_redraw);
         }
     }
 
     /// Sleeps until input arrives or until the UI's next timed wake-up.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         // A view closed the window once its question was answered.
-        if self.ui.take_close() && !self.close_to_tray(event_loop) {
+        if self.main.ui.take_close() && !self.close_to_tray(event_loop) {
             event_loop.exit();
             return;
         }
         // A view pinned the window on top, or let it go.
-        if let Some(on_top) = self.ui.window_pin().take() {
+        if let Some(on_top) = self.main.ui.window_pin().take() {
             self.options.always_on_top = on_top;
-            if let Some(state) = &self.window {
+            if let Some(state) = &self.main.window {
                 let level = if on_top {
                     winit::window::WindowLevel::AlwaysOnTop
                 } else {
@@ -1239,7 +984,9 @@ impl ApplicationHandler<UserEvent> for App {
                 self.open_window(event_loop);
             }
         }
-        match self.ui.next_wake().filter(|_| !self.in_tray) {
+        self.settle_children(event_loop);
+        let wakes = self.panes().filter_map(|pane| pane.ui.next_wake());
+        match wakes.reduce(f64::min).filter(|_| !self.in_tray) {
             Some(at) => {
                 // The interface's clock may run behind the real one while a driver holds it.
                 let behind = self.started.elapsed().as_secs_f64() - self.clock();
@@ -1251,12 +998,13 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_some() {
+        if self.main.window.is_some() {
             return;
         }
         match self.create_window(event_loop) {
             Ok(state) => {
                 self.show_window(state);
+                self.tell_screens(event_loop);
                 self.listen_for_wayland_pinches();
                 self.start_driver(event_loop);
             }
@@ -1269,7 +1017,6 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
-        use accesskit_winit::WindowEvent as A;
         let event = match event {
             UserEvent::Access(event) => event,
             UserEvent::Tray(tray::TrayAction::Open) => return self.open_window(event_loop),
@@ -1280,8 +1027,14 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             UserEvent::Pinch(delta) => {
-                if let Some(position) = self.pointer.filter(|_| self.driving != Driving::Driven) {
-                    self.dispatch(Event::Pinch { position, delta });
+                if self.driving == Driving::Driven {
+                    return;
+                }
+                let clock = self.clock();
+                if let Some((pane, position)) =
+                    self.panes_mut().find_map(|pane| pane.pointer.map(|at| (pane, at)))
+                {
+                    pane.dispatch(Event::Pinch { position, delta }, clock);
                 }
                 return;
             }
@@ -1292,59 +1045,31 @@ impl ApplicationHandler<UserEvent> for App {
                     // A hidden window draws nothing, but the screen still builds: what it reads
                     // (an update that finished, a run that ended) reaches the menu of the icon.
                     let clock = self.clock();
-                    self.ui.set_time(clock);
-                    self.ui.update();
-                } else if let Some(state) = &self.window {
-                    state.window.request_redraw();
+                    self.main.ui.set_time(clock);
+                    self.main.ui.update();
+                } else {
+                    self.panes().for_each(Pane::request_redraw);
                 }
                 return;
             }
         };
-        match event.window_event {
-            A::InitialTreeRequested => {
-                if let Some(access) = &mut self.access {
-                    access.active = true;
-                    access.last = None;
-                }
-                self.ui.update();
-                self.update_access();
-            }
-            A::ActionRequested(request) => {
-                let Some(action) = access::action(request.action) else { return };
-                let clock = self.clock();
-                self.ui.set_time(clock);
-                let text = match &request.data {
-                    Some(accesskit::ActionData::Value(text)) => Some(text.to_string()),
-                    _ => None,
-                };
-                let redraw = match (action, text) {
-                    (ravenrs_core::AccessAction::SetValue, Some(text)) => {
-                        self.ui.set_access_value(request.target_node.0, &text)
-                    }
-                    (action, _) => self.ui.perform_action(request.target_node.0, action),
-                };
-                if redraw && let Some(state) = &self.window {
-                    state.window.request_redraw();
-                }
-            }
-            A::AccessibilityDeactivated => {
-                if let Some(access) = &mut self.access {
-                    access.active = false;
-                    access.last = None;
-                }
-            }
+        let clock = self.clock();
+        if let Some(pane) = self.pane_mut(event.window_id) {
+            pane.hear_access(event.window_event, clock);
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        if let (Some(access), Some(state)) = (&mut self.access, &self.window) {
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let is_main = self.main.window.as_ref().is_some_and(|state| state.window.id() == id);
+        let Some(pane) = self.pane_mut(id) else { return };
+        if let (Some(access), Some(state)) = (&mut pane.access, &pane.window) {
             access.adapter.process_event(&state.window, &event);
         }
         if self.driving == Driving::Driven {
             if is_person_input(&event) {
                 return;
             }
-            if matches!(event, WindowEvent::CloseRequested) {
+            if is_main && matches!(event, WindowEvent::CloseRequested) {
                 if let Some(driver) = &mut self.driver {
                     driver.window_closed();
                 }
@@ -1355,110 +1080,24 @@ impl ApplicationHandler<UserEvent> for App {
         match event {
             WindowEvent::ThemeChanged(theme) => {
                 self.system_dark = theme == winit::window::Theme::Dark;
-                self.ui.set_system_dark(self.system_dark);
-                self.refresh_tray_icon();
-                if let Some(state) = &self.window {
-                    state.window.request_redraw();
+                let dark = self.system_dark;
+                for pane in self.panes_mut() {
+                    pane.ui.set_system_dark(dark);
+                    pane.request_redraw();
                 }
+                self.refresh_tray_icon();
             }
-            WindowEvent::CloseRequested => {
+            WindowEvent::CloseRequested if is_main => {
                 // A view that holds the window asks its own question first.
-                if !self.ui.may_close() {
-                    if let Some(state) = &self.window {
-                        state.window.request_redraw();
-                    }
+                if !self.main.ui.may_close() {
+                    self.main.request_redraw();
                     return;
                 }
                 if !self.close_to_tray(event_loop) {
                     event_loop.exit();
                 }
             }
-            WindowEvent::Resized(size) => {
-                if let Some(state) = &mut self.window {
-                    state.config.width = size.width.max(1);
-                    state.config.height = size.height.max(1);
-                    state.surface.configure(&state.gpu.device, &state.config);
-                    let window = state.window.clone();
-                    self.update_viewport(&window, size);
-                    window.request_redraw();
-                }
-            }
-            WindowEvent::ScaleFactorChanged { .. } => {
-                if let Some(state) = &self.window {
-                    let window = state.window.clone();
-                    self.update_viewport(&window, window.inner_size());
-                    window.request_redraw();
-                }
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                let scale = self.ui.scale().max(f32::EPSILON) as f64;
-                let PhysicalPosition { x, y } = position;
-                let p = Point::new((x / scale) as f32, (y / scale) as f32);
-                self.pointer = Some(p);
-                self.dispatch(Event::PointerMove { position: p });
-            }
-            WindowEvent::HoveredFile(_) => self.ui.set_files_over(true),
-            WindowEvent::HoveredFileCancelled => self.ui.set_files_over(false),
-            WindowEvent::DroppedFile(path) => {
-                // Nothing here knows how large a place will take; this keeps a drop
-                // from filling the memory with something no place would keep.
-                if let Some(file) = files::read_picked(&path, Some(files::MOST_DROPPED_BYTES)) {
-                    self.ui.drop_files(self.pointer, vec![file]);
-                }
-            }
-            WindowEvent::CursorLeft { .. } => {
-                self.pointer = None;
-                self.dispatch(Event::PointerLeave);
-            }
-            WindowEvent::MouseInput { state, button, .. } => {
-                if let Some(position) = self.pointer {
-                    let button = map_button(button);
-                    let event = match state {
-                        ElementState::Pressed => Event::PointerDown { position, button },
-                        ElementState::Released => Event::PointerUp { position, button },
-                    };
-                    self.dispatch(event);
-                    if state == ElementState::Released && button == PointerButton::Primary {
-                        let now = std::time::Instant::now();
-                        let double = self.last_click.is_some_and(|(t, p)| {
-                            now.duration_since(t).as_millis() < 450
-                                && (p.x - position.x).hypot(p.y - position.y) < 5.0
-                        });
-                        if double {
-                            self.last_click = None;
-                            self.dispatch(Event::DoubleClick { position });
-                        } else {
-                            self.last_click = Some((now, position));
-                        }
-                    }
-                }
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                if let Some(position) = self.pointer {
-                    let delta = match delta {
-                        // One notch scrolls three 16px lines, as browsers do.
-                        MouseScrollDelta::LineDelta(x, y) => Point::new(x * 48.0, y * 48.0),
-                        MouseScrollDelta::PixelDelta(p) => {
-                            let scale = self.ui.scale().max(f32::EPSILON) as f64;
-                            Point::new((p.x / scale) as f32, (p.y / scale) as f32)
-                        }
-                    };
-                    // Shift turns a wheel that only goes up and down sideways, as browsers do.
-                    let delta =
-                        if self.modifiers.shift && delta.x == 0.0 { Point::new(delta.y, 0.0) } else { delta };
-                    if self.modifiers.ctrl {
-                        // How touchpads on Windows send a pinch, and how a mouse asks to zoom.
-                        self.dispatch(Event::Pinch { position, delta: delta.y / WHEEL_PER_ZOOM });
-                    } else {
-                        self.dispatch(Event::Scroll { position, delta });
-                    }
-                }
-            }
-            WindowEvent::PinchGesture { delta, .. } => {
-                if let Some(position) = self.pointer {
-                    self.dispatch(Event::Pinch { position, delta: delta as f32 });
-                }
-            }
+            WindowEvent::CloseRequested => self.close_child(id),
             WindowEvent::ModifiersChanged(m) => {
                 let s: ModifiersState = m.state();
                 self.modifiers = Modifiers {
@@ -1483,14 +1122,65 @@ impl ApplicationHandler<UserEvent> for App {
                 {
                     modifiers.base_key = base.chars().next();
                 }
-                self.dispatch(match event.state {
+                let event = match event.state {
                     ElementState::Pressed => Event::KeyDown { key, modifiers },
                     ElementState::Released => Event::KeyUp { key, modifiers },
+                };
+                let clock = self.clock();
+                // Escape gives up a drag whichever window the keyboard went to meanwhile.
+                let dragging = self.dragging_pane().map(|pane| pane.key);
+                let to = self.panes_mut().find(|pane| match dragging {
+                    Some(key) => pane.key == key,
+                    None => pane.is(id),
                 });
+                if let Some(pane) = to {
+                    pane.dispatch(event, clock);
+                }
             }
-            WindowEvent::Focused(false) => self.dispatch(Event::FocusLost),
-            WindowEvent::RedrawRequested => self.redraw(),
-            _ => {}
+            WindowEvent::Focused(true) => {
+                if let Some(pane) = self.pane_mut(id) {
+                    pane.ui.windows().raised(pane.key);
+                }
+            }
+            WindowEvent::Focused(false) => {
+                if !self.children.is_empty() && self.dragging_pane().is_some() {
+                    self.focus_moved = true;
+                    return;
+                }
+                let clock = self.clock();
+                if let Some(pane) = self.pane_mut(id) {
+                    pane.dispatch(Event::FocusLost, clock);
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                if is_main {
+                    self.redraw();
+                } else {
+                    self.redraw_child(id);
+                }
+                self.sync_children(event_loop);
+            }
+            event => {
+                // A new place for the window, or the start of a gesture that may leave it.
+                let moved = matches!(
+                    event,
+                    WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+                );
+                if matches!(
+                    event,
+                    WindowEvent::ScaleFactorChanged { .. }
+                        | WindowEvent::MouseInput { state: ElementState::Pressed, .. }
+                ) {
+                    self.tell_screens(event_loop);
+                }
+                let (clock, modifiers) = (self.clock(), self.modifiers);
+                if let Some(pane) = self.pane_mut(id) {
+                    pane.handle(event, &modifiers, clock);
+                }
+                if moved {
+                    self.heard_place(id);
+                }
+            }
         }
     }
 }
@@ -1571,62 +1261,5 @@ mod window_place_tests {
         assert!(
             !plain.always_on_top && plain.decorations && plain.position.is_none() && plain.anchor.is_none()
         );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_diagnostics_shortcut_needs_both_modifiers() {
-        let key = WinitKey::Character("D".into());
-        let held = |ctrl, shift, meta| Modifiers { ctrl, shift, meta, ..Modifiers::default() };
-        assert!(is_diagnostics_shortcut(&key, held(true, true, false)));
-        assert!(is_diagnostics_shortcut(&key, held(false, true, true)));
-        assert!(!is_diagnostics_shortcut(&key, held(true, false, false)));
-        assert!(!is_diagnostics_shortcut(&key, held(false, true, false)));
-        assert!(!is_diagnostics_shortcut(&WinitKey::Character("e".into()), held(true, true, false)));
-    }
-
-    #[test]
-    fn named_keys_map_to_raven_keys() {
-        let cases = [
-            (NamedKey::Enter, Key::Enter),
-            (NamedKey::Space, Key::Space),
-            (NamedKey::Tab, Key::Tab),
-            (NamedKey::Escape, Key::Escape),
-            (NamedKey::Backspace, Key::Backspace),
-            (NamedKey::Delete, Key::Delete),
-            (NamedKey::Home, Key::Home),
-            (NamedKey::End, Key::End),
-            (NamedKey::PageUp, Key::PageUp),
-            (NamedKey::PageDown, Key::PageDown),
-            (NamedKey::ArrowLeft, Key::ArrowLeft),
-            (NamedKey::ArrowRight, Key::ArrowRight),
-            (NamedKey::ArrowUp, Key::ArrowUp),
-            (NamedKey::ArrowDown, Key::ArrowDown),
-        ];
-        for (named, expected) in cases {
-            assert_eq!(map_key(&WinitKey::Named(named)), expected, "{named:?}");
-        }
-    }
-
-    #[test]
-    fn characters_and_unknown_keys() {
-        assert_eq!(map_key(&WinitKey::Character(" ".into())), Key::Space, "a typed space is the Space key");
-        assert_eq!(map_key(&WinitKey::Character("ç".into())), Key::Character("ç".into()));
-        assert_eq!(map_key(&WinitKey::Named(NamedKey::F5)), Key::Function(5));
-        assert!(matches!(map_key(&WinitKey::Named(NamedKey::F13)), Key::Other(name) if name.contains("F13")));
-    }
-
-    #[test]
-    fn mouse_buttons_map_to_pointer_buttons() {
-        assert_eq!(map_button(MouseButton::Left), PointerButton::Primary);
-        assert_eq!(map_button(MouseButton::Right), PointerButton::Secondary);
-        assert_eq!(map_button(MouseButton::Middle), PointerButton::Auxiliary);
-        assert_eq!(map_button(MouseButton::Back), PointerButton::Other(3));
-        assert_eq!(map_button(MouseButton::Forward), PointerButton::Other(4));
-        assert_eq!(map_button(MouseButton::Other(9)), PointerButton::Other(9));
     }
 }

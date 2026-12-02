@@ -354,6 +354,8 @@ pub use tree::{TreeNode, TreeView};
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};
 pub use view::{AnyView, Component, FnView, Keyed, Responsive, View, ViewSeq, responsive, view_fn};
+#[doc(hidden)]
+pub use windows::WindowRequest;
 pub use windows::{ChildWindow, WindowKey, WindowPlace, Windows};
 pub use wizard::{IndicatorStep, StepBadge, StepIndicator, StepState, Wizard, WizardStep};
 pub use year_view::{DayMark, YearView};
