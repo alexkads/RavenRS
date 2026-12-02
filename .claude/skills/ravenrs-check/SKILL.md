@@ -118,11 +118,14 @@ Cada tarefa, ou lote de PRs do mesmo assunto, tem a sua worktree, com o nome do 
 ```bash
 git fetch -q
 git worktree add .claude/worktrees/<assunto> -b claude/<assunto> origin/master
-# ... editar, cargo nextest run -p <pacote>, cargo xtask dev ...
-rm -rf /caminho/absoluto/da/worktree/target             # depois da última compilação
+cargo check --manifest-path camadas/<camada>/Cargo.toml -p <pacote>    # enquanto edita
+cargo test --manifest-path camadas/<camada>/Cargo.toml -p <pacote>
+cargo xtask dev                                         # antes do commit
+cargo clean                                             # na raiz da worktree, depois da última compilação
 git worktree remove .claude/worktrees/<assunto>         # depois de conferir que o PR está MERGED
 ```
 
+- **O fluxo é o da documentação oficial do Cargo** (Alex, 02/12/2026): o `target` padrão, o incremental do próprio Cargo e `cargo clean` para limpar. Referências: [Build Performance](https://doc.rust-lang.org/cargo/guide/build-performance.html) e [Build Cache](https://doc.rust-lang.org/cargo/reference/build-cache.html).
 - **Um agente por worktree.** Os PRs do mesmo lote reaproveitam a mesma worktree, porque a primeira compilação de uma pasta nova é a mais cara.
 - O revisor não compila: lê o diff e o retorno de quem implementou. O `cargo xtask pr` roda uma vez por lote.
 - O trabalho que não compila (issues, docs, conferências) não precisa de target.
