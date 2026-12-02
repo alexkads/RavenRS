@@ -2023,6 +2023,21 @@ fn the_build_log_shows_colors_folds_its_stages_searches_and_points_at_a_line() {
     assert!(long.height() <= 20.5, "one line high: {long:?}");
     assert!(next.expect("the line before").bounds.max_y() <= long.origin.y + 0.5, "no overlap");
 
+    // fill: in a pane of 420 the list takes what the bar leaves, taller than the fixed 260.
+    let list_height = |c: &mut Center| {
+        c.ui.access_tree()
+            .nodes
+            .iter()
+            .find(|n| n.role == Role::List && n.name.as_deref() == Some("Log do build 42"))
+            .map(|n| n.bounds.height())
+            .expect("the list of lines")
+    };
+    let fixed = list_height(&mut c);
+    c.activate("Ocupar o painel");
+    let filled = list_height(&mut c);
+    assert!(filled > fixed + 80.0, "it fills the pane: {fixed} → {filled}");
+    c.activate("Ocupar o painel");
+
     // The search marks the lines that hold it.
     c.type_into("Buscar no log", "fail");
     assert!(c.says("1 linhas com o termo"), "{:?}", c.texts());

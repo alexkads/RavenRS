@@ -1,5 +1,26 @@
 [
   {
+    "versao": "0.1.18",
+    "data": "2026-12-01",
+    "titulo": "O build, o pipeline e a fila viram painéis que você arruma, e o painel lembra o arranjo.",
+    "importante": false,
+    "novidades": [
+      "A página do build é uma área de painéis: os estágios em cima, o log no centro ocupando a altura toda, os detalhes e o \"Por que falhou\" à direita, e testes, artefatos, parâmetros e plugins embaixo. Arraste um painel para outro lado, recolha na borda, solte flutuando ou redimensione pela divisória.",
+      "O editor do pipeline mostra o .rpw.toml no centro e os problemas embaixo; Converter Jenkinsfile põe o Jenkinsfile e o .rpw.toml gerado lado a lado, com o que não foi convertido embaixo.",
+      "Fila e agentes: a linha do tempo dos agentes no centro, o que espera na fila à direita e a grade dos agentes embaixo.",
+      "Cada página lembra como você deixou os painéis: num arquivo em ~/.rpw/painel no desktop e no IndexedDB do navegador. \"Restaurar painéis\", na paleta de comandos, põe a página como veio.",
+      "Numa janela estreita os painéis laterais começam recolhidos na borda; no celular as páginas seguem como antes, sem painéis.",
+      "O LogView do RavenRS ganhou .fill(): o log ocupa a altura que o painel lhe dá."
+    ],
+    "por_que_atualizar": "Para ler o log de um build na altura toda da janela e arrumar os painéis do seu jeito, sem perder o arranjo ao reabrir.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1225
+    ]
+  },
+  {
     "versao": "0.1.17",
     "data": "2026-12-01",
     "titulo": "O painel do navegador volta a compilar, e a checagem do PR passa a compilá-lo.",

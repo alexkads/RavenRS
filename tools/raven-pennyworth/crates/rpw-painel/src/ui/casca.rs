@@ -188,6 +188,14 @@ impl Painel {
                 .command(go("Credenciais", IconName::Key, Pagina::Credenciais))
                 .command(go("Usuários e papéis", IconName::Users, Pagina::Usuarios));
         }
+        if let Some(which) = s.arranjo_da_pagina().filter(|_| !s.phone()) {
+            let s = s.clone();
+            palette = palette.command(
+                Command::new("Restaurar painéis", move || s.restaurar(which))
+                    .group("Painéis")
+                    .icon(IconName::LayoutDashboard),
+            );
+        }
         if s.runs() {
             for job in s.overview.get()["jobs"].as_array().into_iter().flatten() {
                 let Some(name) = job["name"].as_str().map(str::to_owned) else { continue };

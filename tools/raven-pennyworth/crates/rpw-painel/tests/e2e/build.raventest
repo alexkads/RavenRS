@@ -11,7 +11,7 @@ mention Apontar a linha 7 SLOW [12.4s] rpw registry::reloads_without_restart = S
 click #node:estagio-2                                  | Escolher o estágio Testes
 mention Só Testes = Só Testes                          | O log mostra só o estágio Testes
 click Mostrar tudo                                     | Voltar a todas as linhas
-click Parâmetros                                       | Ver os parâmetros
-click Log                                              | Voltar ao log
+click #panel:parametros                                | Ver os parâmetros
+click #panel:log                                       | Voltar ao log
 click Repetir                                          | Repetir o build
 wait Build #3                                          | O build #3 abre

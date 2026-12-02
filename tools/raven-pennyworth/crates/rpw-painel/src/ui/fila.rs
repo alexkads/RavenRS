@@ -9,6 +9,7 @@ use std::rc::Rc;
 use ravenrs::prelude::*;
 use serde_json::{Value as Json, json};
 
+use super::paineis::Arranjo;
 use super::{Pagina, S, jobs, nada};
 use crate::texto;
 
@@ -138,8 +139,19 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
     let newest = events.iter().map(|e| e.end.minutes()).max().unwrap_or(now).max(now);
     // The two hours fill the card: the window, less the menu, the margins and the names.
     let menu = if s.narrow() { 72.0 } else { 248.0 };
+    // Less what the panel at the right takes, when it shows (#1225).
+    let beside = if s.phone() {
+        0.0
+    } else {
+        let layout = s.arranjo(Arranjo::Fila).get();
+        if layout.is_open(DockSide::Right) && layout.node(DockSide::Right).is_some() {
+            layout.size(DockSide::Right) + 8.0
+        } else {
+            0.0
+        }
+    };
     let quarters = 4.0 * HOURS as f32;
-    let tick_width = ((s.width.get() - menu - 64.0 - 200.0) / quarters).max(48.0);
+    let tick_width = ((s.width.get() - menu - 64.0 - 200.0 - beside) / quarters).max(48.0);
     let axis = State::new(TimeAxis {
         tick_width,
         ..TimeAxis::quarter_hours(TimePoint::from_minutes(newest + 15 - 60 * i64::from(HOURS)), HOURS)
@@ -173,7 +185,8 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
     };
 
     let grid_rows: Vec<Vec<ravenrs::prelude::Value>> = agent_rows(&occupancy);
-    let agents = grid_rows.len().clamp(1, 12);
+    let count = grid_rows.len();
+    let agents = count.clamp(1, 12);
     let grid = DataGrid::new(
         GridData::new(grid_rows),
         [
@@ -186,9 +199,10 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         ],
     )
     .toolbar(false)
-    .filter_row(false)
-    // As tall as its rows, as T3 draws it: the titles (38) and 36 a row.
-    .height(38.0 + 36.0 * agents as f32 + 1.0);
+    .filter_row(false);
+    // As tall as its rows on a phone, as T3 draws it: the titles (38) and 36 a row; in a panel, as
+    // tall as the panel.
+    let grid = if s.phone() { grid.height(38.0 + 36.0 * agents as f32 + 1.0) } else { grid };
 
     let header = {
         let mut header = PageHeader::new("Fila e agentes").description(format!(
@@ -204,18 +218,51 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         }
         header
     };
+    if s.phone() {
+        return Box::new(
+            VStack::new((
+                header,
+                Card::new(timeline).padding(0.0),
+                Text::new(format!("Na fila · {}", waiting.len())).style(TextStyle::Headline),
+                queue,
+                grid,
+                agent_dialog(s),
+            ))
+            .spacing(24.0)
+            .padding(super::PAGE_PADDING)
+            .align(Align::Stretch),
+        );
+    }
+    // Wider, the page is panels (#1225, D-02): the lanes of the agents in the center, what waits
+    // at the right, the agents at the bottom.
+    let panels = vec![
+        DockPanel::new("agenda", "Agora nos agentes").icon(IconName::Calendar).kind(DockPanelKind::Document).closable(false),
+        DockPanel::new("esperando", format!("Na fila · {}", waiting.len())).icon(IconName::Clock),
+        DockPanel::new("agentes", format!("Agentes · {count}")).icon(IconName::Server),
+    ];
+    let parts = std::cell::RefCell::new((Some(timeline), Some(queue), Some(grid)));
+    let dock = s.doca(
+        Arranjo::Fila,
+        panels,
+        move |id| -> AnyView {
+            let mut parts = parts.borrow_mut();
+            match id {
+                "agenda" => parts.0.take().map_or_else(nada, |t| -> AnyView { Box::new(t) }),
+                "esperando" => parts.1.take().map_or_else(nada, |queue| -> AnyView {
+                    Box::new(ScrollView::new((VStack::new((queue,)).padding(12.0).align(Align::Stretch),)).grow(1.0))
+                }),
+                "agentes" => parts.2.take().map_or_else(nada, |g| -> AnyView { Box::new(g) }),
+                _ => nada(),
+            }
+        },
+        "Painéis da fila",
+    );
     Box::new(
-        VStack::new((
-            header,
-            Card::new(timeline).padding(0.0),
-            Text::new(format!("Na fila · {}", waiting.len())).style(TextStyle::Headline),
-            queue,
-            grid,
-            agent_dialog(s),
-        ))
-        .spacing(24.0)
-        .padding(super::PAGE_PADDING)
-        .align(Align::Stretch),
+        VStack::new((header, dock, agent_dialog(s)))
+            .spacing(24.0)
+            .padding(super::PAGE_PADDING)
+            .align(Align::Stretch)
+            .grow(1.0),
     )
 }
 

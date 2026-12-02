@@ -48,7 +48,11 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
         Some(key) => rpw_painel::RemoteClient::http(server).with_token(key.trim()),
         None => rpw_painel::RemoteClient::http(server),
     };
-    let mut painel = rpw_painel::Painel::new(client, true).bandeja(bandeja);
+    // The arrangement of the panels of each page is kept in ~/.rpw/painel, between runs (#1225).
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
+    let folder = rpw_plugin_api::legado::home_data(std::path::Path::new(&home)).join("painel");
+    let storage = std::rc::Rc::new(ravenrs::core::FileStorage::new(folder));
+    let mut painel = rpw_painel::Painel::new(client, true).guardando(storage).bandeja(bandeja);
     if key.is_some() {
         painel = painel.com_chave();
     }
