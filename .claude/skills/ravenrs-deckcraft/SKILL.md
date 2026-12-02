@@ -121,7 +121,7 @@ scripts/storytold/merge.py deckcraft $S/old $S/new
 ## Testar
 
 ```bash
-# num slot fixo (slot-a ou slot-b), com o target dele: sem CARGO_TARGET_DIR
+# na worktree da tarefa, com o target dela: sem CARGO_TARGET_DIR
 cargo nextest run --manifest-path camadas/documentos/Cargo.toml -p ravenrs-deck
 cargo test --manifest-path camadas/documentos/Cargo.toml -p ravenrs-deck --doc
 cargo clippy --manifest-path camadas/documentos/Cargo.toml -p ravenrs-deck --all-targets -- -D warnings
