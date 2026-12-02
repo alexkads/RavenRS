@@ -807,7 +807,7 @@ pub struct BuildCx<'a> {
     ui_waker: crate::UiWaker,
     /// Values a view gives the views built inside it, one per type, such as the sidebar a row is
     /// in. Keyed by type so this builder does not need to know the components that use it.
-    scoped: HashMap<std::any::TypeId, Rc<dyn Any>>,
+    scoped: crate::windows::Scoped,
     #[doc(hidden)]
     pub shortcuts: Vec<Shortcut>,
     /// What the views asked before the window closes; see [`Self::on_close_request`].
@@ -819,6 +819,11 @@ pub struct BuildCx<'a> {
     /// Set by a [`WindowPin`](crate::WindowPin), read by the platform.
     #[doc(hidden)]
     pub pin: crate::WindowPin,
+    #[doc(hidden)]
+    pub windows: crate::Windows,
+    /// The windows asked for with [`Self::window`], for the platform.
+    #[doc(hidden)]
+    pub child_windows: Vec<crate::WindowRequest>,
     #[doc(hidden)]
     pub activity: Vec<ActivityObserver>,
     #[doc(hidden)]
@@ -919,6 +924,8 @@ impl<'a> BuildCx<'a> {
             close_guards: Vec::new(),
             closer: crate::WindowCloser::default(),
             pin: crate::WindowPin::default(),
+            windows: crate::Windows::default(),
+            child_windows: Vec::new(),
             activity: Vec::new(),
             access_tree_asked: false,
             wake: None,
@@ -985,6 +992,37 @@ impl<'a> BuildCx<'a> {
     /// nothing.
     pub fn window_pin(&self) -> crate::WindowPin {
         self.pin.clone()
+    }
+
+    /// The app's windows on the desktop: whether there can be more than one, and where they are.
+    pub fn windows(&self) -> crate::Windows {
+        self.windows.clone()
+    }
+
+    /// Opens another window of the app and keeps it open while this is called on every build. The
+    /// view in it is built by the same thread and shares the app's reactive state, theme and
+    /// words; what it keeps with [`Self::use_state`] belongs to the window, as do its focus and
+    /// its scrolling.
+    ///
+    /// Does nothing where [`Windows::supported`](crate::Windows::supported) is false. The key it
+    /// returns is the window's in [`Windows::place_of`](crate::Windows::place_of), and is the
+    /// same on every build.
+    pub fn window(&mut self, window: crate::ChildWindow) -> crate::WindowKey {
+        let key = self.window_key(window.key);
+        let request = crate::WindowRequest::new(key, window, self.labels.clone(), self.scoped.clone());
+        self.child_windows.push(request);
+        key
+    }
+
+    /// The key [`Self::window`] gives a window of this view asked for with `key`.
+    pub fn window_key(&self, key: u64) -> crate::WindowKey {
+        crate::WindowKey::of(self.windows.current(), self.widget_id(), key)
+    }
+
+    /// Takes the words and the values of where a child window was asked for.
+    pub(crate) fn in_the_place_of(&mut self, labels: &Rc<crate::Labels>, scoped: &crate::windows::Scoped) {
+        self.labels = labels.clone();
+        self.scoped = scoped.clone();
     }
 
     /// A handle that asks for a rebuild from another thread; see [`UiWaker`](crate::UiWaker).

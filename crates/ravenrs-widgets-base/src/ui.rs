@@ -260,6 +260,10 @@ pub struct Ui {
     close_guards: Vec<Rc<dyn Fn() -> bool>>,
     closer: crate::WindowCloser,
     pin: crate::WindowPin,
+    windows: crate::Windows,
+    child_windows: Vec<crate::WindowRequest>,
+    /// For the runtime of a child window, what it shows.
+    child_root: Option<crate::windows::WindowRoot>,
     /// Where the focus was before this build moved it.
     moved_focus_from: Option<Option<WidgetId>>,
     activity: Vec<crate::context::ActivityObserver>,
@@ -387,6 +391,9 @@ impl Ui {
             close_guards: Vec::new(),
             closer: crate::WindowCloser::default(),
             pin: crate::WindowPin::default(),
+            windows: crate::Windows::default(),
+            child_windows: Vec::new(),
+            child_root: None,
             moved_focus_from: None,
             activity: Vec::new(),
             access_tree_asked: false,
@@ -761,6 +768,52 @@ impl Ui {
     /// and reads what was asked with [`WindowPin::take`](crate::WindowPin::take).
     pub fn window_pin(&self) -> crate::WindowPin {
         self.pin.clone()
+    }
+
+    /// The app's windows, which the platform keeps up to date.
+    pub fn windows(&self) -> crate::Windows {
+        self.windows.clone()
+    }
+
+    /// The windows the latest build asked for with
+    /// [`BuildCx::window`](crate::context::BuildCx::window): after each update, the platform
+    /// opens the new ones, moves those that changed and closes the ones missing.
+    #[doc(hidden)]
+    pub fn child_windows(&self) -> &[crate::WindowRequest] {
+        &self.child_windows
+    }
+
+    /// The runtime of a child window: it shows what `request` asks for and shares this one's
+    /// theme, fonts, clipboard, sound, links and files. The platform gives it a waker and
+    /// its viewport, and the later requests with [`Ui::show_window`].
+    #[doc(hidden)]
+    pub fn for_window(&self, request: &crate::WindowRequest) -> Ui {
+        let root = crate::windows::WindowRoot(Rc::new(RefCell::new(request.clone())));
+        let mut ui = Ui::new(root.clone(), *self.theme.peek());
+        ui.child_root = Some(root);
+        ui.theme = self.theme.clone();
+        ui.text = self.text.sharing_fonts();
+        ui.windows = self.windows.seen_from(request.key);
+        ui.clipboard = self.clipboard.clone();
+        ui.sound = self.sound.clone();
+        ui.links = self.links.clone();
+        ui.file_picker = self.file_picker.clone();
+        ui.appearance = self.appearance.clone();
+        ui.system_reduced_motion = self.system_reduced_motion;
+        ui.modifiers.set(self.modifiers.get());
+        ui.time = self.time;
+        ui.viewport = request.rect().size;
+        ui.scale = self.scale;
+        ui
+    }
+
+    /// Shows the latest request of a child window made with [`Ui::for_window`].
+    #[doc(hidden)]
+    pub fn show_window(&mut self, request: &crate::WindowRequest) {
+        if let Some(root) = &self.child_root {
+            *root.0.borrow_mut() = request.clone();
+            self.ask_build(BuildCause::System);
+        }
     }
 
     /// When the UI wants its next frame even without input (seconds, same clock
@@ -1723,6 +1776,7 @@ impl Ui {
         self.motion.reduced = reduced_motion;
         let closer = self.closer.clone();
         let pin = self.pin.clone();
+        let windows = self.windows.clone();
         let (
             node,
             overlays,
@@ -1737,6 +1791,7 @@ impl Ui {
             moving,
             guards,
             cables,
+            child_windows,
         ) = observer.track(|| {
             let mut cx = BuildCx::new(
                 theme,
@@ -1770,6 +1825,7 @@ impl Ui {
             cx.modifiers_read = modifiers_read;
             cx.closer = closer;
             cx.pin = pin;
+            cx.windows = windows;
             cx.cable_world = Some(cable_world);
             let content = cx.child(&**root);
             let style = LayoutStyle {
@@ -1794,10 +1850,12 @@ impl Ui {
                 cx.value_moving,
                 std::mem::take(&mut cx.close_guards),
                 std::mem::take(&mut cx.cables),
+                std::mem::take(&mut cx.child_windows),
             )
         });
         self.close_guards = guards;
         self.cable_requests = cables;
+        self.child_windows = child_windows;
         self.wake = wake;
         self.value_moving = moving;
         self.shortcuts = shortcuts;

@@ -63,3 +63,4 @@ mod timeline;
 mod track_map;
 mod ui;
 mod widget_extensions;
+mod windows;

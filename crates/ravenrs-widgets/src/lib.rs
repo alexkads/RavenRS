@@ -157,7 +157,7 @@ use ravenrs_widgets_base::{
     dock_side, extras, field_drag, file_picker, fill, floating, full_screen, hotkey, icon, icon_set, ids,
     image, inputs, kbd, labels, link_service, links, localized, modifiers, motion, motion_spec, overlay,
     page_motion, patch_panel, recurrence, remote, reorder, scroll_link, scroll_scene, selection_mode, sound,
-    stack, summary, system_appearance, text, text_field, time_link, turn, ui, util, view, zoom,
+    stack, summary, system_appearance, text, text_field, time_link, turn, ui, util, view, windows, zoom,
 };
 #[allow(unused_imports)]
 use ravenrs_widgets_kit::{
@@ -354,6 +354,7 @@ pub use tree::{TreeNode, TreeView};
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};
 pub use view::{AnyView, Component, FnView, Keyed, Responsive, View, ViewSeq, responsive, view_fn};
+pub use windows::{ChildWindow, WindowKey, WindowPlace, Windows};
 pub use wizard::{IndicatorStep, StepBadge, StepIndicator, StepState, Wizard, WizardStep};
 pub use year_view::{DayMark, YearView};
 pub use zoom::{ZoomControl, ZoomView};

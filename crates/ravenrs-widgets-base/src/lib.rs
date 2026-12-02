@@ -117,6 +117,8 @@ pub mod util;
 #[doc(hidden)]
 pub mod view;
 #[doc(hidden)]
+pub mod windows;
+#[doc(hidden)]
 pub mod zoom;
 
 pub use button::{Button, ButtonGroup, ButtonSize, ButtonStyle, IconButton};
@@ -192,4 +194,7 @@ pub use time_link::TimeLink;
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};
 pub use view::{AnyView, Component, FnView, Keyed, Responsive, View, ViewSeq, responsive, view_fn};
+#[doc(hidden)]
+pub use windows::WindowRequest;
+pub use windows::{ChildWindow, WindowKey, WindowPlace, Windows};
 pub use zoom::{ZoomControl, ZoomView};
