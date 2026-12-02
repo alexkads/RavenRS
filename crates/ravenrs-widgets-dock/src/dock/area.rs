@@ -97,6 +97,7 @@ fn change_panel(change: &DockChange) -> Option<&String> {
         | DockChange::AutoHide { panel }
         | DockChange::Pin { panel }
         | DockChange::Float { panel }
+        | DockChange::OpenWindow { panel }
         | DockChange::Dock { panel, .. }
         | DockChange::Place { panel } => Some(panel),
         _ => None,
@@ -593,8 +594,9 @@ impl Places {
 /// The place a drop lands in.
 fn target_side(layout: &DockLayout, target: &DockDrop) -> Option<DockSide> {
     match target {
-        DockDrop::Side(side) => Some(*side),
+        DockDrop::Side(side) | DockDrop::Outer(side) | DockDrop::Inner(side) => Some(*side),
         DockDrop::Tab { beside, .. } | DockDrop::Split { beside, .. } => layout.side_of(beside),
+        DockDrop::Between { first, .. } => layout.side_of(first),
     }
 }
 
