@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CONTENT_TYPE","DEFAULT_BUCKETS"],"enum":["MetricError"],"fn":["group_processes","process_rss_bytes","recent_files","rss_bytes_of","written_files"],"struct":["Counter","CounterSeries","Gauge","GaugeSeries","GroupProcess","GroupSample","GroupSampler","Histogram","HistogramSeries","RecentFiles","Registry"]};

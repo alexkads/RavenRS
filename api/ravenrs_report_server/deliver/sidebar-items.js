@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["attachments","write_to_folder"],"struct":["Mail","MailAttachment","SmtpMailer"],"trait":["Mailer"]};

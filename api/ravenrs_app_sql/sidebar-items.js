@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["AMENDING","MIGRATIONS"],"enum":["MigrationError","SqlCell","SqlError"],"struct":["BackupStamp","BrokenReference","MigrationReport","SqlBuilder","SqlDatabase","SqlObjectSpace","SqlRows","SqlWords","TableCheck","TableMap","TenantExport","TenantImport"],"trait":["SqlBackend"]};

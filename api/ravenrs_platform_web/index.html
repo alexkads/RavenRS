@@ -1,0 +1,171 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><title>ravenrs_platform_web - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="ravenrs_platform_web" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js"><script src="../static.files/storage-41dd4d93.js"></script><script defer="" src="../crates.js"></script><script defer="" src="../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"><meta name="description" content="ravenrs-platform-web"><link rel="canonical" href="https://alexkads.github.io/RavenRS/api/ravenrs_platform_web/"><meta property="og:title" content="ravenrs_platform_web - Rust"><meta property="og:description" content="ravenrs-platform-web"><meta property="og:type" content="article"><meta property="og:url" content="https://alexkads.github.io/RavenRS/api/ravenrs_platform_web/"><meta property="og:site_name" content="RavenRS"><meta property="og:locale" content="en_US"><meta property="og:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:secure_url" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Rust API reference — RavenRS Rust GUI framework"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="ravenrs_platform_web - Rust"><meta name="twitter:description" content="ravenrs-platform-web"><meta name="twitter:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta name="twitter:image:alt" content="Rust API reference — RavenRS"><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"ravenrs_platform_web - Rust","description":"ravenrs-platform-web","url":"https://alexkads.github.io/RavenRS/api/ravenrs_platform_web/","version":"27.1.28","about":{"@id":"https://alexkads.github.io/RavenRS/#source"}},{"@type":"SoftwareSourceCode","@id":"https://alexkads.github.io/RavenRS/#source","name":"RavenRS","description":"Build declarative Rust interfaces for Windows, macOS, Linux and WebAssembly. Explore 198 components, reactive state, business apps and reporting.","programmingLanguage":"Rust","codeRepository":"https://github.com/alexkads/RavenRS","version":"27.1.28","license":["https://github.com/alexkads/RavenRS/blob/master/LICENSE-MIT","https://github.com/alexkads/RavenRS/blob/master/LICENSE-APACHE"],"url":"https://alexkads.github.io/RavenRS/"}]}</script></head><body class="rustdoc mod crate"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Crate ravenrs_platform_web</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../ravenrs_platform_web/index.html">ravenrs_<wbr>platform_<wbr>web</a><span class="version">27.1.28</span></h2></div><div class="sidebar-elems"><ul class="block"><li><a id="all-types" href="all.html">All Items</a></li></ul><section id="rustdoc-toc"><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#ravenrs-platform-web" title="ravenrs-platform-web">ravenrs-platform-web</a><ul><li><a href="#getting-started" title="Getting started">Getting started</a></li><li><a href="#how-it-works" title="How it works">How it works</a></li><li><a href="#what-comes-for-free" title="What comes for free">What comes for free</a></li><li><a href="#what-changes-from-the-desktop" title="What changes from the desktop">What changes from the desktop</a></li><li><a href="#browsers" title="Browsers">Browsers</a></li><li><a href="#when-something-goes-wrong" title="When something goes wrong">When something goes wrong</a></li><li><a href="#license" title="License">License</a></li></ul></li></ul></section><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1>Crate <span>ravenrs_<wbr>platform_<wbr>web</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/ravenrs_platform_web/lib.rs.html#1-22">Source</a> </span></div><details class="toggle top-doc" open=""><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><h2 id="ravenrs-platform-web"><a class="doc-anchor" href="#ravenrs-platform-web">§</a>ravenrs-platform-web</h2>
+<p>The browser backend of <a href="https://github.com/alexkads/RavenRS">RavenRS</a>. It takes a RavenRS view, mounts it on a <code>&lt;canvas&gt;</code> element of your page and keeps it running: it starts the GPU (WebGPU, or WebGL2 where WebGPU is missing), turns the browser’s pointer, touch, wheel, keyboard, text-input, clipboard and drag-and-drop events into RavenRS events, draws a frame only when something changed, and mirrors the UI as invisible ARIA elements so screen readers can use it.</p>
+<p>It is the web counterpart of <code>ravenrs-platform-native</code>, which does the same job with desktop windows. Your UI code (views, components, state) is the same for both; only the few lines that start the app differ. Below this crate sit <code>ravenrs-widgets</code> (the <code>Ui</code> that builds, lays out and hit-tests the views), <code>ravenrs-render</code> (the wgpu renderer) and <code>ravenrs-text</code> (shaping, with the fonts embedded).</p>
+<p><strong>Most apps should not depend on this crate directly.</strong> The <code>ravenrs</code> facade re-exports all of it as <code>ravenrs::web</code> when it is compiled for <code>wasm32</code>, next to the prelude with every widget. Depend on <code>ravenrs-platform-web</code> only if you assemble the lower crates yourself.</p>
+<p>On any target other than <code>wasm32</code> this crate compiles to almost nothing (only the ARIA of each node, so it is tested on every target), and a workspace that also builds for the desktop does not need to exclude it.</p>
+<h3 id="getting-started"><a class="doc-anchor" href="#getting-started">§</a>Getting started</h3>
+<p>You need the WebAssembly target and the <code>wasm-bindgen</code> command-line tool, at the same version as the <code>wasm-bindgen</code> crate in your lock file (the RavenRS workspace pins <code>=0.2.130</code>):</p>
+<div class="example-wrap"><pre class="language-sh"><code>rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130</code></pre></div>
+<p>The quickest start is <code>cargo ravenrs new my-app --target web</code> (or <code>npx create-ravenrs my-app --target web</code>), which writes everything below for you. By hand, an app is a library crate with <code>crate-type = ["cdylib", "rlib"]</code>:</p>
+<div class="example-wrap"><pre class="language-toml"><code>[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ravenrs = "*" # use the current release
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+console_error_panic_hook = "0.1"
+web-sys = { version = "0.3", features = ["console"] }</code></pre></div>
+<p>The Rust side starts the app when the module loads and keeps the returned <code>WebApp</code> alive. This is the whole program:</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="kw">use </span>std::cell::RefCell;
+
+<span class="kw">use </span>ravenrs::prelude::<span class="kw-2">*</span>;
+<span class="kw">use </span>ravenrs::web::{WebApp, WebOptions};
+<span class="kw">use </span>wasm_bindgen::prelude::<span class="kw-2">*</span>;
+
+<span class="kw">fn </span>app() -&gt; <span class="kw">impl </span>View {
+    <span class="kw">let </span>clicks = State::new(<span class="number">0_u32</span>);
+    <span class="kw">let </span>(add, read) = (clicks.clone(), clicks);
+    VStack::new((
+        Text::dynamic(<span class="kw">move </span>|| <span class="macro">format!</span>(<span class="string">"Clicked {} times"</span>, read.get())),
+        Button::new(<span class="string">"Click me"</span>).on_click(<span class="kw">move </span>|| add.update(|n| <span class="kw-2">*</span>n += <span class="number">1</span>)),
+    ))
+    .spacing(<span class="number">12.0</span>)
+    .padding(<span class="number">32.0</span>)
+}
+
+<span class="macro">thread_local!</span> {
+    <span class="comment">// Dropping the WebApp unmounts the app, so it is kept here for the life of the page.
+    </span><span class="kw">static </span>APP: RefCell&lt;<span class="prelude-ty">Option</span>&lt;WebApp&gt;&gt; = <span class="kw">const </span>{ RefCell::new(<span class="prelude-val">None</span>) };
+}
+
+<span class="attr">#[wasm_bindgen(start)]
+</span><span class="kw">pub fn </span>main() {
+    <span class="comment">// Panics are printed to the browser console instead of a bare "unreachable".
+    </span>console_error_panic_hook::set_once();
+    wasm_bindgen_futures::spawn_local(<span class="kw">async </span>{
+        <span class="kw">let </span>options = WebOptions::new(<span class="string">"raven-canvas"</span>).follow_system_theme();
+        <span class="kw">match </span>ravenrs::web::start(app(), options).<span class="kw">await </span>{
+            <span class="prelude-val">Ok</span>(app) =&gt; APP.with(|a| <span class="kw-2">*</span>a.borrow_mut() = <span class="prelude-val">Some</span>(app)),
+            <span class="comment">// The same message is already shown on the page, next to the canvas.
+            </span><span class="prelude-val">Err</span>(e) =&gt; web_sys::console::error_1(<span class="kw-2">&amp;</span>e.to_string().into()),
+        }
+    });
+}</code></pre></div>
+<p>The page gives the canvas its size with CSS and loads the module that <code>wasm-bindgen</code> writes:</p>
+<div class="example-wrap"><pre class="language-html"><code>&lt;!doctype html&gt;
+&lt;html lang="en"&gt;
+  &lt;head&gt;
+    &lt;meta charset="utf-8" /&gt;
+    &lt;meta name="viewport" content="width=device-width, initial-scale=1" /&gt;
+    &lt;style&gt;
+      html, body { height: 100%; margin: 0; overflow: hidden; }
+      #raven-canvas { display: block; width: 100vw; height: 100vh; }
+      .raven-error { position: fixed; inset: auto 16px 16px 16px; padding: 16px; }
+    &lt;/style&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+    &lt;canvas id="raven-canvas" aria-label="My app"&gt;&lt;/canvas&gt;
+    &lt;script type="module"&gt;
+      import init from "./pkg/my_app.js";
+      init();
+    &lt;/script&gt;
+  &lt;/body&gt;
+&lt;/html&gt;</code></pre></div>
+<p>Build, bind and serve it over HTTP (opening the file from disk does not load the module):</p>
+<div class="example-wrap"><pre class="language-sh"><code>cargo build --lib --release --target wasm32-unknown-unknown
+wasm-bindgen --target web --no-typescript --out-dir web/pkg \
+  target/wasm32-unknown-unknown/release/my_app.wasm
+python3 -m http.server -d web 8080</code></pre></div>
+<p>Inside the RavenRS repository, <code>cargo xtask web &lt;example&gt;</code> does these steps for any example in <code>examples/</code>, with the size-tuned <code>wasm-release</code> profile and <code>wasm-opt</code> when it is installed.</p>
+<h3 id="how-it-works"><a class="doc-anchor" href="#how-it-works">§</a>How it works</h3>
+<p><code>start(root, options)</code> is <code>async</code> because the browser hands out the GPU adapter and device through promises. It never blocks the page’s main thread and needs no threads and no <code>SharedArrayBuffer</code>, so no special response headers are required. In order it:</p>
+<ol>
+<li>finds the <code>&lt;canvas&gt;</code> with <code>options.canvas_id</code> (<code>WebError::CanvasNotFound</code> if there is none, or if the element is not a canvas);</li>
+<li>starts the graphics API chosen by <code>options.backend</code> (see <a href="#browsers">Browsers</a>);</li>
+<li>sizes the canvas backing store to its CSS size times <code>devicePixelRatio</code>, capped at the GPU’s largest texture, so drawing is sharp on high-density screens;</li>
+<li>adds, right after the canvas, a hidden <code>&lt;textarea&gt;</code> that holds keyboard focus and, when <code>accessibility</code> is on, the ARIA mirror and a live region for announcements; then the event listeners and a <code>ResizeObserver</code>;</li>
+<li>draws the first frame and returns a <code>WebApp</code>.</li>
+</ol>
+<p>Everything then runs on the page’s main thread, inside browser callbacks. An input event goes to the <code>Ui</code>; if it changed something, one <code>requestAnimationFrame</code> is requested, however many events arrive before it. Each frame rebuilds what changed, draws, presents and updates the ARIA mirror. When nothing is animating no frame is requested at all, so an idle page costs nothing; something that wakes later (a blinking caret, a timer) sets one <code>setTimeout</code> for that moment. A resize, a browser zoom or moving the window to another screen triggers a frame through the <code>ResizeObserver</code>, and the frame reads the new size and pixel ratio.</p>
+<p>The <code>WebApp</code> owns all of this. Dropping it, or calling <code>WebApp::destroy</code>, removes every listener, the observer, the hidden textarea and the mirror, cancels the pending timer and frees the GPU resources; the canvas stays on the page. That is why the example keeps it in a <code>thread_local</code>: a <code>WebApp</code> dropped at the end of the <code>async</code> block unmounts the app right after it appears. To stop the app from JavaScript, export a function that takes it out of that slot.</p>
+<h4 id="options"><a class="doc-anchor" href="#options">§</a>Options</h4>
+<p><code>WebOptions::new(canvas_id)</code> gives the defaults, and each builder method changes one thing:</p>
+<div class="table"><table><thead><tr><th>Method</th><th>Default</th><th>Use it when</th></tr></thead><tbody>
+<tr><td><code>theme(theme)</code></td><td>Raven Dark</td><td>The app should open in another theme, such as <code>Theme::raven_light()</code>.</td></tr>
+<tr><td><code>follow_system_theme()</code></td><td>off</td><td>The app should switch between Raven Dark and Raven Light with the system’s <code>prefers-color-scheme</code>, now and whenever it changes, until the person picks a theme in the app.</td></tr>
+<tr><td><code>accessibility(on)</code></td><td>on</td><td>Only to measure the cost of the screen-reader mirror; turning it off leaves screen-reader users with nothing.</td></tr>
+<tr><td><code>backend(backend)</code></td><td><code>WebBackend::Auto</code></td><td>A page must use one API, see <a href="#browsers">Browsers</a>.</td></tr>
+</tbody></table>
+</div>
+<p>The fields are public too, so a struct literal works as well.</p>
+<h4 id="keeping-data-indexeddbstorage"><a class="doc-anchor" href="#keeping-data-indexeddbstorage">§</a>Keeping data: <code>IndexedDbStorage</code></h4>
+<p><code>IndexedDbStorage::open(name).await</code> opens (or creates) an IndexedDB database of that name and reads everything in it before returning, because the app’s <code>Storage</code> must answer at once while IndexedDB answers later. After that, reads come from memory, and writes update memory and are sent to the browser in the background, without waiting. A write the browser rejects (a full quota, for instance) does not fail the call; <code>IndexedDbStorage::problem()</code> returns the browser’s message for the last one. <code>open</code> fails with a message when the browser has no IndexedDB, as in some private windows; the app can then fall back to keeping nothing.</p>
+<h3 id="what-comes-for-free"><a class="doc-anchor" href="#what-comes-for-free">§</a>What comes for free</h3>
+<p>Without a line of app code:</p>
+<ul>
+<li><strong>Text input that works with every keyboard.</strong> Typing goes through the hidden textarea, not the canvas, so input methods for Chinese, Japanese and Korean, dead keys, emoji pickers and phone keyboards all deliver text. Tab, Enter, the arrows and Backspace stay inside the app instead of moving the page’s focus. The textarea uses a 16 px font so iOS does not zoom the page when it gets focus.</li>
+<li><strong>Paste.</strong> Ctrl+V or Cmd+V pastes plain text from the browser’s <code>paste</code> event, delivered once.</li>
+<li><strong>Shortcuts shown the right way.</strong> Menus and tooltips write shortcuts with the Mac keys when the browser runs on a Mac, iPhone or iPad, and with Ctrl elsewhere, whatever system the app was built on.</li>
+<li><strong>Touch.</strong> A finger that moves more than 8 px scrolls instead of tapping, unless it started on something draggable such as a slider, and the scroll glides on after the finger lifts. The canvas sets <code>touch-action: none</code>, so the browser does not pan or zoom the page under the app.</li>
+<li><strong>Wheel and trackpad.</strong> Line- and page-based wheels are converted to pixels; Shift turns a vertical wheel sideways; a trackpad pinch (which browsers send as a wheel with Ctrl) zooms in the app instead of zooming the page. The page is kept from scrolling only when the app scrolled something, so a RavenRS canvas embedded in a longer page does not trap the wheel.</li>
+<li><strong>The app’s own context menu.</strong> The browser’s right-click menu is suppressed on the canvas.</li>
+<li><strong>System settings followed live.</strong> <code>prefers-reduced-motion</code> turns animations down, and with <code>follow_system_theme</code> the theme follows <code>prefers-color-scheme</code>; both react when the setting changes.</li>
+<li><strong>Mouse cursor.</strong> The canvas cursor follows what is under the pointer: arrow, hand, text beam, and column or row resize. Other cursor shapes show the arrow.</li>
+<li><strong>Files dropped from the system</strong> reach the widget under the pointer, up to 1 GiB each.</li>
+<li><strong>Screen readers.</strong> The UI is mirrored as ARIA elements over the canvas, focus is reported with <code>aria-activedescendant</code>, status messages are announced through a polite live region, and a screen reader’s “click” on a mirrored element performs the action on that widget.</li>
+<li><strong>The diagnostics panel.</strong> Ctrl+Shift+D (Cmd+Shift+D on a Mac) opens the same panel as on the desktop: frame times split into update, acquire, render and present, draw counts, the GPU adapter and the backend in use.</li>
+</ul>
+<h3 id="what-changes-from-the-desktop"><a class="doc-anchor" href="#what-changes-from-the-desktop">§</a>What changes from the desktop</h3>
+<p>The <code>Ui</code> asks the platform for a few services. On the web they are the browser’s, with the browser’s rules:</p>
+<div class="table"><table><thead><tr><th>Service</th><th>On the web</th><th>What the app sees</th></tr></thead><tbody>
+<tr><td>Opening files</td><td>A hidden <code>&lt;input type="file"&gt;</code>, with the request’s extensions as <code>accept</code></td><td>The browser’s file chooser. If the person cancels, the browser reports nothing, so the completion is never called; do not leave the UI waiting on it. A file above the request’s size limit arrives with its name and size and no bytes, so the app can say why it refused it.</td></tr>
+<tr><td>Saving files</td><td>A download through a temporary link with <code>download</code> set</td><td>The file goes where the browser puts downloads, possibly without asking; there is no “Save as” with a chosen folder.</td></tr>
+<tr><td>Copying</td><td><code>navigator.clipboard.writeText</code></td><td>Copying works; if the browser refuses (no permission, or a page not served over HTTPS or from <code>localhost</code>), nothing is copied and a warning is logged.</td></tr>
+<tr><td>Pasting from code</td><td>Not available</td><td>Reading the clipboard is asynchronous and permission-gated in browsers, so an app action such as a “Paste” menu item gets no text. Ctrl+V and Cmd+V still paste, as described above.</td></tr>
+<tr><td>Opening a link</td><td><code>location.assign(url)</code></td><td>The page itself navigates to the address, which leaves the app.</td></tr>
+<tr><td>Full screen</td><td>The Fullscreen API on the whole page</td><td>Inside an <code>&lt;iframe&gt;</code> it works only when the frame allows full screen; otherwise the widget sees it as unavailable.</td></tr>
+<tr><td>Sound and speech</td><td>Web Audio and the browser’s speech synthesis</td><td>Browsers only let a page make sound after someone clicked in it; before that nothing is heard and nothing fails.</td></tr>
+<tr><td>Storage</td><td><code>IndexedDbStorage</code></td><td>See above. The data lives in the browser profile, per site.</td></tr>
+</tbody></table>
+</div>
+<p><strong>Fonts.</strong> Browsers do not let WebAssembly read the system’s fonts, so RavenRS embeds its own: Inter regular and semibold for text, an icon font, and Fira Mono for code when the <code>mono</code> feature of <code>ravenrs-text</code> is on. The desktop uses the same files, so text looks the same everywhere. A font loaded by the page’s CSS is not used by the canvas; a font the app needs has to be registered with RavenRS from its bytes.</p>
+<p><strong>What does not exist on the web.</strong> There are no extra windows, no system tray, no system notifications, no native open and save dialogs and no “open with the system app”. Those live in <code>ravenrs::native</code>, which is compiled only for non-<code>wasm32</code> targets, so code that calls them must sit behind <code>#[cfg(not(target_arch = "wasm32"))]</code>; otherwise the web build fails to compile rather than failing at run time. Everything drawn on the canvas (every widget, and the menus and dialogs RavenRS draws itself) works the same.</p>
+<h3 id="browsers"><a class="doc-anchor" href="#browsers">§</a>Browsers</h3>
+<p><code>WebBackend</code> decides which graphics API draws the canvas:</p>
+<ul>
+<li><strong><code>Auto</code></strong> (the default) checks whether <code>navigator.gpu</code> exists. If it does, it starts WebGPU, and if WebGPU fails to give an adapter, a device or a surface, it tries WebGL2. If <code>navigator.gpu</code> is missing it goes straight to WebGL2. So WebGPU is used wherever the browser offers it, and WebGL2 covers nearly every other browser and phone.</li>
+<li><strong><code>WebGpu</code></strong> uses WebGPU only. A browser without <code>navigator.gpu</code> gets <code>WebError::WebGpuUnavailable</code>.</li>
+<li><strong><code>WebGl2</code></strong> uses WebGL2 only. Choose it for a page that must open everywhere and behave the same, including on machines where WebGPU exists but misbehaves.</li>
+</ul>
+<p>A canvas keeps the first kind of context it hands out, so when <code>Auto</code> moves on to WebGL2 it replaces the <code>&lt;canvas&gt;</code> element with a fresh copy that has the same id and attributes. A reference to the canvas taken by the page’s JavaScript before <code>start</code> then points at the removed element; look it up again by id after <code>start</code> returns.</p>
+<p>The diagnostics panel shows which API is running.</p>
+<h3 id="when-something-goes-wrong"><a class="doc-anchor" href="#when-something-goes-wrong">§</a>When something goes wrong</h3>
+<p><strong>The canvas stays empty.</strong> Check in this order:</p>
+<ol>
+<li><strong>The browser console, and the page.</strong> Errors from <code>start</code> are also written into the page: a <code>&lt;div class="raven-error" role="alert"&gt;</code> right after the canvas holds the message. It has no style of its own, so give <code>.raven-error</code> one; with a full-window canvas and <code>overflow: hidden</code>, an unstyled message may be off screen.</li>
+<li><strong>The <code>WebApp</code> was dropped.</strong> If the app appears for a moment, or never draws although <code>start</code> succeeded, check that the returned <code>WebApp</code> is stored somewhere that outlives the <code>async</code> block.</li>
+<li><strong>The canvas has no size.</strong> The backing store follows the canvas’s CSS size; a canvas at <code>height: 100%</code> inside a parent with no height measures 0 and is drawn at 1 px. Give it a size in CSS.</li>
+<li><strong>The module did not load.</strong> A 404 on the <code>.js</code> or <code>.wasm</code> file, a page opened with <code>file://</code>, or a server that sends <code>.wasm</code> without the <code>application/wasm</code> type stops it before any RavenRS code runs; the network tab shows it.</li>
+<li><strong>A panic.</strong> Without <code>console_error_panic_hook::set_once()</code> a panic reads as <code>RuntimeError: unreachable</code> with no message. With the hook, the console shows the panic message and where it happened.</li>
+</ol>
+<p><strong>The errors <code>start</code> returns</strong> (<code>WebError</code>, whose <code>Display</code> text is written for the person using the page):</p>
+<div class="table"><table><thead><tr><th>Error</th><th>Meaning</th><th>What to try</th></tr></thead><tbody>
+<tr><td><code>CanvasNotFound(id)</code></td><td>No element has that id, or it is not a <code>&lt;canvas&gt;</code>.</td><td>Check the id in <code>WebOptions::new</code> against the HTML, and that the script runs after the canvas exists (a <code>type="module"</code> script at the end of <code>&lt;body&gt;</code> does).</td></tr>
+<tr><td><code>WebGpuUnavailable</code></td><td><code>WebBackend::WebGpu</code> was asked for and <code>navigator.gpu</code> is missing.</td><td>Use <code>Auto</code> or <code>WebGl2</code>, or a browser with WebGPU and hardware acceleration on.</td></tr>
+<tr><td><code>Gpu(GpuError::NoAdapter(_))</code></td><td>The browser offered no GPU adapter for the API (with <code>Auto</code>, for the last one tried).</td><td>Hardware acceleration is off, the GPU is blocked by the browser, or WebGL is disabled. Check the browser’s GPU status page.</td></tr>
+<tr><td><code>Gpu(GpuError::Device(_))</code></td><td>The adapter refused to create a device.</td><td>Often a driver problem; try <code>WebGl2</code>, another browser or updated drivers.</td></tr>
+<tr><td><code>Gpu(GpuError::Surface(_))</code></td><td>The canvas could not be set up for drawing.</td><td>Usually other code on the page already took a context from that canvas; give RavenRS a canvas of its own.</td></tr>
+<tr><td><code>Js(message)</code></td><td>A browser API call failed; the text is the browser’s message.</td><td>Read the message; it names the API that failed.</td></tr>
+</tbody></table>
+</div>
+<p><strong>The GPU is lost while the app runs</strong> (a driver reset, the system reclaiming the GPU, a tab long in the background). The crate notices, drops the device and starts a new one on the same API at the next frame, which the next input, resize or animation brings; the UI and its state are kept. If the new device does not start, the error panel appears next to the canvas. A frame whose surface is outdated is set up again and redrawn.</p>
+<p><strong>Seeing what the crate reports.</strong> It logs through <code>tracing</code>: which API failed before the fallback, a lost GPU and its recovery, refused clipboard writes, sounds, links and full screen, and skipped frames. A WebAssembly app has no subscriber by default, so these messages go nowhere until the app installs a <code>tracing</code> subscriber that writes to the browser console.</p>
+<p><strong>In a bug report</strong>, include the browser and its version, the operating system, the console output (with the panic hook and a console subscriber installed), and what the diagnostics panel (Ctrl+Shift+D) says about the adapter and backend. If <code>Auto</code> misbehaves, say whether <code>WebBackend::WebGl2</code> and <code>WebBackend::WebGpu</code> behave differently.</p>
+<h3 id="license"><a class="doc-anchor" href="#license">§</a>License</h3>
+<p>MIT OR Apache-2.0.</p>
+</div></details></section></div></main></body></html>

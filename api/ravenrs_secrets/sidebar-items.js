@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["KEY_LEN","MARK"],"enum":["Access","SecretError"],"fn":["redact"],"struct":["FileStorage","FixedKey","KeyFile","KeyFromEnv","MemoryStorage","Redactor","Sealed","SecretInfo","SecretRef","Vault"],"trait":["KeySource","SecretStorage"]};

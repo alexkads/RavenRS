@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["GitError","Merge"],"struct":["CloneOptions","Credential","Git"]};

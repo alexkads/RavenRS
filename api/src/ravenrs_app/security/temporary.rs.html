@@ -1,0 +1,360 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><title>temporary.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="ravenrs_app" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js"><script src="../../../static.files/storage-41dd4d93.js"></script><script defer="" src="../../../static.files/src-script-813739b1.js"></script><script defer="" src="../../../src-files.js"></script><script defer="" src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"><meta name="description" content="Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-app/src/security/temporary.rs`."><link rel="canonical" href="https://alexkads.github.io/RavenRS/api/src/ravenrs_app/security/temporary.rs.html"><meta property="og:title" content="temporary.rs - source"><meta property="og:description" content="Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-app/src/security/temporary.rs`."><meta property="og:type" content="article"><meta property="og:url" content="https://alexkads.github.io/RavenRS/api/src/ravenrs_app/security/temporary.rs.html"><meta property="og:site_name" content="RavenRS"><meta property="og:locale" content="en_US"><meta property="og:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:secure_url" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Rust API reference — RavenRS Rust GUI framework"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="temporary.rs - source"><meta name="twitter:description" content="Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-app/src/security/temporary.rs`."><meta name="twitter:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta name="twitter:image:alt" content="Rust API reference — RavenRS"><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"temporary.rs - source","description":"Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-app/src/security/temporary.rs`.","url":"https://alexkads.github.io/RavenRS/api/src/ravenrs_app/security/temporary.rs.html","version":"27.1.28","about":{"@id":"https://alexkads.github.io/RavenRS/#source"}},{"@type":"SoftwareSourceCode","@id":"https://alexkads.github.io/RavenRS/#source","name":"RavenRS","description":"Build declarative Rust interfaces for Windows, macOS, Linux and WebAssembly. Explore 198 components, reactive state, business apps and reporting.","programmingLanguage":"Rust","codeRepository":"https://github.com/alexkads/RavenRS","version":"27.1.28","license":["https://github.com/alexkads/RavenRS/blob/master/LICENSE-MIT","https://github.com/alexkads/RavenRS/blob/master/LICENSE-APACHE"],"url":"https://alexkads.github.io/RavenRS/"}]}</script></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">ravenrs_app/security/</div>temporary.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href="#1" id="1" data-nosnippet="">1</a><span class="doccomment">//! Access for a while: a user made for someone, such as support, with a reason and a deadline,
+<a href="#2" id="2" data-nosnippet="">2</a>//! who is turned off by themselves when it passes; and revoking a user in one step.
+<a href="#3" id="3" data-nosnippet="">3</a>//!
+<a href="#4" id="4" data-nosnippet="">4</a>//! The user, its role and the record of the access are written in one commit. Past the deadline
+<a href="#5" id="5" data-nosnippet="">5</a>//! the user cannot sign in, the next reload of an open session leaves it no permission, and the
+<a href="#6" id="6" data-nosnippet="">6</a>//! access is ended with the reason. Revoking turns the user off, their API keys too, and ends what
+<a href="#7" id="7" data-nosnippet="">7</a>//! they had been granted.
+<a href="#8" id="8" data-nosnippet="">8</a>
+<a href="#9" id="9" data-nosnippet="">9</a></span><span class="kw">use </span>std::fmt;
+<a href="#10" id="10" data-nosnippet="">10</a><span class="kw">use </span>std::rc::Rc;
+<a href="#11" id="11" data-nosnippet="">11</a><span class="kw">use </span>std::time::Duration;
+<a href="#12" id="12" data-nosnippet="">12</a>
+<a href="#13" id="13" data-nosnippet="">13</a><span class="kw">use </span>ravenrs_criteria::{DateTime, Value};
+<a href="#14" id="14" data-nosnippet="">14</a>
+<a href="#15" id="15" data-nosnippet="">15</a><span class="kw">use </span><span class="kw">super</span>::directory::{SecurityContext, UserDirectory};
+<a href="#16" id="16" data-nosnippet="">16</a><span class="kw">use </span><span class="kw">super</span>::records::{
+<a href="#17" id="17" data-nosnippet="">17</a>    SECURITY_API_KEY, SECURITY_ROLE, SECURITY_TEMPORARY_ACCESS, SECURITY_USER, SECURITY_USER_ROLE,
+<a href="#18" id="18" data-nosnippet="">18</a>};
+<a href="#19" id="19" data-nosnippet="">19</a><span class="kw">use super</span>::{AuditedObjectSpace, Permissions, hash_password};
+<a href="#20" id="20" data-nosnippet="">20</a><span class="kw">use crate</span>::{Object, ObjectSpace, Query, SpaceError};
+<a href="#21" id="21" data-nosnippet="">21</a>
+<a href="#22" id="22" data-nosnippet="">22</a><span class="doccomment">/// What `ended_reason` says of an access whose deadline passed.
+<a href="#23" id="23" data-nosnippet="">23</a></span><span class="kw">pub const </span>ACCESS_EXPIRED: <span class="kw-2">&amp;</span>str = <span class="string">"Expired"</span>;
+<a href="#24" id="24" data-nosnippet="">24</a>
+<a href="#25" id="25" data-nosnippet="">25</a><span class="doccomment">/// The clock a policy reads the time from.
+<a href="#26" id="26" data-nosnippet="">26</a></span><span class="kw">type </span>Clock = Rc&lt;<span class="kw">dyn </span>Fn() -&gt; DateTime&gt;;
+<a href="#27" id="27" data-nosnippet="">27</a>
+<a href="#28" id="28" data-nosnippet="">28</a><span class="doccomment">/// How access for a while is given: the role the user gets, the longest it lasts, the reason it
+<a href="#29" id="29" data-nosnippet="">29</a>/// needs and how the user is named.
+<a href="#30" id="30" data-nosnippet="">30</a>///
+<a href="#31" id="31" data-nosnippet="">31</a>/// ```
+<a href="#32" id="32" data-nosnippet="">32</a>/// use std::time::Duration;
+<a href="#33" id="33" data-nosnippet="">33</a>/// use ravenrs_app::TemporaryAccessPolicy;
+<a href="#34" id="34" data-nosnippet="">34</a>///
+<a href="#35" id="35" data-nosnippet="">35</a>/// let policy = TemporaryAccessPolicy::new("Support")
+<a href="#36" id="36" data-nosnippet="">36</a>///     .max_hours(72)
+<a href="#37" id="37" data-nosnippet="">37</a>///     .min_reason(10)
+<a href="#38" id="38" data-nosnippet="">38</a>///     .name_prefix("support-")
+<a href="#39" id="39" data-nosnippet="">39</a>///     .check_every(Duration::from_secs(60));
+<a href="#40" id="40" data-nosnippet="">40</a>/// assert_eq!(policy.role, "Support");
+<a href="#41" id="41" data-nosnippet="">41</a>/// ```
+<a href="#42" id="42" data-nosnippet="">42</a></span><span class="attr">#[derive(Clone)]
+<a href="#43" id="43" data-nosnippet="">43</a>#[non_exhaustive]
+<a href="#44" id="44" data-nosnippet="">44</a>#[cfg_attr(feature = <span class="string">"live"</span>, ravenrs_live::expose(part = <span class="string">"fields"</span>))]
+<a href="#45" id="45" data-nosnippet="">45</a></span><span class="kw">pub struct </span>TemporaryAccessPolicy {
+<a href="#46" id="46" data-nosnippet="">46</a>    <span class="doccomment">/// The role the user gets, which is not administrative.
+<a href="#47" id="47" data-nosnippet="">47</a>    </span><span class="kw">pub </span>role: String,
+<a href="#48" id="48" data-nosnippet="">48</a>    <span class="doccomment">/// The longest it lasts, in hours.
+<a href="#49" id="49" data-nosnippet="">49</a>    </span><span class="kw">pub </span>max_hours: u32,
+<a href="#50" id="50" data-nosnippet="">50</a>    <span class="doccomment">/// How many characters the reason needs at least.
+<a href="#51" id="51" data-nosnippet="">51</a>    </span><span class="kw">pub </span>min_reason: usize,
+<a href="#52" id="52" data-nosnippet="">52</a>    <span class="doccomment">/// What the name of each user made begins with.
+<a href="#53" id="53" data-nosnippet="">53</a>    </span><span class="kw">pub </span>name_prefix: String,
+<a href="#54" id="54" data-nosnippet="">54</a>    <span class="doccomment">/// How often an open session looks for what has expired.
+<a href="#55" id="55" data-nosnippet="">55</a>    </span><span class="kw">pub </span>check_every: Duration,
+<a href="#56" id="56" data-nosnippet="">56</a>    clock: Clock,
+<a href="#57" id="57" data-nosnippet="">57</a>}
+<a href="#58" id="58" data-nosnippet="">58</a>
+<a href="#59" id="59" data-nosnippet="">59</a><span class="kw">impl </span>fmt::Debug <span class="kw">for </span>TemporaryAccessPolicy {
+<a href="#60" id="60" data-nosnippet="">60</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href="#61" id="61" data-nosnippet="">61</a>        f.debug_struct(<span class="string">"TemporaryAccessPolicy"</span>)
+<a href="#62" id="62" data-nosnippet="">62</a>            .field(<span class="string">"role"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.role)
+<a href="#63" id="63" data-nosnippet="">63</a>            .field(<span class="string">"max_hours"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.max_hours)
+<a href="#64" id="64" data-nosnippet="">64</a>            .field(<span class="string">"min_reason"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.min_reason)
+<a href="#65" id="65" data-nosnippet="">65</a>            .field(<span class="string">"name_prefix"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.name_prefix)
+<a href="#66" id="66" data-nosnippet="">66</a>            .field(<span class="string">"check_every"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.check_every)
+<a href="#67" id="67" data-nosnippet="">67</a>            .finish_non_exhaustive()
+<a href="#68" id="68" data-nosnippet="">68</a>    }
+<a href="#69" id="69" data-nosnippet="">69</a>}
+<a href="#70" id="70" data-nosnippet="">70</a>
+<a href="#71" id="71" data-nosnippet="">71</a><span class="attr">#[cfg_attr(feature = <span class="string">"live"</span>, ravenrs_live::expose)]
+<a href="#72" id="72" data-nosnippet="">72</a></span><span class="kw">impl </span>TemporaryAccessPolicy {
+<a href="#73" id="73" data-nosnippet="">73</a>    <span class="doccomment">/// Users made with this role, for up to 72 hours, with a reason of 10 characters or more.
+<a href="#74" id="74" data-nosnippet="">74</a>    </span><span class="kw">pub fn </span>new(role: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
+<a href="#75" id="75" data-nosnippet="">75</a>        <span class="self">Self </span>{
+<a href="#76" id="76" data-nosnippet="">76</a>            role: role.into(),
+<a href="#77" id="77" data-nosnippet="">77</a>            max_hours: <span class="number">72</span>,
+<a href="#78" id="78" data-nosnippet="">78</a>            min_reason: <span class="number">10</span>,
+<a href="#79" id="79" data-nosnippet="">79</a>            name_prefix: <span class="string">"temporary-"</span>.to_owned(),
+<a href="#80" id="80" data-nosnippet="">80</a>            check_every: Duration::from_secs(<span class="number">60</span>),
+<a href="#81" id="81" data-nosnippet="">81</a>            clock: Rc::new(<span class="kw">crate</span>::local_now),
+<a href="#82" id="82" data-nosnippet="">82</a>        }
+<a href="#83" id="83" data-nosnippet="">83</a>    }
+<a href="#84" id="84" data-nosnippet="">84</a>
+<a href="#85" id="85" data-nosnippet="">85</a>    <span class="doccomment">/// The longest an access lasts, in hours.
+<a href="#86" id="86" data-nosnippet="">86</a>    </span><span class="kw">pub fn </span>max_hours(<span class="kw-2">mut </span><span class="self">self</span>, hours: u32) -&gt; <span class="self">Self </span>{
+<a href="#87" id="87" data-nosnippet="">87</a>        <span class="self">self</span>.max_hours = hours.max(<span class="number">1</span>);
+<a href="#88" id="88" data-nosnippet="">88</a>        <span class="self">self
+<a href="#89" id="89" data-nosnippet="">89</a>    </span>}
+<a href="#90" id="90" data-nosnippet="">90</a>
+<a href="#91" id="91" data-nosnippet="">91</a>    <span class="doccomment">/// How many characters the reason needs at least.
+<a href="#92" id="92" data-nosnippet="">92</a>    </span><span class="kw">pub fn </span>min_reason(<span class="kw-2">mut </span><span class="self">self</span>, characters: usize) -&gt; <span class="self">Self </span>{
+<a href="#93" id="93" data-nosnippet="">93</a>        <span class="self">self</span>.min_reason = characters;
+<a href="#94" id="94" data-nosnippet="">94</a>        <span class="self">self
+<a href="#95" id="95" data-nosnippet="">95</a>    </span>}
+<a href="#96" id="96" data-nosnippet="">96</a>
+<a href="#97" id="97" data-nosnippet="">97</a>    <span class="doccomment">/// What the name of each user made begins with.
+<a href="#98" id="98" data-nosnippet="">98</a>    </span><span class="kw">pub fn </span>name_prefix(<span class="kw-2">mut </span><span class="self">self</span>, prefix: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
+<a href="#99" id="99" data-nosnippet="">99</a>        <span class="self">self</span>.name_prefix = prefix.into();
+<a href="#100" id="100" data-nosnippet="">100</a>        <span class="self">self
+<a href="#101" id="101" data-nosnippet="">101</a>    </span>}
+<a href="#102" id="102" data-nosnippet="">102</a>
+<a href="#103" id="103" data-nosnippet="">103</a>    <span class="doccomment">/// How often an open session looks for what has expired.
+<a href="#104" id="104" data-nosnippet="">104</a>    </span><span class="kw">pub fn </span>check_every(<span class="kw-2">mut </span><span class="self">self</span>, every: Duration) -&gt; <span class="self">Self </span>{
+<a href="#105" id="105" data-nosnippet="">105</a>        <span class="self">self</span>.check_every = every;
+<a href="#106" id="106" data-nosnippet="">106</a>        <span class="self">self
+<a href="#107" id="107" data-nosnippet="">107</a>    </span>}
+<a href="#108" id="108" data-nosnippet="">108</a>
+<a href="#109" id="109" data-nosnippet="">109</a>    <span class="doccomment">/// Reads the time from this, so a test does not have to wait.
+<a href="#110" id="110" data-nosnippet="">110</a>    </span><span class="kw">pub fn </span>clock(<span class="kw-2">mut </span><span class="self">self</span>, clock: <span class="kw">impl </span>Fn() -&gt; DateTime + <span class="lifetime">'static</span>) -&gt; <span class="self">Self </span>{
+<a href="#111" id="111" data-nosnippet="">111</a>        <span class="self">self</span>.clock = Rc::new(clock);
+<a href="#112" id="112" data-nosnippet="">112</a>        <span class="self">self
+<a href="#113" id="113" data-nosnippet="">113</a>    </span>}
+<a href="#114" id="114" data-nosnippet="">114</a>
+<a href="#115" id="115" data-nosnippet="">115</a>    <span class="doccomment">/// The time now, by its clock.
+<a href="#116" id="116" data-nosnippet="">116</a>    </span><span class="kw">pub fn </span>now(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; DateTime {
+<a href="#117" id="117" data-nosnippet="">117</a>        (<span class="self">self</span>.clock)()
+<a href="#118" id="118" data-nosnippet="">118</a>    }
+<a href="#119" id="119" data-nosnippet="">119</a>}
+<a href="#120" id="120" data-nosnippet="">120</a>
+<a href="#121" id="121" data-nosnippet="">121</a><span class="doccomment">/// What a grant gives: who to sign in as, until when, and the password, shown once.
+<a href="#122" id="122" data-nosnippet="">122</a></span><span class="attr">#[derive(Clone, PartialEq)]
+<a href="#123" id="123" data-nosnippet="">123</a>#[non_exhaustive]
+<a href="#124" id="124" data-nosnippet="">124</a>#[cfg_attr(feature = <span class="string">"live"</span>, ravenrs_live::expose(part = <span class="string">"fields"</span>))]
+<a href="#125" id="125" data-nosnippet="">125</a></span><span class="kw">pub struct </span>TemporaryAccess {
+<a href="#126" id="126" data-nosnippet="">126</a>    <span class="doccomment">/// The name to sign in with.
+<a href="#127" id="127" data-nosnippet="">127</a>    </span><span class="kw">pub </span>user_name: String,
+<a href="#128" id="128" data-nosnippet="">128</a>    <span class="doccomment">/// The key of the user made.
+<a href="#129" id="129" data-nosnippet="">129</a>    </span><span class="kw">pub </span>user_key: Value,
+<a href="#130" id="130" data-nosnippet="">130</a>    <span class="doccomment">/// The password, which is kept nowhere: whoever grants hands it over.
+<a href="#131" id="131" data-nosnippet="">131</a>    </span><span class="kw">pub </span>password: String,
+<a href="#132" id="132" data-nosnippet="">132</a>    <span class="doccomment">/// When it stops.
+<a href="#133" id="133" data-nosnippet="">133</a>    </span><span class="kw">pub </span>expires_at: DateTime,
+<a href="#134" id="134" data-nosnippet="">134</a>}
+<a href="#135" id="135" data-nosnippet="">135</a>
+<a href="#136" id="136" data-nosnippet="">136</a><span class="kw">impl </span>fmt::Debug <span class="kw">for </span>TemporaryAccess {
+<a href="#137" id="137" data-nosnippet="">137</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href="#138" id="138" data-nosnippet="">138</a>        f.debug_struct(<span class="string">"TemporaryAccess"</span>)
+<a href="#139" id="139" data-nosnippet="">139</a>            .field(<span class="string">"user_name"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.user_name)
+<a href="#140" id="140" data-nosnippet="">140</a>            .field(<span class="string">"user_key"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.user_key)
+<a href="#141" id="141" data-nosnippet="">141</a>            .field(<span class="string">"password"</span>, <span class="kw-2">&amp;</span><span class="string">"…"</span>)
+<a href="#142" id="142" data-nosnippet="">142</a>            .field(<span class="string">"expires_at"</span>, <span class="kw-2">&amp;</span><span class="self">self</span>.expires_at)
+<a href="#143" id="143" data-nosnippet="">143</a>            .finish()
+<a href="#144" id="144" data-nosnippet="">144</a>    }
+<a href="#145" id="145" data-nosnippet="">145</a>}
+<a href="#146" id="146" data-nosnippet="">146</a>
+<a href="#147" id="147" data-nosnippet="">147</a><span class="doccomment">/// Why access was not granted or revoked.
+<a href="#148" id="148" data-nosnippet="">148</a></span><span class="attr">#[derive(Clone, Debug, PartialEq)]
+<a href="#149" id="149" data-nosnippet="">149</a>#[non_exhaustive]
+<a href="#150" id="150" data-nosnippet="">150</a>#[cfg_attr(feature = <span class="string">"live"</span>, ravenrs_live::expose(part = <span class="string">"variants"</span>))]
+<a href="#151" id="151" data-nosnippet="">151</a></span><span class="kw">pub enum </span>AccessError {
+<a href="#152" id="152" data-nosnippet="">152</a>    <span class="doccomment">/// Only an administrator grants and revokes.
+<a href="#153" id="153" data-nosnippet="">153</a>    </span>NotAllowed,
+<a href="#154" id="154" data-nosnippet="">154</a>    <span class="doccomment">/// Nobody revokes themselves.
+<a href="#155" id="155" data-nosnippet="">155</a>    </span>OwnUser,
+<a href="#156" id="156" data-nosnippet="">156</a>    <span class="doccomment">/// The reason needs at least this many characters.
+<a href="#157" id="157" data-nosnippet="">157</a>    </span>ReasonTooShort(usize),
+<a href="#158" id="158" data-nosnippet="">158</a>    <span class="doccomment">/// It lasts from 1 hour up to this many.
+<a href="#159" id="159" data-nosnippet="">159</a>    </span>Hours(u32),
+<a href="#160" id="160" data-nosnippet="">160</a>    <span class="doccomment">/// The role of the policy is missing, or it is administrative.
+<a href="#161" id="161" data-nosnippet="">161</a>    </span>Role(String),
+<a href="#162" id="162" data-nosnippet="">162</a>    <span class="doccomment">/// There is no such user.
+<a href="#163" id="163" data-nosnippet="">163</a>    </span>NoSuchUser,
+<a href="#164" id="164" data-nosnippet="">164</a>    <span class="doccomment">/// It would leave nobody active who can do everything.
+<a href="#165" id="165" data-nosnippet="">165</a>    </span>LastAdministrator,
+<a href="#166" id="166" data-nosnippet="">166</a>    <span class="doccomment">/// Storage failed or refused.
+<a href="#167" id="167" data-nosnippet="">167</a>    </span>Failed(String),
+<a href="#168" id="168" data-nosnippet="">168</a>}
+<a href="#169" id="169" data-nosnippet="">169</a>
+<a href="#170" id="170" data-nosnippet="">170</a><span class="kw">impl </span>fmt::Display <span class="kw">for </span>AccessError {
+<a href="#171" id="171" data-nosnippet="">171</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href="#172" id="172" data-nosnippet="">172</a>        <span class="kw">match </span><span class="self">self </span>{
+<a href="#173" id="173" data-nosnippet="">173</a>            <span class="self">Self</span>::NotAllowed =&gt; f.write_str(<span class="string">"only an administrator grants and revokes access"</span>),
+<a href="#174" id="174" data-nosnippet="">174</a>            <span class="self">Self</span>::OwnUser =&gt; f.write_str(<span class="string">"nobody revokes their own user"</span>),
+<a href="#175" id="175" data-nosnippet="">175</a>            <span class="self">Self</span>::ReasonTooShort(at_least) =&gt; <span class="macro">write!</span>(f, <span class="string">"the reason needs at least {at_least} characters"</span>),
+<a href="#176" id="176" data-nosnippet="">176</a>            <span class="self">Self</span>::Hours(most) =&gt; <span class="macro">write!</span>(f, <span class="string">"an access lasts from 1 to {most} hours"</span>),
+<a href="#177" id="177" data-nosnippet="">177</a>            <span class="self">Self</span>::Role(why) =&gt; f.write_str(why),
+<a href="#178" id="178" data-nosnippet="">178</a>            <span class="self">Self</span>::NoSuchUser =&gt; f.write_str(<span class="string">"there is no such user"</span>),
+<a href="#179" id="179" data-nosnippet="">179</a>            <span class="self">Self</span>::LastAdministrator =&gt; f.write_str(<span class="string">"there has to be an active administrator"</span>),
+<a href="#180" id="180" data-nosnippet="">180</a>            <span class="self">Self</span>::Failed(why) =&gt; f.write_str(why),
+<a href="#181" id="181" data-nosnippet="">181</a>        }
+<a href="#182" id="182" data-nosnippet="">182</a>    }
+<a href="#183" id="183" data-nosnippet="">183</a>}
+<a href="#184" id="184" data-nosnippet="">184</a>
+<a href="#185" id="185" data-nosnippet="">185</a><span class="kw">impl </span>std::error::Error <span class="kw">for </span>AccessError {}
+<a href="#186" id="186" data-nosnippet="">186</a>
+<a href="#187" id="187" data-nosnippet="">187</a><span class="kw">impl </span>From&lt;SpaceError&gt; <span class="kw">for </span>AccessError {
+<a href="#188" id="188" data-nosnippet="">188</a>    <span class="kw">fn </span>from(error: SpaceError) -&gt; <span class="self">Self </span>{
+<a href="#189" id="189" data-nosnippet="">189</a>        <span class="self">Self</span>::Failed(error.to_string())
+<a href="#190" id="190" data-nosnippet="">190</a>    }
+<a href="#191" id="191" data-nosnippet="">191</a>}
+<a href="#192" id="192" data-nosnippet="">192</a>
+<a href="#193" id="193" data-nosnippet="">193</a><span class="doccomment">/// This time plus some hours.
+<a href="#194" id="194" data-nosnippet="">194</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>hours_after(time: DateTime, hours: u32) -&gt; DateTime {
+<a href="#195" id="195" data-nosnippet="">195</a>    <span class="kw">let </span>seconds = i64::from(time.seconds) + i64::from(hours) * <span class="number">3600</span>;
+<a href="#196" id="196" data-nosnippet="">196</a>    DateTime { days: time.days + seconds.div_euclid(<span class="number">86_400</span>), seconds: seconds.rem_euclid(<span class="number">86_400</span>) <span class="kw">as </span>u32 }
+<a href="#197" id="197" data-nosnippet="">197</a>}
+<a href="#198" id="198" data-nosnippet="">198</a>
+<a href="#199" id="199" data-nosnippet="">199</a><span class="doccomment">/// Whether a deadline kept in a record has passed at this time. No deadline never passes.
+<a href="#200" id="200" data-nosnippet="">200</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>expired(record: <span class="kw-2">&amp;</span>Object, field: <span class="kw-2">&amp;</span>str, now: DateTime) -&gt; bool {
+<a href="#201" id="201" data-nosnippet="">201</a>    <span class="macro">matches!</span>(record.get(field), Value::Date(until) <span class="kw">if </span>(until.days, until.seconds) &lt;= (now.days, now.seconds))
+<a href="#202" id="202" data-nosnippet="">202</a>}
+<a href="#203" id="203" data-nosnippet="">203</a>
+<a href="#204" id="204" data-nosnippet="">204</a><span class="doccomment">/// Random text from the system, as the salt of a password: each v4 UUID has 122 random bits.
+<a href="#205" id="205" data-nosnippet="">205</a></span><span class="kw">fn </span>random_text(characters: usize) -&gt; String {
+<a href="#206" id="206" data-nosnippet="">206</a>    <span class="kw">let </span><span class="kw-2">mut </span>text = String::new();
+<a href="#207" id="207" data-nosnippet="">207</a>    <span class="kw">while </span>text.len() &lt; characters {
+<a href="#208" id="208" data-nosnippet="">208</a>        text.push_str(<span class="kw-2">&amp;</span>uuid::Uuid::new_v4().simple().to_string());
+<a href="#209" id="209" data-nosnippet="">209</a>    }
+<a href="#210" id="210" data-nosnippet="">210</a>    text.truncate(characters);
+<a href="#211" id="211" data-nosnippet="">211</a>    text
+<a href="#212" id="212" data-nosnippet="">212</a>}
+<a href="#213" id="213" data-nosnippet="">213</a>
+<a href="#214" id="214" data-nosnippet="">214</a><span class="doccomment">/// Ends the open accesses of a user, in this unit of work.
+<a href="#215" id="215" data-nosnippet="">215</a></span><span class="kw">fn </span>end_accesses(
+<a href="#216" id="216" data-nosnippet="">216</a>    space: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>ObjectSpace,
+<a href="#217" id="217" data-nosnippet="">217</a>    user: <span class="kw-2">&amp;</span>Value,
+<a href="#218" id="218" data-nosnippet="">218</a>    now: DateTime,
+<a href="#219" id="219" data-nosnippet="">219</a>    reason: <span class="kw-2">&amp;</span>str,
+<a href="#220" id="220" data-nosnippet="">220</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), SpaceError&gt; {
+<a href="#221" id="221" data-nosnippet="">221</a>    <span class="kw">for </span><span class="kw-2">mut </span>access <span class="kw">in </span>space.query(SECURITY_TEMPORARY_ACCESS, <span class="kw-2">&amp;</span>Query::all())<span class="question-mark">? </span>{
+<a href="#222" id="222" data-nosnippet="">222</a>        <span class="kw">if </span>access.get(<span class="string">"user_id"</span>) == <span class="kw-2">*</span>user &amp;&amp; access.get(<span class="string">"ended_at"</span>) == Value::Null {
+<a href="#223" id="223" data-nosnippet="">223</a>            access.set(<span class="string">"ended_at"</span>, Value::Date(now));
+<a href="#224" id="224" data-nosnippet="">224</a>            access.set(<span class="string">"ended_reason"</span>, reason);
+<a href="#225" id="225" data-nosnippet="">225</a>            space.save(access)<span class="question-mark">?</span>;
+<a href="#226" id="226" data-nosnippet="">226</a>        }
+<a href="#227" id="227" data-nosnippet="">227</a>    }
+<a href="#228" id="228" data-nosnippet="">228</a>    <span class="prelude-val">Ok</span>(())
+<a href="#229" id="229" data-nosnippet="">229</a>}
+<a href="#230" id="230" data-nosnippet="">230</a>
+<a href="#231" id="231" data-nosnippet="">231</a><span class="attr">#[cfg_attr(feature = <span class="string">"live"</span>, ravenrs_live::expose(part = <span class="string">"part2"</span>))]
+<a href="#232" id="232" data-nosnippet="">232</a></span><span class="kw">impl </span>UserDirectory {
+<a href="#233" id="233" data-nosnippet="">233</a>    <span class="doccomment">/// Turns off the users whose deadline passed at `now` and ends their accesses as
+<a href="#234" id="234" data-nosnippet="">234</a>    /// [`ACCESS_EXPIRED`], in one commit. Says how many users it turned off.
+<a href="#235" id="235" data-nosnippet="">235</a>    </span><span class="kw">pub fn </span>end_expired(<span class="kw-2">&amp;</span><span class="self">self</span>, now: DateTime) -&gt; <span class="prelude-ty">Result</span>&lt;usize, SpaceError&gt; {
+<a href="#236" id="236" data-nosnippet="">236</a>        <span class="kw">let </span><span class="kw-2">mut </span>space = <span class="self">self</span>.raw();
+<a href="#237" id="237" data-nosnippet="">237</a>        <span class="kw">let </span><span class="kw-2">mut </span>ended = <span class="number">0</span>;
+<a href="#238" id="238" data-nosnippet="">238</a>        <span class="kw">for </span><span class="kw-2">mut </span>user <span class="kw">in </span>space.query(SECURITY_USER, <span class="kw-2">&amp;</span>Query::all())<span class="question-mark">? </span>{
+<a href="#239" id="239" data-nosnippet="">239</a>            <span class="kw">if </span>!expired(<span class="kw-2">&amp;</span>user, <span class="string">"expires_at"</span>, now) {
+<a href="#240" id="240" data-nosnippet="">240</a>                <span class="kw">continue</span>;
+<a href="#241" id="241" data-nosnippet="">241</a>            }
+<a href="#242" id="242" data-nosnippet="">242</a>            <span class="kw">let </span>key = user.get(<span class="string">"id"</span>);
+<a href="#243" id="243" data-nosnippet="">243</a>            <span class="kw">if </span>user.get(<span class="string">"active"</span>) == Value::Bool(<span class="bool-val">true</span>) {
+<a href="#244" id="244" data-nosnippet="">244</a>                user.set(<span class="string">"active"</span>, <span class="bool-val">false</span>);
+<a href="#245" id="245" data-nosnippet="">245</a>                space.save(user)<span class="question-mark">?</span>;
+<a href="#246" id="246" data-nosnippet="">246</a>                ended += <span class="number">1</span>;
+<a href="#247" id="247" data-nosnippet="">247</a>            }
+<a href="#248" id="248" data-nosnippet="">248</a>            end_accesses(<span class="kw-2">&amp;mut *</span>space, <span class="kw-2">&amp;</span>key, now, ACCESS_EXPIRED)<span class="question-mark">?</span>;
+<a href="#249" id="249" data-nosnippet="">249</a>        }
+<a href="#250" id="250" data-nosnippet="">250</a>        <span class="kw">if </span>space.changes().is_empty() {
+<a href="#251" id="251" data-nosnippet="">251</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="number">0</span>);
+<a href="#252" id="252" data-nosnippet="">252</a>        }
+<a href="#253" id="253" data-nosnippet="">253</a>        space.commit()<span class="question-mark">?</span>;
+<a href="#254" id="254" data-nosnippet="">254</a>        <span class="prelude-val">Ok</span>(ended)
+<a href="#255" id="255" data-nosnippet="">255</a>    }
+<a href="#256" id="256" data-nosnippet="">256</a>}
+<a href="#257" id="257" data-nosnippet="">257</a>
+<a href="#258" id="258" data-nosnippet="">258</a><span class="attr">#[cfg_attr(feature = <span class="string">"live"</span>, ravenrs_live::expose(part = <span class="string">"part1"</span>))]
+<a href="#259" id="259" data-nosnippet="">259</a></span><span class="kw">impl </span>SecurityContext {
+<a href="#260" id="260" data-nosnippet="">260</a>    <span class="doccomment">/// A unit of work with no permissions, written to the audit trail when there is one.
+<a href="#261" id="261" data-nosnippet="">261</a>    </span><span class="kw">fn </span>system_space(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Box&lt;<span class="kw">dyn </span>ObjectSpace&gt; {
+<a href="#262" id="262" data-nosnippet="">262</a>        <span class="kw">let </span>raw = <span class="self">self</span>.directory().raw();
+<a href="#263" id="263" data-nosnippet="">263</a>        <span class="kw">match </span><span class="self">self</span>.trail() {
+<a href="#264" id="264" data-nosnippet="">264</a>            <span class="prelude-val">Some</span>(trail) =&gt; Box::new(AuditedObjectSpace::new(raw, trail.clone())),
+<a href="#265" id="265" data-nosnippet="">265</a>            <span class="prelude-val">None </span>=&gt; raw,
+<a href="#266" id="266" data-nosnippet="">266</a>        }
+<a href="#267" id="267" data-nosnippet="">267</a>    }
+<a href="#268" id="268" data-nosnippet="">268</a>
+<a href="#269" id="269" data-nosnippet="">269</a>    <span class="doccomment">/// An administrator gives access for `hours`, with a reason: a new user with the role of the
+<a href="#270" id="270" data-nosnippet="">270</a>    /// policy and a random password, who stops by themselves when it passes, and the record of
+<a href="#271" id="271" data-nosnippet="">271</a>    /// the access with who granted it. All in one commit.
+<a href="#272" id="272" data-nosnippet="">272</a>    </span><span class="kw">pub fn </span>grant_temporary_access(
+<a href="#273" id="273" data-nosnippet="">273</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href="#274" id="274" data-nosnippet="">274</a>        policy: <span class="kw-2">&amp;</span>TemporaryAccessPolicy,
+<a href="#275" id="275" data-nosnippet="">275</a>        reason: <span class="kw-2">&amp;</span>str,
+<a href="#276" id="276" data-nosnippet="">276</a>        hours: u32,
+<a href="#277" id="277" data-nosnippet="">277</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;TemporaryAccess, AccessError&gt; {
+<a href="#278" id="278" data-nosnippet="">278</a>        <span class="kw">if </span>!<span class="self">self</span>.with(Permissions::is_administrator) {
+<a href="#279" id="279" data-nosnippet="">279</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(AccessError::NotAllowed);
+<a href="#280" id="280" data-nosnippet="">280</a>        }
+<a href="#281" id="281" data-nosnippet="">281</a>        <span class="kw">if </span>reason.trim().chars().count() &lt; policy.min_reason {
+<a href="#282" id="282" data-nosnippet="">282</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(AccessError::ReasonTooShort(policy.min_reason));
+<a href="#283" id="283" data-nosnippet="">283</a>        }
+<a href="#284" id="284" data-nosnippet="">284</a>        <span class="kw">if </span>hours == <span class="number">0 </span>|| hours &gt; policy.max_hours {
+<a href="#285" id="285" data-nosnippet="">285</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(AccessError::Hours(policy.max_hours));
+<a href="#286" id="286" data-nosnippet="">286</a>        }
+<a href="#287" id="287" data-nosnippet="">287</a>        <span class="kw">let </span><span class="kw-2">mut </span>space = <span class="self">self</span>.system_space();
+<a href="#288" id="288" data-nosnippet="">288</a>        <span class="kw">let </span>role = space
+<a href="#289" id="289" data-nosnippet="">289</a>            .query(SECURITY_ROLE, <span class="kw-2">&amp;</span>Query::all())<span class="question-mark">?
+<a href="#290" id="290" data-nosnippet="">290</a>            </span>.into_iter()
+<a href="#291" id="291" data-nosnippet="">291</a>            .find(|role| role.get(<span class="string">"name"</span>) == Value::Text(policy.role.clone()))
+<a href="#292" id="292" data-nosnippet="">292</a>            .ok_or_else(|| AccessError::Role(<span class="macro">format!</span>(<span class="string">"there is no role {}"</span>, policy.role)))<span class="question-mark">?</span>;
+<a href="#293" id="293" data-nosnippet="">293</a>        <span class="kw">if </span>role.get(<span class="string">"administrative"</span>) == Value::Bool(<span class="bool-val">true</span>) {
+<a href="#294" id="294" data-nosnippet="">294</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(AccessError::Role(<span class="macro">format!</span>(<span class="string">"{} is administrative"</span>, policy.role)));
+<a href="#295" id="295" data-nosnippet="">295</a>        }
+<a href="#296" id="296" data-nosnippet="">296</a>        <span class="kw">let </span>now = policy.now();
+<a href="#297" id="297" data-nosnippet="">297</a>        <span class="kw">let </span>until = hours_after(now, hours);
+<a href="#298" id="298" data-nosnippet="">298</a>        <span class="kw">let </span>password = random_text(<span class="number">20</span>);
+<a href="#299" id="299" data-nosnippet="">299</a>        <span class="kw">let </span>hash = hash_password(<span class="kw-2">&amp;</span>password).map_err(AccessError::Failed)<span class="question-mark">?</span>;
+<a href="#300" id="300" data-nosnippet="">300</a>        <span class="kw">let </span>name = <span class="macro">format!</span>(<span class="string">"{}{}"</span>, policy.name_prefix, random_text(<span class="number">8</span>));
+<a href="#301" id="301" data-nosnippet="">301</a>        <span class="kw">let </span><span class="kw-2">mut </span>user = space.new_object(SECURITY_USER)<span class="question-mark">?</span>;
+<a href="#302" id="302" data-nosnippet="">302</a>        user.set(<span class="string">"name"</span>, name.clone());
+<a href="#303" id="303" data-nosnippet="">303</a>        user.set(<span class="string">"active"</span>, <span class="bool-val">true</span>);
+<a href="#304" id="304" data-nosnippet="">304</a>        user.set(<span class="string">"must_change_password"</span>, <span class="bool-val">false</span>);
+<a href="#305" id="305" data-nosnippet="">305</a>        user.set(<span class="string">"password_hash"</span>, hash);
+<a href="#306" id="306" data-nosnippet="">306</a>        user.set(<span class="string">"expires_at"</span>, Value::Date(until));
+<a href="#307" id="307" data-nosnippet="">307</a>        <span class="kw">let </span>key = user.get(<span class="string">"id"</span>);
+<a href="#308" id="308" data-nosnippet="">308</a>        space.insert(user)<span class="question-mark">?</span>;
+<a href="#309" id="309" data-nosnippet="">309</a>        <span class="kw">let </span><span class="kw-2">mut </span>link = space.new_object(SECURITY_USER_ROLE)<span class="question-mark">?</span>;
+<a href="#310" id="310" data-nosnippet="">310</a>        link.set(<span class="string">"user_id"</span>, key.clone());
+<a href="#311" id="311" data-nosnippet="">311</a>        link.set(<span class="string">"role_id"</span>, role.get(<span class="string">"id"</span>));
+<a href="#312" id="312" data-nosnippet="">312</a>        space.insert(link)<span class="question-mark">?</span>;
+<a href="#313" id="313" data-nosnippet="">313</a>        <span class="kw">let </span><span class="kw-2">mut </span>access = space.new_object(SECURITY_TEMPORARY_ACCESS)<span class="question-mark">?</span>;
+<a href="#314" id="314" data-nosnippet="">314</a>        access.set(<span class="string">"user_id"</span>, key.clone());
+<a href="#315" id="315" data-nosnippet="">315</a>        access.set(<span class="string">"reason"</span>, reason.trim());
+<a href="#316" id="316" data-nosnippet="">316</a>        access.set(<span class="string">"granted_by"</span>, <span class="self">self</span>.identity().name);
+<a href="#317" id="317" data-nosnippet="">317</a>        access.set(<span class="string">"granted_at"</span>, Value::Date(now));
+<a href="#318" id="318" data-nosnippet="">318</a>        access.set(<span class="string">"expires_at"</span>, Value::Date(until));
+<a href="#319" id="319" data-nosnippet="">319</a>        space.insert(access)<span class="question-mark">?</span>;
+<a href="#320" id="320" data-nosnippet="">320</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = space.commit() {
+<a href="#321" id="321" data-nosnippet="">321</a>            space.rollback();
+<a href="#322" id="322" data-nosnippet="">322</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(error.into());
+<a href="#323" id="323" data-nosnippet="">323</a>        }
+<a href="#324" id="324" data-nosnippet="">324</a>        <span class="prelude-val">Ok</span>(TemporaryAccess { user_name: name, user_key: key, password, expires_at: until })
+<a href="#325" id="325" data-nosnippet="">325</a>    }
+<a href="#326" id="326" data-nosnippet="">326</a>
+<a href="#327" id="327" data-nosnippet="">327</a>    <span class="doccomment">/// An administrator turns a user off, with their API keys, and ends the accesses they had, in
+<a href="#328" id="328" data-nosnippet="">328</a>    /// one commit; an open session of theirs keeps no permission from its next reload. Nobody
+<a href="#329" id="329" data-nosnippet="">329</a>    /// revokes themselves, nor the last active administrator.
+<a href="#330" id="330" data-nosnippet="">330</a>    </span><span class="kw">pub fn </span>revoke_user(<span class="kw-2">&amp;</span><span class="self">self</span>, user: <span class="kw-2">&amp;</span>Value) -&gt; <span class="prelude-ty">Result</span>&lt;(), AccessError&gt; {
+<a href="#331" id="331" data-nosnippet="">331</a>        <span class="kw">if </span>!<span class="self">self</span>.with(Permissions::is_administrator) {
+<a href="#332" id="332" data-nosnippet="">332</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(AccessError::NotAllowed);
+<a href="#333" id="333" data-nosnippet="">333</a>        }
+<a href="#334" id="334" data-nosnippet="">334</a>        <span class="kw">let </span>me = <span class="self">self</span>.identity();
+<a href="#335" id="335" data-nosnippet="">335</a>        <span class="kw">if </span><span class="kw-2">*</span>user == me.key {
+<a href="#336" id="336" data-nosnippet="">336</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(AccessError::OwnUser);
+<a href="#337" id="337" data-nosnippet="">337</a>        }
+<a href="#338" id="338" data-nosnippet="">338</a>        <span class="kw">let </span><span class="kw-2">mut </span>space = <span class="self">self</span>.system_space();
+<a href="#339" id="339" data-nosnippet="">339</a>        <span class="kw">let </span><span class="kw-2">mut </span>found = space.find(SECURITY_USER, user)<span class="question-mark">?</span>.ok_or(AccessError::NoSuchUser)<span class="question-mark">?</span>;
+<a href="#340" id="340" data-nosnippet="">340</a>        found.set(<span class="string">"active"</span>, <span class="bool-val">false</span>);
+<a href="#341" id="341" data-nosnippet="">341</a>        space.save(found)<span class="question-mark">?</span>;
+<a href="#342" id="342" data-nosnippet="">342</a>        <span class="kw">for </span><span class="kw-2">mut </span>key <span class="kw">in </span>space.query(SECURITY_API_KEY, <span class="kw-2">&amp;</span>Query::all())<span class="question-mark">? </span>{
+<a href="#343" id="343" data-nosnippet="">343</a>            <span class="kw">if </span>key.get(<span class="string">"user_id"</span>) == <span class="kw-2">*</span>user &amp;&amp; key.get(<span class="string">"active"</span>) != Value::Bool(<span class="bool-val">false</span>) {
+<a href="#344" id="344" data-nosnippet="">344</a>                key.set(<span class="string">"active"</span>, <span class="bool-val">false</span>);
+<a href="#345" id="345" data-nosnippet="">345</a>                space.save(key)<span class="question-mark">?</span>;
+<a href="#346" id="346" data-nosnippet="">346</a>            }
+<a href="#347" id="347" data-nosnippet="">347</a>        }
+<a href="#348" id="348" data-nosnippet="">348</a>        end_accesses(<span class="kw-2">&amp;mut *</span>space, user, <span class="kw">crate</span>::local_now(), <span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"Revoked by {}"</span>, me.name))<span class="question-mark">?</span>;
+<a href="#349" id="349" data-nosnippet="">349</a>        <span class="kw">if </span>!<span class="self">self</span>.directory().has_active_administrator(<span class="kw-2">&amp;*</span>space)<span class="question-mark">? </span>{
+<a href="#350" id="350" data-nosnippet="">350</a>            space.rollback();
+<a href="#351" id="351" data-nosnippet="">351</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(AccessError::LastAdministrator);
+<a href="#352" id="352" data-nosnippet="">352</a>        }
+<a href="#353" id="353" data-nosnippet="">353</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = space.commit() {
+<a href="#354" id="354" data-nosnippet="">354</a>            space.rollback();
+<a href="#355" id="355" data-nosnippet="">355</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(error.into());
+<a href="#356" id="356" data-nosnippet="">356</a>        }
+<a href="#357" id="357" data-nosnippet="">357</a>        <span class="prelude-val">Ok</span>(())
+<a href="#358" id="358" data-nosnippet="">358</a>    }
+<a href="#359" id="359" data-nosnippet="">359</a>}
+</code></pre></div></section></main></body></html>

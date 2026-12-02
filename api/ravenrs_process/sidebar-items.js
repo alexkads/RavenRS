@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["BASIC_ENV","GRACE","LINE_LIMIT"],"enum":["End","Event","Noted","ProcessError"],"fn":["confine","resolve","started","stop_group","stop_noted_group","version"],"struct":["Confined","Control","GroupNote","Limits","Output","Running","Spec"]};

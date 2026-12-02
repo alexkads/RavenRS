@@ -1,0 +1,84 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><title>image.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="ravenrs_widgets_base" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js"><script src="../../../static.files/storage-41dd4d93.js"></script><script defer="" src="../../../static.files/src-script-813739b1.js"></script><script defer="" src="../../../src-files.js"></script><script defer="" src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"><meta name="description" content="Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-widgets-base/src/book/image.rs`."><link rel="canonical" href="https://alexkads.github.io/RavenRS/api/src/ravenrs_widgets_base/book/image.rs.html"><meta property="og:title" content="image.rs - source"><meta property="og:description" content="Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-widgets-base/src/book/image.rs`."><meta property="og:type" content="article"><meta property="og:url" content="https://alexkads.github.io/RavenRS/api/src/ravenrs_widgets_base/book/image.rs.html"><meta property="og:site_name" content="RavenRS"><meta property="og:locale" content="en_US"><meta property="og:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:secure_url" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Rust API reference — RavenRS Rust GUI framework"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="image.rs - source"><meta name="twitter:description" content="Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-widgets-base/src/book/image.rs`."><meta name="twitter:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta name="twitter:image:alt" content="Rust API reference — RavenRS"><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"image.rs - source","description":"Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-widgets-base/src/book/image.rs`.","url":"https://alexkads.github.io/RavenRS/api/src/ravenrs_widgets_base/book/image.rs.html","version":"27.1.28","about":{"@id":"https://alexkads.github.io/RavenRS/#source"}},{"@type":"SoftwareSourceCode","@id":"https://alexkads.github.io/RavenRS/#source","name":"RavenRS","description":"Build declarative Rust interfaces for Windows, macOS, Linux and WebAssembly. Explore 198 components, reactive state, business apps and reporting.","programmingLanguage":"Rust","codeRepository":"https://github.com/alexkads/RavenRS","version":"27.1.28","license":["https://github.com/alexkads/RavenRS/blob/master/LICENSE-MIT","https://github.com/alexkads/RavenRS/blob/master/LICENSE-APACHE"],"url":"https://alexkads.github.io/RavenRS/"}]}</script></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">ravenrs_widgets_base/book/</div>image.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href="#1" id="1" data-nosnippet="">1</a><span class="doccomment">//! The stories of `Image`, from the component gallery's example, by scripts/rcb-scaffold.py.
+<a href="#2" id="2" data-nosnippet="">2</a>//! Reviewed for #762: it is no longer written over.
+<a href="#3" id="3" data-nosnippet="">3</a>
+<a href="#4" id="4" data-nosnippet="">4</a></span><span class="attr">#[allow(unused_imports)]
+<a href="#5" id="5" data-nosnippet="">5</a></span><span class="kw">use </span><span class="kw">crate</span>::book::{ArgType, ArgValue, Args, ComponentBook, Meta};
+<a href="#6" id="6" data-nosnippet="">6</a><span class="attr">#[allow(unused_imports)]
+<a href="#7" id="7" data-nosnippet="">7</a></span><span class="kw">use crate</span>::<span class="kw-2">*</span>;
+<a href="#8" id="8" data-nosnippet="">8</a><span class="attr">#[allow(unused_imports)]
+<a href="#9" id="9" data-nosnippet="">9</a></span><span class="kw">use </span>ravenrs_core::<span class="kw-2">*</span>;
+<a href="#10" id="10" data-nosnippet="">10</a><span class="attr">#[allow(unused_imports)]
+<a href="#11" id="11" data-nosnippet="">11</a></span><span class="kw">use </span>ravenrs_layout::<span class="kw-2">*</span>;
+<a href="#12" id="12" data-nosnippet="">12</a><span class="attr">#[allow(unused_imports)]
+<a href="#13" id="13" data-nosnippet="">13</a></span><span class="kw">use </span>ravenrs_reactive::<span class="kw-2">*</span>;
+<a href="#14" id="14" data-nosnippet="">14</a><span class="attr">#[allow(unused_imports)]
+<a href="#15" id="15" data-nosnippet="">15</a></span><span class="kw">use </span>ravenrs_style::<span class="kw-2">*</span>;
+<a href="#16" id="16" data-nosnippet="">16</a><span class="attr">#[allow(unused_imports)]
+<a href="#17" id="17" data-nosnippet="">17</a></span><span class="kw">use </span>std::collections::{BTreeMap, BTreeSet, HashMap};
+<a href="#18" id="18" data-nosnippet="">18</a><span class="attr">#[allow(unused_imports)]
+<a href="#19" id="19" data-nosnippet="">19</a></span><span class="kw">use </span>std::rc::Rc;
+<a href="#20" id="20" data-nosnippet="">20</a>
+<a href="#21" id="21" data-nosnippet="">21</a><span class="doccomment">/// A gradient picture, as the component gallery draws one.
+<a href="#22" id="22" data-nosnippet="">22</a></span><span class="kw">fn </span>picture(hue: f32) -&gt; ImageData {
+<a href="#23" id="23" data-nosnippet="">23</a>    ImageData::from_fn(<span class="number">160</span>, <span class="number">90</span>, <span class="kw">move </span>|x, y| {
+<a href="#24" id="24" data-nosnippet="">24</a>        <span class="kw">let </span>(u, v) = (x <span class="kw">as </span>f32 / <span class="number">160.0</span>, y <span class="kw">as </span>f32 / <span class="number">90.0</span>);
+<a href="#25" id="25" data-nosnippet="">25</a>        Color::rgb(<span class="number">0.2 </span>+ <span class="number">0.6 </span>* u * hue, <span class="number">0.3 </span>+ <span class="number">0.4 </span>* v, <span class="number">0.9 </span>- <span class="number">0.5 </span>* u)
+<a href="#26" id="26" data-nosnippet="">26</a>    })
+<a href="#27" id="27" data-nosnippet="">27</a>    .unwrap_or_else(|| <span class="macro">unreachable!</span>(<span class="string">"the size is not zero"</span>))
+<a href="#28" id="28" data-nosnippet="">28</a>}
+<a href="#29" id="29" data-nosnippet="">29</a>
+<a href="#30" id="30" data-nosnippet="">30</a><span class="doccomment">/// The gallery's example of `Image`, with its settings taken from the story.
+<a href="#31" id="31" data-nosnippet="">31</a></span><span class="attr">#[allow(unused_variables, unused_mut, clippy::redundant_clone, clippy::let_and_return, clippy::clone_on_copy)]
+<a href="#32" id="32" data-nosnippet="">32</a></span><span class="kw">fn </span>render(args: <span class="kw-2">&amp;</span>Args) -&gt; AnyView {
+<a href="#33" id="33" data-nosnippet="">33</a>    Box::new({
+<a href="#34" id="34" data-nosnippet="">34</a>        <span class="kw">let </span>arg_corner_radius = args.number(<span class="string">"corner_radius"</span>) <span class="kw">as </span>f32;
+<a href="#35" id="35" data-nosnippet="">35</a>        <span class="kw">let </span>arg_crossfade = args.number(<span class="string">"crossfade"</span>);
+<a href="#36" id="36" data-nosnippet="">36</a>        <span class="kw">let </span>arg_alt = args.text(<span class="string">"alt"</span>);
+<a href="#37" id="37" data-nosnippet="">37</a>        <span class="kw">let </span>arg_content_mode = <span class="kw">match </span>args.choice(<span class="string">"content_mode"</span>) {
+<a href="#38" id="38" data-nosnippet="">38</a>            <span class="string">"Fit" </span>=&gt; ContentMode::Fit,
+<a href="#39" id="39" data-nosnippet="">39</a>            <span class="string">"Fill" </span>=&gt; ContentMode::Fill,
+<a href="#40" id="40" data-nosnippet="">40</a>            <span class="kw">_ </span>=&gt; ContentMode::Cover,
+<a href="#41" id="41" data-nosnippet="">41</a>        };
+<a href="#42" id="42" data-nosnippet="">42</a>        <span class="kw">let </span>arg_opacity = args.number(<span class="string">"opacity"</span>) <span class="kw">as </span>f32;
+<a href="#43" id="43" data-nosnippet="">43</a>        <span class="kw">let </span>arg_stretch = args.bool(<span class="string">"stretch"</span>);
+<a href="#44" id="44" data-nosnippet="">44</a>
+<a href="#45" id="45" data-nosnippet="">45</a>        HStack::new((
+<a href="#46" id="46" data-nosnippet="">46</a>            <span class="comment">// `.crossfade` dissolves into the next image the app hands it.
+<a href="#47" id="47" data-nosnippet="">47</a>            </span>{
+<a href="#48" id="48" data-nosnippet="">48</a>                <span class="kw">let </span><span class="kw-2">mut </span>it = Image::new(picture(<span class="number">1.0</span>)).size(<span class="number">160.0</span>, <span class="number">90.0</span>);
+<a href="#49" id="49" data-nosnippet="">49</a>                it = it.corner_radius(arg_corner_radius);
+<a href="#50" id="50" data-nosnippet="">50</a>                it = it.crossfade(arg_crossfade);
+<a href="#51" id="51" data-nosnippet="">51</a>                <span class="kw">if </span>!arg_alt.is_empty() {
+<a href="#52" id="52" data-nosnippet="">52</a>                    it = it.alt(arg_alt.clone());
+<a href="#53" id="53" data-nosnippet="">53</a>                }
+<a href="#54" id="54" data-nosnippet="">54</a>                it = it.content_mode(arg_content_mode.clone());
+<a href="#55" id="55" data-nosnippet="">55</a>                it = it.opacity(arg_opacity);
+<a href="#56" id="56" data-nosnippet="">56</a>                <span class="kw">if </span>arg_stretch {
+<a href="#57" id="57" data-nosnippet="">57</a>                    it = it.stretch();
+<a href="#58" id="58" data-nosnippet="">58</a>                }
+<a href="#59" id="59" data-nosnippet="">59</a>                it
+<a href="#60" id="60" data-nosnippet="">60</a>            },
+<a href="#61" id="61" data-nosnippet="">61</a>            Image::new(picture(<span class="number">0.3</span>)).size(<span class="number">90.0</span>, <span class="number">90.0</span>).corner_radius(<span class="number">45.0</span>),
+<a href="#62" id="62" data-nosnippet="">62</a>        ))
+<a href="#63" id="63" data-nosnippet="">63</a>        .spacing(<span class="number">12.0</span>)
+<a href="#64" id="64" data-nosnippet="">64</a>    })
+<a href="#65" id="65" data-nosnippet="">65</a>}
+<a href="#66" id="66" data-nosnippet="">66</a>
+<a href="#67" id="67" data-nosnippet="">67</a><span class="kw">impl </span>ComponentBook <span class="kw">for </span>Image {
+<a href="#68" id="68" data-nosnippet="">68</a>    <span class="kw">fn </span>book() -&gt; Meta {
+<a href="#69" id="69" data-nosnippet="">69</a>        Meta::new(<span class="string">"Media/Image"</span>, render)
+<a href="#70" id="70" data-nosnippet="">70</a>            .summary(<span class="string">"Shows an image, with fit modes."</span>)
+<a href="#71" id="71" data-nosnippet="">71</a>            .arg(ArgType::number(<span class="string">"corner_radius"</span>, <span class="number">12.0</span>, <span class="number">0.0</span>, <span class="number">48.0</span>, <span class="number">0.1</span>))
+<a href="#72" id="72" data-nosnippet="">72</a>            .arg(ArgType::number(<span class="string">"crossfade"</span>, <span class="number">0.2</span>, <span class="number">0.0</span>, <span class="number">1.0</span>, <span class="number">0.01</span>))
+<a href="#73" id="73" data-nosnippet="">73</a>            .arg(ArgType::text(<span class="string">"alt"</span>, <span class="string">""</span>).description(<span class="string">"Empty leaves it as the component has it."</span>))
+<a href="#74" id="74" data-nosnippet="">74</a>            .arg(ArgType::choice(<span class="string">"content_mode"</span>, <span class="kw-2">&amp;</span>[<span class="string">"Cover"</span>, <span class="string">"Fit"</span>, <span class="string">"Fill"</span>], <span class="string">"Cover"</span>))
+<a href="#75" id="75" data-nosnippet="">75</a>            .arg(ArgType::number(<span class="string">"opacity"</span>, <span class="number">1.0</span>, <span class="number">0.0</span>, <span class="number">1.0</span>, <span class="number">0.05</span>))
+<a href="#76" id="76" data-nosnippet="">76</a>            .arg(ArgType::bool(<span class="string">"stretch"</span>, <span class="bool-val">false</span>))
+<a href="#77" id="77" data-nosnippet="">77</a>            .story(<span class="string">"Example"</span>, Args::new())
+<a href="#78" id="78" data-nosnippet="">78</a>            .story(<span class="string">"With a description"</span>, Args::new().with(<span class="string">"alt"</span>, <span class="string">"A crow on a branch"</span>))
+<a href="#79" id="79" data-nosnippet="">79</a>            .story(<span class="string">"Square corners"</span>, Args::new().with(<span class="string">"corner_radius"</span>, <span class="number">0.0</span>))
+<a href="#80" id="80" data-nosnippet="">80</a>            .story(<span class="string">"Content mode: Fit"</span>, Args::new().with(<span class="string">"content_mode"</span>, ArgValue::choice(<span class="string">"Fit"</span>)))
+<a href="#81" id="81" data-nosnippet="">81</a>            .story(<span class="string">"Content mode: Fill"</span>, Args::new().with(<span class="string">"content_mode"</span>, ArgValue::choice(<span class="string">"Fill"</span>)))
+<a href="#82" id="82" data-nosnippet="">82</a>    }
+<a href="#83" id="83" data-nosnippet="">83</a>}
+</code></pre></div></section></main></body></html>

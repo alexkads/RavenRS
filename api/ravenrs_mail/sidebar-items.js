@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Security"],"fn":["check_address"],"struct":["Mail","MailAttachment","SmtpMailer","SmtpSettings"],"trait":["Mailer"]};

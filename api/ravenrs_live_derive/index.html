@@ -1,0 +1,158 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><title>ravenrs_live_derive - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="ravenrs_live_derive" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js"><script src="../static.files/storage-41dd4d93.js"></script><script defer="" src="../crates.js"></script><script defer="" src="../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"><meta name="description" content="ravenrs-live-derive"><link rel="canonical" href="https://alexkads.github.io/RavenRS/api/ravenrs_live_derive/"><meta property="og:title" content="ravenrs_live_derive - Rust"><meta property="og:description" content="ravenrs-live-derive"><meta property="og:type" content="article"><meta property="og:url" content="https://alexkads.github.io/RavenRS/api/ravenrs_live_derive/"><meta property="og:site_name" content="RavenRS"><meta property="og:locale" content="en_US"><meta property="og:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:secure_url" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Rust API reference — RavenRS Rust GUI framework"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="ravenrs_live_derive - Rust"><meta name="twitter:description" content="ravenrs-live-derive"><meta name="twitter:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta name="twitter:image:alt" content="Rust API reference — RavenRS"><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"ravenrs_live_derive - Rust","description":"ravenrs-live-derive","url":"https://alexkads.github.io/RavenRS/api/ravenrs_live_derive/","version":"27.1.28","about":{"@id":"https://alexkads.github.io/RavenRS/#source"}},{"@type":"SoftwareSourceCode","@id":"https://alexkads.github.io/RavenRS/#source","name":"RavenRS","description":"Build declarative Rust interfaces for Windows, macOS, Linux and WebAssembly. Explore 198 components, reactive state, business apps and reporting.","programmingLanguage":"Rust","codeRepository":"https://github.com/alexkads/RavenRS","version":"27.1.28","license":["https://github.com/alexkads/RavenRS/blob/master/LICENSE-MIT","https://github.com/alexkads/RavenRS/blob/master/LICENSE-APACHE"],"url":"https://alexkads.github.io/RavenRS/"}]}</script></head><body class="rustdoc mod crate"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Crate ravenrs_live_derive</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../ravenrs_live_derive/index.html">ravenrs_<wbr>live_<wbr>derive</a><span class="version">27.1.28</span></h2></div><div class="sidebar-elems"><ul class="block"><li><a id="all-types" href="all.html">All Items</a></li></ul><section id="rustdoc-toc"><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#ravenrs-live-derive" title="ravenrs-live-derive">ravenrs-live-derive</a><ul><li><a href="#role" title="Role">Role</a></li><li><a href="#how-it-works" title="How it works">How it works</a></li><li><a href="#use-from-start-to-finish" title="Use from start to finish">Use from start to finish</a></li><li><a href="#what-comes-for-free" title="What comes for free">What comes for free</a></li><li><a href="#per-platform" title="Per platform">Per platform</a></li><li><a href="#when-something-goes-wrong" title="When something goes wrong">When something goes wrong</a></li><li><a href="#license" title="License">License</a></li></ul></li></ul><h3><a href="#attributes">Crate Items</a></h3><ul class="block"><li><a href="#attributes" title="Attribute Macros">Attribute Macros</a></li></ul></section><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1>Crate <span>ravenrs_<wbr>live_<wbr>derive</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/ravenrs_live_derive/lib.rs.html#1-1250">Source</a> </span></div><details class="toggle top-doc" open=""><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><h2 id="ravenrs-live-derive"><a class="doc-anchor" href="#ravenrs-live-derive">§</a>ravenrs-live-derive</h2>
+<p>Part of <a href="https://github.com/alexkads/RavenRS">RavenRS</a>: the attribute <code>#[ravenrs_live::expose]</code>, which writes for you the code that lets the playground’s interpreter (<code>ravenrs-live</code>) call a type’s functions, read its fields and name its variants.</p>
+<h3 id="role"><a class="doc-anchor" href="#role">§</a>Role</h3>
+<p>The interpreter in <code>ravenrs-live</code> reaches the host program only through a <code>Registry</code>: a table from names such as <code>("Button", "new")</code> to closures that take interpreter <code>Value</code>s, turn them into Rust arguments, call the real function and turn the result back. Writing those closures by hand for hundreds of components would be thousands of lines that drift from the code they wrap.</p>
+<p><code>#[expose]</code> reads an item’s signatures at compile time and generates those registrations as one hidden function per item. It is a procedural macro and nothing else: it has no runtime, and the code it generates calls into <code>ravenrs_live</code> and <code>ravenrs_live::bridge</code>.</p>
+<p>Use it through its re-export, <code>ravenrs_live::expose</code>; this crate is never named directly. In the RavenRS repository nobody writes the attribute by hand either: <code>scripts/gen-live.py</code> puts it on every inherent <code>impl</code> block, public struct, public enum and inline public module of the crates the examples use, and writes the <code>src/live_list.rs</code> that calls what it generates. An app only writes it for its own types.</p>
+<h3 id="how-it-works"><a class="doc-anchor" href="#how-it-works">§</a>How it works</h3>
+<p>On each item the attribute keeps the item unchanged and adds, behind <code>#[cfg(feature = "live")]</code>:</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="kw">impl </span>Badge {
+    <span class="attr">#[doc(hidden)]
+    </span><span class="kw">pub fn </span>__live_expose(registry: <span class="kw-2">&amp;mut </span>::ravenrs_live::Registry) {
+        registry.function(<span class="string">"Badge"</span>, <span class="string">"new"</span>, |args| { <span class="comment">/* check the count, make each argument, call, wrap */ </span>});
+        registry.method_for::&lt;Badge&gt;(<span class="string">"Badge"</span>, <span class="string">"count"</span>, |args| { <span class="comment">/* args[0] is the receiver */ </span>});
+        <span class="comment">// ...
+    </span>}
+}</code></pre></div>
+<p>On a module the function is added inside the module instead. Nothing runs at compile time beyond generating this; the registrations happen when the host calls the function while it builds its registry.</p>
+<p>The type is registered under the last segment of its path, without generics (<code>ravenrs_core::Color</code> is <code>Color</code>), which is the name a program writes and the name <code>ravenrs_live::bridge::host_name</code> gives the values the generated code returns.</p>
+<p>Each generated closure:</p>
+<ol>
+<li>checks the number of arguments, and refuses with “<code>count</code> takes 2 arguments, and got 1”;</li>
+<li>makes each argument from its <code>Value</code>, choosing the conversion at compile time from how the parameter’s type is written (see “What each item gives”);</li>
+<li>calls the real function: by value for <code>self</code>, which moves the host value out, through <code>bridge::with_ref</code> for <code>&amp;self</code>, and through <code>bridge::with_mut</code> for <code>&amp;mut self</code>, which changes the host value in place;</li>
+<li>turns the result into a <code>Value</code>: <code>()</code> into <code>Unit</code>, numbers, text and bools into themselves, an <code>impl View</code> into an <code>AnyView</code> host value, an iterator into a list, a <code>Clone</code> type into a host value that copies, and anything else into a host value that moves (<code>Host::new</code>).</li>
+</ol>
+<p>The conversions go through traits in <code>ravenrs_live::bridge</code> that are picked by autoref specialization: the generated code always compiles, whatever traits the type implements, and a type that cannot be converted fails with a message when the program uses it, instead of failing the build.</p>
+<h3 id="use-from-start-to-finish"><a class="doc-anchor" href="#use-from-start-to-finish">§</a>Use from start to finish</h3>
+<p>The crate that uses the attribute needs <code>ravenrs-live</code> as a dependency, reachable as <code>::ravenrs_live</code>, and a feature named <code>live</code>, because the generated code is behind <code>cfg(feature = "live")</code>. Making the dependency optional and the attribute conditional keeps it out of builds that have no playground:</p>
+<div class="example-wrap"><pre class="language-toml"><code>[features]
+live = ["dep:ravenrs-live"]
+
+[dependencies]
+ravenrs-live = { version = "...", optional = true }</code></pre></div>
+<p>Then, on the types:</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = <span class="string">"live"</span>, ravenrs_live::expose(part = <span class="string">"fields"</span>))]
+</span><span class="kw">pub struct </span>Badge {
+    <span class="kw">pub </span>text: String,
+    <span class="kw">pub </span>count: u32,
+}
+
+<span class="attr">#[cfg_attr(feature = <span class="string">"live"</span>, ravenrs_live::expose)]
+</span><span class="kw">impl </span>Badge {
+    <span class="kw">pub fn </span>new(text: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
+        <span class="self">Self </span>{ text: text.into(), count: <span class="number">0 </span>}
+    }
+
+    <span class="kw">pub fn </span>count(<span class="kw-2">mut </span><span class="self">self</span>, count: u32) -&gt; <span class="self">Self </span>{
+        <span class="self">self</span>.count = count;
+        <span class="self">self
+    </span>}
+
+    <span class="kw">pub fn </span>label(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; String {
+        <span class="macro">format!</span>(<span class="string">"{} ({})"</span>, <span class="self">self</span>.text, <span class="self">self</span>.count)
+    }
+}
+
+<span class="attr">#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = <span class="string">"live"</span>, ravenrs_live::expose(part = <span class="string">"variants"</span>))]
+</span><span class="kw">pub enum </span>Tone {
+    Neutral,
+    Danger,
+}
+
+<span class="doccomment">/// Everything of this crate the interpreter can reach.
+</span><span class="attr">#[cfg(feature = <span class="string">"live"</span>)]
+</span><span class="kw">pub fn </span>live_registry() -&gt; ravenrs_live::Registry {
+    <span class="kw">let </span><span class="kw-2">mut </span>registry = ravenrs_live::Registry::new();
+    Badge::__live_expose(<span class="kw-2">&amp;mut </span>registry);
+    Badge::__live_expose_fields(<span class="kw-2">&amp;mut </span>registry);
+    Tone::__live_expose_variants(<span class="kw-2">&amp;mut </span>registry);
+    registry
+}</code></pre></div>
+<p>And on the host side, a program can now use all of it:</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="kw">use </span>std::rc::Rc;
+
+<span class="kw">let </span>source = <span class="string">r#"
+fn badge() -&gt; String {
+    let mut badge = Badge::new("inbox").count(3);
+    badge.count = badge.count + 1;          // the field setter
+    let copy = Badge { text: "sent".to_owned(), ..Badge::default() };  // the record and `default`
+    let _ = Tone::Danger;                   // a constant from a unit variant
+    format!("{} / {}", badge.label(), copy.label())
+}
+"#</span>;
+<span class="kw">let </span>value = ravenrs_live::run(source, <span class="prelude-val">None</span>, Rc::new(live_registry())).map_err(|e| e[<span class="number">0</span>].to_string())<span class="question-mark">?</span>;
+<span class="macro">assert_eq!</span>(value, ravenrs_live::Value::Str(<span class="string">"inbox (4) / sent (0)"</span>.into()));</code></pre></div>
+<p>The examples here are <code>ignore</code>d: the generated code exists only with the <code>live</code> feature of the crate that writes the attribute, which a doctest of this proc-macro crate does not have. The runnable end-to-end example, with a registry filled by hand, is in the <code>ravenrs-live</code> README; <code>crates/ravenrs-widgets/src/live_list.rs</code> is the real use of hundreds of generated functions.</p>
+<h4 id="what-each-item-gives"><a class="doc-anchor" href="#what-each-item-gives">§</a>What each item gives</h4>
+<p><strong>Inherent <code>impl</code> block.</strong> Each <code>pub fn</code> becomes <code>Type::name(..)</code> when it has no receiver (<code>registry.function</code>) or <code>value.name(..)</code> when it takes <code>self</code>, <code>&amp;self</code> or <code>&amp;mut self</code> (<code>registry.method_for::&lt;Type&gt;</code>, so forms of one generic type that share a name stay apart). Each <code>pub const</code> becomes <code>Type::NAME</code> (<code>registry.constant</code>). A <code>#[cfg(..)]</code> on a function or constant is copied onto its registration.</p>
+<p><strong>Trait <code>impl</code> block</strong> (<code>impl Trait for Type</code>). Every method is registered, whatever its visibility, since they are as public as the trait; <code>scripts/gen-live.py</code> uses this for the traits it lists.</p>
+<p><strong>Struct with named fields.</strong> <code>Type::default()</code> is always registered, and refuses at run time with “<code>Badge</code> has no default” when the type has none. Each <code>pub</code> field gets a reader (<code>value.field</code>, which needs the field to be <code>Clone</code>, else “the field <code>x</code> does not copy”) and, when its type can be made from a value, a setter (<code>value.field = ..</code>). When every field is public and settable, <code>Type { a: .., ..base }</code> builds the struct (<code>registry.record</code>); missing fields come from <code>..base</code>, and a field the struct does not have is an error. Above 32 fields the struct is built from <code>..base</code> or its <code>Default</code>, one field at a time, because one expression with hundreds of fields takes hours to compile optimized. A tuple or unit struct only gets <code>default</code>.</p>
+<p><strong>Enum.</strong> A unit variant becomes the constant <code>Type::Variant</code>; a tuple variant becomes the function <code>Type::Variant(..)</code>, its fields made like arguments. Variants with named fields are left out.</p>
+<p><strong>Inline module</strong> (<code>mod checks { .. }</code>). Each <code>pub fn</code> becomes <code>checks::name(..)</code>. A module in its own file (<code>mod checks;</code>) is refused, because the attribute cannot see its contents.</p>
+<h4 id="arguments"><a class="doc-anchor" href="#arguments">§</a>Arguments</h4>
+<ul>
+<li><strong><code>part = "name"</code></strong> names the generated function <code>__live_expose_name</code> instead of <code>__live_expose</code>. Each attribute on a type adds an inherent function to it, so a type with its struct and its <code>impl</code> exposed needs two names. The repository’s convention is <code>part = "fields"</code> on structs, <code>part = "variants"</code> on enums, nothing on the first <code>impl</code> block and <code>part = "part1"</code>, <code>part = "part2"</code>, … on the others of the same type. The host calls each of them.</li>
+<li><strong><code>skip = "a, b"</code></strong> leaves those functions out, for one that should not be reachable or that needs a hand-written registration instead. Functions whose names start with <code>__</code> are always left out.</li>
+<li><strong><code>with = "P = (); P = Other"</code></strong> makes a generic block concrete: the block is registered once for each <code>;</code>-separated set of <code>Name = Type</code>, all from the one generated function, which is put on the block’s type with the first set.</li>
+</ul>
+<h4 id="generics-and-what-a-signature-turns-into"><a class="doc-anchor" href="#generics-and-what-a-signature-turns-into">§</a>Generics, and what a signature turns into</h4>
+<p>On the block, a type parameter bounded by <code>View</code> becomes <code>AnyView</code>, one bounded by <code>ViewSeq</code> becomes <code>Vec&lt;AnyView&gt;</code>, and any other needs <code>with</code>. On a function:</p>
+<ul>
+<li>a parameter bounded by <code>View</code> or <code>ViewSeq</code> becomes the same;</li>
+<li>one bounded only by <code>Clone</code>, <code>PartialEq</code>, <code>Debug</code> or lifetimes takes any interpreter <code>Value</code>;</li>
+<li><code>impl Into&lt;T&gt;</code> (or <code>T: Into&lt;..&gt;</code>) takes a <code>T</code>, or a text, number or bool a <code>T</code> can be made from;</li>
+<li><code>impl AsRef&lt;str&gt;</code>, <code>impl ToString</code> and <code>impl Display</code> take a text;</li>
+<li><code>impl Fn(..)</code>, <code>FnMut</code>, <code>FnOnce</code>, <code>Box&lt;dyn Fn(..)&gt;</code> and <code>Rc&lt;dyn Fn(..)&gt;</code> take a closure of the program. The host calls it later; a failure there is reported with <code>ravenrs_live::report</code> and the closure gives the result type’s <code>Fallback</code> or <code>Default</code>. A closure parameter <code>&amp;str</code> arrives as text, <code>&amp;T</code> as a copy or host value, and <code>&amp;mut T</code> as a fresh <code>T</code> that is merged back afterwards when <code>T</code> implements <code>bridge::Scratch</code> (as a canvas’s scene does);</li>
+<li><code>impl IntoIterator&lt;Item = T&gt;</code> takes a list.</li>
+</ul>
+<p>Parameters may be <code>&amp;str</code> and <code>&amp;[T]</code> (made from text and lists, then borrowed), <code>&amp;T</code>, <code>Vec</code>, <code>Option</code>, <code>Result</code>, tuples, arrays, <code>Rc&lt;[T]&gt;</code> and <code>Arc&lt;[T]&gt;</code>, and <code>&amp;'static str</code>. Beware the last one: the text is leaked for the rest of the process, once per call, which is fine for labels and wrong for anything called in a loop.</p>
+<p>Results may be anything above that does not borrow, plus <code>&amp;str</code> (copied into a text), <code>&amp;[T]</code> (copied into a list) and <code>&amp;T</code> (copied when <code>T</code> is <code>Clone</code>), <code>impl View</code>, and <code>impl Iterator&lt;Item = T&gt;</code> and its relatives (collected into a list).</p>
+<h4 id="what-is-left-out-and-what-is-refused"><a class="doc-anchor" href="#what-is-left-out-and-what-is-refused">§</a>What is left out, and what is refused</h4>
+<p>Left out without failing the build, because the interpreter could not call it with its values:</p>
+<ul>
+<li><code>async</code> and <code>unsafe</code> functions, and receivers with a type, such as <code>self: Rc&lt;Self&gt;</code>;</li>
+<li>parameters <code>&amp;mut T</code> and <code>&amp;dyn Trait</code>, <code>impl Trait</code> bounds other than those above, and anything that asks for <code>Send</code> or <code>Sync</code>, which the interpreter’s closures are not;</li>
+<li>a function type parameter that no argument mentions (it could not be inferred from the call), and const generics on a function;</li>
+<li>results that hold a reference or a lifetime (other than the copied forms above) or an <code>impl Trait</code> other than <code>View</code> and the iterators;</li>
+<li><code>impl</code> blocks with lifetime or const parameters, or with a type parameter that is neither <code>View</code> nor <code>ViewSeq</code> nor given in <code>with</code>; structs and enums with any generics;</li>
+<li>private functions, constants and fields of an inherent block or struct.</li>
+</ul>
+<p>What is left out is simply missing from the registry, and a program that calls it gets “<code>Type::name</code> is not one the playground knows yet”. Register such a function by hand with <code>Registry::function</code> or <code>Registry::method</code>, as <code>crates/ravenrs-widgets/src/live.rs</code> does for <code>Text::bound</code>.</p>
+<p>Refused with a compile error at the attribute:</p>
+<ul>
+<li>any other item: a free function, a trait, a type alias, a <code>use</code> (“#<a href="attr.expose.html" title="attr ravenrs_live_derive::expose">expose</a> goes on an inherent impl block, a struct, an enum or a module”);</li>
+<li>an <code>impl</code> for a type that is not a path, such as a tuple or a reference (“#<a href="attr.expose.html" title="attr ravenrs_live_derive::expose">expose</a> needs a named type”);</li>
+<li>a module that is not inline;</li>
+<li>an argument other than <code>part</code>, <code>skip</code> and <code>with</code>, or one whose value is not a string literal.</li>
+</ul>
+<h3 id="what-comes-for-free"><a class="doc-anchor" href="#what-comes-for-free">§</a>What comes for free</h3>
+<ul>
+<li><strong>The argument count is checked</strong> for every generated function and method, with the name in the message.</li>
+<li><strong>Moves behave as in Rust.</strong> A builder method taking <code>self</code> consumes the host value; the program gets “already used” if it reuses it, and <code>Clone</code> results come back as values that copy, so colors and insets can be used twice.</li>
+<li><strong>Feature-gated by construction.</strong> Without the <code>live</code> feature of the crate that writes the attribute, nothing is generated and the crate does not depend on the interpreter at all.</li>
+</ul>
+<h3 id="per-platform"><a class="doc-anchor" href="#per-platform">§</a>Per platform</h3>
+<p>Nothing changes per platform: the attribute runs in the compiler, and the code it generates is plain Rust that works the same on desktop and WebAssembly.</p>
+<h3 id="when-something-goes-wrong"><a class="doc-anchor" href="#when-something-goes-wrong">§</a>When something goes wrong</h3>
+<ul>
+<li><strong>“no function or associated item named <code>__live_expose_fields</code> found”</strong> in the host: the item has no attribute with that <code>part</code>, or the <code>live</code> feature is off in the crate that defines it. Enable the feature, which for RavenRS crates is <code>live</code> on <code>ravenrs-widgets</code> or on the <code>ravenrs</code> facade.</li>
+<li><strong>“duplicate definitions with name <code>__live_expose</code>”</strong>: two attributes on one type without distinct <code>part</code>s.</li>
+<li><strong>“cannot find type <code>AnyView</code> in the crate root”</strong>: a signature uses a <code>View</code> or <code>ViewSeq</code> bound, or returns <code>impl View</code>, in a crate with no <code>AnyView</code> at its root. The generated code names <code>crate::AnyView</code>; re-export it there, or <code>skip</code> those functions.</li>
+<li><strong>A function is missing at run time</strong> (“is not one the playground knows yet”): its signature is one of those left out above. Change the signature, or register it by hand.</li>
+<li><strong>“a closure that gives a X cannot be written in the playground yet”</strong>: a parameter takes a closure whose result type has neither <code>Fallback</code> nor <code>Default</code>, so there is nothing to give back when it fails. Implement <code>ravenrs_live::Fallback</code> for it.</li>
+<li><strong>“a closure that changes a X cannot be written in the playground yet”</strong>: a closure parameter takes <code>&amp;mut X</code> and <code>X</code> does not implement <code>ravenrs_live::bridge::Scratch</code>.</li>
+</ul>
+<p>To see what was generated, expand the item with <code>cargo expand --features live</code> in the crate that uses it. A bug report is most useful with the item’s signature, the program that called it and the message it got.</p>
+<h3 id="license"><a class="doc-anchor" href="#license">§</a>License</h3>
+<p>MIT OR Apache-2.0.</p>
+</div></details><h2 id="attributes" class="section-header">Attribute Macros<a href="#attributes" class="anchor">§</a></h2><dl class="item-table"><dt><a class="attr" href="attr.expose.html" title="attr ravenrs_live_derive::expose">expose</a></dt><dd>Registers the public functions and constants of an inherent <code>impl</code> block (every method of a
+trait <code>impl</code>), the public fields of a struct, the variants of an enum or the public functions
+of an inline module, behind the <code>live</code> feature of the crate it is used in. It generates
+<code>__live_expose</code> (or <code>__live_expose_&lt;part&gt;</code> with <code>part = "..."</code>) on the type, or inside the
+module, which the crate calls when it builds its registry. <code>skip = "a, b"</code> leaves functions out.</dd></dl></section></div></main></body></html>
