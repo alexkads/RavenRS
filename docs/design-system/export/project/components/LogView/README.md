@@ -72,7 +72,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 ## API
 
-Builder methods: `controls`, `download`, `follow_end`, `height`, `keyword`, `label`, `line_numbers`, `new`, `on_line`, `only_section`, `searchable`.
+Builder methods: `controls`, `download`, `fill`, `follow_end`, `height`, `keyword`, `label`, `line_numbers`, `new`, `on_line`, `only_section`, `searchable`.
 
 ## Example
 
