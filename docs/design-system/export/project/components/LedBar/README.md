@@ -53,4 +53,17 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `alarm`, `blink`, `gap`, `glow`, `label`, `new`, `peak`, `reverse`, `shape`, `size`, `unlit_tint`, `value`, `vertical`, `zones`.
 
+## Example
+
+```rust
+fn led_bar() -> impl View {
+    let load = State::new(0.72_f32);
+    VStack::new((
+        LedBar::new(15).value(load.get()).alarm(0.9).label("Load"),
+        Slider::new(load.binding()).label("Load"),
+    ))
+    .spacing(16.0)
+}
+```
+
 Every number above is in `LedBar.json` beside this card.
