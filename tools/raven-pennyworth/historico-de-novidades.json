@@ -1,5 +1,28 @@
 [
   {
+    "versao": "0.1.19",
+    "data": "2026-12-01",
+    "titulo": "Uma revisão da interface do painel: as grades ocupam a tela e some o texto que só atrapalhava.",
+    "importante": false,
+    "novidades": [
+      "Jobs, Histórico, Plugins, Credenciais, Usuários e as páginas de plugin usam a altura toda da janela; a grade não para mais na metade com espaço vazio embaixo.",
+      "Credenciais e Usuários põem o formulário ao lado da grade. Em Credenciais o botão diz \"Girar o valor\" quando o nome já existe, e \"Apagar\" só aparece para uma credencial que existe.",
+      "Usuários e Auditoria viram duas abas; a ficha de um plugin mostra a auditoria só dele, sem a coluna Quem.",
+      "Job sem objetivo escrito mostra só o nome, sem o aviso \"sem objetivo escrito\" em cada linha, e um nome longo termina em reticências em vez de se sobrepor.",
+      "No build, Testes e Artefatos vazios dizem que estão vazios no próprio painel, e os detalhes não repetem mais a lista de plugins, que já tem o seu painel.",
+      "A fila mostra o motivo da espera embaixo do job, numa coluna mais larga, e a grade dos agentes cabe no painel.",
+      "As abas da Configuração não se recolhem mais em \"Mais abas\" numa janela larga.",
+      "O DataGrid do RavenRS diz \"1 de 1 linha\" no singular."
+    ],
+    "por_que_atualizar": "Para ver mais linhas de uma vez em cada grade e ler as páginas sem os avisos repetidos.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1230
+    ]
+  },
+  {
     "versao": "0.1.18",
     "data": "2026-12-01",
     "titulo": "O build, o pipeline e a fila viram painéis que você arruma, e o painel lembra o arranjo.",

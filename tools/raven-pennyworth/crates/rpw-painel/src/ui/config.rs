@@ -178,7 +178,9 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
                 move |id| -> AnyView {
                     match id {
                         "editor" => editor.borrow_mut().take().map_or_else(nada, |editor| -> AnyView {
-                            Box::new(VStack::new((editor.fill(),)).padding(12.0).align(Align::Stretch).grow(1.0))
+                            Box::new(
+                                VStack::new((editor.fill(),)).padding(12.0).align(Align::Stretch).grow(1.0),
+                            )
                         }),
                         "problemas" => verdict.borrow_mut().take().map_or_else(nada, panel),
                         _ => nada(),
@@ -188,10 +190,17 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
             ))
         };
         Box::new(
-            VStack::new((HStack::new((chooser, Spacer::new(), switch)).spacing(16.0).align(Align::Center), dock))
-                .spacing(16.0)
-                .align(Align::Stretch)
-                .grow(1.0),
+            // The switch takes the rest of the row: Tabs fits its tabs to the width it gets, and in a
+            // row by itself it would only get the width of those it already shows.
+            VStack::new((
+                HStack::new((chooser, VStack::new((switch,)).align(Align::Stretch).grow(1.0)))
+                    .spacing(16.0)
+                    .align(Align::Center),
+                dock,
+            ))
+            .spacing(16.0)
+            .align(Align::Stretch)
+            .grow(1.0),
         )
     } else {
         let edit = VStack::new((chooser, editor.rows(20), verdict)).spacing(16.0).align(Align::Stretch);
@@ -249,10 +258,19 @@ fn convert_dock(s: &Rc<S>) -> AnyView {
         .as_array()
         .map_or(0, |notes| notes.iter().filter(|n| n["kind"] == "não convertido").count());
     let panels = vec![
-        DockPanel::new("jenkinsfile", "Jenkinsfile").icon(IconName::FileText).kind(DockPanelKind::Document).closable(false),
-        DockPanel::new("gerado", ".rpw.toml · gerado").icon(IconName::FileText).kind(DockPanelKind::Document).closable(false),
-        DockPanel::new("pendencias", if pending == 0 { "Não convertido".to_owned() } else { format!("Não convertido · {pending}") })
-            .icon(IconName::CircleAlert),
+        DockPanel::new("jenkinsfile", "Jenkinsfile")
+            .icon(IconName::FileText)
+            .kind(DockPanelKind::Document)
+            .closable(false),
+        DockPanel::new("gerado", ".rpw.toml · gerado")
+            .icon(IconName::FileText)
+            .kind(DockPanelKind::Document)
+            .closable(false),
+        DockPanel::new(
+            "pendencias",
+            if pending == 0 { "Não convertido".to_owned() } else { format!("Não convertido · {pending}") },
+        )
+        .icon(IconName::CircleAlert),
     ];
     let parts = std::cell::RefCell::new((Some(source), Some(made), Some(verdict)));
     Box::new(s.doca(
@@ -334,10 +352,8 @@ fn convert_parts(s: &Rc<S>) -> (CodeEditor, CodeEditor, AnyView) {
         .caret(s.jenkinsfile_caret.clone())
         .focus_request(s.jenkinsfile_focus.clone());
     let toml = State::new(conversion["toml"].as_str().unwrap_or_default().to_owned());
-    let made = CodeEditor::new(toml.binding())
-        .language(CodeLanguage::Toml)
-        .line_numbers(true)
-        .read_only(true);
+    let made =
+        CodeEditor::new(toml.binding()).language(CodeLanguage::Toml).line_numbers(true).read_only(true);
     let verdict: AnyView = match pending.first() {
         Some(first) => {
             let line = first["line"].as_u64().unwrap_or(1) as usize;

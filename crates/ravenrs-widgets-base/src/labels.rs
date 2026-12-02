@@ -1234,6 +1234,8 @@ pub struct Labels {
     pub grid_of: String,
     /// After the row count.
     pub grid_rows: String,
+    /// After a row count of one: `1 de 1 linha`.
+    pub grid_row: String,
     /// After the count of selected rows.
     pub grid_selected: String,
     /// What a `Rating` is called when nothing says what is rated.
@@ -1960,6 +1962,7 @@ impl Labels {
             grid_empty: texts.get("widgets.grid_empty"),
             grid_of: texts.get("widgets.grid_of"),
             grid_rows: texts.get("widgets.grid_rows"),
+            grid_row: texts.get("widgets.grid_row"),
             grid_selected: texts.get("widgets.grid_selected"),
             rating: texts.get("widgets.rating"),
             rating_value: texts.get("widgets.rating_value"),

@@ -181,7 +181,8 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         Box::new(Text::new("Ninguém na fila.").foreground(Semantic::InkMuted))
     } else {
         let rows: Vec<AnyView> = waiting.iter().map(|b| queued_row(s, b, now_ms)).collect();
-        Box::new(List::new(rows).compact())
+        // The panel at the side is narrow: the reason goes under the job, not beside it.
+        Box::new(List::new(rows))
     };
 
     let grid_rows: Vec<Vec<ravenrs::prelude::Value>> = agent_rows(&occupancy);
@@ -190,11 +191,11 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
     let grid = DataGrid::new(
         GridData::new(grid_rows),
         [
-            GridColumn::text("Agente").width(150.0),
+            GridColumn::text("Agente").width(130.0),
             GridColumn::text("Como sobe").fill(),
-            GridColumn::text("Rótulos").width(170.0),
-            GridColumn::text("Executores").width(110.0),
-            GridColumn::text("Memória").width(140.0).align(CellAlign::End),
+            GridColumn::text("Rótulos").width(120.0),
+            GridColumn::text("Executores").width(90.0),
+            GridColumn::text("Memória").width(110.0).align(CellAlign::End),
             GridColumn::text("Estado").width(150.0).template(|value| state_badge(&value.key_text())),
         ],
     )
@@ -236,7 +237,10 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
     // Wider, the page is panels (#1225, D-02): the lanes of the agents in the center, what waits
     // at the right, the agents at the bottom.
     let panels = vec![
-        DockPanel::new("agenda", "Agora nos agentes").icon(IconName::Calendar).kind(DockPanelKind::Document).closable(false),
+        DockPanel::new("agenda", "Agora nos agentes")
+            .icon(IconName::Calendar)
+            .kind(DockPanelKind::Document)
+            .closable(false),
         DockPanel::new("esperando", format!("Na fila · {}", waiting.len())).icon(IconName::Clock),
         DockPanel::new("agentes", format!("Agentes · {count}")).icon(IconName::Server),
     ];
@@ -249,7 +253,10 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
             match id {
                 "agenda" => parts.0.take().map_or_else(nada, |t| -> AnyView { Box::new(t) }),
                 "esperando" => parts.1.take().map_or_else(nada, |queue| -> AnyView {
-                    Box::new(ScrollView::new((VStack::new((queue,)).padding(12.0).align(Align::Stretch),)).grow(1.0))
+                    Box::new(
+                        ScrollView::new((VStack::new((queue,)).padding(12.0).align(Align::Stretch),))
+                            .grow(1.0),
+                    )
                 }),
                 "agentes" => parts.2.take().map_or_else(nada, |g| -> AnyView { Box::new(g) }),
                 _ => nada(),
@@ -403,8 +410,7 @@ fn queued_row(s: &Rc<S>, build: &Json, now_ms: i64) -> AnyView {
     let since = build["created_ms"].as_i64().map(|t| texto::ago(t, now_ms)).unwrap_or_default();
     let why = build["waiting"]["why"].as_str().unwrap_or("espera um executor livre").to_owned();
     let plugin = build["waiting"]["plugin"].as_str().map(str::to_owned);
-    let objective =
-        build["objective"].as_str().filter(|o| !o.trim().is_empty()).unwrap_or("sem objetivo escrito");
+    let objective = build["objective"].as_str().filter(|o| !o.trim().is_empty()).map(|o| format!("{o} · "));
     let action: Option<AnyView> = match (&plugin, s.admin(), s.runs()) {
         (Some(plugin), true, _) => {
             let (s, plugin) = (s.clone(), plugin.clone());
@@ -450,7 +456,7 @@ fn queued_row(s: &Rc<S>, build: &Json, now_ms: i64) -> AnyView {
     let mut row = ListItem::new(format!("{} #{number}", job.replace('/', " · ")))
         .icon(if plugin.is_some() { IconName::Plug } else { IconName::Clock })
         .tone(Tone::Warning)
-        .subtitle(format!("{objective} · {why} · pedido {since}"));
+        .subtitle(format!("{}{why} · pedido {since}", objective.unwrap_or_default()));
     if let Some(action) = action {
         row = row.action(action);
     }

@@ -665,9 +665,11 @@ impl View for Painel {
             Pagina::Usuarios => admin::users(s),
             Pagina::Plugin(name) => plugin::page(s, &name),
         };
-        // The pages of panels fill the room under the header with their dock and do not scroll
-        // (#1225); the others scroll as they always did.
-        let page_room: AnyView = if s.arranjo_da_pagina().is_some() && !s.phone() {
+        // The pages of panels fill the room under the header with their dock (#1225), and the
+        // pages of a grid with their grid (#1230): neither scrolls, the grid scrolls inside. The
+        // others, and every page on a phone, scroll as they always did.
+        let fills = s.arranjo_da_pagina().is_some() || s.pagina_de_grade();
+        let page_room: AnyView = if fills && !s.phone() {
             Box::new(VStack::new((Keyed::new(kind, content),)).align(Align::Stretch).grow(1.0))
         } else {
             Box::new(ScrollView::new((Keyed::new(kind, content),)).grow(1.0))
@@ -696,10 +698,7 @@ impl View for Painel {
                 top,
                 HStack::new((
                     self.sidebar(),
-                    VStack::new((page_room, status))
-                        .spacing(0.0)
-                        .align(Align::Stretch)
-                        .grow(1.0),
+                    VStack::new((page_room, status)).spacing(0.0).align(Align::Stretch).grow(1.0),
                 ))
                 .spacing(0.0)
                 .align(Align::Stretch)

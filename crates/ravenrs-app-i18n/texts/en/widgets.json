@@ -528,6 +528,7 @@
  "widgets.grid_remove_group": "Remove grouping by",
  "widgets.grid_reset": "Reset",
  "widgets.grid_rows": "rows",
+ "widgets.grid_row": "row",
  "widgets.grid_rows_per_page": "Rows per page",
  "widgets.grid_save": "Save",
  "widgets.grid_scenario": "Scenario",

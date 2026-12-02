@@ -424,9 +424,9 @@ pub(super) fn page(s: &Rc<S>, job: &str, number: u64) -> AnyView {
     };
 
     // What the build is for comes first, then why it ran (#1214).
-    let objective =
-        build["objective"].as_str().filter(|o| !o.trim().is_empty()).unwrap_or("sem objetivo escrito");
-    let mut said = vec![objective.to_owned(), build["cause"].as_str().unwrap_or_default().to_owned()];
+    let mut said: Vec<String> =
+        build["objective"].as_str().filter(|o| !o.trim().is_empty()).map(str::to_owned).into_iter().collect();
+    said.push(build["cause"].as_str().unwrap_or_default().to_owned());
     if let Some(commit) = build["commit"].as_str() {
         said.push(format!("commit {}", commit.chars().take(7).collect::<String>()));
     }
@@ -545,7 +545,10 @@ fn docked(s: &Rc<S>, body: &Json, job: &str, number: u64) -> AnyView {
             match id {
                 "estagios" => stages_canvas(&s, &body),
                 "log" => Box::new(
-                    VStack::new((log_view(&s, &job, number).fill(),)).padding(12.0).align(Align::Stretch).grow(1.0),
+                    VStack::new((log_view(&s, &job, number).fill(),))
+                        .padding(12.0)
+                        .align(Align::Stretch)
+                        .grow(1.0),
                 ),
                 "detalhes" => panel(details(&body)),
                 "explicar" => panel(explanation_or_hint(&s, &job, number)),
@@ -903,6 +906,10 @@ fn tabs(s: &Rc<S>, body: &Json, job: &str, number: u64) -> AnyView {
 
 /// What a build left, in a grid, with the address that downloads each.
 fn attachment_grid(s: &S, attachments: &[&Json], empty: &str) -> AnyView {
+    if attachments.is_empty() {
+        let (title, why) = empty.split_once(". ").unwrap_or((empty, ""));
+        return Box::new(EmptyState::new(title.to_owned()).icon(IconName::Inbox).description(why.to_owned()));
+    }
     let rows: Vec<Vec<ravenrs::prelude::Value>> = attachments
         .iter()
         .map(|a| {
@@ -919,20 +926,19 @@ fn attachment_grid(s: &S, attachments: &[&Json], empty: &str) -> AnyView {
             ]
         })
         .collect();
-    Box::new(
-        DataGrid::new(
-            GridData::new(rows),
-            [
-                GridColumn::text("Nome").fill(),
-                GridColumn::text("Tipo").width(150.0),
-                GridColumn::text("Tamanho").width(100.0),
-                GridColumn::text("Resumo").width(220.0),
-                GridColumn::text("Endereço").width(260.0),
-            ],
-        )
-        .empty_text(empty)
-        .height(260.0),
+    let grid = DataGrid::new(
+        GridData::new(rows),
+        [
+            GridColumn::text("Nome").fill(),
+            GridColumn::text("Tipo").width(150.0),
+            GridColumn::text("Tamanho").width(100.0),
+            GridColumn::text("Resumo").width(220.0),
+            GridColumn::text("Endereço").width(260.0),
+        ],
     )
+    .empty_text(empty);
+    // In a panel of the DockArea the grid takes the panel; on a phone it has a height of its own.
+    Box::new(if s.phone() { grid.height(260.0) } else { grid })
 }
 
 /// A summary of an attachment in one line: `tests: 812 · failures: 0`.
@@ -1009,14 +1015,6 @@ fn details(body: &Json) -> AnyView {
             VStack::new(activity_rows(body)).spacing(12.0).align(Align::Stretch),
             reason,
             usage_view(body),
-            Divider::horizontal(),
-            Text::new("PLUGINS NESTE BUILD").style(TextStyle::Caption).foreground(Semantic::InkMuted),
-            HStack::new(plugins.iter().map(|p| Badge::new(p.clone()).tone(Tone::Neutral)).collect::<Vec<_>>())
-                .spacing(6.0)
-                .wrap(),
-            Text::new("Cada plugin pode pôr um painel nesta página. O junit põe o painel Testes; o artifacts, o painel Artefatos.")
-                .style(TextStyle::Callout)
-                .foreground(Semantic::InkMuted),
         ))
         .spacing(12.0)
         .align(Align::Stretch),

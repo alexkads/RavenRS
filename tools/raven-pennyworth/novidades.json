@@ -1,20 +1,22 @@
 {
-  "versao": "0.1.18",
-  "titulo": "O build, o pipeline e a fila viram painéis que você arruma, e o painel lembra o arranjo.",
+  "versao": "0.1.19",
+  "titulo": "Uma revisão da interface do painel: as grades ocupam a tela e some o texto que só atrapalhava.",
   "importante": false,
   "novidades": [
-    "A página do build é uma área de painéis: os estágios em cima, o log no centro ocupando a altura toda, os detalhes e o \"Por que falhou\" à direita, e testes, artefatos, parâmetros e plugins embaixo. Arraste um painel para outro lado, recolha na borda, solte flutuando ou redimensione pela divisória.",
-    "O editor do pipeline mostra o .rpw.toml no centro e os problemas embaixo; Converter Jenkinsfile põe o Jenkinsfile e o .rpw.toml gerado lado a lado, com o que não foi convertido embaixo.",
-    "Fila e agentes: a linha do tempo dos agentes no centro, o que espera na fila à direita e a grade dos agentes embaixo.",
-    "Cada página lembra como você deixou os painéis: num arquivo em ~/.rpw/painel no desktop e no IndexedDB do navegador. \"Restaurar painéis\", na paleta de comandos, põe a página como veio.",
-    "Numa janela estreita os painéis laterais começam recolhidos na borda; no celular as páginas seguem como antes, sem painéis.",
-    "O LogView do RavenRS ganhou .fill(): o log ocupa a altura que o painel lhe dá."
+    "Jobs, Histórico, Plugins, Credenciais, Usuários e as páginas de plugin usam a altura toda da janela; a grade não para mais na metade com espaço vazio embaixo.",
+    "Credenciais e Usuários põem o formulário ao lado da grade. Em Credenciais o botão diz \"Girar o valor\" quando o nome já existe, e \"Apagar\" só aparece para uma credencial que existe.",
+    "Usuários e Auditoria viram duas abas; a ficha de um plugin mostra a auditoria só dele, sem a coluna Quem.",
+    "Job sem objetivo escrito mostra só o nome, sem o aviso \"sem objetivo escrito\" em cada linha, e um nome longo termina em reticências em vez de se sobrepor.",
+    "No build, Testes e Artefatos vazios dizem que estão vazios no próprio painel, e os detalhes não repetem mais a lista de plugins, que já tem o seu painel.",
+    "A fila mostra o motivo da espera embaixo do job, numa coluna mais larga, e a grade dos agentes cabe no painel.",
+    "As abas da Configuração não se recolhem mais em \"Mais abas\" numa janela larga.",
+    "O DataGrid do RavenRS diz \"1 de 1 linha\" no singular."
   ],
-  "por_que_atualizar": "Para ler o log de um build na altura toda da janela e arrumar os painéis do seu jeito, sem perder o arranjo ao reabrir.",
+  "por_que_atualizar": "Para ver mais linhas de uma vez em cada grade e ler as páginas sem os avisos repetidos.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1225
+    1230
   ]
 }
