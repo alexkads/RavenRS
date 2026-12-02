@@ -1152,6 +1152,11 @@ impl ApplicationHandler<UserEvent> for App {
                     pane.dispatch(Event::FocusLost, clock);
                 }
             }
+            // Frames are refused while nothing of the window shows, the first one of a new window
+            // among them, so what it has to show is drawn as soon as it does.
+            WindowEvent::Occluded(false) => {
+                self.panes().filter(|pane| pane.is(id)).for_each(Pane::request_redraw);
+            }
             WindowEvent::RedrawRequested => {
                 if is_main {
                     self.redraw();

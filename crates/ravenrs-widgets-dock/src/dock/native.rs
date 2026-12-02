@@ -9,16 +9,16 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use ravenrs_core::{Point, Quad, Rect, Size};
+use ravenrs_core::{Border, Point, Quad, Rect, Size};
 use ravenrs_layout::{Align, Axis, LayoutStyle};
 use ravenrs_reactive::State;
 use ravenrs_style::Semantic;
 
-use super::area::{Actions, DockArea, FLOAT_MIN, Frames, Parts, Sizing};
+use super::area::{Actions, DockArea, FLOAT_MIN, Frames, Parts, Sizing, placed};
 use super::drag::{self, Drag, Shown, WindowBox};
 use super::geometry::{Arranged, arrange_inside};
 use super::layout::{DockLayout, Tree};
-use crate::context::{BuildCx, NodeId, Paint};
+use crate::context::{BuildCx, NodeId, Paint, QuadPaint, Semantics};
 use crate::view::View;
 use crate::{ChildWindow, WindowKey, WindowPlace, Windows};
 
@@ -388,7 +388,16 @@ impl View for NativeView {
             let settled = self.area.settled(cx, &held, None);
             nodes.push(drag::tip(cx, &words, settled));
         }
-        let ground = cx.theme().color(Semantic::Surface);
+        let theme = *cx.theme();
+        // The system draws no frame around it, and over the app its edge would not be seen.
+        let edge = QuadPaint {
+            border: Some(Border { width: 1.0, color: theme.color(Semantic::Border) }),
+            ..QuadPaint::new(theme.color(Semantic::Surface).with_alpha(0.0))
+        };
+        let edge = cx.container(placed(look), &[], Paint::Quad(edge));
+        cx.semantics(edge, Semantics::hidden());
+        nodes.push(edge);
+        let ground = theme.color(Semantic::Surface);
         let frames = native.frames.clone();
         surface(cx, &nodes, move |frame, scene| {
             frames.root.set(frame);
