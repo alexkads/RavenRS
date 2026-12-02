@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { writeFile, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 const require = createRequire(
-  new URL("../../site/docs/package.json", import.meta.url),
+  new URL("../../site/package.json", import.meta.url),
 );
 const { Resvg } = require("@resvg/resvg-js");
 const root = resolve(new URL("../..", import.meta.url).pathname);
@@ -45,7 +45,7 @@ export async function socialImage(out, id, title, description, section) {
  <text x="60" y="152" font-family="Inter" font-size="19" font-weight="600" letter-spacing="3" fill="#9dacf1">${escape(section.toUpperCase())}</text>
  ${heading.map((line, i) => `<text x="58" y="${224 + i * 70}" font-family="Inter" font-size="62" font-weight="600" fill="#f2f4ff">${escape(line)}</text>`).join("")}
  ${subtitle.map((line, i) => `<text x="60" y="${443 + i * 31}" font-family="Inter" font-size="23" fill="#b0bbd2">${escape(line)}</text>`).join("")}
- <path d="M60 535h1080" stroke="#30394f"/><text x="60" y="582" font-family="Inter" font-size="20" fill="#a2b0cf">Rust at heart. Native + Web.</text><text x="1140" y="582" text-anchor="end" font-family="Inter" font-size="20" fill="#81d8eb">ravenrs.vercel.app</text></svg>`;
+ <path d="M60 535h1080" stroke="#30394f"/><text x="60" y="582" font-family="Inter" font-size="20" fill="#a2b0cf">Rust at heart. Native + Web.</text><text x="1140" y="582" text-anchor="end" font-family="Inter" font-size="20" fill="#81d8eb">alexkads.github.io/RavenRS</text></svg>`;
   const renderer = new Resvg(svg, {
     font: {
       fontFiles: [

@@ -253,7 +253,7 @@ fn design_reached(check: &Check) -> bool {
         "docs/design-system/export",
         "scripts/gen-design-system.py",
         "docs/design-system/README.md",
-        "site/components/index.html",
+        "site/public/components/index.html",
     ];
     let mut diff = vec!["diff", "--quiet", fork.trim(), "--"];
     diff.extend(paths);

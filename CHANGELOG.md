@@ -389,6 +389,10 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 - `cargo ravenrs doctor` reads RavenRS versions inherited from the workspace (`ravenrs.workspace = true`), renamed dependencies and tables per target, and every member at a virtual workspace root, without changing any manifest. ([#209](https://github.com/alexkads/RavenRS/issues/209))
 - `create-ravenrs`: a guide for machines with little memory (LLD, two jobs, no debug info), and `npm run test:e2e:linux` takes `--memory`, `--jobs`, `--logs` and `--case`, building `hello`, `app-sqlite` and `relatorios` in a container of 4 GB. ([#220](https://github.com/alexkads/RavenRS/issues/220))
 
+### Changed
+
+- The guides of the site are built with Astro and Starlight, with a sidebar, search and `llms.txt` files; the home page stays the app on its canvas. The site is published on GitHub Pages only, at <https://alexkads.github.io/RavenRS/>, which is its canonical address: `scripts/deploy-vercel.sh` is gone, and `scripts/deploy-pages.sh <folder>` publishes a build already tested. `LedBar`, `Speedometer`, `TrackMap` and `ParticleField` have their pages. `site/tests/navigation.mjs` walks a built site on a desktop and at 375 px. ([#284](https://github.com/alexkads/RavenRS/issues/284))
+
 ### Fixed
 
 - `ravenrs-e2e`: `press_with` lets the modifiers go with the key. They stayed held for what came next, so a drag after a shortcut was a drag with Command or Ctrl ([#1235](https://github.com/alexkads/RavenRS/issues/1235)).

@@ -53,7 +53,7 @@ export function nextSteps(name, web, color = false, ai = true) {
     '',
     ...(ai ? [`             ${paint('Com sua IA', '1', color)}  ${paint('claude  ·  code .  ·  cursor .  ·  codex', '2', color)}`] : []),
     ...(web ? ['             AGENTS.md explica como compilar e servir web/.'] : []),
-    `             ${paint('Docs', '1', color)}        https://ravenrs.vercel.app/docs/`,
+    `             ${paint('Docs', '1', color)}        https://alexkads.github.io/RavenRS/docs/`,
     '',
     `  ${paint('Agora, a próxima ideia é sua.', '1;35', color)}`,
     '',

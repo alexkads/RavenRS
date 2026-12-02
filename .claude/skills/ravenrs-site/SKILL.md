@@ -1,21 +1,21 @@
 ---
 name: ravenrs-site
-description: Como montar, testar e publicar o site do RavenRS (home em canvas WebGL2, páginas de componentes, docs, playground, API e SEO) - build local numa pasta do scratchpad, percurso da navegação com Playwright no desktop e em 375 px antes de publicar, SEO, GitHub Pages e Vercel sem Actions, e o que não mexer na home. Use sempre que o pedido citar o site, a home, a página de um componente, o playground no site, SEO, sitemap, GitHub Pages, Vercel, site/, examples/site-home, scripts/build-site.sh ou deploy, mesmo que não cite esta skill.
+description: Como montar, testar e publicar o site do RavenRS (home em canvas WebGL2, páginas de componentes, docs, playground, API e SEO) - build local numa pasta do scratchpad, percurso da navegação com Playwright no desktop e em 375 px antes de publicar, SEO, GitHub Pages sem Actions, e o que não mexer na home. Use sempre que o pedido citar o site, a home, a página de um componente, o playground no site, SEO, sitemap, GitHub Pages, site/, examples/site-home, scripts/build-site.sh ou deploy, mesmo que não cite esta skill.
 ---
 
 # O site do RavenRS
 
-O endereço canônico é **https://ravenrs.vercel.app**. O GitHub Pages (https://alexkads.github.io/RavenRS/) é um espelho, e cada página dele aponta a da Vercel como canônica. Não há GitHub Actions (memória `sem-github-actions`): tudo é montado e publicado nesta máquina.
+O site fica no GitHub Pages, e o endereço canônico é **https://alexkads.github.io/RavenRS/**. Decisão do Alex em 02/12/2026: só ele, nenhum outro serviço de hospedagem. Não há GitHub Actions (memória `sem-github-actions`): tudo é montado e publicado nesta máquina.
 
 ## De onde vem cada parte
 
 | Parte | Fonte |
 |---|---|
 | Home: um app RavenRS desenhado num canvas WebGL2 | `examples/site-home` (`web/` vai para a raiz do site) |
-| Páginas de cada componente | `site/components/`, geradas por `scripts/gen-component-pages.py`; a lista é conferida por `scripts/check-component-list.py` |
-| Docs | `site/docs/`, com o Markdown do repositório renderizado no build |
-| Playground | `site/playground/`, sobre o build da galeria |
-| SEO: metadados, sitemap, robots | `site/seo/`, `scripts/check-site-seo.mjs`, `scripts/test-site-seo.mjs`, `docs/SITE_SEO.md` |
+| Páginas de cada componente | `site/public/components/`, geradas por `scripts/gen-component-pages.py`; a lista é conferida por `scripts/check-component-list.py` |
+| Docs | Astro + Starlight em `site/` (`site/README.md`), a partir do Markdown do repositório, com busca Pagefind. Só os guias: a home não é do Astro |
+| Playground | `site/public/playground/`, sobre o build da galeria |
+| SEO: metadados, sitemap, robots | `site/public/assets/seo/`, `scripts/check-site-seo.mjs`, `scripts/test-site-seo.mjs`, `docs/SITE_SEO.md` |
 | Demonstrações do Centro de Recursos | o modo `vitrine` e o `componentes` do `tools/raven-feature-center` (#587) |
 
 ## Montar e servir localmente
@@ -29,7 +29,7 @@ node scripts/test-site-seo.mjs <scratchpad>/site
 python3 -m http.server -d <scratchpad>/site 8098
 ```
 
-`RAVENRS_SITE_URL` diz a origem do deploy (com `/RavenRS` no Pages). Para uma mudança só de metadados, `RAVENRS_SITE_ASSETS_FROM` reaproveita um build já publicado da mesma versão (veja `docs/SITE_SEO.md`).
+`RAVENRS_SITE_URL` diz a origem do deploy; o padrão é o Pages, com `/RavenRS`, então sirva a pasta sob esse caminho. Para uma mudança só de metadados, `RAVENRS_SITE_ASSETS_FROM` reaproveita um build já publicado da mesma versão (veja `docs/SITE_SEO.md`).
 
 ## Antes de publicar: Playwright
 
@@ -44,15 +44,14 @@ Percorra o site servido localmente, em **desktop e em 375 px**:
 5. as docs abrem e os links entre elas funcionam;
 6. o playground abre um exemplo e roda.
 
-Use o MCP do Playwright; se ele não conectar, use o pacote `playwright` pelo Node, com o roteiro no scratchpad. **Registre no PR** o que foi percorrido, nas duas larguras, e o que falhou. Sem esse registro, o PR que mexe no site não está pronto.
+O roteiro está em `site/tests/navigation.mjs` e cobre as duas larguras. Sirva a pasta que contém `RavenRS/` e rode `node site/tests/navigation.mjs http://localhost:8099/RavenRS <pasta dos prints>`; depois olhe os prints. O que o roteiro não cobrir, percorra pelo MCP do Playwright, e acrescente ao roteiro. **Registre no PR** o que foi percorrido, nas duas larguras, e o que falhou. Sem esse registro, o PR que mexe no site não está pronto.
 
 ## Publicar
 
 Publicar só quando o Alex pedir.
 
 ```bash
-./scripts/deploy-pages.sh        # monta e publica na branch gh-pages
-./scripts/deploy-vercel.sh --prod
+./scripts/deploy-pages.sh <scratchpad>/site   # publica na branch gh-pages a pasta já percorrida
 ```
 
 Depois do deploy, confira o HTML inicial, o status das imagens e os PNG, como diz o `docs/SITE_SEO.md`. Mudança só de metadados não pede versão nova no npm nem no crates.io.

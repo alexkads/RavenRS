@@ -13,7 +13,7 @@ Each public view of the widgets' crates (scripts/component_inventory.py) either
 
 - implements `ComponentBook`, in the `book` module of its crate, is listed by that module's
   `stories()` (else the book never shows it), and its `Meta` title starts with its family as
-  site/components/index.html names it; or
+  site/public/components/index.html names it; or
 - is pending: tools/raven-component-book/pendentes.json lists it with the issue that gives it its
   stories, `{"crate", "tipo", "issue"}`. A component that implements the trait leaves that list in
   the same pull request. The list is the book's own, apart from the feature center's recursos.json,
@@ -40,7 +40,7 @@ import sys
 from component_inventory import root, widget_components
 
 PENDING = root / "tools/raven-component-book/pendentes.json"
-CATALOG = root / "site/components/index.html"
+CATALOG = root / "site/public/components/index.html"
 IMPL = re.compile(r"^impl(?:<[^>]*>)? ComponentBook for (\w+)", re.M)
 LISTED = re.compile(r"\b(\w+)(?:::<[^>]*>)?::book\(\)|<crate::(\w+)(?:<[^>]*>)? as [\w:]*ComponentBook>::book\(\)")
 TITLE = re.compile(r'Meta::new\(\s*"([^"/]+)/(\w+)"')
