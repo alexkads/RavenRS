@@ -2010,11 +2010,8 @@ fn a_canvas_in_a_column_of_no_height_still_shows() {
 #[test]
 fn a_running_card_with_the_icons_of_its_state_keeps_turning_and_a_finished_one_stands_still() {
     let one = |status: FlowNodeStatus| {
-        FlowGraph::new().node(
-            FlowNode::new("a", "action", "Gate completo", 40.0, 40.0)
-                .size(220.0, 64.0)
-                .status(status),
-        )
+        FlowGraph::new()
+            .node(FlowNode::new("a", "action", "Gate completo", 40.0, 40.0).size(220.0, 64.0).status(status))
     };
     // Painted once, then a second later: a live paint asks for the next frame by itself.
     let asks_frames = |mut rig: Rig| {
