@@ -13,6 +13,7 @@
       "A fila mostra o motivo da espera embaixo do job, numa coluna mais larga, e a grade dos agentes cabe no painel.",
       "As abas da Configuração não se recolhem mais em \"Mais abas\" numa janela larga.",
       "Plugins: a grade vai até o rodapé, sem a faixa vazia embaixo, e a contagem diz \"1 ligado\" ou \"1 desligado ou recusado\" no singular.",
+      "Cada estágio diz quanto durou de verdade: o servidor guarda quando cada passo começa e termina, e o que leva menos de um segundo aparece em milissegundos, nunca \"0 s\".",
       "O Toggle do RavenRS não desliza mais ao aparecer: só o valor que muda faz o pino andar, e uma grade que se arruma não o arrasta junto.",
       "O DataGrid do RavenRS diz \"1 de 1 linha\" no singular."
     ],

@@ -545,19 +545,37 @@ impl Ci {
         model::usage_of(&self.db(), job, number)
     }
 
-    /// When each stage of the build began and ended, by the lines its steps wrote: `(stage,
-    /// first, last)` in ms, for the stages that wrote any (#919).
+    /// When each stage of the build began and ended, in ms: `(stage, first, last)`. The steps keep
+    /// when they started and ended, so a stage that wrote one line, or none, still says how long it
+    /// took; a step still running counts up to now. A build kept before steps had times falls back
+    /// to the lines its steps wrote, and a stage whose lines all came at one instant says no time
+    /// rather than 0 (#919, #1230).
     pub fn stage_times(&self, job: &str, number: u64) -> Result<Vec<(String, i64, i64)>, CiError> {
+        let row = model::build(&self.db(), job, number)?;
         let stages = self.stages(job, number)?;
+        let kept = self.runtime().step_times(&row.run_id).map_err(runtime_error)?;
+        let now = self.store().now_ms();
         let lines = self.build_log(job, number, 0)?;
         let mut out = Vec::new();
         for stage in &stages {
+            let ran: Vec<(i64, i64)> = kept
+                .iter()
+                .filter(|(node, ..)| stage.steps.iter().any(|step| &step.node == node))
+                .map(|(_, start, end)| (*start, end.unwrap_or(now)))
+                .collect();
+            if let (Some(first), Some(last)) = (ran.iter().map(|r| r.0).min(), ran.iter().map(|r| r.1).max())
+            {
+                out.push((stage.name.clone(), first, last));
+                continue;
+            }
             let mine: Vec<i64> = lines
                 .iter()
                 .filter(|line| stage.steps.iter().any(|step| step.node == line.step))
                 .map(|line| line.at_ms)
                 .collect();
-            if let (Some(first), Some(last)) = (mine.iter().min(), mine.iter().max()) {
+            if let (Some(first), Some(last)) = (mine.iter().min(), mine.iter().max())
+                && last > first
+            {
                 out.push((stage.name.clone(), *first, *last));
             }
         }
