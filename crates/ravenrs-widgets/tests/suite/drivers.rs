@@ -239,6 +239,31 @@ fn a_panel_floats_and_docks_back_by_its_id() {
 }
 
 #[test]
+fn a_panel_joins_another_by_its_id() {
+    let (mut e2e, layout) = dock(true);
+    DockDriver::new(&mut e2e).float("output").unwrap();
+    // A panel dragged onto the tab of one that floats makes a window of two.
+    DockDriver::new(&mut e2e).join("log", "output").unwrap();
+    let layout = layout.get();
+    assert_eq!(layout.floating_windows().len(), 1, "{layout:?}");
+    assert!(layout.is_floating("log"));
+}
+
+#[test]
+fn a_panel_the_area_refuses_does_not_join() {
+    let layout =
+        State::new(DockLayout::new().center(DockNode::tabs(["editor"])).left(DockNode::tabs(["log"]), 200.0));
+    let panels = vec![DockPanel::new("editor", "Editor"), DockPanel::new("log", "Log")];
+    let area =
+        DockArea::new(layout.binding(), panels, |id| -> AnyView { Box::new(Text::new(id.to_owned())) })
+            .on_change(|_, _, _| Err("fica onde está".into()))
+            .height(600.0);
+    let mut e2e = E2e::new(area, Theme::raven_light()).viewport(Size::new(1200.0, 700.0), 1.0);
+    let refused = DockDriver::new(&mut e2e).join("log", "editor").unwrap_err();
+    assert_eq!(refused.code(), ErrorCode::Expectation);
+}
+
+#[test]
 fn an_area_that_does_not_float_says_so() {
     let (mut e2e, layout) = dock(false);
     let refused = DockDriver::new(&mut e2e).float("output").unwrap_err();

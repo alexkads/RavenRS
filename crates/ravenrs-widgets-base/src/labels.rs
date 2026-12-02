@@ -222,6 +222,42 @@ pub struct Labels {
     pub dock_split_right: String,
     /// Opens a group below a panel's own in a `DockArea`.
     pub dock_split_below: String,
+    /// What a drop does over a `DockArea`: joins a group, with `{title}` for what shows in it.
+    pub dock_join: String,
+    /// Splits a group, the panel going to its left.
+    pub dock_split_to_left: String,
+    /// Splits a group, the panel going to its right.
+    pub dock_split_to_right: String,
+    /// Splits a group, the panel going above it.
+    pub dock_split_to_top: String,
+    /// Splits a group, the panel going below it.
+    pub dock_split_to_bottom: String,
+    /// Docks along the whole left edge of the area.
+    pub dock_border_left: String,
+    /// Docks along the whole right edge of the area.
+    pub dock_border_right: String,
+    /// Docks along the whole top edge of the area.
+    pub dock_border_top: String,
+    /// Docks along the whole bottom edge of the area.
+    pub dock_border_bottom: String,
+    /// Opens the panel in the empty center of a `DockArea`.
+    pub dock_to_center: String,
+    /// Docks between the two parts a bar divides.
+    pub dock_between: String,
+    /// Puts a tab elsewhere in its own strip.
+    pub dock_reorder: String,
+    /// Leaves what is dragged floating under the pointer.
+    pub dock_float_here: String,
+    /// Opens a panel in a window of its own, which goes to any monitor.
+    pub dock_open_window: String,
+    /// Moves a window of a `DockArea` without docking it.
+    pub dock_move_window: String,
+    /// Over a place a panel cannot go to.
+    pub dock_not_here: String,
+    /// Over a place where a drop changes nothing.
+    pub dock_no_change: String,
+    /// After the title of a window of several panels, with `{count}`.
+    pub dock_and_more: String,
     /// Closes a panel of a `DockArea`, in a menu.
     pub dock_close: String,
     /// The item of a `DockArea`'s menu that lists closed panels.
@@ -1467,6 +1503,24 @@ impl Labels {
             dock_with: texts.get("widgets.dock_with"),
             dock_split_right: texts.get("widgets.dock_split_right"),
             dock_split_below: texts.get("widgets.dock_split_below"),
+            dock_join: texts.get("widgets.dock_join"),
+            dock_split_to_left: texts.get("widgets.dock_split_to_left"),
+            dock_split_to_right: texts.get("widgets.dock_split_to_right"),
+            dock_split_to_top: texts.get("widgets.dock_split_to_top"),
+            dock_split_to_bottom: texts.get("widgets.dock_split_to_bottom"),
+            dock_border_left: texts.get("widgets.dock_border_left"),
+            dock_border_right: texts.get("widgets.dock_border_right"),
+            dock_border_top: texts.get("widgets.dock_border_top"),
+            dock_border_bottom: texts.get("widgets.dock_border_bottom"),
+            dock_to_center: texts.get("widgets.dock_to_center"),
+            dock_between: texts.get("widgets.dock_between"),
+            dock_reorder: texts.get("widgets.dock_reorder"),
+            dock_float_here: texts.get("widgets.dock_float_here"),
+            dock_open_window: texts.get("widgets.dock_open_window"),
+            dock_move_window: texts.get("widgets.dock_move_window"),
+            dock_not_here: texts.get("widgets.dock_not_here"),
+            dock_no_change: texts.get("widgets.dock_no_change"),
+            dock_and_more: texts.get("widgets.dock_and_more"),
             dock_close: texts.get("widgets.dock_close"),
             dock_reopen: texts.get("widgets.dock_reopen"),
             dock_close_panel: texts.get("widgets.dock_close_panel"),
@@ -2039,6 +2093,16 @@ impl Labels {
     /// The item that joins the group where `title` shows.
     pub fn dock_with_name(&self, title: &str) -> String {
         self.dock_with.replace("{title}", title)
+    }
+
+    /// What a drop that joins the group where `title` shows does.
+    pub fn dock_join_name(&self, title: &str) -> String {
+        self.dock_join.replace("{title}", title)
+    }
+
+    /// How many panels a window has besides the one it is named after.
+    pub fn dock_and_more_name(&self, count: usize) -> String {
+        self.dock_and_more.replace("{count}", &count.to_string())
     }
 
     /// The name of the button that closes the panel `title`.
