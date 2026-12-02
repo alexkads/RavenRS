@@ -7,9 +7,9 @@ use std::rc::Rc;
 
 use ravenrs_app::{ActionInput, Object, ObjectSpace, Query, SpaceError, Value};
 use ravenrs_app_ui::Session;
-use ravenrs_core::{AccessAction, Primitive, Quad, Role, Size, Toggled};
+use ravenrs_core::{AccessAction, Event, Point, PointerButton, Primitive, Quad, Rect, Role, Size, Toggled};
 use ravenrs_style::{Semantic, Theme};
-use ravenrs_widgets::Ui;
+use ravenrs_widgets::{Ui, WindowKey};
 
 use raven_feature_center::seed::PASSWORD;
 use raven_feature_center::{memory_database, watched};
@@ -1420,7 +1420,22 @@ fn the_dock_refuses_to_close_unsaved_work_keeps_its_arrangement_and_takes_three_
     // The other uses: a floating navigator, and columns the app opens and closes.
     c.activate(USES[1]);
     assert!(c.says("Mesa de fotos"));
-    assert!(c.says("Navegador, flutuando"), "floating: {:?}", c.texts());
+    assert!(c.says("Navegador e mais 1, flutuando"), "floating: {:?}", c.texts());
+    assert!(c.has_name("Informações"), "the floating window has a second tab: {:?}", c.texts());
+    // A tab let go on the bar between two panels goes between them.
+    c.drag("Informações", "Redimensionar entre Camadas e Canais");
+    assert!(c.says("1 flutuando, janelas soltas: 1, 0 fora do app"), "{:?}", c.texts());
+    let tops = ["Camadas", "Informações", "Canais"].map(|name| c.bounds(Role::TabPanel, name).y());
+    assert!(tops[0] < tops[1] && tops[1] < tops[2], "{tops:?}");
+    // Where the system has windows, a panel opens in one of its own, for another screen.
+    assert!(!c.has_name("Abrir em janela"));
+    c.ui.windows().set_supported(true);
+    c.ui.windows().set_screens(vec![Rect::new(0.0, 0.0, 3000.0, 1600.0)]);
+    c.ui.windows().set_place(WindowKey::MAIN, Point::ZERO, Size::new(1600.0, 1200.0), 1.0);
+    c.press("Opções de Navegador");
+    c.activate("Abrir em janela");
+    assert!(c.says("1 flutuando, janelas soltas: 1, 1 fora do app"), "{:?}", c.texts());
+    assert_eq!(c.ui.child_windows().len(), 1, "the window the platform opens");
     c.activate(USES[2]);
     assert!(c.says("Página fixa"));
     c.press("Índice");
@@ -1448,6 +1463,31 @@ fn the_ribbon_opens_pages_searches_and_shows_the_table_tools_with_a_table() {
 }
 
 impl Center {
+    /// Where the node of this role and name is.
+    fn bounds(&mut self, role: Role, name: &str) -> Rect {
+        self.settle();
+        let tree = self.ui.access_tree();
+        tree.find(role, name).unwrap_or_else(|| panic!("no {name}: {:?}", self.texts())).bounds
+    }
+
+    /// Drags a tab with the pointer to the middle of a bar.
+    fn drag(&mut self, tab: &str, bar: &str) {
+        let tab = self.bounds(Role::Tab, tab);
+        let (from, to) =
+            (Point::new(tab.x() + 12.0, tab.center().y), self.bounds(Role::Slider, bar).center());
+        let button = PointerButton::Primary;
+        let moves =
+            [0.02, 0.5, 1.0].map(|t| Point::new(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t));
+        self.ui.handle_event(&Event::PointerMove { position: from });
+        self.ui.handle_event(&Event::PointerDown { position: from, button });
+        for position in moves {
+            self.ui.handle_event(&Event::PointerMove { position });
+            self.settle();
+        }
+        self.ui.handle_event(&Event::PointerUp { position: to, button });
+        self.settle();
+    }
+
     /// Whether anything on screen is called exactly this.
     fn has_name(&mut self, name: &str) -> bool {
         self.settle();
@@ -1892,6 +1932,8 @@ fn the_service_page_writes_the_file_of_each_system_and_plans_with_no_command_run
     );
     c.press("Planejar a instalação");
     assert!(c.says("systemctl enable --now raven-exemplo"), "{:?}", c.texts());
+    c.press("Ler o instalado");
+    assert!(c.says("endereço: 0.0.0.0:8080"), "{:?}", c.texts());
     c.press("Ver o estado");
     assert!(c.says("Estado: instalado") && c.says("systemctl is-active raven-exemplo"), "{:?}", c.texts());
     c.press("Remover");
@@ -2368,6 +2410,29 @@ fn split_panes_fold_a_side_keep_their_sizes_and_hide_a_pane() {
     c.activate("Mostrar detalhes");
     c.settle();
     assert!(c.says("Detalhes"), "{:?}", c.texts());
+    // SplitHandle alone: new, range, label and on_end by the keys; inverted grows as it goes up;
+    // on_reset by Enter; highlighted paints its line in the accent.
+    let bar = |c: &mut Center| {
+        let tree = c.ui.access_tree();
+        tree.find(Role::Slider, "Altura do console").map(|n| (n.id, n.bounds)).expect("the lone bar")
+    };
+    let (id, before) = bar(&mut c);
+    c.ui.perform_action(id, AccessAction::Increment);
+    c.settle();
+    assert!(c.says("Altura salva: ") && !c.says("Altura salva: 120"), "{:?}", c.texts());
+    assert!(bar(&mut c).1.y() < before.y(), "taller below, the bar went up");
+    c.ui.perform_action(id, AccessAction::Focus);
+    c.key(ravenrs_core::Key::Enter);
+    assert!(c.says("De volta à altura de costume: 120"), "{:?}", c.texts());
+    assert_eq!(bar(&mut c).1, before);
+    let accent = Theme::raven_dark().color(Semantic::Accent);
+    let lit = |c: &mut Center| {
+        let at = bar(c).1;
+        c.ui.scene().primitives().iter().any(|p| matches!(p, Primitive::Quad(q) if at.contains(q.rect.center()) && format!("{:?}", q.fill).contains(&format!("{accent:?}"))))
+    };
+    assert!(!lit(&mut c));
+    c.activate("Linha em destaque");
+    assert!(lit(&mut c));
 }
 
 #[test]

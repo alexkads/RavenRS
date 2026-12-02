@@ -1,6 +1,7 @@
 //! `DockArea`, every feature (#595): an editor whose documents stay in the center and whose tools
-//! dock around it, a photo desk where anything goes anywhere, floats and hides at an edge, and a
-//! fixed page of columns that only the app opens and closes. A line says what the last change was.
+//! dock around it, a photo desk where anything goes anywhere, floats in a window of several panels,
+//! opens in a window of the system and hides at an edge, and a fixed page of columns that only the
+//! app opens and closes. A line says what the last change was.
 
 use ravenrs::prelude::*;
 
@@ -42,14 +43,18 @@ fn editor_panels(unsaved: bool) -> Vec<DockPanel> {
     ]
 }
 
-/// The photo desk: a photo in the center, a navigator floating and the history hidden at an edge.
+/// The photo desk: a photo in the center, two panels in a floating window and the history hidden at
+/// an edge.
 pub fn desk_start() -> DockLayout {
     let mut layout = DockLayout::new()
         .center(DockNode::tabs(["foto"]))
-        .left(DockNode::tabs(["pastas", "navegador"]), 200.0)
-        .right(DockNode::vertical([DockNode::tabs(["camadas"]), DockNode::tabs(["historico"])]), 200.0)
+        .left(DockNode::tabs(["pastas", "navegador", "informacoes"]), 200.0)
+        .right(DockNode::vertical(["camadas", "canais", "historico"].map(|id| DockNode::tabs([id]))), 200.0)
         .top(DockNode::tabs(["filtros"]), 64.0);
-    layout.float("navegador", Rect::new(260.0, 120.0, 220.0, 150.0));
+    layout.float("navegador", Rect::new(260.0, 120.0, 260.0, 170.0));
+    // The window takes another panel as a tab.
+    layout.move_panel("informacoes", DockDrop::Tab { beside: "navegador".into(), at: 1 });
+    layout.activate("navegador");
     layout.auto_hide("historico");
     layout
 }
@@ -59,9 +64,11 @@ fn desk_panels() -> Vec<DockPanel> {
         DockPanel::new("foto", "Foto").icon(IconName::Camera).kind(DockPanelKind::Document).closable(false),
         DockPanel::new("pastas", "Pastas").icon(IconName::Folder),
         DockPanel::new("camadas", "Camadas").icon(IconName::Layers),
+        DockPanel::new("canais", "Canais").icon(IconName::Columns3),
         DockPanel::new("historico", "Histórico").icon(IconName::History),
         DockPanel::new("filtros", "Filtros").icon(IconName::Filter),
         DockPanel::new("navegador", "Navegador").icon(IconName::Search),
+        DockPanel::new("informacoes", "Informações").icon(IconName::Info),
     ]
 }
 
@@ -93,6 +100,8 @@ fn content(id: &str) -> AnyView {
         "foto" => ("Foto", "praia.jpg · 4032 × 3024"),
         "pastas" => ("Pastas", "Viagens · Família · Trabalho"),
         "camadas" => ("Camadas", "Fundo · Ajuste de cor"),
+        "canais" => ("Canais", "Vermelho · Verde · Azul"),
+        "informacoes" => ("Informações", "f/8 · 1/250 s · ISO 100"),
         "historico" => ("Histórico", "Abrir · Recortar · Clarear"),
         "filtros" => ("Filtros", "Brilho · Contraste · Saturação"),
         "navegador" => ("Navegador", "100% · arraste para ver outra parte"),
@@ -215,10 +224,12 @@ impl View for DockAreaPage {
                     .on_end({
                         let said = said.clone();
                         move |now| {
-                            let floating = now.floating_panels().len();
+                            let floating = now.floating_panels();
+                            let outside = floating.iter().filter(|id| now.screen_rect(id).is_some()).count();
+                            let (windows, floating) = (now.floating_windows().len(), floating.len());
                             let hidden = now.auto_hidden_panels(DockSide::Right).len();
                             said.set(format!(
-                                "{} · {floating} flutuando, {hidden} oculto à direita",
+                                "{} · {floating} flutuando, janelas soltas: {windows}, {outside} fora do app, {hidden} oculto à direita",
                                 count(now)
                             ))
                         }
