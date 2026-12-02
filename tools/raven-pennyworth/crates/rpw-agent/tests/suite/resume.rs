@@ -94,7 +94,8 @@ fn an_agent_that_does_not_come_back_leaves_its_build_interrupted_and_forgets_it_
     let mut agent = Agent::start(&server, "some-1", &dir.0, "teste", Some(&token), &[]);
     assert!(
         server.wait(Duration::from_secs(30), |_| step_done(&server, "apps/site", number, 0)),
-        "it started"
+        "it started: {:#?}",
+        server.ci.log().lines()
     );
     agent.kill();
     let status = server.wait_end("apps/site", number, Duration::from_secs(30));

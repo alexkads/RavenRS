@@ -424,6 +424,11 @@ struct State {
     /// The parts of attachments on their way, by run and name.
     parts: HashMap<(String, String), Vec<u8>>,
     launched: Vec<Launched>,
+    /// How many takes of each agent are under way: from before it claims a build to when the build
+    /// is in [`Seen::assigned`], the agent is not idle.
+    taking: HashMap<String, u32>,
+    /// The agents being taken down, until they leave the list: they take nothing more.
+    leaving: BTreeSet<String>,
     /// Whether the agents a life before brought up by a template were put among the leftovers
     /// (#962): once, at the first tidy of this server.
     recovered: bool,
@@ -453,7 +458,35 @@ pub(crate) struct Agents {
     base_ms: i64,
 }
 
+/// A take of an agent under way ([`State::taking`]), until it is dropped.
+struct Taking<'a> {
+    agents: &'a Agents,
+    name: &'a str,
+}
+
+impl Drop for Taking<'_> {
+    fn drop(&mut self) {
+        let mut state = self.agents.state();
+        if let Some(count) = state.taking.get_mut(self.name) {
+            *count -= 1;
+            if *count == 0 {
+                state.taking.remove(self.name);
+            }
+        }
+    }
+}
+
 impl Agents {
+    /// The agent `name` is about to take a build; `None` when it is being taken down.
+    fn begin_take<'a>(&'a self, name: &'a str) -> Option<Taking<'a>> {
+        let mut state = self.state();
+        if state.leaving.contains(name) {
+            return None;
+        }
+        *state.taking.entry(name.to_owned()).or_insert(0) += 1;
+        Some(Taking { agents: self, name })
+    }
+
     pub(crate) fn new(users: Option<PathBuf>, secrets: Arc<dyn Secrets>, now_ms: i64) -> Self {
         Self {
             state: Mutex::default(),
@@ -790,6 +823,10 @@ impl Ci {
     /// process), else the build due first that it may take by its labels; `None` when there is
     /// none.
     pub fn agent_take(&self, name: &str) -> Result<Option<Task>, CiError> {
+        // Before anything else, so that the watch either sees the take or had already decided to
+        // take the agent down; a build claimed by an agent that is gone would never end. Only then
+        // is the agent looked for: one whose removal is over is not in the list.
+        let Some(_taking) = self.agents.begin_take(name) else { return Ok(None) };
         self.known(name)?;
         let worker = worker_of(name);
         let (labels, assigned) = {
@@ -1525,7 +1562,8 @@ impl Ci {
                 .seen
                 .iter()
                 .map(|(name, seen)| {
-                    (name.clone(), (seen.assigned.is_empty(), now - seen.at_ms <= CONNECTED_MS))
+                    let idle = seen.assigned.is_empty() && !state.taking.contains_key(name);
+                    (name.clone(), (idle, now - seen.at_ms <= CONNECTED_MS))
                 })
                 .collect();
             let gone = |left: &mut Vec<(String, String)>, launched: &Launched| {
@@ -1585,11 +1623,13 @@ impl Ci {
             for key in failed {
                 state.backoff.insert(key, now + BACKOFF_MS);
             }
+            state.leaving.extend(going.iter().map(|(name, _)| name.clone()));
         }
         self.keep_leftovers(&left, now);
         for (name, why) in going {
             self.log.write(&format!("agente {name} parado: {why}"));
             let _ = self.remove_agent(&name);
+            self.agents.state().leaving.remove(&name);
         }
         for (run, name, tries, why) in died {
             self.agent_died(&run, &name, tries, &why);
