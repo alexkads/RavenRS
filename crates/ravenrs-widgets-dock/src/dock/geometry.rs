@@ -5,6 +5,7 @@
 use ravenrs_core::{Rect, Size};
 use ravenrs_layout::Axis;
 
+use super::area::TAB_HEIGHT;
 use super::layout::{DockChild, DockLayout, DockNode, DockSide, Tree};
 
 /// How thick the rail is where the panels hidden at the edge of a dock have their tabs.
@@ -391,6 +392,18 @@ pub fn arrange(layout: &DockLayout, size: Size, metrics: &Metrics) -> Arranged {
         place_node(node, out.center, Tree::Side(DockSide::Center), &mut path, metrics, &mut out);
     }
     out
+}
+
+/// What a window at `rect` shows. A divided one has its name on top, and each group its own tabs.
+pub(super) fn arrange_inside(node: &DockNode, id: u32, rect: Rect, metrics: &Metrics) -> Arranged {
+    let mut arranged = arrange_window(node, id, rect, metrics);
+    if arranged.groups.len() > 1 {
+        let top = TAB_HEIGHT.min(rect.height());
+        let inside = Rect::new(rect.x(), rect.y() + top, rect.width(), rect.height() - top);
+        arranged = arrange_window(node, id, inside, metrics);
+    }
+    arranged.center = rect;
+    arranged
 }
 
 /// Lays out what is in a window out of the area, in `rect`. It has no docks: all of it is one tree.

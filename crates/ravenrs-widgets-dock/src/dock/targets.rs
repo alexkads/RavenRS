@@ -5,7 +5,7 @@
 
 use ravenrs_core::{Point, Rect};
 
-use super::geometry::{Arranged, BarKind, GroupPlace, Metrics, arrange, arrange_window};
+use super::geometry::{Arranged, BarKind, GroupPlace, Metrics, arrange, arrange_inside};
 use super::layout::{DockDrop, DockEdge, DockLayout, DockSide, Tree};
 
 /// How large a button of the guide is, and where a group has too little room for five of those.
@@ -435,7 +435,7 @@ impl Field<'_> {
         let window = std::iter::once(self.arranged)
             .chain(self.windows)
             .find(|all| all.groups.first().is_some_and(|group| group.tree == Tree::Window(id)))?;
-        let arranged = arrange_window(next.tree(Tree::Window(id))?, id, window.center, self.metrics);
+        let arranged = arrange_inside(next.tree(Tree::Window(id))?, id, window.center, self.metrics);
         self.box_of(&arranged, &held.front)
     }
 
@@ -485,6 +485,7 @@ fn cross_at(body: Rect, taken: &[Button]) -> (f32, Point) {
 mod tests {
     use ravenrs_core::Size;
 
+    use super::super::geometry::arrange_window;
     use super::super::layout::DockNode;
     use super::*;
 

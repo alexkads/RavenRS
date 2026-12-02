@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use ravenrs_animation::{Easing, Transition};
-use ravenrs_core::{Border, CursorIcon, Insets, Key, Point, Quad, Rect, Role, Size};
+use ravenrs_core::{Border, CursorIcon, Effect, Insets, Key, Point, Quad, Rect, Role, Size};
 use ravenrs_layout::{Align, Axis, LayoutStyle};
 use ravenrs_reactive::State;
 use ravenrs_style::{Semantic, TextStyle, Weight};
@@ -15,9 +15,11 @@ use super::area::{
 use super::drag::{self, Dragger, Shown, WindowBox};
 use super::geometry::{self, Arranged};
 use super::layout::{DockLayout, Tree};
+use super::native::{Desk, Native, Over};
 use super::settle::{Look, Settling};
 use super::targets::On;
 use crate::context::{BuildCx, DragPhase, NodeId, Paint, Placement, QuadPaint, Semantics};
+use crate::motion::Motion;
 use crate::overlay::Entry;
 use crate::util;
 use crate::view::View;
@@ -27,6 +29,8 @@ use crate::{ButtonSize, ButtonStyle, IconButton, IconName, Labels};
 const OVERLAY_AT: f32 = 16.0;
 /// How long what is in the hand takes to change its size, in seconds.
 const CARD_SECONDS: f32 = 0.16;
+/// How strongly the place of a window shows while the window is out in the hand.
+const GONE: f32 = 0.35;
 
 /// What is in the hand in this build: where it shows and the words under it.
 pub(super) struct InHand {
@@ -38,11 +42,23 @@ pub(super) struct InHand {
 
 impl DockArea {
     /// Where everything is in a room of `size`.
-    pub(super) fn arrange(&self, layout: &DockLayout, size: Size, sizing: Option<&Sizing>) -> Shown {
+    pub(super) fn arrange(
+        &self,
+        cx: &BuildCx<'_>,
+        desk: &Desk,
+        layout: &DockLayout,
+        size: Size,
+        sizing: Option<&Sizing>,
+    ) -> Shown {
         let area = geometry::arrange(layout, size, &self.metrics);
         let mut boxes = Vec::new();
         let mut windows = Vec::new();
+        let mut natives = Vec::new();
         for (id, front) in layout.window_ids().into_iter().zip(layout.floating_windows()) {
+            if let Some(screen) = layout.screen_rect(front).filter(|_| desk.supported()) {
+                natives.extend(self.native(cx, desk, layout, (id, front), screen, sizing));
+                continue;
+            }
             let (Some(rect), Some(node)) = (layout.floating_rect(front), layout.tree(Tree::Window(id)))
             else {
                 continue;
@@ -51,18 +67,21 @@ impl DockArea {
                 Some(sizing) => sizing.rect,
                 None => geometry::clamp_floating(rect, size, FLOAT_MIN),
             };
-            let mut arranged = geometry::arrange_window(node, id, rect, &self.metrics);
-            if arranged.groups.len() > 1 {
-                // A divided window has its name on top, and each group its own tabs.
-                let inside =
-                    Rect::new(rect.x(), rect.y() + TAB_HEIGHT, rect.width(), rect.height() - TAB_HEIGHT);
-                arranged = geometry::arrange_window(node, id, inside, &self.metrics);
-            }
-            arranged.center = rect;
+            let arranged = geometry::arrange_inside(node, id, rect, &self.metrics);
             boxes.push(WindowBox { id, front: front.to_owned(), rect });
             windows.push(arranged);
         }
-        Shown { area, windows, boxes }
+        Shown { area, windows, boxes, natives }
+    }
+
+    /// Where what is held goes once it stops changing size, relative to what the pointer is over.
+    /// It stays inside `view`, if there is one.
+    pub(super) fn settled(&self, cx: &mut BuildCx<'_>, held: &drag::Drag, view: Option<Rect>) -> Rect {
+        let words = drag::words(&cx.labels(), held, &|id| self.title_of(id).to_owned());
+        let tip = drag::tip_width(cx, &words);
+        let card = held.held.tab + if held.held.panels.len() > 1 { 70.0 } else { 6.0 };
+        let view = view.unwrap_or(Rect::new(0.0, 0.0, f32::INFINITY, f32::INFINITY));
+        drag::look(held, view, card, tip)
     }
 
     /// Follows the pointer with what is in the hand. Call it in every build, in the same order.
@@ -83,17 +102,19 @@ impl DockArea {
         };
         let labels = cx.labels();
         let words = drag::words(&labels, &held, &|id| self.title_of(id).to_owned());
-        let tip = drag::tip_width(cx, &words);
-        let card = held.held.tab + if held.held.panels.len() > 1 { 70.0 } else { 6.0 };
         let (root, window) = (parts.frames.root.get(), cx.viewport());
         let view = Rect::new(-root.x(), -root.y(), window.width, window.height);
-        let settled = drag::look(&held, view, card, tip);
+        let outside = held.outside();
+        let settled = self.settled(cx, &held, (!outside).then_some(view));
         // Only its shape takes time: its place follows the pointer at once.
         let (dx, dy) = (held.at.x, held.at.y);
         let shape = Rect::new(settled.x() - dx, settled.y() - dy, settled.width(), settled.height());
-        let shape = cx.animated(shape, Transition::tween(CARD_SECONDS, Easing::EaseOut));
+        // A window of the system has its size at once.
+        let taking =
+            if outside { Transition::Instant } else { Transition::tween(CARD_SECONDS, Easing::EaseOut) };
+        let shape = cx.animated(shape, taking);
         let rect = Rect::new(shape.x() + dx, shape.y() + dy, shape.width(), shape.height());
-        *parts.frames.look.borrow_mut() = Some(Look {
+        *parts.frames.look.borrow_mut() = (held.over == Over::Area).then(|| Look {
             panels: held.held.panels.clone(),
             title: self.name_of(&labels, &held.held.panels, &held.held.front),
             rect,
@@ -102,7 +123,7 @@ impl DockArea {
     }
 
     /// The name of a window, or of what is in the hand.
-    fn name_of(&self, labels: &Labels, panels: &[String], front: &str) -> String {
+    pub(super) fn name_of(&self, labels: &Labels, panels: &[String], front: &str) -> String {
         let title = self.title_of(front);
         if panels.len() > 1 {
             format!("{title} {}", labels.dock_and_more_name(panels.len() - 1))
@@ -124,9 +145,16 @@ impl DockArea {
         let held = parts.drag.get().filter(|drag| drag.moving && drag.held.window);
         let mut lifted = None;
         for (window, placed) in parts.arranged.boxes.iter().zip(&parts.arranged.windows) {
-            let in_hand = hand.filter(|_| held.as_ref().is_some_and(|drag| drag.holds(&window.front)));
+            let held = held.as_ref().filter(|drag| drag.holds(&window.front));
+            let in_hand = hand.filter(|_| held.is_some_and(|drag| !drag.outside()));
             let look = in_hand.map_or_else(|| settling.window(window), |hand| on_screen(parts, hand.rect));
-            let node = self.build_window(cx, parts, window, placed, look, in_hand.is_some());
+            let how = match (held, in_hand) {
+                (None, _) => How::Still,
+                (_, Some(_)) => How::InHand,
+                // It left in a window of its own. What started the drag stays, or the drag ends.
+                _ => How::Gone,
+            };
+            let node = self.build_window(cx, parts, window, placed, look, how);
             if in_hand.is_some() {
                 lifted = Some(node);
             } else {
@@ -136,6 +164,19 @@ impl DockArea {
         lifted
     }
 
+    /// A window of the system, from inside it.
+    pub(super) fn build_native(
+        &self,
+        cx: &mut BuildCx<'_>,
+        parts: Parts<'_>,
+        native: &Native,
+        look: Rect,
+        carries: bool,
+    ) -> NodeId {
+        let how = if carries { How::InHand } else { How::Still };
+        self.build_window(cx, parts, &native.inner, &native.arranged, look, how)
+    }
+
     fn build_window(
         &self,
         cx: &mut BuildCx<'_>,
@@ -143,11 +184,12 @@ impl DockArea {
         window: &WindowBox,
         inside: &Arranged,
         look: Rect,
-        in_hand: bool,
+        how: How,
     ) -> NodeId {
         // Its panels are built under the area, so that each keeps what it holds wherever it goes.
         let (mut strip, mut body) = (None, Vec::new());
         match inside.groups.as_slice() {
+            _ if how == How::Gone => {}
             [group] => {
                 if group.panels.len() > 1 {
                     let first = group.panels.first().map(String::as_str).unwrap_or_default();
@@ -179,7 +221,7 @@ impl DockArea {
             panels: inside.groups.iter().flat_map(|group| group.panels.iter().cloned()).collect(),
             divided: inside.groups.len() > 1,
             look,
-            in_hand,
+            how,
             strip,
             body,
             parts,
@@ -189,7 +231,8 @@ impl DockArea {
 
     /// The buttons to let go on, the room a drop takes, and the edges it was drawn to.
     pub(super) fn build_guide(&self, cx: &mut BuildCx<'_>, parts: Parts<'_>, nodes: &mut Vec<NodeId>) {
-        let Some(held) = parts.drag.get().filter(|drag| drag.moving) else { return };
+        let here = parts.actions.desk.here;
+        let Some(held) = parts.drag.get().filter(|drag| drag.moving && drag.over == here) else { return };
         let aim = held.found.aim.as_ref();
         if let Some(rect) = aim.and_then(|aim| aim.mark) {
             nodes.push(drag::mark(cx, rect, held.refused()));
@@ -250,21 +293,26 @@ impl DockArea {
         nodes: &mut Vec<NodeId>,
     ) {
         let (Some(hand), Some(held)) = (hand, parts.drag.get()) else { return };
+        if held.outside() && held.over != Over::Area {
+            return;
+        }
         let card = match window {
-            Some(node) => node,
-            None => self.build_card(cx, &held, on_screen(parts, hand.rect)),
+            _ if held.outside() => None,
+            Some(node) => Some(node),
+            None => Some(self.build_card(cx, &held, on_screen(parts, hand.rect))),
         };
         // The words take the place the card is going to, and do not wait for it.
         let tip = drag::tip(cx, &hand.words, on_screen(parts, hand.settled));
         let style = LayoutStyle { width: Some(1.0), height: Some(1.0), ..LayoutStyle::stack(Axis::Vertical) };
-        let root = cx.container(style, &[card, tip], Paint::None);
+        let all: Vec<NodeId> = card.into_iter().chain([tip]).collect();
+        let root = cx.container(style, &all, Paint::None);
         let anchor = cx.empty();
         nodes.push(anchor);
         cx.floating_overlay(anchor, Placement::At(Point::new(OVERLAY_AT, OVERLAY_AT)), &Wrap(root));
     }
 
     /// A tab in the hand: its name, and its panel under it when it would float.
-    fn build_card(&self, cx: &mut BuildCx<'_>, held: &drag::Drag, look: Rect) -> NodeId {
+    pub(super) fn build_card(&self, cx: &mut BuildCx<'_>, held: &drag::Drag, look: Rect) -> NodeId {
         let theme = *cx.theme();
         let front = &held.held.front;
         let lifted = held.lifts(front);
@@ -367,8 +415,8 @@ struct Sizer<'a> {
     window: &'a WindowBox,
     state: &'a State<Option<Sizing>>,
     actions: &'a Actions,
-    /// The room it stays in.
-    room: Size,
+    /// The room it stays in, if it is not one of the system.
+    room: Option<Size>,
     which: Grab,
     /// Where it is, relative to the window.
     at: Rect,
@@ -396,19 +444,37 @@ impl View for Sizer<'_> {
         );
         cx.cursor(node, self.cursor);
         let (state, actions, window) = (self.state.clone(), self.actions.clone(), self.window.clone());
+        // A window of the system moves under the pointer as it changes size, and the desktop does not.
+        let desk = actions.desk.clone();
+        let pointer = move |at: Point| match desk.place().filter(|_| room.is_none()) {
+            Some(place) => {
+                let on = place.to_desktop(at);
+                Point::new(on.x / place.unit, on.y / place.unit)
+            }
+            None => at,
+        };
         cx.on_drag(
             node,
             Rc::new(move |drag| match drag.phase {
                 DragPhase::Start => {
                     actions.raise(&window.front);
                     actions.forget_notice();
-                    let (from, pressed_at) = (window.rect, drag.position);
-                    state.set(Some(Sizing { window: window.id, pressed_at, from, rect: from }));
+                    let (mut from, pressed_at) = (window.rect, pointer(drag.position));
+                    let mut unit = 1.0;
+                    if let (None, Some(screen)) = (room, actions.layout.get().screen_rect(&window.front)) {
+                        unit = actions.desk.place().map_or(1.0, |place| place.unit);
+                        from = Rect {
+                            origin: Point::new(screen.x() / unit, screen.y() / unit),
+                            size: screen.size,
+                        };
+                    }
+                    state.set(Some(Sizing { window: window.id, pressed_at, from, rect: from, unit }));
                 }
                 DragPhase::Move => {
                     // Nothing here when it was called off with Escape.
                     let Some(mut now) = state.get() else { return };
-                    let (dx, dy) = (drag.position.x - now.pressed_at.x, drag.position.y - now.pressed_at.y);
+                    let at = pointer(drag.position);
+                    let (dx, dy) = (at.x - now.pressed_at.x, at.y - now.pressed_at.y);
                     now.rect = resized(now.from, which, dx, dy, room);
                     state.set_if_changed(Some(now));
                 }
@@ -416,7 +482,13 @@ impl View for Sizer<'_> {
                     let done = state.get();
                     state.set(None);
                     if let Some(done) = done.filter(|done| done.rect != done.from) {
-                        actions.place(&window.front, done.rect);
+                        let (rect, unit) = (done.rect, done.unit);
+                        if room.is_some() {
+                            actions.place(&window.front, rect);
+                        } else {
+                            let at = Point::new(rect.x() * unit, rect.y() * unit);
+                            actions.place_on_screen(&window.front, Rect { origin: at, size: rect.size });
+                        }
                     }
                 }
                 _ => state.set(None),
@@ -427,16 +499,18 @@ impl View for Sizer<'_> {
     }
 }
 
-fn resized(from: Rect, which: Grab, dx: f32, dy: f32, room: Size) -> Rect {
+fn resized(from: Rect, which: Grab, dx: f32, dy: f32, room: Option<Size>) -> Rect {
+    let least = if room.is_some() { 0.0 } else { f32::NEG_INFINITY };
+    let room = room.unwrap_or(Size::new(f32::INFINITY, f32::INFINITY));
     let (mut x0, mut y0, mut x1, mut y1) = (from.x(), from.y(), from.max_x(), from.max_y());
     if which.left {
-        x0 = (x0 + dx).min(x1 - FLOAT_MIN.width).max(0.0);
+        x0 = (x0 + dx).min(x1 - FLOAT_MIN.width).max(least);
     }
     if which.right {
         x1 = (x1 + dx).max(x0 + FLOAT_MIN.width).min(room.width);
     }
     if which.top {
-        y0 = (y0 + dy).min(y1 - FLOAT_MIN.height).max(0.0);
+        y0 = (y0 + dy).min(y1 - FLOAT_MIN.height).max(least);
     }
     if which.bottom {
         y1 = (y1 + dy).max(y0 + FLOAT_MIN.height).min(room.height);
@@ -444,7 +518,16 @@ fn resized(from: Rect, which: Grab, dx: f32, dy: f32, room: Size) -> Rect {
     Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
 }
 
-/// A window over the area: a header that moves it, with its name or its tabs and its buttons, what
+/// How a window shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum How {
+    Still,
+    InHand,
+    /// It is in the hand, out of the window of the app: only its place shows.
+    Gone,
+}
+
+/// A window over the area, or all of one of the system: a header that moves it, with its name or its tabs and its buttons, what
 /// it shows, and edges that resize it.
 struct WindowView<'a> {
     area: &'a DockArea,
@@ -453,7 +536,7 @@ struct WindowView<'a> {
     divided: bool,
     /// Where it shows now: its own box, or where the hand has it.
     look: Rect,
-    in_hand: bool,
+    how: How,
     /// The tabs of its only group, when it has more than one panel.
     strip: Option<NodeId>,
     body: Vec<NodeId>,
@@ -536,10 +619,11 @@ impl WindowView<'_> {
             }),
         );
         cx.focusable(header, radius);
-        let refused = self.in_hand && parts.drag.get().is_some_and(|drag| drag.refused());
+        let in_hand = self.how != How::Still;
+        let refused = in_hand && parts.drag.get().is_some_and(|drag| drag.refused());
         cx.cursor(
             header,
-            match (self.in_hand, refused) {
+            match (in_hand, refused) {
                 (_, true) => CursorIcon::NotAllowed,
                 (true, _) => CursorIcon::Grabbing,
                 _ => CursorIcon::Move,
@@ -571,6 +655,7 @@ impl WindowView<'_> {
         // From the keyboard: the arrows move it, Alt with them resizes it, Ctrl+Alt+F puts it back.
         let (keys, held, sizing) = (actions.clone(), parts.drag.clone(), parts.sizing.clone());
         let (rect, size) = (self.window.rect, parts.arranged.area.size);
+        let native = self.native();
         cx.on_key(
             header,
             Rc::new(move |key, modifiers| {
@@ -600,7 +685,18 @@ impl WindowView<'_> {
                 } else {
                     Rect::new(rect.x() + dx, rect.y() + dy, rect.width(), rect.height())
                 };
-                keys.place(&id, geometry::clamp_floating(next, size, FLOAT_MIN));
+                if !native {
+                    keys.place(&id, geometry::clamp_floating(next, size, FLOAT_MIN));
+                } else if let Some(screen) = keys.layout.get().screen_rect(&id) {
+                    let unit = keys.desk.place().map_or(1.0, |place| place.unit);
+                    let next = Rect::new(
+                        screen.x() + next.x() * unit,
+                        screen.y() + next.y() * unit,
+                        next.width().max(FLOAT_MIN.width),
+                        next.height().max(FLOAT_MIN.height),
+                    );
+                    keys.place_on_screen(&id, keys.desk.visible(next, unit));
+                }
                 true
             }),
         );
@@ -616,7 +712,8 @@ impl View for WindowView<'_> {
         let id = &self.window.front;
         let rect = self.window.rect;
         let sizing = parts.sizing.get().is_some_and(|sizing| sizing.window == self.window.id);
-        let lit = (cx.is_hover_within() || sizing) && !self.in_hand;
+        let native = self.native();
+        let lit = (cx.is_hover_within() || sizing) && self.how == How::Still;
         let mut inside = vec![self.header(cx)];
         inside.extend(&self.body);
         let column = LayoutStyle {
@@ -633,19 +730,23 @@ impl View for WindowView<'_> {
         let shown = cx.container(shown, &[column], Paint::None);
         cx.clip(shown);
         let mut children = vec![shown];
-        if !self.in_hand {
+        if self.how == How::Still {
             children.extend(self.handles(cx, lit));
         }
         let node = cx.container(
             placed(look),
             &children,
             Paint::Quad(QuadPaint {
-                corner_radius: theme.radii.md,
+                // The system gives its windows their shape and their shadow.
+                corner_radius: if native { 0.0 } else { theme.radii.md },
                 border: Some(Border { width: 1.0, color: theme.color(Semantic::Border) }),
-                shadow: Some(theme.elevation.raised),
+                shadow: (!native && self.how != How::Gone).then_some(theme.elevation.raised),
                 ..QuadPaint::new(theme.color(Semantic::Surface))
             }),
         );
+        if self.how == How::Gone {
+            cx.motion(node, Motion::new().effect(Effect::IDENTITY.with_opacity(GONE), Transition::Instant));
+        }
         let name = self.area.name_of(&labels, &self.panels, id);
         let semantics = Semantics::new(Role::Dialog).name(labels.dock_floating_name(&name));
         let unsaved = self.panels.iter().any(|id| self.area.panel(id).is_some_and(|panel| panel.unsaved));
@@ -656,9 +757,15 @@ impl View for WindowView<'_> {
 }
 
 impl WindowView<'_> {
-    /// The edges and the corners that resize it, a little outside the box.
+    fn native(&self) -> bool {
+        self.parts.actions.desk.here != Over::Area
+    }
+
+    /// The edges and the corners that resize it, a little outside the box, or inside when the box
+    /// is all of a window of the system.
     fn handles(&self, cx: &mut BuildCx<'_>, lit: bool) -> Vec<NodeId> {
         let (w, h, g) = (self.window.rect.width(), self.window.rect.height(), GRAB);
+        let native = self.native();
         let grab = |left, right, top, bottom| Grab { left, right, top, bottom };
         let handles = [
             (grab(true, false, false, false), Rect::new(-g / 2.0, g, g, h - 2.0 * g), CursorIcon::ColResize),
@@ -686,11 +793,19 @@ impl WindowView<'_> {
         handles
             .into_iter()
             .map(|(which, at, cursor)| {
+                let into = |start: bool, end: bool, by: f32| match (native, start, end) {
+                    (true, true, _) => by,
+                    (true, _, true) => -by,
+                    _ => 0.0,
+                };
+                let by = if (which.left || which.right) && (which.top || which.bottom) { g } else { g / 2.0 };
+                let (dx, dy) = (into(which.left, which.right, by), into(which.top, which.bottom, by));
+                let at = Rect::new(at.x() + dx, at.y() + dy, at.width(), at.height());
                 cx.child(&Sizer {
                     window: self.window,
                     state: self.parts.sizing,
                     actions: self.parts.actions,
-                    room: self.parts.arranged.area.size,
+                    room: (!native).then_some(self.parts.arranged.area.size),
                     which,
                     at,
                     cursor,

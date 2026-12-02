@@ -133,7 +133,7 @@ fn a_window_whose_screen_is_gone_comes_back_to_one_that_can_be_seen() {
     assert_eq!(windows.visible(away, 1.0, 12.0), away, "no screens known, nothing to do");
     windows.set_screens(vec![Rect::new(0.0, 0.0, 1000.0, 800.0), Rect::new(1000.0, 0.0, 2000.0, 1600.0)]);
     let back = windows.visible(away, 1.0, 12.0);
-    assert_eq!(back, Rect::new(588.0, 12.0, 400.0, 300.0));
+    assert_eq!(back, Rect::new(2588.0, 12.0, 400.0, 300.0), "on the one nearest to where it was");
     // Half on the second screen, where most of it is, at two pixels for each of the interface's.
     let edge = windows.visible(Rect::new(2500.0, 100.0, 400.0, 300.0), 2.0, 12.0);
     assert_eq!(edge, Rect::new(3000.0 - 24.0 - 800.0, 100.0, 400.0, 300.0));

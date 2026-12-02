@@ -19,6 +19,7 @@ mod data_inspector;
 mod datagrid;
 mod diagnostics;
 mod dock;
+mod dock_windows;
 mod drivers;
 mod editing_and_clipboard;
 mod editors;

@@ -15,6 +15,7 @@ use ravenrs_style::{Semantic, TextStyle};
 use super::drag::{self, Drag, Dragger, Shown};
 use super::geometry::{self, BarKind, BarPlace, GroupPlace, Metrics};
 use super::layout::{DockChange, DockDrop, DockEdge, DockLayout, DockSide, Tree};
+use super::native::{Desk, Over};
 use super::settle::{self, Settle, Settling};
 use super::targets::{self, Held, On};
 use crate::commands::menu_trigger;
@@ -251,9 +252,17 @@ pub enum DockTabBar {
 /// one under the pointer marks the very box the panel would take, and the words under what is in
 /// the hand say what letting go does. Let go over none of them, it [floats](Self::floatable) there;
 /// with Ctrl (Cmd on a Mac) held, nothing takes it and it only floats. Escape puts it back. A
-/// double click on a bar gives its dock the usual size, or its panels the same room. Without a
-/// pointer, the arrows walk between tabs,
-/// Alt with an arrow moves one within its group, Alt and Shift with an arrow send it to the dock on
+/// double click on a bar gives its dock the usual size, or its panels the same room.
+///
+/// Where the platform has more windows ([`Windows::supported`](crate::Windows::supported)), a panel
+/// taken out of the window of the app gets one of its own in the same gesture, which goes to any
+/// screen, takes other panels with the same guide, and comes back when dropped on the area. "Open in
+/// a window", in the menu of a tab, does it without a drag. What it shows is built in that window:
+/// state a panel keeps with `use_state` starts again there, so what must last belongs in the app.
+/// Closing it follows the [`close_action`](DockPanel::close_action) of its panels, and the
+/// arrangement keeps where it was; if that screen is gone, it opens on the nearest one.
+///
+/// Without a pointer, the arrows walk between tabs, Alt with an arrow moves one within its group, Alt and Shift with an arrow send it to the dock on
 /// that side (and with Enter, to the center), the menu of a tab or of the button at the end of the
 /// strip has "Move to…", and Delete closes.
 ///
@@ -289,6 +298,7 @@ pub enum DockTabBar {
 /// ui.update();
 /// ```
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
+#[derive(Clone)]
 pub struct DockArea {
     layout: Binding<DockLayout>,
     panels: Vec<DockPanel>,
@@ -537,20 +547,24 @@ pub(super) struct Parts<'a> {
     pub(super) arranged: &'a Rc<Shown>,
 }
 
-/// A window being resized by an edge.
+/// A window being resized by an edge. One of the system has its boxes on the desktop, in logical
+/// pixels of the screen it is on.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Sizing {
     pub(super) window: u32,
     pub(super) pressed_at: Point,
     pub(super) from: Rect,
     pub(super) rect: Rect,
+    /// Desktop units in a logical pixel there.
+    pub(super) unit: f32,
 }
 
 /// Why the app refused the last change, and where it shows.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Notice {
     pub(super) reason: String,
-    /// Its corner, relative to the area.
+    /// The window it shows in, and its corner, relative to the panels there.
+    pub(super) on: Over,
     pub(super) at: Point,
     /// When it first showed, which its first build learns.
     pub(super) since: Rc<Cell<Option<f64>>>,
@@ -610,7 +624,11 @@ pub(super) struct Actions {
     on_end: Option<OnEnd>,
     guard: Option<DockGuard>,
     pub(super) notice: State<Option<Notice>>,
+    /// What is painted around this part: in the window of the app, or in another.
     pub(super) frames: Rc<Frames>,
+    /// What is painted in the area itself.
+    pub(super) home: Rc<Frames>,
+    pub(super) desk: Desk,
     /// The arrangement as a bar's drag found it, until the drag is let go.
     resizing: Rc<RefCell<Option<DockLayout>>>,
     pub(super) spoken: State<String>,
@@ -643,7 +661,10 @@ impl Actions {
             change,
             DockChange::Activate { .. } | DockChange::Place { .. } | DockChange::Resize { .. }
         ) {
-            settle::start(&self.frames);
+            settle::start(&self.home);
+        } else {
+            // It is there already.
+            self.home.look.borrow_mut().take();
         }
         self.layout.set(next.clone());
         if let Some(on_end) = &self.on_end {
@@ -674,6 +695,11 @@ impl Actions {
             self.remember(id);
         } else if layout.is_floating(id) {
             self.raise(id);
+            if let Some(Tree::Window(window)) = layout.tree_of(id)
+                && layout.screen_rect(id).is_some()
+            {
+                self.desk.call(window);
+            }
             *self.focus.borrow_mut() = Some(id.to_owned());
             self.remember(id);
         } else {
@@ -693,7 +719,7 @@ impl Actions {
             Ok(()) => true,
             Err(reason) => {
                 let at = self.notice_at(change);
-                self.notice.set(Some(Notice { reason, at, since: Rc::default() }));
+                self.notice.set(Some(Notice { reason, on: self.desk.here, at, since: Rc::default() }));
                 false
             }
         }
@@ -757,7 +783,7 @@ impl Actions {
             target_side(&layout, target).and_then(|side| self.places.refusal(&self.labels, id, side));
         let Some(reason) = reason else { return false };
         let at = self.notice_at(&DockChange::Move { panel: id.to_owned(), to: target.clone() });
-        self.notice.set(Some(Notice { reason, at, since: Rc::default() }));
+        self.notice.set(Some(Notice { reason, on: self.desk.here, at, since: Rc::default() }));
         true
     }
 
@@ -825,6 +851,47 @@ impl Actions {
             self.spoken.set(self.labels.dock_floating_name(title));
         }
         floated
+    }
+
+    /// Takes a panel, or all of its `window`, out to a window of the system at `screen`.
+    pub(super) fn open_window(&self, id: &str, title: &str, window: bool, screen: Rect) -> bool {
+        let opened = self.apply(DockChange::OpenWindow { panel: id.to_owned() }, |layout| {
+            // Where it would be without windows of the system.
+            let inside = Rect::new(CASCADE, CASCADE, screen.width(), screen.height());
+            if !window && !layout.float(id, inside) && !layout.is_floating(id) {
+                return false;
+            }
+            layout.set_screen_rect(id, Some(screen));
+            true
+        });
+        if opened {
+            if let (false, Some(Tree::Window(made))) = (window, self.layout.get().tree_of(id)) {
+                self.desk.adopt(made);
+            }
+            self.opened.set(None);
+            *self.focus.borrow_mut() = Some(id.to_owned());
+            self.spoken.set(self.labels.dock_floating_name(title));
+        }
+        opened
+    }
+
+    /// Moves or resizes a window of the system.
+    pub(super) fn place_on_screen(&self, id: &str, screen: Rect) -> bool {
+        self.apply(DockChange::Place { panel: id.to_owned() }, |layout| {
+            let before = layout.screen_rect(id);
+            layout.set_screen_rect(id, Some(screen));
+            before.is_some() && before != Some(screen)
+        })
+    }
+
+    /// Brings a window of the system back over the area.
+    pub(super) fn bring_in(&self, id: &str, rect: Rect) -> bool {
+        self.apply(DockChange::Place { panel: id.to_owned() }, |layout| {
+            let outside = layout.screen_rect(id).is_some();
+            layout.set_screen_rect(id, None);
+            layout.set_floating_rect(id, rect);
+            outside
+        })
     }
 
     /// Lands what is held, with focus on it and where it went said.
@@ -1008,6 +1075,18 @@ pub(super) fn panel_items(
         let rect = float_box(arranged.area.size, was, layout.floating_panels().len());
         items.push(MenuItem::new(labels.dock_float_item.clone()).on_select(move || {
             actions.float(&owned, &title, rect);
+        }));
+    }
+    if area.floatable && actions.desk.supported() && layout.screen_rect(id).is_none() {
+        let (actions, owned, title) = (actions.clone(), id.to_owned(), area.title_of(id).to_owned());
+        let was = arranged.group_of(id).map_or(Rect::ZERO, |group| group.rect);
+        let size = match layout.floating_rect(id) {
+            Some(rect) => rect.size,
+            None => float_box(arranged.area.size, was.size, 0).size,
+        };
+        items.push(MenuItem::new(labels.dock_open_window.clone()).on_select(move || {
+            let screen = actions.desk.beside(actions.home.root.get(), was, size);
+            actions.open_window(&owned, &title, false, screen);
         }));
     }
     if can_hide(area, layout, id) {
@@ -1642,7 +1721,8 @@ impl View for DockArea {
         let known: Vec<&str> = self.panels.iter().map(|panel| panel.id.as_str()).collect();
         let mut layout = self.layout.get();
         // From here on what was saved fits what exists, and it is saved that way next time.
-        if layout.reconcile(&known) {
+        let desk = Desk::of(cx);
+        if layout.reconcile(&known) | desk.reopen(&mut layout) {
             self.layout.set(layout.clone());
         }
         let notice: State<Option<Notice>> = cx.use_state(|| None);
@@ -1658,6 +1738,8 @@ impl View for DockArea {
             guard: self.guard.clone(),
             notice: notice.clone(),
             frames: frames.clone(),
+            home: frames.clone(),
+            desk,
             resizing,
             spoken: spoken.clone(),
             focus,
@@ -1674,7 +1756,7 @@ impl View for DockArea {
             let window = cx.viewport();
             Size::new(window.width, self.height.unwrap_or(window.height))
         });
-        let arranged = Rc::new(self.arrange(&layout, size, sizing.get().as_ref()));
+        let arranged = Rc::new(self.arrange(cx, &actions.desk, &layout, size, sizing.get().as_ref()));
         let parts = Parts {
             layout: &layout,
             actions: &actions,
@@ -1729,34 +1811,12 @@ impl View for DockArea {
         self.build_guide(cx, parts, &mut nodes);
         self.build_flying(cx, &settling, &arranged, &mut nodes);
         self.switch_panels(cx, &layout, &actions, &switch, &mut nodes);
-        // Why the app refused the last change, until the next gesture or a few seconds on.
-        if let Some(shown) = notice.get() {
-            let now = cx.now();
-            let since = shown.since.get().unwrap_or_else(|| {
-                shown.since.set(Some(now));
-                now
-            });
-            if now >= since + NOTICE_SECONDS {
-                notice.set(None);
-            } else {
-                cx.wake_at(since + NOTICE_SECONDS);
-                let (tone, ink) = (theme.color(Semantic::Warning), theme.color(Semantic::Ink));
-                let fill = theme.color(Semantic::SurfaceElevated);
-                nodes.push(util::bubble(
-                    cx,
-                    IconName::TriangleAlert,
-                    tone,
-                    &shown.reason,
-                    shown.at,
-                    ink,
-                    fill,
-                ));
-            }
-        }
+        self.build_notice(cx, &actions, &mut nodes);
         let announcement = spoken.get();
         nodes.push(reorder::announcer(cx, announcement));
         let recorded = frames.clone();
         self.build_hand(cx, parts, hand, lifted, &mut nodes);
+        self.build_natives(cx, parts);
         *frames.shown.borrow_mut() = Some(arranged.clone());
         let node = cx.container(
             LayoutStyle {
@@ -1784,6 +1844,27 @@ impl View for DockArea {
 
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "part1"))]
 impl DockArea {
+    /// Why the app refused the last change, until the next gesture or a few seconds on.
+    pub(super) fn build_notice(&self, cx: &mut BuildCx<'_>, actions: &Actions, nodes: &mut Vec<NodeId>) {
+        let Some(shown) = actions.notice.get().filter(|notice| notice.on == actions.desk.here) else {
+            return;
+        };
+        let theme = *cx.theme();
+        let now = cx.now();
+        let since = shown.since.get().unwrap_or_else(|| {
+            shown.since.set(Some(now));
+            now
+        });
+        if now >= since + NOTICE_SECONDS {
+            actions.notice.set(None);
+            return;
+        }
+        cx.wake_at(since + NOTICE_SECONDS);
+        let (tone, ink) = (theme.color(Semantic::Warning), theme.color(Semantic::Ink));
+        let fill = theme.color(Semantic::SurfaceElevated);
+        nodes.push(util::bubble(cx, IconName::TriangleAlert, tone, &shown.reason, shown.at, ink, fill));
+    }
+
     /// Ctrl+Tab and Ctrl+Shift+Tab: a quick press goes back to the panel used before, a longer one
     /// shows the list, Tab walks it while Ctrl is held, and letting Ctrl go opens what is chosen.
     fn switch_panels(

@@ -155,14 +155,16 @@ impl Windows {
     /// `rect` moved so that it can be seen and taken by its top, `margin` logical pixels away
     /// from the edges: for a window that reopens after its screen is gone, or is let go at an
     /// edge. Its origin is on the desktop and its size in logical pixels, with `unit` desktop
-    /// units in each. Unchanged when the screens are not known.
+    /// units in each. When no screen shows it, it goes to the nearest one. Unchanged when the
+    /// screens are not known.
     pub fn visible(&self, rect: Rect, unit: f32, margin: f32) -> Rect {
         let screens = self.shared.screens.borrow();
         let (width, height) = (rect.size.width * unit, rect.size.height * unit);
+        // How much of it each screen shows, below zero the farther it is from one that shows none.
         let shared = |screen: &Rect| {
             let x = (rect.x() + width).min(screen.x() + screen.width()) - rect.x().max(screen.x());
             let y = (rect.y() + height).min(screen.y() + screen.height()) - rect.y().max(screen.y());
-            x.max(0.0) * y.max(0.0)
+            if x > 0.0 && y > 0.0 { x * y } else { x.min(0.0) + y.min(0.0) }
         };
         let mut best: Option<(&Rect, f32)> = None;
         for screen in screens.iter() {
@@ -242,6 +244,7 @@ pub struct ChildWindow {
     rect: Rect,
     min_size: Option<Size>,
     held: bool,
+    called: u32,
     view: Rc<dyn View>,
     on_rect: Option<Rc<dyn Fn(Rect)>>,
     on_close: Option<Rc<dyn Fn()>>,
@@ -270,6 +273,7 @@ impl ChildWindow {
             rect,
             min_size: None,
             held: false,
+            called: 0,
             view: Rc::new(view),
             on_rect: None,
             on_close: None,
@@ -286,6 +290,12 @@ impl ChildWindow {
     /// so the gesture that carries it goes on. Let go of, it comes to the front as any other.
     pub fn held(mut self, held: bool) -> Self {
         self.held = held;
+        self
+    }
+
+    /// Each time the number changes, the window comes to the front and takes the keyboard.
+    pub fn called(mut self, times: u32) -> Self {
+        self.called = times;
         self
     }
 
@@ -350,6 +360,10 @@ impl WindowRequest {
 
     pub fn is_held(&self) -> bool {
         self.window.held
+    }
+
+    pub fn calls(&self) -> u32 {
+        self.window.called
     }
 
     /// The system gave the window another rectangle.

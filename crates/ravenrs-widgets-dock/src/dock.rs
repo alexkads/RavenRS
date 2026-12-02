@@ -6,6 +6,7 @@ mod drag;
 mod floating;
 mod geometry;
 mod layout;
+mod native;
 mod settle;
 mod targets;
 

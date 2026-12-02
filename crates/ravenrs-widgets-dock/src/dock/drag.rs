@@ -14,6 +14,7 @@ use ravenrs_style::{Semantic, TextStyle, Weight};
 use super::area::{Actions, DockTabBar, FLOAT_MIN, MAGNET, Notice, TAB_HEIGHT, placed, strip_height};
 use super::geometry::{self, Arranged, GroupPlace};
 use super::layout::{DockChange, DockEdge, DockSide, Tree};
+use super::native::{Native, OnDesktop, Over};
 use super::settle;
 use super::targets::{Aim, Button, Field, Found, Held, On, Spot, What};
 use crate::context::{BuildCx, DragHandler, DragPhase, NodeId, Paint, QuadPaint, Semantics};
@@ -36,16 +37,21 @@ pub(super) struct Drag {
     pub pressed_at: Point,
     /// It went far enough not to be a click.
     pub moving: bool,
-    /// The pointer, relative to the area.
+    /// What it started in, and what the pointer is over.
+    pub started: Over,
+    pub over: Over,
+    /// The pointer, relative to the panels of what it is over.
     pub at: Point,
+    /// The pointer on the desktop, when the system tells where the windows are.
+    pub pointer: Option<OnDesktop>,
     pub found: Found,
-    /// The tab or the window it came from, relative to the area.
+    /// The tab or the window it came from, relative to the panels around it.
     pub from: Rect,
     /// The window it makes when let go over nothing.
     pub size: Size,
     /// From the corner of `from` to the pointer.
     pub grab: Point,
-    /// Where it would float if let go now, relative to the area.
+    /// Where it would float if let go now, relative to the same as `at`.
     pub float: Option<Rect>,
     /// Where it touches an edge it was drawn to.
     pub lines: Vec<Rect>,
@@ -57,6 +63,16 @@ pub(super) struct Drag {
 impl Drag {
     pub(super) fn holds(&self, id: &str) -> bool {
         self.held.panels.iter().any(|panel| panel == id)
+    }
+
+    /// What is held shows in a window of its own: it is one, or it is out of the window of the app.
+    pub(super) fn outside(&self) -> bool {
+        self.moving && self.pointer.is_some() && (self.over != Over::Area || self.is_native())
+    }
+
+    /// A whole window of the system is held.
+    pub(super) fn is_native(&self) -> bool {
+        self.held.window && self.started != Over::Area
     }
 
     /// The panel is out of its group: it shows in the hand, and the group shows another.
@@ -87,17 +103,20 @@ pub(super) struct WindowBox {
     pub rect: Rect,
 }
 
-/// Everything that is laid out: the area, and the windows over it from the back to the front.
+/// Everything that is laid out: the area, the windows over it from the back to the front, and
+/// those of the system.
 #[derive(Debug)]
 pub(super) struct Shown {
     pub area: Arranged,
     pub windows: Vec<Arranged>,
     pub boxes: Vec<WindowBox>,
+    pub natives: Vec<Native>,
 }
 
 impl Shown {
     pub(super) fn groups(&self) -> impl Iterator<Item = &GroupPlace> {
-        self.area.groups.iter().chain(self.windows.iter().flat_map(|window| &window.groups))
+        let windows = self.windows.iter().chain(self.natives.iter().map(|native| &native.arranged));
+        self.area.groups.iter().chain(windows.flat_map(|window| &window.groups))
     }
 
     pub(super) fn group_of(&self, id: &str) -> Option<&GroupPlace> {
@@ -117,7 +136,8 @@ pub(super) struct Dragger {
     pub panels: Vec<String>,
     pub front: String,
     pub title: String,
-    /// It is a whole window, with the box it has now, relative to the area.
+    /// It is a whole window, with the box it has now, relative to the area or to itself when it
+    /// is one of the system.
     pub window: Option<Rect>,
     /// The window is divided, and only moves.
     pub divided: bool,
@@ -141,10 +161,14 @@ impl Dragger {
         }
         self.actions.forget_notice();
         let root = self.actions.frames.root.get();
-        let local =
-            |rect: Rect| Rect::new(rect.x() - root.x(), rect.y() - root.y(), rect.width(), rect.height());
-        let tabs: HashMap<String, Rect> =
-            self.actions.frames.tabs.borrow().iter().map(|(id, rect)| (id.clone(), local(*rect))).collect();
+        let local = |rect: Rect| relative(rect, root);
+        // Those of every window, each relative to its own panels.
+        let mut tabs = HashMap::new();
+        let natives = self.shown.natives.iter().map(|native| &native.frames);
+        for frames in natives.chain([&self.actions.home]) {
+            let root = frames.root.get();
+            tabs.extend(frames.tabs.borrow().iter().map(|(id, tab)| (id.clone(), relative(*tab, root))));
+        }
         let at = Point::new(position.x - root.x(), position.y - root.y());
         let from = self.window.unwrap_or_else(|| local(frame));
         let tab =
@@ -160,7 +184,10 @@ impl Dragger {
             held,
             pressed_at: position,
             moving: false,
+            started: self.actions.desk.here,
+            over: self.actions.desk.here,
             at,
+            pointer: None,
             found: Found::default(),
             from,
             size: self.size,
@@ -182,28 +209,69 @@ impl Dragger {
             if self.actions.opened.peek().is_some() {
                 self.actions.opened.set(None);
             }
-            let root = self.actions.frames.root.get();
-            now.at = Point::new(position.x - root.x(), position.y - root.y());
             let keys = self.modifiers.get();
             let floats = self.floats || self.window.is_some();
-            now.found = if self.divided || (floats && (keys.ctrl || keys.meta)) {
+            let was = now.over;
+            self.follow(&mut now, position, floats);
+            if now.over != was {
+                now.found = Found::default();
+            }
+            let lost = now.over == Over::Desktop || (now.is_native() && now.pointer.is_none());
+            now.found = if lost || self.divided || (floats && (keys.ctrl || keys.meta)) {
                 Found::default()
             } else {
                 self.find(&now, floats)
             };
             (now.float, now.lines) =
-                if now.found.aim.is_none() && floats { self.float_at(&now) } else { (None, Vec::new()) };
+                if now.found.aim.is_some() || !floats || (now.over != Over::Area && now.pointer.is_none()) {
+                    (None, Vec::new())
+                } else {
+                    self.float_at(&now)
+                };
         }
         self.state.set_if_changed(Some(now));
     }
 
+    /// Finds what the pointer is over, and where in it.
+    fn follow(&self, now: &mut Drag, position: Point, floats: bool) {
+        let desk = &self.actions.desk;
+        let place = desk.place();
+        now.pointer = place.map(|place| OnDesktop { at: place.to_desktop(position), unit: place.unit });
+        let Some(pointer) = now.pointer else {
+            let root = self.actions.frames.root.get();
+            (now.over, now.at) = (desk.here, Point::new(position.x - root.x(), position.y - root.y()));
+            return;
+        };
+        // The window in the hand is under the pointer all the time.
+        let natives =
+            self.shown.natives.iter().filter(|native| !now.held.window || !now.holds(&native.inner.front));
+        let natives = natives.filter_map(|native| {
+            let place = desk.windows.place_of(native.window)?;
+            Some((place, Over::Window(native.inner.id), native.frames.root.get()))
+        });
+        let main = desk.main().map(|place| (place, Over::Area, self.actions.home.root.get()));
+        let under = main.into_iter().chain(natives).filter(|(place, ..)| place.contains(pointer.at));
+        let (place, over, root) = match (under.max_by_key(|(place, ..)| place.front), place) {
+            (Some(under), _) => under,
+            (None, Some(place)) if floats => (place, Over::Desktop, Rect::ZERO),
+            (None, Some(place)) => (place, desk.here, self.actions.frames.root.get()),
+            (None, None) => return,
+        };
+        let at = place.from_desktop(pointer.at);
+        (now.over, now.at) = (over, Point::new(at.x - root.x(), at.y - root.y()));
+    }
+
     fn find(&self, now: &Drag, floats: bool) -> Found {
         let layout = self.actions.layout.get();
+        let native = match now.over {
+            Over::Window(id) => self.shown.natives.iter().find(|native| native.inner.id == id),
+            _ => None,
+        };
         Field {
             layout: &layout,
             metrics: &self.actions.metrics,
-            arranged: &self.shown.area,
-            windows: &self.shown.windows,
+            arranged: native.map_or(&self.shown.area, |native| &native.arranged),
+            windows: if native.is_some() { &[] } else { &self.shown.windows },
             strip: &|group| match group.tree {
                 Tree::Window(_) => TAB_HEIGHT,
                 Tree::Side(_) => strip_height(self.tab_bar, group.panels.len()),
@@ -212,7 +280,7 @@ impl Dragger {
             refusal: &|side| {
                 self.panels.iter().find_map(|id| self.actions.places.refusal(&self.actions.labels, id, side))
             },
-            borders: true,
+            borders: native.is_none(),
             floats,
         }
         .find(&now.held, now.at, now.found.aim.as_ref())
@@ -227,6 +295,9 @@ impl Dragger {
             size.width,
             size.height,
         );
+        if now.over != Over::Area {
+            return (Some(rect), Vec::new());
+        }
         let held = |window: &&WindowBox| self.window.is_none() || window.front != self.front;
         let others: Vec<Rect> = self.shown.boxes.iter().filter(held).map(|window| window.rect).collect();
         let area = self.shown.area.size;
@@ -242,24 +313,40 @@ impl Dragger {
         };
         match (&done.found.aim, done.float) {
             (Some(Aim { refused: Some(reason), target, .. }), _) => {
-                let at = self
-                    .actions
-                    .notice_at(&DockChange::Move { panel: self.front.clone(), to: target.clone() });
-                self.actions.notice.set(Some(Notice { reason: reason.clone(), at, since: Rc::default() }));
-                settle::back(&self.actions.frames, done.from, done.held.window);
+                let change = DockChange::Move { panel: self.front.clone(), to: target.clone() };
+                let here = done.over == self.actions.desk.here;
+                let at = if here { self.actions.notice_at(&change) } else { Point::new(8.0, 8.0) };
+                self.actions.notice.set(Some(Notice {
+                    reason: reason.clone(),
+                    at,
+                    since: Rc::default(),
+                    on: done.over,
+                }));
+                back(&self.actions, &done);
             }
             (Some(aim), _) => {
                 self.actions.land(&done.held, &self.title, &aim.target);
             }
+            (None, Some(rect)) if done.over != Over::Area => {
+                let Some(pointer) = done.pointer else { return };
+                let screen = self.actions.desk.visible(pointer.rect(done.at, rect), pointer.unit);
+                if done.is_native() {
+                    self.actions.place_on_screen(&self.front, screen);
+                } else {
+                    self.actions.open_window(&self.front, &self.title, done.held.window, screen);
+                }
+            }
             (None, Some(rect)) if self.window.is_some() => {
-                if rect != done.from {
+                if done.is_native() {
+                    self.actions.bring_in(&self.front, rect);
+                } else if rect != done.from {
                     self.actions.place(&self.front, rect);
                 }
             }
             (None, Some(rect)) => {
                 self.actions.float(&self.front, &self.title, rect);
             }
-            (None, None) => settle::back(&self.actions.frames, done.from, done.held.window),
+            (None, None) => back(&self.actions, &done),
         }
     }
 }
@@ -270,9 +357,22 @@ pub(super) fn call_off(actions: &Actions, state: &State<Option<Drag>>) {
     if let Some(done) = done {
         state.set(None);
         if done.moving {
-            settle::back(&actions.frames, done.from, done.held.window);
+            back(actions, &done);
         }
     }
+}
+
+/// Sends what was in the hand back to where it was. From another window, it is there at once.
+fn back(actions: &Actions, done: &Drag) {
+    if done.started == Over::Area && done.over == Over::Area {
+        settle::back(&actions.home, done.from, done.held.window);
+    } else {
+        actions.home.look.borrow_mut().take();
+    }
+}
+
+fn relative(rect: Rect, root: Rect) -> Rect {
+    Rect::new(rect.x() - root.x(), rect.y() - root.y(), rect.width(), rect.height())
 }
 
 /// Where what is held shows, relative to the area. `view` is the window of the app, also

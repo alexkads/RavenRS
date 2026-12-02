@@ -58,10 +58,11 @@ impl Child {
         }
         if request.is_held() != self.request.is_held() {
             window.set_window_level(level(request.is_held()));
-            if !request.is_held() {
-                window.focus_window();
-                self.pane.ui.windows().raised(self.pane.key);
-            }
+        }
+        let released = self.request.is_held() && !request.is_held();
+        if released || request.calls() != self.request.calls() {
+            window.focus_window();
+            self.pane.ui.windows().raised(self.pane.key);
         }
         self.pane.ui.show_window(&request);
         self.request = request;

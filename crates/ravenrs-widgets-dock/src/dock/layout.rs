@@ -1404,17 +1404,15 @@ impl DockLayout {
             let Some(node) = tidied(window.node, &mut seen) else { continue };
             let mut ids = Vec::new();
             node.collect_ids(&mut ids);
-            // One way back for each panel, in the order of the tabs.
-            let homes = ids
-                .iter()
-                .map(|id| {
-                    window.homes.iter().find(|home| home.panel == *id).cloned().unwrap_or_else(|| Home {
-                        panel: (*id).to_owned(),
-                        side: DockSide::Center,
-                        with: None,
-                    })
-                })
-                .collect();
+            // One way back for each panel: those it has, as they were, then the ones missing.
+            let mut missing: HashSet<&str> = ids.iter().copied().collect();
+            let mut homes = window.homes;
+            homes.retain(|home| missing.remove(home.panel.as_str()));
+            homes.extend(ids.iter().filter(|id| missing.contains(*id)).map(|id| Home {
+                panel: (*id).to_owned(),
+                side: DockSide::Center,
+                with: None,
+            }));
             let mut id = window.id;
             if id == 0 || !used.insert(id) {
                 top = top.checked_add(1).unwrap_or(1);
