@@ -256,7 +256,12 @@ fn filling_columns_share_what_is_left_by_their_weights() {
 fn the_count_under_one_row_says_row_and_under_more_says_rows() {
     let said = |n: usize| -> Vec<String> {
         let mut ui = ui_with(grid(n).toolbar(true));
-        ui.access_tree().nodes.iter().filter_map(|node| node.name.clone()).filter(|t| t.contains(" of ")).collect()
+        ui.access_tree()
+            .nodes
+            .iter()
+            .filter_map(|node| node.name.clone())
+            .filter(|t| t.contains(" of "))
+            .collect()
     };
     assert!(said(1).iter().any(|t| t == "1 of 1 row"), "{:?}", said(1));
     assert!(said(3).iter().any(|t| t == "3 of 3 rows"), "{:?}", said(3));
