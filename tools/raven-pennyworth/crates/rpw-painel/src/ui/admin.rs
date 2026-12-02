@@ -135,40 +135,46 @@ pub(super) fn plugins(s: &Rc<S>) -> AnyView {
         })
         .collect();
     let add = s.clone();
-    let main = VStack::new((
-        HStack::new((
-            TextField::new(s.plugin_query.binding())
-                .placeholder("Buscar plugins")
-                .icon(IconName::Search)
-                .width(240.0),
-            SegmentedControl::new(s.plugin_filter.binding(), ["Todos", "Ligados", "Desligados"])
-                .label("Mostrar"),
-            Spacer::new(),
-            Text::new(format!("{on} ligados · {} desligados ou recusados", all.len() - on))
-                .foreground(Semantic::InkMuted),
-        ))
-        .spacing(12.0)
-        .align(Align::Center),
-        grid,
-        VStack::new(refused).spacing(8.0).align(Align::Stretch),
+    let off = all.len() - on;
+    let count = format!(
+        "{on} {} · {off} {}",
+        if on == 1 { "ligado" } else { "ligados" },
+        if off == 1 { "desligado ou recusado" } else { "desligados ou recusados" }
+    );
+    let bar = HStack::new((
+        TextField::new(s.plugin_query.binding())
+            .placeholder("Buscar plugins")
+            .icon(IconName::Search)
+            .width(240.0),
+        SegmentedControl::new(s.plugin_filter.binding(), ["Todos", "Ligados", "Desligados"]).label("Mostrar"),
+        Spacer::new(),
+        Text::new(count).foreground(Semantic::InkMuted),
     ))
-    .spacing(16.0)
+    .spacing(12.0)
+    .align(Align::Center);
+    // The grid takes what is left of the window (#1230): the refusals come under it only when
+    // there are any, and the closed sheet and dialog stay out of the stack, where their spacing
+    // would leave a band empty under the last row.
+    let mut main: Vec<AnyView> = vec![Box::new(bar), Box::new(grid)];
+    if !refused.is_empty() {
+        main.push(Box::new(VStack::new(refused).spacing(8.0).align(Align::Stretch)));
+    }
+    let page = VStack::new((
+        PageHeader::new("Plugins")
+            .description("Tudo o que o servidor faz vem de um plugin. Desligado, ele não ocupa memória nem aparece nas telas.")
+            .badge(Badge::new(all.len().to_string()))
+            .action(Button::new("Adicionar plugin").icon(IconName::Plus).on_click(move || add.add_plugin_open.set(true))),
+        VStack::new(main).spacing(16.0).align(Align::Stretch).grow(1.0),
+    ))
+    .spacing(24.0)
     .align(Align::Stretch)
     .grow(1.0);
     Box::new(
-        VStack::new((
-            PageHeader::new("Plugins")
-                .description("Tudo o que o servidor faz vem de um plugin. Desligado, ele não ocupa memória nem aparece nas telas.")
-                .badge(Badge::new(all.len().to_string()))
-                .action(Button::new("Adicionar plugin").icon(IconName::Plus).on_click(move || add.add_plugin_open.set(true))),
-            main,
-            sheet(s, &all),
-            add_plugin_dialog(s),
-        ))
-        .spacing(24.0)
-        .padding(super::PAGE_PADDING)
-        .align(Align::Stretch)
-        .grow(1.0),
+        VStack::new((page, sheet(s, &all), add_plugin_dialog(s)))
+            .spacing(0.0)
+            .padding(super::PAGE_PADDING)
+            .align(Align::Stretch)
+            .grow(1.0),
     )
 }
 
