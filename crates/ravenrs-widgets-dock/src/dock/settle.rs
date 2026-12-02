@@ -70,6 +70,7 @@ pub(super) struct Settling {
     was: Settle,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Settling {
     /// Call it in every build, in the same order.
     pub(super) fn now(cx: &mut BuildCx<'_>, frames: &Frames) -> Self {

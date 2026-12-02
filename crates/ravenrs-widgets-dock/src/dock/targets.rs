@@ -47,6 +47,7 @@ pub(super) struct Held {
     pub grab: f32,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Held {
     fn has(&self, id: &str) -> bool {
         self.panels.iter().any(|panel| panel == id)
@@ -168,6 +169,7 @@ pub(super) fn body_of(rect: Rect, strip: f32) -> Rect {
     Rect::new(rect.x(), rect.y() + strip, rect.width(), (rect.height() - strip).max(0.0))
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Field<'_> {
     /// What lies under the pointer at `at`, after `last` was under it.
     pub fn find(&self, held: &Held, at: Point, last: Option<&Aim>) -> Found {

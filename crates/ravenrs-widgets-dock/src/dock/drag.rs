@@ -31,7 +31,7 @@ const TIP_HEIGHT: f32 = 28.0;
 
 /// A tab or a window being dragged.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Drag {
+pub(super) struct PanelDrag {
     pub held: Held,
     /// Where the button went down, in the window of the app.
     pub pressed_at: Point,
@@ -60,7 +60,8 @@ pub(super) struct Drag {
     pub tabs: Rc<HashMap<String, Rect>>,
 }
 
-impl Drag {
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl PanelDrag {
     pub(super) fn holds(&self, id: &str) -> bool {
         self.held.panels.iter().any(|panel| panel == id)
     }
@@ -113,6 +114,7 @@ pub(super) struct Shown {
     pub natives: Vec<Native>,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Shown {
     pub(super) fn groups(&self) -> impl Iterator<Item = &GroupPlace> {
         let windows = self.windows.iter().chain(self.natives.iter().map(|native| &native.arranged));
@@ -127,7 +129,7 @@ impl Shown {
 /// What a tab or the header of a window needs to be dragged.
 pub(super) struct Dragger {
     pub actions: Actions,
-    pub state: State<Option<Drag>>,
+    pub state: State<Option<PanelDrag>>,
     pub shown: Rc<Shown>,
     pub tab_bar: DockTabBar,
     pub modifiers: Rc<Cell<Modifiers>>,
@@ -145,6 +147,7 @@ pub(super) struct Dragger {
     pub size: Size,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Dragger {
     pub(super) fn handler(self) -> DragHandler {
         Rc::new(move |drag| match drag.phase {
@@ -180,7 +183,7 @@ impl Dragger {
             tab: tab.width().clamp(80.0, 260.0),
             grab: (at.x - tab.x()).clamp(0.0, 60.0),
         };
-        self.state.set(Some(Drag {
+        self.state.set(Some(PanelDrag {
             held,
             pressed_at: position,
             moving: false,
@@ -233,7 +236,7 @@ impl Dragger {
     }
 
     /// Finds what the pointer is over, and where in it.
-    fn follow(&self, now: &mut Drag, position: Point, floats: bool) {
+    fn follow(&self, now: &mut PanelDrag, position: Point, floats: bool) {
         let desk = &self.actions.desk;
         let place = desk.place();
         now.pointer = place.map(|place| OnDesktop { at: place.to_desktop(position), unit: place.unit });
@@ -261,7 +264,7 @@ impl Dragger {
         (now.over, now.at) = (over, Point::new(at.x - root.x(), at.y - root.y()));
     }
 
-    fn find(&self, now: &Drag, floats: bool) -> Found {
+    fn find(&self, now: &PanelDrag, floats: bool) -> Found {
         let layout = self.actions.layout.get();
         let native = match now.over {
             Over::Window(id) => self.shown.natives.iter().find(|native| native.inner.id == id),
@@ -287,7 +290,7 @@ impl Dragger {
     }
 
     /// The box it would have as a window, drawn to the edges near it, and those edges.
-    fn float_at(&self, now: &Drag) -> (Option<Rect>, Vec<Rect>) {
+    fn float_at(&self, now: &PanelDrag) -> (Option<Rect>, Vec<Rect>) {
         let size = now.size;
         let rect = Rect::new(
             now.at.x - now.grab.x.min(size.width - 60.0),
@@ -352,7 +355,7 @@ impl Dragger {
 }
 
 /// Ends a drag with nothing changed, and sends what was in the hand back.
-pub(super) fn call_off(actions: &Actions, state: &State<Option<Drag>>) {
+pub(super) fn call_off(actions: &Actions, state: &State<Option<PanelDrag>>) {
     let done = state.peek().clone();
     if let Some(done) = done {
         state.set(None);
@@ -363,7 +366,7 @@ pub(super) fn call_off(actions: &Actions, state: &State<Option<Drag>>) {
 }
 
 /// Sends what was in the hand back to where it was. From another window, it is there at once.
-fn back(actions: &Actions, done: &Drag) {
+fn back(actions: &Actions, done: &PanelDrag) {
     if done.started == Over::Area && done.over == Over::Area {
         settle::back(&actions.home, done.from, done.held.window);
     } else {
@@ -377,7 +380,7 @@ fn relative(rect: Rect, root: Rect) -> Rect {
 
 /// Where what is held shows, relative to the area. `view` is the window of the app, also
 /// relative to the area; `card` is the width it has over a target, and `tip` that of its words.
-pub(super) fn look(drag: &Drag, view: Rect, card: f32, tip: f32) -> Rect {
+pub(super) fn look(drag: &PanelDrag, view: Rect, card: f32, tip: f32) -> Rect {
     if !drag.moving {
         return drag.from;
     }
@@ -398,7 +401,7 @@ pub(super) fn look(drag: &Drag, view: Rect, card: f32, tip: f32) -> Rect {
 }
 
 /// What letting go here does, in words.
-pub(super) fn words(labels: &Labels, drag: &Drag, title_of: &dyn Fn(&str) -> String) -> String {
+pub(super) fn words(labels: &Labels, drag: &PanelDrag, title_of: &dyn Fn(&str) -> String) -> String {
     let Some(aim) = &drag.found.aim else {
         return match (drag.float, drag.held.window) {
             (Some(_), true) => labels.dock_move_window.clone(),

@@ -532,6 +532,15 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Ui::__live_expose_fields(registry);
     crate::Ui::__live_expose_part2(registry);
     crate::Keyed::<crate::AnyView>::__live_expose(registry);
+    crate::WindowKey::__live_expose_fields(registry);
+    crate::WindowKey::__live_expose(registry);
+    crate::WindowPlace::__live_expose_fields(registry);
+    crate::WindowPlace::__live_expose(registry);
+    crate::Windows::__live_expose_fields(registry);
+    crate::Windows::__live_expose(registry);
+    crate::ChildWindow::__live_expose_fields(registry);
+    crate::ChildWindow::__live_expose(registry);
+    crate::WindowRequest::__live_expose(registry);
     crate::ZoomView::__live_expose_fields(registry);
     crate::ZoomView::__live_expose(registry);
     crate::ZoomControl::__live_expose_fields(registry);
@@ -971,6 +980,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::DockArea::__live_expose_fields(registry);
     crate::DockArea::__live_expose(registry);
     crate::DockArea::__live_expose_part1(registry);
+    crate::DockArea::__live_expose_part2(registry);
     crate::DockEdge::__live_expose_variants(registry);
     crate::DockDrop::__live_expose_variants(registry);
     crate::DockChange::__live_expose_variants(registry);
@@ -980,6 +990,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::DockLayout::__live_expose_fields(registry);
     crate::DockLayoutError::__live_expose_variants(registry);
     crate::DockLayout::__live_expose(registry);
+    crate::DockArea::__live_expose_part3(registry);
     crate::RibbonSize::__live_expose_variants(registry);
     crate::RibbonItem::__live_expose_fields(registry);
     crate::RibbonItem::__live_expose(registry);

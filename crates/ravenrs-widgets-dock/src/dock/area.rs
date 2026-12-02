@@ -14,7 +14,7 @@ use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
 use ravenrs_reactive::{Binding, State};
 use ravenrs_style::{Semantic, TextStyle};
 
-use super::drag::{self, Drag, Dragger, Shown};
+use super::drag::{self, Dragger, PanelDrag, Shown};
 use super::geometry::{self, BarKind, BarPlace, GroupPlace, Metrics};
 use super::layout::{DockChange, DockDrop, DockEdge, DockLayout, DockSide, Tree};
 use super::native::{Desk, Over};
@@ -301,8 +301,8 @@ pub enum DockTabBar {
 /// let mut ui = Ui::new(area, ravenrs_style::Theme::raven_dark());
 /// ui.update();
 /// ```
-#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 #[derive(Clone)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct DockArea {
     layout: Binding<DockLayout>,
     panels: Vec<DockPanel>,
@@ -546,7 +546,7 @@ pub(super) struct Parts<'a> {
     pub(super) layout: &'a DockLayout,
     pub(super) actions: &'a Actions,
     pub(super) frames: &'a Rc<Frames>,
-    pub(super) drag: &'a State<Option<Drag>>,
+    pub(super) drag: &'a State<Option<PanelDrag>>,
     pub(super) sizing: &'a State<Option<Sizing>>,
     pub(super) arranged: &'a Rc<Shown>,
 }
@@ -1164,7 +1164,7 @@ struct TabView<'a> {
     on: bool,
     actions: &'a Actions,
     frames: &'a Rc<Frames>,
-    drag: &'a State<Option<Drag>>,
+    drag: &'a State<Option<PanelDrag>>,
     arranged: &'a Rc<Shown>,
     roving: Roving,
 }
@@ -1271,7 +1271,7 @@ impl View for TabView<'_> {
                 actions.apply(change, |layout| !layout.is_active(&to_show) && layout.activate(&to_show));
             }),
         );
-        let refused = drag_now.as_ref().is_some_and(Drag::refused);
+        let refused = drag_now.as_ref().is_some_and(PanelDrag::refused);
         cx.cursor(
             node,
             match (dragged, refused) {
@@ -1425,7 +1425,7 @@ pub(super) struct Strip<'a> {
     layout: &'a DockLayout,
     actions: &'a Actions,
     frames: &'a Rc<Frames>,
-    drag: &'a State<Option<Drag>>,
+    drag: &'a State<Option<PanelDrag>>,
     arranged: &'a Rc<Shown>,
     /// In the header of a window, which has its own ground.
     bare: bool,
@@ -1439,6 +1439,7 @@ enum Place {
     Gap(f32),
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Strip<'_> {
     /// The tabs as they show: what is in the hand has its room where it would land.
     fn in_order(&self) -> Vec<Place> {
@@ -1714,7 +1715,7 @@ impl View for DockArea {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
         let labels = cx.labels();
-        let drag: State<Option<Drag>> = cx.use_state(|| None);
+        let drag: State<Option<PanelDrag>> = cx.use_state(|| None);
         let sizing: State<Option<Sizing>> = cx.use_state(|| None);
         let switch: State<Option<Switch>> = cx.use_state(|| None);
         let recent: Rc<RefCell<Vec<String>>> =
@@ -1753,7 +1754,7 @@ impl View for DockArea {
             places: Places::of(self),
             recent: recent.clone(),
             labels: labels.clone(),
-            metrics: self.metrics.clone(),
+            metrics: self.metrics,
         };
         // Known from the second build on; until then the window is the best guess there is.
         let size = cx.scroll_viewport().unwrap_or_else(|| {
@@ -2142,7 +2143,7 @@ struct Rail<'a> {
     layout: &'a DockLayout,
     actions: &'a Actions,
     frames: &'a Rc<Frames>,
-    drag: &'a State<Option<Drag>>,
+    drag: &'a State<Option<PanelDrag>>,
     arranged: &'a Rc<Shown>,
 }
 

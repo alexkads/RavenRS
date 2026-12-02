@@ -18,6 +18,7 @@ pub(crate) type Scoped = HashMap<TypeId, Rc<dyn Any>>;
 /// One window of the app, as [`Windows`] knows it. The main window has its own key,
 /// [`WindowKey::MAIN`]; the others get theirs from [`BuildCx::window`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct WindowKey(u64);
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -36,6 +37,7 @@ impl WindowKey {
 /// X11. Sizes of windows are in logical pixels everywhere, as all sizes of the interface, and
 /// `unit` is how many desktop units one of them takes, which changes from screen to screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct WindowPlace {
     /// Top-left corner of the window's content on the desktop.
     pub origin: Point,
@@ -94,6 +96,7 @@ struct Shared {
 /// }
 /// ```
 #[derive(Clone)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct Windows {
     shared: Rc<Shared>,
     me: WindowKey,
@@ -238,6 +241,7 @@ impl Windows {
 /// It has no frame of the system: the view fills it whole, title and buttons included, and moves
 /// or resizes it by asking for another rectangle.
 #[derive(Clone)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct ChildWindow {
     pub(crate) key: u64,
     title: String,
@@ -331,6 +335,7 @@ impl fmt::Debug for WindowRequest {
     }
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl WindowRequest {
     pub(crate) fn new(
         key: WindowKey,

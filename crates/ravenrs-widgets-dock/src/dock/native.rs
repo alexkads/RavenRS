@@ -15,7 +15,7 @@ use ravenrs_reactive::State;
 use ravenrs_style::Semantic;
 
 use super::area::{Actions, DockArea, FLOAT_MIN, Frames, Parts, Sizing, placed};
-use super::drag::{self, Drag, Shown, WindowBox};
+use super::drag::{self, PanelDrag, Shown, WindowBox};
 use super::geometry::{Arranged, arrange_inside};
 use super::layout::{DockLayout, Tree};
 use crate::context::{BuildCx, NodeId, Paint, QuadPaint, Semantics};
@@ -47,6 +47,7 @@ pub(super) struct OnDesktop {
     pub unit: f32,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl OnDesktop {
     /// A box given relative to something the pointer is at `at` of, on the desktop.
     pub(super) fn rect(&self, at: Point, rect: Rect) -> Rect {
@@ -72,6 +73,7 @@ struct Kept {
     hand: Option<u64>,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Kept {
     fn next(&mut self) -> u64 {
         self.last += 1;
@@ -92,6 +94,7 @@ pub(super) struct Desk {
     called: State<HashMap<u32, u32>>,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Desk {
     /// Call it in every build of the area, in the same order.
     pub(super) fn of(cx: &mut BuildCx<'_>) -> Self {
@@ -215,6 +218,7 @@ pub(super) struct Native {
     pub frames: Rc<Frames>,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part3"))]
 impl DockArea {
     /// The window `id` of the arrangement as one of the system, at `screen`.
     pub(super) fn native(
@@ -246,7 +250,7 @@ impl DockArea {
             return;
         }
         let labels = cx.labels();
-        let held = parts.drag.get().filter(Drag::outside);
+        let held = parts.drag.get().filter(PanelDrag::outside);
         let carried = held.as_ref().and_then(|held| {
             let pointer = held.pointer?;
             let settled = self.settled(cx, held, None);
@@ -325,11 +329,12 @@ impl DockArea {
 struct Picture {
     layout: Rc<DockLayout>,
     actions: Actions,
-    drag: State<Option<Drag>>,
+    drag: State<Option<PanelDrag>>,
     sizing: State<Option<Sizing>>,
     arranged: Rc<Shown>,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Picture {
     fn of(parts: Parts<'_>) -> Self {
         Self {

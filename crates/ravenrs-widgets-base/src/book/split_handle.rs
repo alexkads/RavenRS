@@ -23,12 +23,18 @@ use std::rc::Rc;
 fn render(args: &Args) -> AnyView {
     Box::new({
         let arg_inverted = args.bool("inverted");
+        let arg_highlighted = args.bool("highlighted");
         let arg_label = args.text("label");
 
         let height = State::new(120.0_f32);
         // The size is yours to use; the bar only changes it.
-        VStack::new((Text::new("Drag the bar, or focus it and use the arrow keys."), {
-            let mut it = SplitHandle::new(Axis::Vertical, height.binding()).range(80.0, 300.0);
+        let usual = height.clone();
+        let hint = "Drag the bar, or focus it and use the arrow keys. A double click or Enter puts the usual size back.";
+        VStack::new((Text::new(hint), {
+            let mut it = SplitHandle::new(Axis::Vertical, height.binding())
+                .range(80.0, 300.0)
+                .on_reset(move || usual.set(120.0))
+                .highlighted(arg_highlighted);
             if arg_inverted {
                 it = it.inverted();
             }
@@ -47,8 +53,13 @@ impl ComponentBook for SplitHandle {
         Meta::new("Layout/SplitHandle", render)
             .summary("A bar to drag that changes a size.")
             .arg(ArgType::bool("inverted", true))
+            .arg(
+                ArgType::bool("highlighted", false)
+                    .description("Its line in the accent, as while a drop would land on it."),
+            )
             .arg(ArgType::text("label", "").description("Empty leaves it as the component has it."))
             .story("Example", Args::new())
             .story("Not inverted", Args::new().with("inverted", false))
+            .story("Highlighted", Args::new().with("highlighted", true))
     }
 }

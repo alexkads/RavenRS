@@ -35,6 +35,8 @@ Se o código contradisser um documento, confie no código e corrija o documento 
 | `DataGrid` | `crates/ravenrs-widgets-grid/src/grid/`; lógica pura em `query.rs` | Tabela de paridade em §6.2, `benches/grid_query.rs` |
 | Nova primitiva de desenho | `ravenrs-core/src/scene.rs`, `ravenrs-render/src/renderer.rs`, `crates/ravenrs-render/shaders/` | `crates/ravenrs-render/tests/offscreen.rs` |
 | Token ou tema | `docs/design-system/tokens.json` e `ravenrs-style`, sempre juntos | `docs/design-system/README.md` |
+| Mais de uma janela do mesmo app | `crates/ravenrs-widgets-base/src/windows.rs` (`ChildWindow`, `Windows`, `cx.window`); no desktop, `crates/ravenrs-platform-native/src/children.rs` e `pane.rs`. Uma `Ui` por janela, o mesmo estado (decisão 13) | `crates/ravenrs-widgets/tests/suite/windows.rs` e `dock_windows.rs`, sem janela real; §6.1 e §10 do `ARCHITECTURE.md` |
+| Arraste e encaixe do `DockArea` | `crates/ravenrs-widgets-dock/src/dock/`: alvos em `targets`, gesto em `drag`, janelas em `floating` e `native`, arranjo salvo em `layout` | `crates/ravenrs-widgets/tests/suite/dock.rs` e `dock_windows.rs`; `DockDriver` em `testing.rs` |
 | Plataforma | `ravenrs-platform-native` e `ravenrs-platform-web`; confira se a outra precisa do mesmo | §10 do `ARCHITECTURE.md` |
 | Função ou operador de expressão | `crates/ravenrs-criteria/src/`; funções no catálogo de `functions.rs` | Ida e volta em `format.rs`, `eval.rs`, `validate.rs`, `sql.rs` conforme o caso |
 | Formas vetoriais, layout de gráfico, desenho de códigos de barras | `crates/ravenrs-graphics/src/`: `vector`, `chart`, `barcode` | Testes no próprio crate; ver quem usa em `ravenrs-report` e em `crates/ravenrs-widgets-charts/src/chart.rs` (`Chart`, `Barcode`, feature `charts`) |

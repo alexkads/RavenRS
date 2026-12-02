@@ -40,6 +40,7 @@ pub(super) struct InHand {
     words: String,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part2"))]
 impl DockArea {
     /// Where everything is in a room of `size`.
     pub(super) fn arrange(
@@ -76,7 +77,7 @@ impl DockArea {
 
     /// Where what is held goes once it stops changing size, relative to what the pointer is over.
     /// It stays inside `view`, if there is one.
-    pub(super) fn settled(&self, cx: &mut BuildCx<'_>, held: &drag::Drag, view: Option<Rect>) -> Rect {
+    pub(super) fn settled(&self, cx: &mut BuildCx<'_>, held: &drag::PanelDrag, view: Option<Rect>) -> Rect {
         let words = drag::words(&cx.labels(), held, &|id| self.title_of(id).to_owned());
         let tip = drag::tip_width(cx, &words);
         let card = held.held.tab + if held.held.panels.len() > 1 { 70.0 } else { 6.0 };
@@ -312,7 +313,7 @@ impl DockArea {
     }
 
     /// A tab in the hand: its name, and its panel under it when it would float.
-    pub(super) fn build_card(&self, cx: &mut BuildCx<'_>, held: &drag::Drag, look: Rect) -> NodeId {
+    pub(super) fn build_card(&self, cx: &mut BuildCx<'_>, held: &drag::PanelDrag, look: Rect) -> NodeId {
         let theme = *cx.theme();
         let front = &held.held.front;
         let lifted = held.lifts(front);
@@ -543,6 +544,7 @@ struct WindowView<'a> {
     parts: Parts<'a>,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl WindowView<'_> {
     fn header(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
@@ -558,7 +560,7 @@ impl WindowView<'_> {
         } else {
             let attrs = util::attrs(&theme, TextStyle::Callout, Some(Weight::SEMIBOLD));
             let room = LayoutStyle { grow: 1.0, min_width: Some(0.0), ..LayoutStyle::leaf() };
-            let text = cx.text_truncated(&name, &attrs, theme.color(Semantic::Ink), room.clone());
+            let text = cx.text_truncated(&name, &attrs, theme.color(Semantic::Ink), room);
             cx.semantics(text, Semantics::hidden());
             // Where its tab would be, for what is dropped beside it.
             let (frames, recorded) = (parts.frames.clone(), id.clone());
@@ -756,6 +758,7 @@ impl View for WindowView<'_> {
     }
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part1"))]
 impl WindowView<'_> {
     fn native(&self) -> bool {
         self.parts.actions.desk.here != Over::Area
