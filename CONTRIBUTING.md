@@ -153,6 +153,22 @@ raven-test-studio --project examples/hello-world --run-all --no-cache --format j
 
 An app with no window of its own (it writes to the terminal or drives other apps) goes in `NO_SCREEN` of `scripts/e2e-scenarios.py`, with the issue that says what it would need; the script refuses it there once it keeps scenarios.
 
+## Rust, by the official documentation
+
+New and changed code follows what [rust-lang.org/learn](https://rust-lang.org/learn/) teaches. Code that is already here moves to it when a change touches it, not in a sweep of its own.
+
+- **Modules.** `foo.rs` and, for its children, `foo/`; not `foo/mod.rs`. Items stay private until something outside needs them. [Book, 7.5](https://doc.rust-lang.org/book/ch07-05-separating-modules-into-different-files.html)
+- **Packages.** The standard layout: `src/lib.rs`, `src/main.rs`, `src/bin/`, `tests/`, `examples/`, `benches/`. A binary is a thin `main.rs` over a library, so its logic can be tested. Targets are named in kebab-case, modules in snake_case. [Cargo Book](https://doc.rust-lang.org/cargo/guide/project-layout.html)
+- **Errors.** A function that can fail returns `Result`. A panic is for a broken contract, and the docs say when it happens. An invariant goes in the type, with a private field and a constructor that validates. [Book, 9.3](https://doc.rust-lang.org/book/ch09-03-to-panic-or-not-to-panic.html)
+- **Tests.** Unit tests sit beside the code, in `#[cfg(test)] mod tests`. Integration tests sit in `tests/` and use only the public API. [Book, 11.3](https://doc.rust-lang.org/book/ch11-03-test-organization.html)
+- **Docs.** Every public item has a one-line summary, then the detail, then an example that compiles, with `# Errors`, `# Panics` and `# Safety` where they apply. [rustdoc Book](https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html)
+- **Unsafe.** Where the exception below allows it: the smallest block, behind a safe function, with a `// SAFETY:` comment. [Book, 20.1](https://doc.rust-lang.org/book/ch20-01-unsafe-rust.html)
+- **Dependencies.** `Cargo.lock` is committed and never edited by hand; `cargo update` changes it. [Cargo Book](https://doc.rust-lang.org/cargo/guide/cargo-toml-vs-cargo-lock.html)
+- **Public API.** Before changing it, read what Cargo counts as [a breaking change](https://doc.rust-lang.org/cargo/reference/semver.html). Deprecate before removing, and use `#[non_exhaustive]` on a public enum or struct that will grow.
+- **Toolchain.** `rust-toolchain.toml` follows `stable`: `rustup update stable` brings the latest. `rust-version` is the oldest one supported, and `cargo xtask release` checks it.
+
+Where the project differs, on purpose: lines go to 110 columns (`rustfmt.toml`), tests run on `cargo-nextest`, each package's integration tests are one binary, each layer is a workspace of its own with its own `Cargo.lock`, and the checks put `ravenrs-xcache` in front of rustc.
+
 ## Code style
 
 - `cargo fmt` formatting (see `rustfmt.toml`) and no clippy warnings.
