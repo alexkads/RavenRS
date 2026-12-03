@@ -444,6 +444,10 @@ pub struct Labels {
     pub no_commands: String,
     /// A command palette's name.
     pub command_palette: String,
+    /// What the arrow keys do in a command palette, beside them.
+    pub command_navigate: String,
+    /// What Enter does in a command palette, beside it.
+    pub command_run: String,
     /// A theme switcher's name.
     pub theme: String,
     /// The dark theme.
@@ -1612,6 +1616,8 @@ impl Labels {
             search_commands: texts.get("widgets.search_commands"),
             no_commands: texts.get("widgets.no_commands"),
             command_palette: texts.get("widgets.command_palette"),
+            command_navigate: texts.get("widgets.command_navigate"),
+            command_run: texts.get("widgets.command_run"),
             theme: texts.get("widgets.theme"),
             theme_dark: texts.get("widgets.theme_dark"),
             theme_light: texts.get("widgets.theme_light"),

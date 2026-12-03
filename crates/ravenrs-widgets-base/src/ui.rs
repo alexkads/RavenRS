@@ -2569,7 +2569,7 @@ impl Ui {
 /// Top-left corner of an overlay of `size`, kept inside the viewport.
 /// The scroll offset along one axis that shows `target` inside `view`, moving
 /// as little as possible. A target larger than the view shows its start.
-fn reveal_offset(offset: f32, target: (f32, f32), view: (f32, f32), max: f32) -> f32 {
+pub(crate) fn reveal_offset(offset: f32, target: (f32, f32), view: (f32, f32), max: f32) -> f32 {
     let next = if target.0 < view.0 || target.1 - target.0 > view.1 - view.0 {
         offset + target.0 - view.0
     } else if target.1 > view.1 {

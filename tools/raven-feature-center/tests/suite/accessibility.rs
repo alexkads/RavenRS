@@ -175,6 +175,7 @@ demonstrations! {
     cartoes => "Cartões",
     listas_de_escolha => "Listas de escolha",
     menus => "Menus",
+    paleta_de_comandos => "Paleta de comandos",
     paineis_divididos => "Painéis divididos",
     lista => "Lista",
     cupom => "Cupom",
