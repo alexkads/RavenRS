@@ -149,7 +149,7 @@ impl Call<'_> {
             .fold(Spec::new(&self.program), |spec, name| spec.allow_env(*name))
             .args(self.base.iter().chain(args))
             .dir(&self.build.context().workspace);
-        for (name, value) in self.build.environment() {
+        for (name, value) in self.build.step(self.cx, &[]).environment() {
             spec = spec.env(name, value);
         }
         spec

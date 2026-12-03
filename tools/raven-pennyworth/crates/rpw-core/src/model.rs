@@ -755,7 +755,11 @@ pub(crate) fn status_of(
     record: &RunRecord,
     parts: &BTreeMap<String, NodeRun>,
 ) -> (BuildStatus, Option<String>) {
-    let failed = parts.iter().find(|(_, part)| part.status == NodeStatus::Failed);
+    // A step whose failure the flow takes elsewhere (the stages that run after one, #1250) does
+    // not end the run, and the build failed all the same.
+    let failed = parts.iter().find(|(_, part)| {
+        matches!(part.status, NodeStatus::Failed | NodeStatus::TimedOut | NodeStatus::Uncertain)
+    });
     match (record.status, &record.outcome) {
         (RunStatus::Queued, _) => (BuildStatus::Queued, None),
         (RunStatus::Running | RunStatus::Waiting, _) => (BuildStatus::Running, None),

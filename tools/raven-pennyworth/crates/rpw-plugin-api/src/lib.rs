@@ -114,6 +114,7 @@ mod activity;
 mod agent;
 mod build;
 mod cli;
+mod command;
 mod credential;
 mod error;
 mod hook;
@@ -137,15 +138,22 @@ pub mod testing;
 
 pub use activity::{Activity, IDLE_CPU_PCT, STALLED_AFTER_S, TopCommand, memory_words};
 pub use agent::{AgentArgs, AgentLauncher, LaunchRequest, LaunchedAgent, TOKEN_VARIABLE};
-pub use build::{BuildContext, BuildLog, BuildScope, MemoryLog, ScopeGuard, enter};
+pub use build::{
+    BuildContext, BuildLog, BuildScope, FILL_DEPTH, MemoryLog, ScopeGuard, StepScope, enter, fill_variables,
+    variable_name,
+};
 pub use cli::CliCommand;
+pub use command::LogCommand;
 pub use credential::CredentialKind;
 pub use error::CiError;
 pub use hook::BuildHook;
 pub use host::Host;
 pub use http::{HttpRequest, HttpResponse, ROLE_ADMIN, ROLE_AGENT, ROLE_READ, ROLE_RUN, Route};
 pub use permission::Permission;
-pub use pipeline::{FormatError, PLUGIN_KEY, Pipeline, PipelineFormat, PostSteps, PostWhen, STAGE_KEY, Use};
+pub use pipeline::{
+    DIR_KEY, ENV_KEY, EXPAND_KEY, FormatContext, FormatError, PLUGIN_KEY, Pipeline, PipelineFormat,
+    PostSteps, PostWhen, ReadFile, STAGE_ENV_KEY, STAGE_KEY, Use,
+};
 pub use plugin::{CiPlugin, Migration, Point, has_screens, points_of};
 pub use publish::AttachmentInfo;
 pub use publish::{

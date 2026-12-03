@@ -1,5 +1,29 @@
 [
   {
+    "versao": "0.1.20",
+    "data": "2026-12-02",
+    "titulo": "O azure-pipelines.yml roda aqui, sem publicar nada.",
+    "importante": false,
+    "novidades": [
+      "Um job lê o azure-pipelines.yml do repositório e o roda como ele é: modelos, parâmetros, matrizes, condições e as tarefas mais usadas, na ordem de dependsOn.",
+      "Nada sai para fora: o envio de uma imagem, um deployment e as tarefas de publicação só aparecem no log, com o que seria enviado. Só um administrador liga azure.publicar, nos ajustes do job.",
+      "\"rpw azure conferir azure-pipelines.yml --branch main\" diz, sem servidor e antes do push, se o arquivo roda inteiro e o que não roda, com a linha.",
+      "\"rpw azure converter\" escreve o .rpw.toml do mesmo arquivo, com uma nota para cada diferença.",
+      "Uma parte sem equivalente é um erro na linha dela, e nada roda: um pipeline nunca roda pela metade. O mesmo vale para um modelo de fora do repositório e para um ciclo em dependsOn.",
+      "Os grupos de variáveis e as conexões de registro vêm dos ajustes do job, com as senhas no cofre.",
+      "O .rpw.toml ganha needs, when.result e when.only_needs: um estágio diz de quais depende, e roda depois de uma falha se pedir.",
+      "Um passo também diz env, dir, shell e expand, e um script troca o valor de uma variável para os passos seguintes com ##vso[task.setvariable], como no Azure.",
+      "Uma sessão de IA confere o arquivo do Azure com a ferramenta converter_azure_pipelines, e \"rpw validar\" lê os três formatos."
+    ],
+    "por_que_atualizar": "Para saber que a esteira do Azure está quebrada antes do push, sem esperar a fila dela.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1250
+    ]
+  },
+  {
     "versao": "0.1.19",
     "data": "2026-12-01",
     "titulo": "Uma revisão da interface do painel: as grades ocupam a tela e some o texto que só atrapalhava.",

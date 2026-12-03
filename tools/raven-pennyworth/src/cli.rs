@@ -73,7 +73,8 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
                           6 erro local; com --format json, o erro sai em JSON)
   esquema                 o JSON Schema do .rpw.toml, para escrever um pipeline certo
   validar ARQUIVO [--format json]
-                          confere um .rpw.toml ou Jenkinsfile sem servidor, com as linhas
+                          confere um .rpw.toml, Jenkinsfile ou azure-pipelines.yml sem
+                          servidor, com as linhas
   mcp                     o servidor MCP para sessões de IA (Claude Code, Codex), por stdio
   ia [instalar [--servidor URL] [--chave -] [--so-mostrar]]
                           o que uma sessão de IA precisa saber; instalar registra o MCP
@@ -407,7 +408,7 @@ fn list(views: &[PluginView], problems: &[String]) -> String {
     if views.is_empty() {
         text.push_str("nenhum plugin: o núcleo sobe, mas não tem o que rodar\n");
     }
-    // The widest name and two spaces: `format-jenkinsfile` has 18 letters and ran into its version.
+    // The widest name and two spaces: `format-azure-pipelines` has 22 letters.
     let width = views.iter().map(|view| view.name.chars().count()).max().unwrap_or(0) + 2;
     for view in views {
         text.push_str(&format!(

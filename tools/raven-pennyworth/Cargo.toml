@@ -1,7 +1,7 @@
 [package]
 name = "rpw"
 description = "Raven Pennyworth: a small CI/CD server whose every function is a plugin, with the queue, the model of builds and the register of plugins in its core."
-version = "0.1.19"
+version = "0.1.20"
 edition.workspace = true
 # ravenrs-flows-runtime (rusqlite 0.41) needs 1.89, one above the workspace.
 rust-version = "1.89"
@@ -23,6 +23,7 @@ rpw-plugin-credentials = { path = "crates/rpw-plugin-credentials" }
 rpw-plugin-docker = { path = "crates/rpw-plugin-docker" }
 rpw-plugin-email = { path = "crates/rpw-plugin-email" }
 rpw-plugin-explain = { path = "crates/rpw-plugin-explain" }
+rpw-plugin-format-azure-pipelines = { path = "crates/rpw-plugin-format-azure-pipelines" }
 rpw-plugin-format-jenkinsfile = { path = "crates/rpw-plugin-format-jenkinsfile" }
 rpw-plugin-format-toml = { path = "crates/rpw-plugin-format-toml" }
 rpw-plugin-git = { path = "crates/rpw-plugin-git" }
@@ -60,7 +61,7 @@ workspace = true
 # >>> camadas.py: gerado do Cargo.toml da raiz por `python3 scripts/camadas.py deps --write`; não edite à mão
 [workspace]
 resolver = "3"
-members = ["crates/rpw-agent", "crates/rpw-core", "crates/rpw-explicador", "crates/rpw-painel", "crates/rpw-plugin-agent-local", "crates/rpw-plugin-agent-remote", "crates/rpw-plugin-api", "crates/rpw-plugin-api-trigger", "crates/rpw-plugin-artifacts", "crates/rpw-plugin-azure-devops", "crates/rpw-plugin-cargo", "crates/rpw-plugin-credentials", "crates/rpw-plugin-cron", "crates/rpw-plugin-docker", "crates/rpw-plugin-email", "crates/rpw-plugin-explain", "crates/rpw-plugin-format-jenkinsfile", "crates/rpw-plugin-format-toml", "crates/rpw-plugin-git", "crates/rpw-plugin-github", "crates/rpw-plugin-junit", "crates/rpw-plugin-kubernetes", "crates/rpw-plugin-lock", "crates/rpw-plugin-metrics", "crates/rpw-plugin-shell", "crates/rpw-plugin-webhook-github", "crates/rpw-plugin-webhook-out", "crates/rpw-plugin-workspace", "plugins/exemplo-rust"]
+members = ["crates/rpw-agent", "crates/rpw-core", "crates/rpw-explicador", "crates/rpw-painel", "crates/rpw-plugin-agent-local", "crates/rpw-plugin-agent-remote", "crates/rpw-plugin-api", "crates/rpw-plugin-api-trigger", "crates/rpw-plugin-artifacts", "crates/rpw-plugin-azure-devops", "crates/rpw-plugin-cargo", "crates/rpw-plugin-credentials", "crates/rpw-plugin-cron", "crates/rpw-plugin-docker", "crates/rpw-plugin-email", "crates/rpw-plugin-explain", "crates/rpw-plugin-format-azure-pipelines", "crates/rpw-plugin-format-jenkinsfile", "crates/rpw-plugin-format-toml", "crates/rpw-plugin-git", "crates/rpw-plugin-github", "crates/rpw-plugin-junit", "crates/rpw-plugin-kubernetes", "crates/rpw-plugin-lock", "crates/rpw-plugin-metrics", "crates/rpw-plugin-shell", "crates/rpw-plugin-webhook-github", "crates/rpw-plugin-webhook-out", "crates/rpw-plugin-workspace", "plugins/exemplo-rust"]
 
 [workspace.package]
 version = "27.1.28"

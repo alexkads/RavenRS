@@ -11,9 +11,9 @@ session should use it (#941).
 | Piece | What it does | Where |
 |---|---|---|
 | The summary of a build | status, cause, commit, duration; the stage and the step that failed with their last 30 lines, with no noise (`Compiling …`, `test … ok`, codes of color); the tests that failed with their message; the diagnostics of `cargo` with file and line, each once; what the build kept. Never over 8 KB | `GET /api/ci/build/summary?job=&number=[&format=md]`, `rpw resumo JOB [NUMERO] [--format json]` |
-| The MCP server | 12 tools over standard input: read, act, check pipelines, take evidence | `rpw mcp` |
+| The MCP server | 14 tools over standard input: read, act, check pipelines, take evidence | `rpw mcp` |
 | The schema of the pipeline | the JSON Schema of `.rpw.toml`, made from the same lists of fields the reader takes | `rpw esquema`, the tool `esquema_pipeline` |
-| Checking a file | the errors of a `.rpw.toml` or a `Jenkinsfile` with their lines, and the steps no plugin of Raven Pennyworth offers, with no server | `rpw validar ARQUIVO [--format json]`, the tool `validar_pipeline` |
+| Checking a file | the errors of a `.rpw.toml`, a `Jenkinsfile` or an `azure-pipelines.yml` with their lines, and the steps no plugin of Raven Pennyworth offers, with no server | `rpw validar ARQUIVO [--format json]`, the tool `validar_pipeline` |
 | Evidence | the artifacts, `log.txt` and `resumo.md` of a build, in a folder, for a pull request | `rpw evidencia JOB NUMERO PASTA`, the tool `evidencia` |
 | Exit codes and errors in JSON | a script tells a failed build from a server that did not answer | every remote command |
 | The skill | how a session should work, in the plugin `rpw` of the repository's marketplace | `plugins/raven-pennyworth` |
@@ -48,6 +48,7 @@ claude plugin install rpw@ravenrs
 | `cancelar`, `repetir` | `job`, `numero` | what the server did |
 | `validar_pipeline` | `texto`, `arquivo` | `{formato, valido, erros: [{linha, mensagem}]}` |
 | `converter_jenkinsfile` | `texto` | the TOML and the notes of what did not convert, with the line |
+| `converter_azure_pipelines` | `arquivo`, `branch`, `ajustes` | the same of an `azure-pipelines.yml`, with its templates read beside it ([guide](migrating-from-azure-pipelines.md)) |
 | `esquema_pipeline` | | the JSON Schema |
 | `evidencia` | `job`, `numero`, `pasta` | the paths of what it wrote |
 

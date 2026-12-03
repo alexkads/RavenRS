@@ -1,30 +1,23 @@
 {
-  "versao": "0.1.19",
-  "titulo": "Uma revisão da interface do painel: as grades ocupam a tela e some o texto que só atrapalhava.",
+  "versao": "0.1.20",
+  "titulo": "O azure-pipelines.yml roda aqui, sem publicar nada.",
   "importante": false,
   "novidades": [
-    "Jobs, Histórico, Plugins, Credenciais, Usuários e as páginas de plugin usam a altura toda da janela; a grade não para mais na metade com espaço vazio embaixo.",
-    "Credenciais e Usuários põem o formulário ao lado da grade. Em Credenciais o botão diz \"Girar o valor\" quando o nome já existe, e \"Apagar\" só aparece para uma credencial que existe.",
-    "Usuários e Auditoria viram duas abas; a ficha de um plugin mostra a auditoria só dele, sem a coluna Quem.",
-    "Job sem objetivo escrito mostra só o nome, sem o aviso \"sem objetivo escrito\" em cada linha, e um nome longo termina em reticências em vez de se sobrepor.",
-    "No build, Testes e Artefatos vazios dizem que estão vazios no próprio painel, e os detalhes não repetem mais a lista de plugins, que já tem o seu painel.",
-    "A fila mostra o motivo da espera embaixo do job, numa coluna mais larga, e a grade dos agentes cabe no painel.",
-    "As abas da Configuração não se recolhem mais em \"Mais abas\" numa janela larga.",
-    "Plugins: a grade vai até o rodapé, sem a faixa vazia embaixo, e a contagem diz \"1 ligado\" ou \"1 desligado ou recusado\" no singular.",
-    "Cada estágio diz quanto durou de verdade: o servidor guarda quando cada passo começa e termina, e o que leva menos de um segundo aparece em milissegundos, nunca \"0 s\".",
-    "O Toggle do RavenRS não desliza mais ao aparecer: só o valor que muda faz o pino andar, e uma grade que se arruma não o arrasta junto.",
-    "O DataGrid do RavenRS diz \"1 de 1 linha\" no singular.",
-    "Um agente lançado por modelo não é mais derrubado por ociosidade enquanto pega um build, o que deixava o build preso.",
-    "Um build que pede um agente não é mais tomado pelo executor do servidor logo depois do pedido.",
-    "Com mais de um executor, um build que leva mais de um minuto para buscar o código não é mais tomado por outro no meio da busca."
+    "Um job lê o azure-pipelines.yml do repositório e o roda como ele é: modelos, parâmetros, matrizes, condições e as tarefas mais usadas, na ordem de dependsOn.",
+    "Nada sai para fora: o envio de uma imagem, um deployment e as tarefas de publicação só aparecem no log, com o que seria enviado. Só um administrador liga azure.publicar, nos ajustes do job.",
+    "\"rpw azure conferir azure-pipelines.yml --branch main\" diz, sem servidor e antes do push, se o arquivo roda inteiro e o que não roda, com a linha.",
+    "\"rpw azure converter\" escreve o .rpw.toml do mesmo arquivo, com uma nota para cada diferença.",
+    "Uma parte sem equivalente é um erro na linha dela, e nada roda: um pipeline nunca roda pela metade. O mesmo vale para um modelo de fora do repositório e para um ciclo em dependsOn.",
+    "Os grupos de variáveis e as conexões de registro vêm dos ajustes do job, com as senhas no cofre.",
+    "O .rpw.toml ganha needs, when.result e when.only_needs: um estágio diz de quais depende, e roda depois de uma falha se pedir.",
+    "Um passo também diz env, dir, shell e expand, e um script troca o valor de uma variável para os passos seguintes com ##vso[task.setvariable], como no Azure.",
+    "Uma sessão de IA confere o arquivo do Azure com a ferramenta converter_azure_pipelines, e \"rpw validar\" lê os três formatos."
   ],
-  "por_que_atualizar": "Para ver mais linhas de uma vez em cada grade e ler as páginas sem os avisos repetidos.",
+  "por_que_atualizar": "Para saber que a esteira do Azure está quebrada antes do push, sem esperar a fila dela.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1230,
-    1247,
-    1248
+    1250
   ]
 }

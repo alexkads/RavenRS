@@ -16,8 +16,8 @@
 //!   [`rpw_core::summary`]), `log` (only a step, or the lines after one, with a ceiling),
 //!   `fila_e_agentes` and `historico`; to act, `rodar` (with `esperar`, which answers the summary
 //!   at the end), `cancelar` and `repetir`; for pipelines, with no server, `validar_pipeline`,
-//!   `converter_jenkinsfile` and `esquema_pipeline`; and `evidencia`, which downloads what a build
-//!   kept, its log and its `resumo.md` to a folder.
+//!   `converter_jenkinsfile`, `converter_azure_pipelines` and `esquema_pipeline`; and `evidencia`,
+//!   which downloads what a build kept, its log and its `resumo.md` to a folder.
 //! - **The role of the key decides**: when the server says it is of a reader, the tools that act
 //!   are switched off, so they are neither listed nor run. The server refuses them anyway.
 //! - **No secret leaves**: the log comes hidden by the server, and there is no tool of credentials.
@@ -111,7 +111,9 @@ struct ActOn {
 struct PipelineText {
     /// O texto do pipeline.
     texto: String,
-    /// O nome do arquivo, que diz o formato: Jenkinsfile, ou .rpw.toml quando não dito.
+    /// O nome do arquivo, que diz o formato: Jenkinsfile, azure-pipelines.yml, ou .rpw.toml quando não
+    /// dito. Os templates de um azure-pipelines.yml são lidos do repositório em que ele está: mande o
+    /// caminho inteiro.
     arquivo: Option<String>,
 }
 
@@ -119,6 +121,16 @@ struct PipelineText {
 struct JenkinsfileText {
     /// O texto do Jenkinsfile declarativo.
     texto: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct AzureFile {
+    /// O caminho do azure-pipelines.yml nesta máquina; os templates são lidos do repositório dele.
+    arquivo: String,
+    /// A branch para a qual as condições são decididas; main quando não dita.
+    branch: Option<String>,
+    /// O que os ajustes do job dizem em azure: grupos, variaveis, registros, imagens e publicar.
+    ajustes: Option<Value>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -141,6 +153,18 @@ fn answer(result: Result<Value, Refused>) -> CallToolResult {
         Ok(value) => CallToolResult::structured(value),
         Err(refused) => CallToolResult::structured_error(refused.to_json()),
     }
+}
+
+/// What a conversion answers: the TOML and the notes, each with its line.
+fn converted(conversion: &rpw_plugin_format_toml::convert::Conversion) -> CallToolResult {
+    let notes: Vec<Value> = conversion
+        .notes
+        .iter()
+        .map(|note| json!({ "linha": note.line, "o_que": note.what, "por_que": note.why, "nota": note.to_string() }))
+        .collect();
+    CallToolResult::structured(
+        json!({ "toml": conversion.toml, "completo": conversion.complete(), "notas": notes }),
+    )
 }
 
 /// Runs `work`, which speaks HTTP and may wait, on a thread of its own.
@@ -322,7 +346,7 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Confere um pipeline (.rpw.toml, ou Jenkinsfile pelo nome do arquivo) sem servidor: os erros com a linha, e os passos que nenhum plugin do Raven Pennyworth oferece.",
+        description = "Confere um pipeline (.rpw.toml, ou Jenkinsfile e azure-pipelines.yml pelo nome do arquivo) sem servidor: os erros com a linha, e os passos que nenhum plugin do Raven Pennyworth oferece.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     fn validar_pipeline(&self, Parameters(input): Parameters<PipelineText>) -> CallToolResult {
@@ -339,15 +363,20 @@ impl RpwServer {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     fn converter_jenkinsfile(&self, Parameters(input): Parameters<JenkinsfileText>) -> CallToolResult {
-        let conversion = rpw_plugin_format_jenkinsfile::convert(&input.texto);
-        let notes: Vec<Value> = conversion
-            .notes
-            .iter()
-            .map(|note| json!({ "linha": note.line, "o_que": note.what, "por_que": note.why, "nota": note.to_string() }))
-            .collect();
-        CallToolResult::structured(
-            json!({ "toml": conversion.toml, "completo": conversion.complete(), "notas": notes }),
-        )
+        converted(&rpw_plugin_format_jenkinsfile::convert(&input.texto))
+    }
+
+    #[tool(
+        description = "Converte um azure-pipelines.yml desta máquina em .rpw.toml, para uma branch, e lista, com a linha, o que não converteu e por quê. O Raven Pennyworth também roda o arquivo como ele é, sem converter.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    fn converter_azure_pipelines(&self, Parameters(input): Parameters<AzureFile>) -> CallToolResult {
+        let path = std::path::Path::new(&input.arquivo);
+        let branch = input.branch.as_deref();
+        match rpw_plugin_format_azure_pipelines::convert_file(path, branch, input.ajustes.as_ref()) {
+            Ok(conversion) => converted(&conversion),
+            Err(why) => answer(Err(Refused::local(why))),
+        }
     }
 
     #[tool(
@@ -427,9 +456,9 @@ mod tests {
         for tool in ACTING {
             assert!(all.iter().any(|name| name == tool), "{tool} in {all:?}");
         }
-        assert_eq!(all.len(), 13, "{all:?}");
+        assert_eq!(all.len(), 14, "{all:?}");
         let read = names(&RpwServer::new(true));
-        assert_eq!(read.len(), 9, "{read:?}");
+        assert_eq!(read.len(), 10, "{read:?}");
         assert!(!read.iter().any(|name| ACTING.contains(&name.as_str())), "{read:?}");
     }
 }

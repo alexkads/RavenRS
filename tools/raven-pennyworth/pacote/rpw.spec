@@ -144,6 +144,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Wed Dec 02 2026 Alex <alexkads@users.noreply.github.com> - 0.1.20-1
+- An azure-pipelines.yml runs as it is, without publishing, or becomes a .rpw.toml
+
 * Tue Dec 01 2026 Alex <alexkads@users.noreply.github.com> - 0.1.19-1
 - A review of the panel: grids fill the window and the noise is gone
 
