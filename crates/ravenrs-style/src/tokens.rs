@@ -3,7 +3,7 @@
 use ravenrs_core::Color;
 use serde_json::{Map, Value, json};
 
-use crate::{ChartSeries, Palette, Radii, Semantic, TextStyle, Theme, Typography};
+use crate::{ChartSeries, MarkColors, Palette, Radii, Semantic, TextStyle, Theme, Typography};
 
 /// The least contrast for a window to count as readable, well under what the design system asks for.
 const LEAST_CONTRAST: f32 = 3.0;
@@ -37,7 +37,8 @@ fn interned(name: &str) -> &'static str {
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Semantic {
     /// The colors a theme chooses. The others follow from these. The series of a chart after the
-    /// first are in [`Semantic::CHART_TOKENS`].
+    /// first are in [`Semantic::CHART_TOKENS`], and what it points out in
+    /// [`Semantic::MARK_TOKENS`].
     pub const TOKENS: [Self; 16] = [
         Self::Canvas,
         Self::Surface,
@@ -59,6 +60,10 @@ impl Semantic {
 
     /// `chart-2` to `chart-5`: series of a chart a theme may choose, kept in [`Theme::charts`].
     pub const CHART_TOKENS: [Self; 4] = ChartSeries::ROLES;
+
+    /// `highlight` and `track`: what a theme points out, which it may choose, kept in
+    /// [`Theme::marks`].
+    pub const MARK_TOKENS: [Self; 2] = MarkColors::ROLES;
 
     /// Its name in `docs/design-system/tokens.json`.
     pub const fn token(self) -> &'static str {
@@ -87,6 +92,9 @@ impl Semantic {
             Self::Chart5 => "chart-5",
             Self::ChartGrid => "chart-grid",
             Self::Guide => "guide",
+            Self::AccentSoft => "accent-soft",
+            Self::Highlight => "highlight",
+            Self::Track => "track",
         }
     }
 }
@@ -148,8 +156,16 @@ impl Radii {
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl TextStyle {
     /// Every step of the scale, largest first.
-    pub const TOKENS: [Self; 7] =
-        [Self::Metric, Self::Display, Self::Title, Self::Headline, Self::Body, Self::Callout, Self::Caption];
+    pub const TOKENS: [Self; 8] = [
+        Self::Metric,
+        Self::Display,
+        Self::Title,
+        Self::Headline,
+        Self::Body,
+        Self::Callout,
+        Self::Caption,
+        Self::Overline,
+    ];
 
     /// Its name in `docs/design-system/tokens.json`.
     pub const fn token(self) -> &'static str {
@@ -161,6 +177,7 @@ impl TextStyle {
             Self::Body => "body",
             Self::Callout => "callout",
             Self::Caption => "caption",
+            Self::Overline => "overline",
         }
     }
 }
@@ -177,6 +194,7 @@ impl Typography {
             TextStyle::Body => &mut self.body,
             TextStyle::Callout => &mut self.callout,
             TextStyle::Caption => &mut self.caption,
+            TextStyle::Overline => &mut self.overline,
         };
         let proportion = step.line_height / step.size.max(1.0);
         step.size = size;
@@ -217,8 +235,12 @@ impl Theme {
     /// What differs from [`base`](Self::base), in the shape of [`to_tokens_json`](Self::to_tokens_json).
     fn changes(&self) -> (Map<String, Value>, Map<String, Value>, Map<String, Value>) {
         let base = self.base();
-        // A series of a chart counts only when the theme chose it: the others follow its text.
-        let chosen = Semantic::CHART_TOKENS.into_iter().filter(|role| self.charts.get(*role).is_some());
+        // A series of a chart and a mark count only when the theme chose them: the others follow
+        // its palette.
+        let chosen = Semantic::CHART_TOKENS
+            .into_iter()
+            .chain(Semantic::MARK_TOKENS)
+            .filter(|role| self.charts.get(*role).or_else(|| self.marks.get(*role)).is_some());
         let colors = Semantic::TOKENS
             .into_iter()
             .chain(chosen)
@@ -300,6 +322,7 @@ impl Theme {
             let role = Semantic::TOKENS
                 .into_iter()
                 .chain(Semantic::CHART_TOKENS)
+                .chain(Semantic::MARK_TOKENS)
                 .find(|role| role.token() == token)
                 .ok_or_else(|| format!("unknown color: {token}"))?;
             let color = value.as_str().and_then(from_hex).ok_or_else(|| format!("bad color: {token}"))?;
@@ -400,6 +423,31 @@ mod tests {
         assert_eq!(again, theme);
         let raw = r##"{"base": "Raven Dark", "color": {"chart-5": "#123456"}}"##;
         assert_eq!(to_hex(Theme::from_tokens_json(raw).expect("reads").color(Semantic::Chart5)), "#123456");
+    }
+
+    #[test]
+    fn what_a_theme_points_out_is_a_token_too() {
+        let mut theme = Theme { name: "Morning Star", ..Theme::raven_light() };
+        assert!(!theme.to_tokens_json().contains("highlight"), "what it did not choose is not kept");
+        theme.set_color(Semantic::Highlight, Color::hex(0x7c2d92));
+        assert_eq!(to_hex(theme.color(Semantic::Highlight)), "#7c2d92");
+        let text = theme.to_tokens_json();
+        assert!(text.contains("highlight"), "{text}");
+        assert!(!text.contains("track"), "only what changed: {text}");
+        let again = Theme::from_tokens_json(&text).expect("reads");
+        assert_eq!(again, theme);
+        let raw = r##"{"base": "Raven Dark", "color": {"track": "#123456"}, "type": {"overline": 10}}"##;
+        let read = Theme::from_tokens_json(raw).expect("reads");
+        assert_eq!(to_hex(read.color(Semantic::Track)), "#123456");
+        assert_eq!(read.typography.overline.size, 10.0);
+        // The soft accent follows the accent: a theme does not choose it.
+        let mut own = Theme::raven_dark();
+        own.set_color(Semantic::AccentSoft, Color::hex(0x123456));
+        assert_eq!(own, Theme::raven_dark());
+        assert!(
+            Theme::from_tokens_json(r##"{"base": "Raven Dark", "color": {"accent-soft": "#123456"}}"##)
+                .is_err()
+        );
     }
 
     #[test]

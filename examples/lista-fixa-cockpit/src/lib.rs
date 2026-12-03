@@ -231,8 +231,6 @@ impl View for Cockpit {
         // A câmera e a inclinação da pista, escolhidas nos botões sobre ela.
         let perseguir = cx.use_state(|| false);
         let inclinada = cx.use_state(|| true);
-        // O tema vale para o gráfico do Foco, que só aceita `Color` nas séries.
-        let tema = *cx.theme();
         // A rolagem volta ao topo quando muda o layout ou a sessão; um retrato novo da mesma sessão,
         // a cada segundo, não mexe nela (#1190).
         let chave = chave_da_rolagem(aba.get(), dados.get().as_ref().map(|f| f.sessao.as_str()));
@@ -242,7 +240,7 @@ impl View for Cockpit {
                 match layout {
                     Layout::Cockpit => tela_cockpit(&f, agora, &perseguir, &inclinada, tela_tam),
                     Layout::Linha => layouts::linha(&f, &p),
-                    Layout::Foco => layouts::foco(&f, &p, &tema, tela_tam),
+                    Layout::Foco => layouts::foco(&f, &p, tela_tam),
                     Layout::Compacto => layouts::compacto(&f, &p),
                     Layout::Tempo => layouts::tempo(&f, &p, agora),
                     Layout::Bordo => layouts::bordo(&f, &p, tela_tam),
@@ -270,8 +268,8 @@ fn chave_da_rolagem(layout: usize, sessao: Option<&str>) -> u64 {
     h.finish()
 }
 
-/// O título pequeno em caixa alta de um grupo ("AGORA", "DEPOIS"). O RavenRS não tem um estilo
-/// de sobretítulo: é `Caption` com peso semibold.
+/// O título pequeno em caixa alta de um grupo ("AGORA", "DEPOIS"): `Caption` com peso semibold. O
+/// `TextStyle::Overline` do tema é um pouco menor e mais espaçado.
 fn rotulo(s: &str) -> Text {
     Text::new(s).style(TextStyle::Caption).font_weight(Weight::SEMIBOLD).foreground(Semantic::InkMuted)
 }

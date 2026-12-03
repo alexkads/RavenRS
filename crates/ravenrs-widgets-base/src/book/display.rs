@@ -9,6 +9,7 @@ use ravenrs_core::{Color, ImageData};
 use crate::{Alert, AnyView, Avatar, AvatarShape, Badge, Image, ProgressBar, Tone, VStack};
 
 const TONES: &[&str] = &["Neutral", "Accent", "Success", "Warning", "Danger"];
+const BADGE_TONES: &[&str] = &["Neutral", "Accent", "Success", "Warning", "Danger", "Ink"];
 
 fn tone(name: &str) -> Tone {
     match name {
@@ -16,6 +17,7 @@ fn tone(name: &str) -> Tone {
         "Success" => Tone::Success,
         "Warning" => Tone::Warning,
         "Danger" => Tone::Danger,
+        "Ink" => Tone::Ink,
         _ => Tone::Neutral,
     }
 }
@@ -94,7 +96,7 @@ impl ComponentBook for Badge {
         Meta::new("Display and feedback/Badge", badge)
             .summary("Short label for a state or a count, in a tone that says what it means.")
             .arg(ArgType::text("text", "New"))
-            .arg(ArgType::choice("tone", TONES, "Accent"))
+            .arg(ArgType::choice("tone", BADGE_TONES, "Accent"))
             .arg(ArgType::choice("icon", ICONS, "none"))
             .arg(ArgType::bool("outline", false).description("Only the edge, for a draft or a quiet tag."))
             .story("Accent", Args::new())
@@ -115,6 +117,7 @@ impl ComponentBook for Badge {
                     .with("outline", true),
             )
             .story("Warning", Args::new().with("tone", ArgValue::choice("Warning")).with("text", "Pending"))
+            .story("Ink", Args::new().with("tone", ArgValue::choice("Ink")).with("text", "Running"))
     }
 }
 

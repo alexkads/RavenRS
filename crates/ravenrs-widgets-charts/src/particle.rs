@@ -466,6 +466,7 @@ pub struct ParticleField {
     padding: f32,
     width: Option<f32>,
     height: f32,
+    grow: f32,
     label: Option<String>,
 }
 
@@ -513,6 +514,7 @@ impl ParticleField {
             padding: 8.0,
             width: None,
             height: 240.0,
+            grow: 0.0,
             label: None,
         }
     }
@@ -700,6 +702,13 @@ impl ParticleField {
     /// Its height in logical pixels (240 by default).
     pub fn height(mut self, height: f32) -> Self {
         self.height = finite(height, 240.0).max(0.0);
+        self
+    }
+
+    /// How much of the free height of the column it is in it takes (none by default): as tall as
+    /// its parent lets it, and never less than its [`height`](Self::height).
+    pub fn grow(mut self, grow: f32) -> Self {
+        self.grow = finite(grow, 0.0).max(0.0);
         self
     }
 
@@ -1710,6 +1719,7 @@ impl View for ParticleField {
             LayoutStyle {
                 width: self.width,
                 height: Some(self.height),
+                grow: self.grow,
                 align_self: self.width.is_none().then_some(Align::Stretch),
                 ..LayoutStyle::leaf()
             },

@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use ravenrs_core::{Rect, Scene};
 use ravenrs_layout::LayoutStyle;
+use ravenrs_style::Theme;
 
 use crate::View;
 use crate::context::{BuildCx, DrawFn, NodeId, Paint};
@@ -24,10 +25,20 @@ use crate::context::{BuildCx, DrawFn, NodeId, Paint};
 /// })
 /// .size(72.0, 48.0);
 /// ```
+///
+/// [`Canvas::live`] draws what keeps changing, in the colors of the theme.
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct Canvas {
-    draw: DrawFn,
+    drawing: Drawing,
     style: LayoutStyle,
+}
+
+/// Draws a live canvas: its frame, the clock in seconds and the theme.
+type ThemedLiveFn = Rc<dyn Fn(Rect, f64, &Theme, &mut Scene)>;
+
+enum Drawing {
+    Still(DrawFn),
+    Live(ThemedLiveFn),
 }
 
 impl fmt::Debug for Canvas {
@@ -40,7 +51,29 @@ impl fmt::Debug for Canvas {
 impl Canvas {
     /// A canvas drawn by `draw`, called on every paint with the absolute frame.
     pub fn new(draw: impl Fn(Rect, &mut Scene) + 'static) -> Self {
-        Self { draw: Rc::new(draw), style: LayoutStyle::leaf() }
+        Self { drawing: Drawing::Still(Rc::new(draw)), style: LayoutStyle::leaf() }
+    }
+
+    /// A canvas that keeps changing without building the screen again: `draw` is given the
+    /// absolute frame, the clock in seconds and the theme, whose tokens it paints with, so it
+    /// changes color with the theme. It runs at most 60 times a second, and once, at time zero,
+    /// with reduced motion.
+    ///
+    /// ```
+    /// use ravenrs_core::{Quad, Rect};
+    /// use ravenrs_style::Semantic;
+    /// use ravenrs_widgets::Canvas;
+    ///
+    /// let running = Canvas::live(|frame, time, theme, scene| {
+    ///     scene.push_quad(Quad::new(frame, theme.color(Semantic::Track)).radius(2.0));
+    ///     let at = frame.x() + (time / 2.0).fract() as f32 * (frame.width() - 24.0);
+    ///     let light = Rect::new(at, frame.y(), 24.0, frame.height());
+    ///     scene.push_quad(Quad::new(light, theme.color(Semantic::Highlight)).radius(2.0));
+    /// })
+    /// .size(160.0, 4.0);
+    /// ```
+    pub fn live(draw: impl Fn(Rect, f64, &Theme, &mut Scene) + 'static) -> Self {
+        Self { drawing: Drawing::Live(Rc::new(draw)), style: LayoutStyle::leaf() }
     }
 
     /// Fixed size in logical pixels.
@@ -59,6 +92,15 @@ impl Canvas {
 
 impl View for Canvas {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
-        cx.container(self.style, &[], Paint::Custom(self.draw.clone()))
+        let paint = match &self.drawing {
+            Drawing::Still(draw) => Paint::Custom(draw.clone()),
+            Drawing::Live(draw) => {
+                let draw = draw.clone();
+                Paint::live_themed(cx.theme(), move |frame, time, theme, scene| {
+                    draw(frame, time, theme, scene);
+                })
+            }
+        };
+        cx.container(self.style, &[], paint)
     }
 }

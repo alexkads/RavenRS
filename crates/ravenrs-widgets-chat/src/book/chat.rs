@@ -22,6 +22,7 @@ fn render(args: &Args) -> AnyView {
         .intro(args.text("intro"))
         .examples(["How do I start?", "Where are my files?"])
         .busy(args.bool("busy"));
+    let chat = if args.bool("on_stop") { chat.on_stop(|| {}) } else { chat };
     Box::new(VStack::new((chat,)).height(380.0).width(420.0))
 }
 
@@ -41,8 +42,16 @@ impl ComponentBook for Chat {
                     .description("Messages already there; off, the intro and the examples."),
             )
             .arg(ArgType::bool("busy", false).description("An answer on its way."))
+            .arg(
+                ArgType::bool("on_stop", false)
+                    .description("While an answer is on its way, the button that sends interrupts it."),
+            )
             .story("Empty", Args::new())
             .story("Conversation", Args::new().with("conversation", true))
             .story("Answering", Args::new().with("conversation", true).with("busy", true))
+            .story(
+                "Answering, with a stop",
+                Args::new().with("conversation", true).with("busy", true).with("on_stop", true),
+            )
     }
 }

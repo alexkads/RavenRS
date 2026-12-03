@@ -9,6 +9,9 @@ Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, r
 | Setting | Control | Default | What it does |
 |---|---|---|---|
 | `auto_hide` | on/off | `true` |  |
+| `badge` | text | `` | On the Layers and the Log. Empty shows none. |
+| `collapse_below` | number 0–2000 by 50 | `0` | Narrower than this, the right dock is a rail. |
+| `default_layout` | on/off | `false` | Restore layout, in the menus of the panels. |
 | `floatable` | on/off | `true` |  |
 | `floating` | on/off | `false` | Opens with two panels in a window over the area. |
 | `free_placement` | on/off | `false` |  |
@@ -18,10 +21,13 @@ Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, r
 
 ## Stories
 
-- **Example**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
-- **Floating window of two panels**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"floating":true,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
-- **Tab bar: WhenSeveral**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"WhenSeveral"}`
-- **Tab bar: Never**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"Never"}`
+- **Example**: 728 × 420 pt, settings `{"auto_hide":true,"badge":"","collapse_below":0.0,"default_layout":false,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
+- **Floating window of two panels**: 728 × 420 pt, settings `{"auto_hide":true,"badge":"","collapse_below":0.0,"default_layout":false,"floatable":true,"floating":true,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
+- **Badges**: 728 × 420 pt, settings `{"auto_hide":true,"badge":"3","collapse_below":0.0,"default_layout":false,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
+- **Right dock collapsed by the width**: 728 × 420 pt, settings `{"auto_hide":true,"badge":"3","collapse_below":2000.0,"default_layout":false,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
+- **With a way back to the first layout**: 728 × 420 pt, settings `{"auto_hide":true,"badge":"","collapse_below":0.0,"default_layout":true,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
+- **Tab bar: WhenSeveral**: 728 × 420 pt, settings `{"auto_hide":true,"badge":"","collapse_below":0.0,"default_layout":false,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"WhenSeveral"}`
+- **Tab bar: Never**: 728 × 420 pt, settings `{"auto_hide":true,"badge":"","collapse_below":0.0,"default_layout":false,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"Never"}`
 
 ## Sizing
 
@@ -39,7 +45,7 @@ The pointer over the first control, the focus brought to it with Tab and the but
 
 ## Behavior
 
-- **Events**: `on_change`, `on_documents_empty`, `on_end`.
+- **Events**: `on_change`, `on_documents_empty`, `on_end`, `on_restore`.
 - **Keys** its first control handles once focused: `ArrowDown`, `ArrowUp`, `ArrowLeft`, `ArrowRight`, `End`.
 - **Accessibility**: role `Group` "Docked panels".
 - **Focus order** (Tab): Tab "Folders" → Button "Close Folders" → Tab "Search" → Button "Close Search" → Button "Scroll forward" → Button "Auto-hide Folders" → Button "Options of Folders" → Tab "Layers" → Button "Close Layers" → Button "Auto-hide Layers" → Button "Options of Layers" → Tab "History" → Button "Close History" → Button "Auto-hide History" → Button "Options of History" → Tab "Log" → Button "Close Log" → Button "Auto-hide Log" → Button "Options of Log" → Tab "Filters" → Button "Close Filters" → Button "Auto-hide Filters" → Button "Options of Filters" → Tab "Photo" → Tab "Grid" → Button "Close Grid" → Button "Options of Photo" → Slider "Resize left dock" → Slider "Resize between Layers and History" → Slider "Resize right dock" → Slider "Resize bottom dock" → Slider "Resize top dock" → Button "Hide left dock" → Button "Hide right dock" → Button "Hide top dock" → Button "Hide bottom dock".
@@ -75,10 +81,15 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Floating window of two panels | Dialog "History and 1 more, floating" | 260.0 × 180.0 | radius-md | bg-100 | 1.0 border | Inter 400 13.0px ink-muted | x 12.0px ink | 34.0 |
 | Floating window of two panels | Button "Move History" | 260.0 × 32.0 | radius-md | bg-200 | — | Inter 400 13.0px ink-muted | x 12.0px ink | 34.0 |
 | Floating window of two panels | Button "Dock History back" | 22.0 × 22.0 | radius-md | transparent | — | — | minimize-2 12.0px ink | 5.0 |
+| Right dock collapsed by the width | Button "Hide top dock" | 458.0 × 12.0 | 0.0 | transparent | — | — | chevron-up 10.0px ink-muted | 224.0 |
+| Right dock collapsed by the width | Button "Hide bottom dock" | 458.0 × 12.0 | 0.0 | transparent | — | — | chevron-down 10.0px ink-muted | 224.0 |
+| Right dock collapsed by the width | Toolbar "Right dock" | 28.0 × 420.0 | 0.0 | bg-000 | — | Inter 400 13.0px ink | — | 10.0 |
+| Right dock collapsed by the width | Button "Layers, hidden in the right dock" | 28.0 × 96.0 | — | — | — | Inter 400 13.0px ink | — | 10.0 |
+| Right dock collapsed by the width | Button "History, hidden in the right dock" | 28.0 × 68.0 | — | — | — | Inter 400 13.0px ink | — | 9.0 |
 
 ## API
 
-Builder methods: `auto_hide`, `center_min`, `dock_limits`, `edge_toggles`, `floatable`, `free_placement`, `height`, `label`, `movable`, `new`, `on_change`, `on_documents_empty`, `on_end`, `pane_min`, `tab_bar`.
+Builder methods: `auto_hide`, `center_min`, `collapse_below`, `default_layout`, `dock_limits`, `edge_toggles`, `floatable`, `free_placement`, `height`, `label`, `movable`, `new`, `on_change`, `on_documents_empty`, `on_end`, `on_restore`, `pane_min`, `tab_bar`.
 
 ## Example
 

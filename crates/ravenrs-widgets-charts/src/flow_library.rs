@@ -1,6 +1,7 @@
 //! `FlowLibrary`: the diagrams an app keeps, to make, save, open, rename and delete, beside a
-//! `FlowCanvas`, and to write to or read from a JSON file.
+//! `FlowCanvas`, and to write to or read from a JSON file, with the templates new ones start from.
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
 
@@ -10,12 +11,19 @@ use ravenrs_reactive::{Binding, State};
 use ravenrs_style::{Semantic, TextStyle, Weight};
 
 use crate::context::{BuildCx, NodeId, Paint, Semantics};
-use crate::flow::{FlowDocument, FlowGraph, FlowHistory, FlowSelection, FlowShelf, FlowViewport};
+use crate::flow::{
+    FlowDocument, FlowGraph, FlowHistory, FlowSelection, FlowShelf, FlowTemplate, FlowViewport,
+};
 use crate::flow_notation::FlowFileFormat;
 use crate::{
     ButtonSize, ButtonStyle, ConfirmDialog, DropdownMenu, FileRequest, IconButton, IconName, ListItem,
     MenuItem, TextField, View, util,
 };
+
+/// Hears the template the person chose.
+type TemplateHandler = Rc<dyn Fn(&FlowTemplate)>;
+/// Hears the diagram to make a template of.
+type DocumentHandler = Rc<dyn Fn(&FlowDocument)>;
 
 /// The diagrams an app keeps, listed beside a [`FlowCanvas`](crate::FlowCanvas) that edits the
 /// open one through the same `graph`.
@@ -29,6 +37,11 @@ use crate::{
 /// Diagrams are kept in a [`Storage`] under one name: a [`FileStorage`](ravenrs_core::FileStorage)
 /// folder on the desktop, the browser's storage on the web; without one, they last as long as
 /// the app runs.
+///
+/// A library given [`templates`](Self::templates) lists them under the diagrams. Choosing one tells
+/// [`on_use`](Self::on_use), for the app to ask for its parameters, show how the diagram turns out
+/// and send it through [`arrivals`](Self::arrivals); without `on_use`, it opens at once as a new
+/// diagram with the template's defaults.
 ///
 /// ```
 /// use std::rc::Rc;
@@ -54,6 +67,10 @@ pub struct FlowLibrary {
     width: f32,
     formats: Vec<FlowFileFormat>,
     starters: Vec<(String, FlowGraph)>,
+    templates: Vec<FlowTemplate>,
+    on_use: Option<TemplateHandler>,
+    on_save_template: Option<DocumentHandler>,
+    arrivals: Option<Binding<Option<FlowDocument>>>,
 }
 
 impl fmt::Debug for FlowLibrary {
@@ -78,6 +95,10 @@ impl FlowLibrary {
             width: 240.0,
             formats: Vec::new(),
             starters: Vec::new(),
+            templates: Vec::new(),
+            on_use: None,
+            on_save_template: None,
+            arrivals: None,
         }
     }
 
@@ -131,9 +152,42 @@ impl FlowLibrary {
     }
 
     /// A diagram the library starts with, called `name`, while its storage keeps none yet: a
-    /// sample to learn from, or a template. Once something is saved, only what is saved shows.
+    /// sample to learn from. Once something is saved, only what is saved shows;
+    /// [`Self::templates`] always do.
     pub fn starter(mut self, name: impl Into<String>, graph: FlowGraph) -> Self {
         self.starters.push((name.into(), graph));
+        self
+    }
+
+    /// Templates to start from, under the diagrams, whether or not any diagram is kept. They are the
+    /// app's: its own, the ones a person made ([`Self::on_save_template`]), or both. An app may keep
+    /// them in [`FlowShelf::templates`] under the library's own [`key`](Self::key); the library
+    /// writes back the ones it finds there.
+    pub fn templates(mut self, templates: impl IntoIterator<Item = FlowTemplate>) -> Self {
+        self.templates.extend(templates);
+        self
+    }
+
+    /// Hears which template was chosen, to ask for its parameters before making the diagram.
+    /// Nothing opens until the app sends it, through [`Self::arrivals`].
+    pub fn on_use(mut self, on_use: impl Fn(&FlowTemplate) + 'static) -> Self {
+        self.on_use = Some(Rc::new(on_use));
+        self
+    }
+
+    /// Offers to make a template of the open diagram, and hears which one it is, as it is on the
+    /// canvas and with its name as typed. [`FlowTemplate::from_graph`] turns the words the person
+    /// marks into parameters; the app keeps the template and gives it back in [`Self::templates`].
+    pub fn on_save_template(mut self, on_save: impl Fn(&FlowDocument) + 'static) -> Self {
+        self.on_save_template = Some(Rc::new(on_save));
+        self
+    }
+
+    /// Opens the diagram left here as a new one and keeps it, then empties the binding: a diagram
+    /// made of a template, or brought from elsewhere. It gets an id of its own, and another name
+    /// when the library already has its name. The one open before is kept first if it changed.
+    pub fn arrivals(mut self, arrivals: Binding<Option<FlowDocument>>) -> Self {
+        self.arrivals = Some(arrivals);
         self
     }
 
@@ -169,9 +223,19 @@ struct Shelf {
     formats: Rc<Vec<FlowFileFormat>>,
 }
 
+/// What `storage` keeps under `key`, when there is something there to read.
+fn kept_shelf(storage: &dyn Storage, key: &str) -> Option<FlowShelf> {
+    let bytes = storage.read(key).ok().flatten()?;
+    FlowShelf::from_json(&String::from_utf8_lossy(&bytes)).ok()
+}
+
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Shelf {
-    fn write(&self, shelf: FlowShelf) {
+    fn write(&self, mut shelf: FlowShelf) {
+        // The templates there are the app's, which may have changed them since the last reading.
+        if let Some(kept) = kept_shelf(&*self.storage, &self.key) {
+            shelf.templates = kept.templates;
+        }
         let result = self.storage.write(&self.key, shelf.to_json().as_bytes());
         self.kept.trouble.set_if_changed(result.err());
         self.kept.shelf.set(shelf);
@@ -232,16 +296,40 @@ impl Shelf {
         if self.unsaved() {
             self.save();
         }
+        let id = self.kept.shelf.get().fresh_id();
+        self.show(FlowDocument { id, name: self.free_name(name), graph: FlowGraph::new() });
+    }
+
+    /// `name`, or another like it when a document has it: "Untitled", then "Untitled 2", so the
+    /// list tells them apart.
+    fn free_name(&self, name: String) -> String {
         let shelf = self.kept.shelf.get();
-        let id = shelf.fresh_id();
-        // "Untitled", then "Untitled 2", so the list tells them apart.
         let taken = |n: &str| shelf.documents.iter().any(|d| d.name == n) || self.kept.name.get() == n;
-        let name = if taken(&name) {
+        if taken(&name) {
             (2..).map(|i| format!("{name} {i}")).find(|n| !taken(n)).unwrap_or(name)
         } else {
             name
-        };
-        self.show(FlowDocument { id, name, graph: FlowGraph::new() });
+        }
+    }
+
+    /// Keeps `graph` as a new document and opens it, keeping the open one first if it changed.
+    fn add(&self, name: String, graph: FlowGraph) {
+        if self.unsaved() {
+            self.save();
+        }
+        let mut shelf = self.kept.shelf.get();
+        let document = FlowDocument { id: shelf.fresh_id(), name, graph };
+        shelf.put(document.clone());
+        self.write(shelf);
+        self.show(document);
+    }
+
+    /// Opens a new document made of `template` with its defaults.
+    fn start(&self, template: &FlowTemplate) {
+        match template.instantiate(&BTreeMap::new()) {
+            Ok(graph) => self.add(self.free_name(template.name.clone()), graph),
+            Err(e) => self.kept.trouble.set(Some(e.to_string())),
+        }
     }
 
     /// Forgets a document; when it is the open one, the first left opens, or an empty one.
@@ -275,18 +363,7 @@ impl Shelf {
         };
         let stem = file_name.rsplit_once('.').map_or(file_name, |(stem, _)| stem).to_owned();
         match read {
-            Ok(graph) => {
-                if self.unsaved() {
-                    self.save();
-                }
-                let name = stem;
-                let id = self.kept.shelf.get().fresh_id();
-                let document = FlowDocument { id, name, graph };
-                let mut shelf = self.kept.shelf.get();
-                shelf.put(document.clone());
-                self.write(shelf);
-                self.show(document);
-            }
+            Ok(graph) => self.add(stem, graph),
             Err(e) => self.kept.trouble.set(Some(e)),
         }
     }
@@ -321,17 +398,11 @@ impl View for FlowLibrary {
             let read = storage.clone();
             let starters = self.starters.clone();
             let shelf = cx.use_state(move || {
-                let kept = read
-                    .read(&key)
-                    .ok()
-                    .flatten()
-                    .and_then(|bytes| FlowShelf::from_json(&String::from_utf8_lossy(&bytes)).ok())
-                    .unwrap_or_default();
-                if !kept.documents.is_empty() {
-                    return kept;
+                let mut shelf = kept_shelf(&*read, &key).unwrap_or_default();
+                if !shelf.documents.is_empty() {
+                    return shelf;
                 }
                 // Nothing kept yet: the starters, not written until something is saved.
-                let mut shelf = FlowShelf::default();
                 for (name, graph) in starters {
                     let id = shelf.fresh_id();
                     shelf.put(FlowDocument { id, name, graph });
@@ -366,6 +437,13 @@ impl View for FlowLibrary {
             kept: kept.clone(),
             formats: Rc::new(self.formats.clone()),
         };
+        if let Some(arrivals) = &self.arrivals
+            && let Some(document) = arrivals.get()
+        {
+            arrivals.set(None);
+            let name = if document.name.trim().is_empty() { untitled.clone() } else { document.name };
+            shelf.add(shelf.free_name(name), document.graph);
+        }
         let muted = theme.color(Semantic::InkMuted);
         let title = self.title.clone().unwrap_or_else(|| labels.flow_library.clone());
         let mut rows: Vec<NodeId> = Vec::new();
@@ -506,6 +584,67 @@ impl View for FlowLibrary {
                 &[row, delete],
                 Paint::None,
             ));
+        }
+        if !self.templates.is_empty() || self.on_save_template.is_some() {
+            let heading = util::label(
+                cx,
+                &labels.flow_library_templates,
+                TextStyle::Caption,
+                Some(Weight::SEMIBOLD),
+                muted,
+            );
+            let spacer = cx.container(LayoutStyle { grow: 1.0, ..LayoutStyle::leaf() }, &[], Paint::None);
+            let mut head = vec![heading, spacer];
+            if let Some(on_save) = self.on_save_template.clone() {
+                let (opened, fallback) = (shelf.clone(), untitled.clone());
+                head.push(button(
+                    cx,
+                    IconName::Bookmark,
+                    &labels.flow_library_save_template,
+                    Rc::new(move || {
+                        let mut document = opened.current();
+                        if document.name.trim().is_empty() {
+                            document.name = fallback.clone();
+                        }
+                        on_save(&document);
+                    }),
+                ));
+            }
+            let mut section = vec![cx.container(
+                LayoutStyle { align: Align::Center, spacing: 2.0, ..LayoutStyle::stack(Axis::Horizontal) },
+                &head,
+                Paint::None,
+            )];
+            for (i, template) in self.templates.iter().enumerate() {
+                let (used, on_use, chosen) = (shelf.clone(), self.on_use.clone(), template.clone());
+                let about = if template.description.is_empty() {
+                    labels.flow_library_count.replace("{0}", &template.graph.nodes.len().to_string())
+                } else {
+                    template.description.clone()
+                };
+                let item = ListItem::new(template.name.clone())
+                    .icon(IconName::LayoutDashboard)
+                    .subtitle(about)
+                    .on_click(move || match &on_use {
+                        Some(on_use) => on_use(&chosen),
+                        None => used.start(&chosen),
+                    });
+                // Two of the app's templates may have one name.
+                let row = cx.keyed_child(util::hash_text(&format!("template-{i}-{}", template.name)), &item);
+                cx.test_id(row, &format!("template:{}", template.name));
+                section.push(row);
+            }
+            let section = cx.container(
+                LayoutStyle {
+                    spacing: theme.spacing.s2,
+                    align: Align::Stretch,
+                    ..LayoutStyle::stack(Axis::Vertical)
+                },
+                &section,
+                Paint::None,
+            );
+            cx.semantics(section, Semantics::new(Role::Group).name(labels.flow_library_templates.clone()));
+            rows.push(section);
         }
         rows.push(cx.child(&confirm));
         let root = cx.container(

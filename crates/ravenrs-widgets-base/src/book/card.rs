@@ -18,8 +18,9 @@ fn card(args: &Args) -> AnyView {
         "Danger" => Tone::Danger,
         _ => Tone::Neutral,
     };
+    let card = Card::new(content).selected(args.bool("selected")).tone(tone);
     let mut card =
-        Card::new(content).selected(args.bool("selected")).tone(tone).padding(args.number("padding") as f32);
+        if args.bool("compact") { card.compact() } else { card.padding(args.number("padding") as f32) };
     if args.bool("no_shadow") {
         card = card.no_shadow();
     }
@@ -36,6 +37,7 @@ impl ComponentBook for Card<AnyView> {
                 ArgType::number("padding", 24.0, 0.0, 48.0, 4.0)
                     .description("Inside space, in points; space-6 by default."),
             )
+            .arg(ArgType::bool("compact", false).description("Padded by 10, for a dense panel."))
             .arg(ArgType::bool("selected", false).description("The chosen card of a group."))
             .arg(ArgType::bool("no_shadow", false).description("Flat, for a card inside another surface."))
             .arg(
@@ -45,6 +47,7 @@ impl ComponentBook for Card<AnyView> {
                     ),
             )
             .story("Default", Args::new())
+            .story("Compact", Args::new().with("compact", true))
             .story("Selected", Args::new().with("selected", true))
             .story("Flat", Args::new().with("no_shadow", true))
             .story("Tone: Accent", Args::new().with("tone", ArgValue::choice("Accent")))

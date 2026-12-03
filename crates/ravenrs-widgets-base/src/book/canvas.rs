@@ -38,10 +38,25 @@ fn render(args: &Args) -> AnyView {
     })
 }
 
+/// A light that runs along a track, painted as time passes in the tokens of the theme.
+fn running(_: &Args) -> AnyView {
+    Box::new(
+        Canvas::live(|frame, time, theme, scene| {
+            let radius = frame.height() / 2.0;
+            scene.push_quad(Quad::new(frame, theme.color(Semantic::Track)).radius(radius));
+            let at = frame.x() + (time / 2.0).fract() as f32 * (frame.width() - 48.0);
+            let light = Rect::new(at, frame.y(), 48.0, frame.height());
+            scene.push_quad(Quad::new(light, theme.color(Semantic::Highlight)).radius(radius));
+        })
+        .size(240.0, 8.0),
+    )
+}
+
 impl ComponentBook for Canvas {
     fn book() -> Meta {
         Meta::new("Media/Canvas", render)
             .summary("Box that draws whatever its closure appends to the scene.")
             .story("Example", Args::new())
+            .story_with("Live, in the colors of the theme", Args::new(), running)
     }
 }

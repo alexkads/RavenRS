@@ -29,6 +29,7 @@ fn render(args: &Args) -> AnyView {
             "Accent" => Tone::Accent,
             "Success" => Tone::Success,
             "Danger" => Tone::Danger,
+            "Ink" => Tone::Ink,
             _ => Tone::Warning,
         };
         let arg_label = args.text("label");
@@ -53,12 +54,17 @@ impl ComponentBook for Dot {
     fn book() -> Meta {
         Meta::new("Display and feedback/Dot", render)
             .summary("Small round mark of state, such as not saved.")
-            .arg(ArgType::choice("tone", &["Neutral", "Accent", "Success", "Warning", "Danger"], "Warning"))
+            .arg(ArgType::choice(
+                "tone",
+                &["Neutral", "Accent", "Success", "Warning", "Danger", "Ink"],
+                "Warning",
+            ))
             .arg(ArgType::text("label", "Not saved"))
             .story("Example", Args::new())
             .story("Tone: Neutral", Args::new().with("tone", ArgValue::choice("Neutral")))
             .story("Tone: Accent", Args::new().with("tone", ArgValue::choice("Accent")))
             .story("Tone: Success", Args::new().with("tone", ArgValue::choice("Success")))
             .story("Tone: Danger", Args::new().with("tone", ArgValue::choice("Danger")))
+            .story("Tone: Ink", Args::new().with("tone", ArgValue::choice("Ink")))
     }
 }

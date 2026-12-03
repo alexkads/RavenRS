@@ -850,15 +850,13 @@ impl<C: ViewSeq> View for Grid<C> {
     }
 }
 
-/// Window width below which a [`Footer`] stacks its areas.
-const FOOTER_BREAKPOINT: f32 = 640.0;
-
 /// The band that ends a page or an app: copyright, links, version, status.
 ///
 /// It has a left, a center and a right area, each a tuple of views (up to 12)
 /// or a `Vec`, whose items move to a new line when they do not fit. The center
-/// stays centered however wide the sides are. Below 640 logical pixels of
-/// window width (see [`Self::breakpoint`]) the areas stack, centered. Screen
+/// stays centered however wide the sides are. In a window narrower than the
+/// theme's [`Breakpoints::footer`](ravenrs_style::Breakpoints::footer), 640
+/// logical pixels, the areas stack, centered (see [`Self::breakpoint`]). Screen
 /// readers find it as the page's `contentinfo` landmark.
 ///
 /// ```
@@ -875,7 +873,7 @@ pub struct Footer {
     center: Option<Box<dyn ViewSeq>>,
     right: Option<Box<dyn ViewSeq>>,
     divider: bool,
-    breakpoint: f32,
+    breakpoint: Option<f32>,
     stacked: bool,
 }
 
@@ -891,14 +889,7 @@ impl std::fmt::Debug for Footer {
 
 impl Default for Footer {
     fn default() -> Self {
-        Self {
-            left: None,
-            center: None,
-            right: None,
-            divider: true,
-            breakpoint: FOOTER_BREAKPOINT,
-            stacked: false,
-        }
+        Self { left: None, center: None, right: None, divider: true, breakpoint: None, stacked: false }
     }
 }
 
@@ -945,9 +936,9 @@ impl Footer {
     }
 
     /// The window width, in logical pixels, below which the areas stack
-    /// (default 640).
+    /// (the theme's, 640, by default).
     pub fn breakpoint(mut self, width: f32) -> Self {
-        self.breakpoint = width;
+        self.breakpoint = Some(width);
         self
     }
 
@@ -963,7 +954,8 @@ impl Footer {
         let area = |items, justify| FooterArea { items, justify };
         let (left, center, right) = (self.left.as_deref(), self.center.as_deref(), self.right.as_deref());
         let center_only = left.is_none() && right.is_none();
-        if self.stacked || center_only || cx.viewport().width < self.breakpoint {
+        let breakpoint = self.breakpoint.unwrap_or(cx.theme().breakpoints.footer);
+        if self.stacked || center_only || cx.viewport().width < breakpoint {
             let areas: Vec<_> =
                 [left, center, right].into_iter().flatten().map(|a| area(Some(a), Justify::Center)).collect();
             return cx.child(&VStack::new(areas).spacing(spacing.s2).align(Align::Stretch));

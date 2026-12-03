@@ -31,8 +31,8 @@ const ITEMS: [(&str, &str, IconName, &str, Tone); 6] = [
 ];
 
 /// `items` rows, each with its icon, its title, its second line when `subtitles` says, and the
-/// words at its end (#921: a screen says how many rows it draws). `compact` packs them, `tones`
-/// colors each icon by its state and `action` puts a button at the end of the first row.
+/// words at its end (#921: a screen says how many rows it draws). `compact` and `dense` pack them,
+/// `tones` colors each icon by its state and `action` puts a button at the end of the first row.
 fn render(args: &Args) -> AnyView {
     let count = (args.number("items") as usize).clamp(1, ITEMS.len());
     let rows: Vec<AnyView> = ITEMS[..count]
@@ -57,7 +57,13 @@ fn render(args: &Args) -> AnyView {
         })
         .collect();
     let list = List::new(rows);
-    Box::new(if args.bool("compact") { list.compact() } else { list })
+    Box::new(if args.bool("dense") {
+        list.dense()
+    } else if args.bool("compact") {
+        list.compact()
+    } else {
+        list
+    })
 }
 
 /// A person, with an avatar instead of an icon.
@@ -99,6 +105,7 @@ impl ComponentBook for List<(AnyView,)> {
             .arg(ArgType::number("items", 2.0, 1.0, 6.0, 1.0))
             .arg(ArgType::bool("subtitles", true).description("A second line under each title."))
             .arg(ArgType::bool("compact", false).description("Rows of 48, the subtitle beside the title."))
+            .arg(ArgType::bool("dense", false).description("Compact rows of 32, for a narrow panel."))
             .arg(ArgType::bool("tones", false).description("Each icon in the color of its state."))
             .arg(ArgType::bool("action", false).description("A button at the end of the first row."))
             .story("Example", Args::new())
@@ -114,6 +121,14 @@ impl ComponentBook for List<(AnyView,)> {
             .story(
                 "Compact queue",
                 Args::new().with("items", 2.0).with("compact", true).with("tones", true).with("action", true),
+            )
+            .story(
+                "Dense",
+                Args::new()
+                    .with("items", 6.0)
+                    .with("subtitles", false)
+                    .with("dense", true)
+                    .with("tones", true),
             )
             .story_with("With an avatar", Args::new(), with_avatar)
             .story_with("Steps (done, now, next)", Args::new(), steps)

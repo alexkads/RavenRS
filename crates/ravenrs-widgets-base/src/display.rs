@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use ravenrs_core::{Border, Color, Insets, Quad, Rect, Role};
 use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
-use ravenrs_style::{Semantic, TextStyle, Theme, Weight};
+use ravenrs_style::{Density, Semantic, TextStyle, Theme, Weight};
 
 use crate::context::{BuildCx, NodeId, Paint, QuadPaint, Semantics};
 use crate::{Button, ButtonSize, ButtonStyle, Fill, IconName, Image, Labels, View, ViewSeq, util};
@@ -23,7 +23,8 @@ pub enum Tone {
     /// Gray, for neutral information.
     #[default]
     Neutral,
-    /// The theme accent color.
+    /// The theme's accent as text and marks read it, [`Semantic::AccentSoft`]: a badge or a dot is
+    /// small, and [`Semantic::Accent`], the fill of a button, is too dark for it on a dark ground.
     Accent,
     /// Green, for success.
     Success,
@@ -31,6 +32,9 @@ pub enum Tone {
     Warning,
     /// Red, for errors and destructive states.
     Danger,
+    /// The color of the text itself, for what stands out with no color of its own: the step that
+    /// is running among muted ones.
+    Ink,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -39,16 +43,17 @@ impl Tone {
     pub fn color(self, theme: &Theme) -> Color {
         match self {
             Tone::Neutral => theme.color(Semantic::InkMuted),
-            Tone::Accent => theme.color(Semantic::FocusRing).lerp(theme.color(Semantic::Accent), 0.35),
+            Tone::Accent => theme.color(Semantic::AccentSoft),
             Tone::Success => theme.color(Semantic::Success),
             Tone::Warning => theme.color(Semantic::Warning),
             Tone::Danger => theme.color(Semantic::Danger),
+            Tone::Ink => theme.color(Semantic::Ink),
         }
     }
 
     fn icon(self) -> IconName {
         match self {
-            Tone::Neutral | Tone::Accent => IconName::Info,
+            Tone::Neutral | Tone::Accent | Tone::Ink => IconName::Info,
             Tone::Success => IconName::CircleCheck,
             Tone::Warning => IconName::TriangleAlert,
             Tone::Danger => IconName::CircleAlert,
@@ -829,6 +834,7 @@ pub struct Stat {
     delta: Option<(String, bool, bool)>,
     caption: Option<String>,
     large: bool,
+    compact: bool,
     value_tone: Tone,
 }
 
@@ -842,6 +848,7 @@ impl Stat {
             delta: None,
             caption: None,
             large: false,
+            compact: false,
             value_tone: Tone::Neutral,
         }
     }
@@ -853,9 +860,19 @@ impl Stat {
         self
     }
 
-    /// The one number a screen is about, in the `metric` size.
+    /// The one number a screen is about, in the `metric` size, whatever the theme's density.
     pub fn large(mut self) -> Self {
         self.large = true;
+        self.compact = false;
+        self
+    }
+
+    /// One of several numbers side by side in a narrow panel: the value in the `headline` size,
+    /// closer to its label. It is how every stat that is not [`large`](Self::large) looks in a
+    /// theme with [`Density::Compact`].
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self.large = false;
         self
     }
 
@@ -891,8 +908,10 @@ impl View for Stat {
             None,
             theme.color(Semantic::InkMuted),
         );
-        let mut value_attrs = util::attrs(&theme, TextStyle::Metric, None);
-        if !self.large {
+        let compact = self.compact || (!self.large && theme.density == Density::Compact);
+        let value_style = if compact { TextStyle::Headline } else { TextStyle::Metric };
+        let mut value_attrs = util::attrs(&theme, value_style, None);
+        if !self.large && !compact {
             value_attrs.size = 30.0;
             value_attrs.line_height = 36.0;
         }
@@ -913,7 +932,7 @@ impl View for Stat {
             children.push(cx.text(caption, &attrs, theme.color(Semantic::InkMuted), LayoutStyle::leaf()));
         }
         cx.container(
-            LayoutStyle { spacing: 6.0, ..LayoutStyle::stack(Axis::Vertical) },
+            LayoutStyle { spacing: if compact { 2.0 } else { 6.0 }, ..LayoutStyle::stack(Axis::Vertical) },
             &children,
             Paint::None,
         )

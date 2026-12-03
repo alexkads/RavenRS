@@ -401,6 +401,7 @@ pub struct Chat {
     on_send: Option<Rc<dyn Fn(String)>>,
     on_listen: Option<Rc<dyn Fn(String)>>,
     on_link: Option<Rc<dyn Fn(String)>>,
+    on_stop: Option<Rc<dyn Fn()>>,
     busy: bool,
 }
 
@@ -422,6 +423,7 @@ impl Chat {
             on_send: None,
             on_listen: None,
             on_link: None,
+            on_stop: None,
             busy: false,
         }
     }
@@ -452,6 +454,16 @@ impl Chat {
     #[must_use]
     pub fn busy(mut self, busy: bool) -> Self {
         self.busy = busy;
+        self
+    }
+
+    /// While an answer is on its way, the button that sends becomes one that interrupts it, and
+    /// `handler` is called when it is pressed, or Escape is, in the chat. The chat only tells:
+    /// the app stops whoever answers, and then turns [`Self::busy`] off or ends the message being
+    /// written ([`ChatMessage::when_done`]), which brings the button that sends back.
+    #[must_use]
+    pub fn on_stop(mut self, handler: impl Fn() + 'static) -> Self {
+        self.on_stop = Some(Rc::new(handler));
         self
     }
 
@@ -498,6 +510,46 @@ impl Send {
         if let Some(on_send) = &self.on_send {
             on_send(text.to_owned());
         }
+    }
+}
+
+/// The button beside the field: it sends or, with `stop`, interrupts the answer on its way. One
+/// view for both, so the keyboard focus stays on it when one becomes the other.
+struct SendButton {
+    send: Send,
+    stop: Option<Rc<dyn Fn()>>,
+}
+
+impl View for SendButton {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let labels = cx.labels();
+        let Some(stop) = self.stop.clone() else {
+            let send = self.send.clone();
+            let button = IconButton::new(IconName::Send)
+                .label(labels.send.clone())
+                .style(ButtonStyle::Primary)
+                .disabled(send.busy)
+                .on_click(move || send.text(&send.draft.get()));
+            return cx.child(&button);
+        };
+        let press = stop.clone();
+        let button = IconButton::new(IconName::Square)
+            .label(labels.chat_stop.clone())
+            .style(ButtonStyle::Primary)
+            .on_click(move || press());
+        let node = cx.child(&button);
+        // Taken here, before a panel around the chat closes with the same key.
+        cx.on_key(
+            node,
+            Rc::new(move |key, _| {
+                let escape = *key == Key::Escape;
+                if escape {
+                    stop();
+                }
+                escape
+            }),
+        );
+        node
     }
 }
 
@@ -651,8 +703,15 @@ impl View for Chat {
             messages: self.messages.clone(),
             draft: draft.clone(),
             on_send: self.on_send.clone(),
-            busy: self.busy || writing,
+            busy: waiting,
         };
+        let stop = self.on_stop.clone().filter(|_| waiting);
+        if let Some(stop) = &stop
+            && (cx.is_focus_within() || cx.nothing_focused())
+        {
+            // From a message, or with the focus nowhere: the field and the button take it themselves.
+            cx.shortcut(Key::Escape, false, stop.clone());
+        }
         let empty = messages.is_empty().then(|| -> AnyView {
             let examples: Vec<Button> = self
                 .examples
@@ -683,20 +742,16 @@ impl View for Chat {
             on_link: self.on_link.clone(),
         });
 
-        let (on_field, on_button, written) = (send.clone(), send, draft.clone());
-        let writing = HStack::new((
-            TextField::new(draft.binding())
-                .placeholder(self.placeholder.clone())
-                .on_submit(move |text| on_field.text(&text))
-                .grow(1.0),
-            IconButton::new(IconName::Send)
-                .label(cx.labels().send.clone())
-                .style(ButtonStyle::Primary)
-                .disabled(self.busy || writing)
-                .on_click(move || on_button.text(&written.get())),
-        ))
-        .spacing(theme.spacing.s2)
-        .align(Align::Center);
+        let on_field = send.clone();
+        let mut field = TextField::new(draft.binding())
+            .placeholder(self.placeholder.clone())
+            .on_submit(move |text| on_field.text(&text));
+        if let Some(stop) = stop.clone() {
+            field = field.on_cancel(move || stop());
+        }
+        let writing = HStack::new((field.grow(1.0), SendButton { send, stop }))
+            .spacing(theme.spacing.s2)
+            .align(Align::Center);
         let writing = cx.child(&writing);
         let root = cx.container(
             LayoutStyle {

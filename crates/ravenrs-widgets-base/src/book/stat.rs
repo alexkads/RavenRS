@@ -39,6 +39,9 @@ fn render(args: &Args) -> AnyView {
     if args.bool("large") {
         it = it.large();
     }
+    if args.bool("compact") {
+        it = it.compact();
+    }
     it = it.value_tone(match args.choice("value_tone") {
         "Accent" => Tone::Accent,
         "Success" => Tone::Success,
@@ -59,6 +62,7 @@ impl ComponentBook for Stat {
             .arg(ArgType::choice("delta_direction", &["Up", "Down", "Up, bad", "Down, good"], "Up"))
             .arg(ArgType::text("caption", "").description("A muted line under the value; empty shows none."))
             .arg(ArgType::bool("large", false))
+            .arg(ArgType::bool("compact", false).description("The value in the headline size."))
             .arg(
                 ArgType::choice(
                     "value_tone",
@@ -69,6 +73,7 @@ impl ComponentBook for Stat {
             )
             .story("Example", Args::new())
             .story("Large", Args::new().with("large", true))
+            .story("Compact", Args::new().with("compact", true))
             .story(
                 "Label and value",
                 Args::new().with("label", "IN THE QUEUE").with("value", "2").with("delta", ""),

@@ -173,3 +173,40 @@ fn the_wheel_scrolls_the_page_until_the_track_is_zoomed() {
     assert!((top(&mut ui) - page).abs() < 0.5, "zoomed, the page stays");
     assert_ne!(zoom.get().center, center, "and the track moves");
 }
+
+#[test]
+fn it_grows_with_the_height_its_column_has_and_keeps_its_own_without_it() {
+    let height = |map: TrackMap| {
+        let column = VStack::new((map,)).align(ravenrs_layout::Align::Stretch).height(500.0);
+        let mut ui =
+            Ui::new(VStack::new((column,)).align(ravenrs_layout::Align::Stretch), Theme::raven_dark());
+        ui.set_viewport(Size::new(600.0, 800.0), 1.0);
+        ui.update();
+        let tree = ui.access_tree();
+        tree.nodes.iter().find(|n| n.role == Role::ProgressIndicator).expect("the track").bounds.height()
+    };
+    let map = || TrackMap::new(lap(2));
+    assert_eq!(height(map()), 220.0);
+    assert_eq!(height(map().grow(1.0)), 500.0);
+    assert_eq!(height(map().grow(1.0).height(700.0)), 700.0, "never less than its height");
+    for odd in [f32::NAN, f32::INFINITY, -1.0] {
+        assert_eq!(height(map().grow(odd)), 220.0, "{odd} is no growth");
+    }
+}
+
+#[test]
+fn the_rain_falls_over_the_whole_of_a_track_that_grew() {
+    let map = TrackMap::new(lap(2)).weather(Weather::Rain).grow(1.0);
+    let column = VStack::new((map,)).align(ravenrs_layout::Align::Stretch).height(500.0);
+    let mut ui = Ui::new(VStack::new((column,)).align(ravenrs_layout::Align::Stretch), Theme::raven_dark());
+    ui.set_viewport(Size::new(600.0, 800.0), 1.0);
+    ui.set_time(1.0);
+    ui.update();
+    let low = ui
+        .scene()
+        .primitives()
+        .iter()
+        .filter(|p| matches!(p, Primitive::Quad(q) if q.rect.width() < 2.0 && q.rect.y() > 400.0))
+        .count();
+    assert!(low > 10, "drops near the bottom: {low}");
+}

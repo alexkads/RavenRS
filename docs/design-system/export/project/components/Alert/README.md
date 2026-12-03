@@ -47,7 +47,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Message only | Status | 728.0 × 24.0 | radius-sm | warning@15 | — | Inter 600 12.0px mix(ink, warning, 30) | triangle-alert 14.0px warning | 10.0 |
 | Message only | Label "Moving deletes the originals." | 179.0 × 16.0 | — | — | — | Inter 600 12.0px mix(ink, warning, 30) | — | 0.0 |
 | All tones | Status | 179.0 × 70.0 | radius-lg | ink-muted@10 | 1.0 ink-muted@30 | Inter 600 15.0px ink | info 18.0px ink-muted | space-4 |
-| All tones | Status | 179.0 × 70.0 | radius-lg | #8196f91a | 1.0 #8196f94d | Inter 600 15.0px ink | info 18.0px mix(accent, focus-ring, 35) | space-4 |
+| All tones | Status | 179.0 × 70.0 | radius-lg | accent-soft@10 | 1.0 accent-soft@30 | Inter 600 15.0px ink | info 18.0px accent-soft | space-4 |
 | All tones | Status | 179.0 × 70.0 | radius-lg | warning@10 | 1.0 warning@30 | Inter 600 15.0px ink | triangle-alert 18.0px warning | space-4 |
 
 ## API

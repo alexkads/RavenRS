@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ravenrs_core::{
-    Border, Brush, CursorIcon, Event, Key, Modifiers, Point, PointerButton, Primitive, Rect, Role,
+    Border, Brush, CursorIcon, Event, Key, Modifiers, Point, PointerButton, Primitive, Rect, Role, Size,
 };
 use ravenrs_layout::{Axis, LayoutStyle};
 use ravenrs_reactive::State;
@@ -1550,4 +1550,322 @@ fn a_double_click_on_a_bar_gives_the_usual_size() {
     assert_eq!(layout.get().size(DockSide::Left), DockLayout::usual_size(DockSide::Left));
     assert_eq!(*asked.borrow(), [DockChange::Resize { side: DockSide::Left }]);
     assert_eq!(ends.get(), 1);
+}
+
+/// The badges drawn in a tone: the pills tinted with it.
+fn pills(ui: &Ui, tone: Semantic) -> Vec<Rect> {
+    let tone = Theme::raven_dark().color(tone);
+    let tinted = |p: &Primitive| match p {
+        Primitive::Quad(q) => match q.fill {
+            Brush::Solid(c) if c.a > 0.0 && c.with_alpha(1.0) == tone.with_alpha(1.0) => Some(q.rect),
+            _ => None,
+        },
+        _ => None,
+    };
+    ui.scene().primitives().iter().filter_map(tinted).collect()
+}
+
+/// The folders with three failures, beside a photo with nothing to say.
+fn badged_area(layout: &State<DockLayout>, folders: DockPanel) -> DockArea {
+    let panels = vec![DockPanel::new("photo", "Photo"), folders];
+    DockArea::new(layout.binding(), panels, |id| -> AnyView { Box::new(Content(id.to_owned())) })
+        .height(600.0)
+}
+
+#[test]
+fn a_badge_shows_in_its_tone_on_the_tab_the_rail_and_the_header() {
+    let layout = State::new(start());
+    let mut ui =
+        dock_ui_of(badged_area(&layout, DockPanel::new("folders", "Folders").badge("3", Tone::Danger)));
+    let on_tab = tab(&mut ui, "Folders");
+    assert_eq!(on_tab.description.as_deref(), Some("3"), "heard after the name, which stays the same");
+    assert_eq!(tab(&mut ui, "Photo").description, None);
+    let drawn = pills(&ui, Semantic::Danger);
+    assert_eq!(drawn.len(), 1, "one badge: {drawn:?}");
+    assert!(on_tab.bounds.contains(drawn[0].center()), "{drawn:?} on {:?}", on_tab.bounds);
+
+    let mut hidden = layout.get();
+    assert!(hidden.auto_hide("folders"));
+    layout.set(hidden);
+    settle(&mut ui);
+    let rail = named(&mut ui, "Folders, hidden in the left dock");
+    assert_eq!(rail.description.as_deref(), Some("3"));
+    assert_eq!(rail.test_id.as_deref(), Some("rail:folders"));
+    let drawn = pills(&ui, Semantic::Danger);
+    assert_eq!(drawn.len(), 1, "one badge: {drawn:?}");
+    assert!(rail.bounds.contains(drawn[0].center()), "{drawn:?} on {:?}", rail.bounds);
+
+    let mut floating = layout.get();
+    assert!(floating.float("folders", Rect::new(200.0, 100.0, 240.0, 200.0)));
+    layout.set(floating);
+    settle(&mut ui);
+    let window = named(&mut ui, "Folders, floating");
+    assert_eq!(window.description.as_deref(), Some("3"));
+    let drawn = pills(&ui, Semantic::Danger);
+    assert_eq!(drawn.len(), 1, "one badge: {drawn:?}");
+    assert!(window.bounds.contains(drawn[0].center()), "{drawn:?} on {:?}", window.bounds);
+}
+
+#[test]
+fn a_badge_and_unsaved_changes_are_both_heard_and_an_empty_badge_is_none() {
+    let layout = State::new(start());
+    let both = DockPanel::new("folders", "Folders").badge("3", Tone::Warning).unsaved(true);
+    let mut ui = dock_ui_of(badged_area(&layout, both));
+    assert_eq!(tab(&mut ui, "Folders").description.as_deref(), Some("3, Unsaved changes"));
+
+    let layout = State::new(start());
+    let empty = DockPanel::new("folders", "Folders").badge("", Tone::Danger);
+    let mut with_empty = dock_ui_of(badged_area(&layout, empty));
+    assert_eq!(tab(&mut with_empty, "Folders").description, None);
+    assert!(pills(&with_empty, Semantic::Danger).is_empty());
+    let width = tab(&mut with_empty, "Folders").bounds.width();
+    let plain = State::new(start());
+    let mut without = dock_ui_of(badged_area(&plain, DockPanel::new("folders", "Folders")));
+    assert_eq!(tab(&mut without, "Folders").bounds.width(), width, "the tab is as it was without one");
+}
+
+#[test]
+fn the_list_of_ctrl_tab_has_the_badge_of_each_panel() {
+    let layout = State::new(start());
+    let mut ui =
+        dock_ui_of(badged_area(&layout, DockPanel::new("folders", "Folders").badge("3", Tone::Danger)));
+    ui.set_time(10.0);
+    ui.handle_event(&Event::KeyDown { key: Key::Tab, modifiers: ctrl() });
+    ui.update();
+    ui.update();
+    ui.set_time(10.2);
+    settle(&mut ui);
+    let row = of_role(&mut ui, Role::ListBoxOption)
+        .into_iter()
+        .find(|row| row.name.as_deref() == Some("Folders, left dock"))
+        .expect("the folders in the list");
+    assert_eq!(row.description.as_deref(), Some("3"));
+    let_ctrl_go(&mut ui);
+}
+
+/// Gives the window another width.
+fn resize(ui: &mut Ui, width: f32) {
+    ui.set_viewport(Size::new(width, 600.0), 1.0);
+    settle(ui);
+}
+
+#[test]
+fn below_its_width_a_dock_is_a_rail_and_the_arrangement_is_the_same() {
+    let layout = State::new(start());
+    let mut ui = dock_ui_of(area(&layout).collapse_below(1100.0, [DockSide::Right]));
+    resize(&mut ui, 1440.0);
+    assert!(tab(&mut ui, "Layers").bounds.width() > 0.0, "with room, the dock is there");
+    assert!(shown(&mut ui).contains(&"layers".to_owned()));
+
+    resize(&mut ui, 1024.0);
+    let rail = named(&mut ui, "Layers, hidden in the right dock");
+    assert_eq!(rail.bounds.max_x(), 1024.0, "on a rail at the very edge");
+    assert!(!shown(&mut ui).contains(&"layers".to_owned()));
+    assert!(tab(&mut ui, "Folders").bounds.width() > 0.0, "the other docks stay");
+    assert_eq!(layout.get(), start(), "what the person arranged does not change");
+
+    // It opens over the rest from the rail, with no pin, as there is nowhere to put it back.
+    click_at(&mut ui, center(&rail), Modifiers::default());
+    settle(&mut ui);
+    assert!(shown(&mut ui).contains(&"layers".to_owned()));
+    assert!(!has(&mut ui, "Pin Layers"));
+    assert_eq!(focused_name(&mut ui).as_deref(), Some("Hide right dock"), "focus goes into it");
+    press(&mut ui, Key::Character("p".into()), command_alt());
+    assert_eq!(layout.get(), start(), "nor does the key pin it");
+    press(&mut ui, Key::Enter, Modifiers::default());
+    assert!(!shown(&mut ui).contains(&"layers".to_owned()), "the button lets it go back");
+    assert_eq!(focused_name(&mut ui).as_deref(), Some("Layers, hidden in the right dock"));
+    assert_eq!(layout.get(), start());
+}
+
+#[test]
+fn what_changes_while_a_dock_is_collapsed_by_the_width_keeps_that_dock_for_when_there_is_room() {
+    let layout = State::new(start());
+    let seen: Rc<RefCell<Vec<DockLayout>>> = Rc::default();
+    let (asked, saved) = (seen.clone(), seen.clone());
+    let view = area(&layout)
+        .collapse_below(1100.0, [DockSide::Right])
+        .on_change(move |before, after, _| {
+            asked.borrow_mut().extend([before.clone(), after.clone()]);
+            Ok(())
+        })
+        .on_end(move |now| saved.borrow_mut().push(now.clone()));
+    let mut ui = dock_ui_of(view);
+    resize(&mut ui, 1024.0);
+    let (from, to) = (center(&tab(&mut ui, "Search")), tab(&mut ui, "Grid").bounds);
+    let target = Point::new(to.max_x() - 1.0, to.y() + 4.0);
+    drag_to(&mut ui, from, target);
+    release(&mut ui, target);
+    assert_eq!(layout.get().side_of("search"), Some(DockSide::Center), "the panel moved");
+    assert_eq!(seen.borrow().len(), 3, "asked once and saved once");
+    for given in seen.borrow().iter() {
+        assert_eq!(given.side_of("layers"), Some(DockSide::Right));
+        assert!(given.auto_hidden_panels(DockSide::Right).is_empty(), "never what the width hides");
+    }
+    resize(&mut ui, 1440.0);
+    assert!(tab(&mut ui, "Layers").bounds.width() > 0.0, "with room again, the dock is open");
+    assert!(shown(&mut ui).contains(&"layers".to_owned()));
+}
+
+#[test]
+fn a_panel_on_a_rail_made_by_the_width_resizes_its_dock_and_moves_by_a_drag() {
+    let layout = State::new(start());
+    let mut ui = dock_ui_of(area(&layout).collapse_below(1100.0, [DockSide::Right]));
+    resize(&mut ui, 1024.0);
+    let rail = center(&named(&mut ui, "Layers, hidden in the right dock"));
+    click_at(&mut ui, rail, Modifiers::default());
+    settle(&mut ui);
+    let bar = center(&named(&mut ui, "Resize right dock"));
+    drag_to(&mut ui, bar, Point::new(bar.x - 20.0, bar.y));
+    release(&mut ui, Point::new(bar.x - 20.0, bar.y));
+    assert_eq!(layout.get().size(DockSide::Right), 220.0, "the dock is as wide when it comes back");
+    assert!(!layout.get().is_auto_hidden("layers"));
+    press(&mut ui, Key::Escape, Modifiers::default());
+    let grid = tab(&mut ui, "Grid").bounds;
+    let target = Point::new(grid.max_x() - 1.0, grid.y() + 4.0);
+    drag_to(&mut ui, rail, target);
+    release(&mut ui, target);
+    assert_eq!(layout.get().side_of("layers"), Some(DockSide::Center));
+}
+
+#[test]
+fn ctrl_tab_opens_a_panel_the_width_hides_over_the_rest() {
+    let layout = State::new(start());
+    let mut ui = dock_ui_of(area(&layout).collapse_below(1100.0, [DockSide::Right]));
+    resize(&mut ui, 1024.0);
+    ui.set_time(10.0);
+    let chosen = |ui: &mut Ui| {
+        of_role(ui, Role::ListBoxOption).into_iter().find(|n| n.selected == Some(true)).and_then(|n| n.name)
+    };
+    for _ in 0..6 {
+        ui.handle_event(&Event::KeyDown { key: Key::Tab, modifiers: ctrl() });
+        settle(&mut ui);
+        if chosen(&mut ui).is_some_and(|name| name.starts_with("Layers")) {
+            break;
+        }
+    }
+    assert_eq!(chosen(&mut ui).as_deref(), Some("Layers, hidden · right dock"));
+    let_ctrl_go(&mut ui);
+    assert!(shown(&mut ui).contains(&"layers".to_owned()), "open over the rest, from its rail");
+    assert_eq!(layout.get(), start());
+}
+
+/// The arrangement with the search moved to the center.
+fn changed() -> DockLayout {
+    let mut layout = start();
+    assert!(layout.move_panel("search", DockDrop::Side(DockSide::Center)));
+    layout
+}
+
+/// Walks the menu that is open to this item and chooses it.
+fn choose(ui: &mut Ui, item: &str) {
+    for _ in 0..20 {
+        if focused_name(ui).as_deref() == Some(item) {
+            press(ui, Key::Enter, Modifiers::default());
+            return;
+        }
+        press(ui, Key::ArrowDown, Modifiers::default());
+    }
+    panic!("no item {item}");
+}
+
+#[test]
+fn restore_in_the_menu_puts_the_first_arrangement_back_and_tells_the_app_once() {
+    let layout = State::new(changed());
+    let (saved, restored) = (Rc::new(RefCell::new(None)), Rc::new(Cell::new(0)));
+    let (keep, forget, count) = (saved.clone(), saved.clone(), restored.clone());
+    let view = area(&layout)
+        .default_layout(start)
+        .on_end(move |now| *keep.borrow_mut() = Some(now.to_text()))
+        .on_restore(move || {
+            *forget.borrow_mut() = None;
+            count.set(count.get() + 1);
+        });
+    let mut ui = dock_ui_of(view);
+    tab_to(&mut ui, "Folders");
+    press(&mut ui, Key::Character("p".into()), command_alt());
+    assert!(saved.borrow().is_some(), "the app saves what the person does");
+    tab_to(&mut ui, "Options of Log");
+    press(&mut ui, Key::Enter, Modifiers::default());
+    choose(&mut ui, "Restore layout");
+    assert_eq!(layout.get(), start());
+    assert_eq!(restored.get(), 1);
+    assert_eq!(*saved.borrow(), None, "what the app forgets stays forgotten");
+    assert!(has(&mut ui, "Layout restored"), "and it is said");
+    assert_eq!(focused_name(&mut ui).as_deref(), Some("Photo"), "focus goes to the center");
+}
+
+#[test]
+fn without_a_first_arrangement_there_is_no_way_back_in_the_menu() {
+    let layout = State::new(changed());
+    let mut ui = dock_ui(&layout);
+    tab_to(&mut ui, "Options of Log");
+    press(&mut ui, Key::Enter, Modifiers::default());
+    assert!(has(&mut ui, "Close panel"), "the menu is open");
+    assert!(!has(&mut ui, "Restore layout"));
+}
+
+#[test]
+fn the_app_can_refuse_to_restore() {
+    let layout = State::new(changed());
+    let restored = Rc::new(Cell::new(0));
+    let count = restored.clone();
+    let (view, asked, ends) = guarded(&layout, |c| matches!(c, DockChange::Restore));
+    let mut ui = dock_ui_of(view.default_layout(start).on_restore(move || count.set(count.get() + 1)));
+    tab_to(&mut ui, "Options of Log");
+    press(&mut ui, Key::Enter, Modifiers::default());
+    choose(&mut ui, "Restore layout");
+    assert_eq!(*asked.borrow(), [DockChange::Restore]);
+    assert_eq!(layout.get(), changed());
+    assert_eq!((restored.get(), ends.get()), (0, 0));
+    assert_eq!(refusals(&mut ui), ["Not now"]);
+}
+
+#[test]
+fn the_list_of_ctrl_tab_ends_with_the_way_back() {
+    let layout = State::new(changed());
+    let restored = Rc::new(Cell::new(0));
+    let count = restored.clone();
+    let view = area(&layout).default_layout(start).on_restore(move || count.set(count.get() + 1));
+    let mut ui = dock_ui_of(view);
+    let chosen = |ui: &mut Ui| {
+        of_role(ui, Role::ListBoxOption).into_iter().find(|n| n.selected == Some(true)).and_then(|n| n.name)
+    };
+    ui.set_time(10.0);
+    ui.handle_event(&Event::KeyDown { key: Key::Tab, modifiers: ctrl() });
+    ui.update();
+    ui.update();
+    ui.set_time(10.2);
+    settle(&mut ui);
+    assert!(has(&mut ui, "Switch panel"));
+    // Shift+Tab from the second panel: the first one, and then the end of the list.
+    let back = Modifiers { shift: true, ..ctrl() };
+    for _ in 0..2 {
+        ui.handle_event(&Event::KeyDown { key: Key::Tab, modifiers: back });
+        settle(&mut ui);
+    }
+    assert_eq!(chosen(&mut ui).as_deref(), Some("Restore layout"));
+    let_ctrl_go(&mut ui);
+    assert_eq!(layout.get(), start());
+    assert_eq!(restored.get(), 1);
+}
+
+#[test]
+fn two_quick_ctrl_tabs_never_restore() {
+    let two = DockLayout::new().center(DockNode::tabs(["photo", "folders"]));
+    let layout = State::new(two.clone());
+    let restored = Rc::new(Cell::new(0));
+    let count = restored.clone();
+    let view = badged_area(&layout, DockPanel::new("folders", "Folders"))
+        .default_layout(start)
+        .on_restore(move || count.set(count.get() + 1));
+    let mut ui = dock_ui_of(view);
+    ui.set_time(10.0);
+    for _ in 0..2 {
+        ui.handle_event(&Event::KeyDown { key: Key::Tab, modifiers: ctrl() });
+        ui.update();
+    }
+    let_ctrl_go(&mut ui);
+    assert_eq!(restored.get(), 0);
+    assert_eq!(layout.get(), two, "round to the panel it started from");
 }
