@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use raven_flows::{Casa, Worker, casa, marcas};
 use ravenrs::core::AccessAction;
 use ravenrs::prelude::*;
-use ravenrs_flows::{Catalog, FlowDefinition, NodeDef};
+use ravenrs_flows::{Catalog, ErrorPolicy, FlowDefinition, NodeDef};
 use ravenrs_flows_runtime::RunStatus;
 use serde_json::json;
 
@@ -86,6 +86,27 @@ fn a_branch_no_item_takes_is_drawn_as_not_run() {
     assert_eq!(view.nodes.get("cobrar").map(|n| n.status.clone()), Some(FlowNodeStatus::Skipped));
     assert_eq!(view.items(&FlowEndpoint::new("pago", "false")), Some(0), "the empty side says so");
     assert_eq!(view.items(&FlowEndpoint::new("cobrar", "main")), None, "and what did not run says nothing");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn validating_lets_on_only_the_items_that_fit_and_says_what_is_wrong_with_the_others() {
+    let dir = folder("validate");
+    let casa = Casa::open(&dir, Worker::Inline).expect("opens");
+    let items = json!([{ "valor": 10 }, { "valor": "dez" }]);
+    let schema = json!({ "required": ["valor"], "properties": { "valor": { "type": "number" } } });
+    let mut flow = FlowDefinition::new("validar", "Validar pedidos")
+        .node(NodeDef::new("inicio", "manual").parameter("items", items))
+        .node(NodeDef::new("validar", "validate").parameter("schema", schema).on_error(ErrorPolicy::Continue))
+        .connect("inicio", "main", "validar", "main");
+    casa.save(&mut flow).expect("saved");
+    let run = casa.run(&flow).expect("ran");
+    let parts = casa.parts(&run);
+    let outputs = &parts["validar"].outputs;
+    assert_eq!(outputs["main"].len(), 1);
+    assert_eq!(outputs["main"][0].json, json!({ "valor": 10 }));
+    let why = outputs["error"][0].json["error"].as_str().expect("what is wrong");
+    assert!(why.starts_with("/valor: "), "{why}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
