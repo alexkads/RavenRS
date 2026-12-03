@@ -675,7 +675,10 @@ fn comparison(s: &Rc<S>, goes: &Json, machine: &str, candidates: &[Json]) -> Any
         let s = s.clone();
         move || {
             s.placement_open.set(false);
-            s.go(Pagina::Fila);
+            // With the plugin `fleet` off there is no page of the machines: the queue lists them.
+            let screens = s.screens.get();
+            let there = screens.as_array().into_iter().flatten().any(|sc| sc["name"] == "machines");
+            s.go(if there { Pagina::Plugin("machines".to_owned()) } else { Pagina::Fila });
         }
     };
     Box::new(

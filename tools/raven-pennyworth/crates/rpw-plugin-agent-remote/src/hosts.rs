@@ -180,9 +180,7 @@ impl Source {
             Self::Listed(targets) => return Ok((targets.clone(), Vec::new())),
             Self::Tailnet { tag, program } => (tag, program),
         };
-        let Some(at) = ravenrs_process::resolve(program) else { return Err(no_tailscale(program)) };
-        let status = answer_of(Spec::new(at).args(["status", "--json"]), "tailscale")?;
-        let peers = peers(&status.join("\n"), tag)?;
+        let peers = peers(&tailnet(program)?, tag)?;
         if peers.is_empty() {
             return Err(format!("nenhuma máquina da tailnet tem a tag {tag}"));
         }
@@ -225,6 +223,12 @@ pub(crate) fn check(settings: &Value) -> Result<(), CiError> {
     }
 }
 
+/// What `tailscale status --json` wrote.
+pub(crate) fn tailnet(program: &str) -> Result<String, String> {
+    let Some(at) = ravenrs_process::resolve(program) else { return Err(no_tailscale(program)) };
+    Ok(answer_of(Spec::new(at).args(["status", "--json"]), "tailscale")?.join("\n"))
+}
+
 fn no_tailscale(program: &str) -> String {
     format!(
         "o {program} não está no PATH deste servidor: instale a Tailscale nele, ou diga onde ele está em \
@@ -234,16 +238,25 @@ fn no_tailscale(program: &str) -> String {
 
 /// A machine of the tailnet with the tag asked for.
 #[derive(Clone, Debug, PartialEq)]
-struct Peer {
+pub(crate) struct Peer {
     /// Its MagicDNS name, whole.
-    address: String,
-    online: bool,
-    system: &'static str,
+    pub(crate) address: String,
+    pub(crate) online: bool,
+    pub(crate) system: &'static str,
+    /// Its system, as people read it.
+    pub(crate) os: String,
+}
+
+impl Peer {
+    /// What it is called.
+    pub(crate) fn name(&self) -> &str {
+        short(&self.address)
+    }
 }
 
 /// The machines with `tag` in what `tailscale status --json` wrote, by name. One without it is never
 /// here, whatever else it is.
-fn peers(status: &str, tag: &str) -> Result<Vec<Peer>, String> {
+pub(crate) fn peers(status: &str, tag: &str) -> Result<Vec<Peer>, String> {
     let status: Value =
         serde_json::from_str(status).map_err(|e| format!("o tailscale respondeu o que não se lê: {e}"))?;
     match status["BackendState"].as_str() {
@@ -264,6 +277,12 @@ fn peers(status: &str, tag: &str) -> Result<Vec<Peer>, String> {
                 address: address.to_owned(),
                 online: peer["Online"].as_bool().unwrap_or(false),
                 system: if peer["OS"].as_str() == Some("windows") { "windows" } else { "posix" },
+                os: match peer["OS"].as_str().unwrap_or_default() {
+                    "linux" => "Linux".to_owned(),
+                    "macOS" | "darwin" => "macOS".to_owned(),
+                    "windows" => "Windows".to_owned(),
+                    other => other.to_owned(),
+                },
             })
         })
         .collect();
@@ -737,8 +756,18 @@ mod tests {
         assert_eq!(
             found,
             [
-                Peer { address: "fedora.rede.ts.net".into(), online: true, system: "posix" },
-                Peer { address: "win11.rede.ts.net".into(), online: false, system: "windows" },
+                Peer {
+                    address: "fedora.rede.ts.net".into(),
+                    online: true,
+                    system: "posix",
+                    os: "Linux".into()
+                },
+                Peer {
+                    address: "win11.rede.ts.net".into(),
+                    online: false,
+                    system: "windows",
+                    os: "Windows".into()
+                },
             ]
         );
         assert!(peers(r#"{ "BackendState": "NeedsLogin", "Peer": null }"#, "tag:rpw").is_err());

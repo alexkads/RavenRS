@@ -1,23 +1,22 @@
 {
-  "versao": "0.1.22",
-  "titulo": "O build da fila vai para a máquina onde ele termina primeiro.",
+  "versao": "0.1.23",
+  "titulo": "A página Máquinas: ver o que cada uma faz, pausar, desligar e acrescentar, sem abrir o terminal.",
   "importante": false,
   "novidades": [
-    "Para cada build que espera, o servidor calcula quando ele terminaria em cada máquina, pelo histórico do job, pela fila, pela carga, pela memória e pelo cache, e diz onde acabaria antes.",
-    "rpw servir --redistribute escolhe o que fazer com isso: suggest (o padrão) só mostra, act manda o build para lá e off não calcula nada.",
-    "rpw status, GET /api/ci/placement e a ferramenta placement do MCP explicam a escolha: a previsão em cada máquina, as descartadas com o motivo e quem decidiu.",
-    "Cada agente conta o sistema, as ferramentas, os plugins e a velocidade da máquina dele, e o que um job precisa é lido dos passos: um xcodebuild nunca vai para o Linux. O job também pode dizer, com requires e prefers.",
-    "Um parâmetro do tipo checkout deixa o build ir para outra máquina, que traz o mesmo commit. Pasta com mudança não publicada fica onde está, com o motivo.",
-    "A tabela [placement] do .rpw.toml muda a escolha de um job: a estratégia, o ganho mínimo, quanto esperar, o que evitar e um comando que decide.",
-    "rpw rodar --on MÁQUINA manda o build para uma máquina só, e é recusado com o motivo quando ela não serve; --placement troca a estratégia daquele build.",
-    "when aceita uma condição sobre a máquina, num estágio ou num passo: when = \"os == 'linux'\".",
-    "rpw machines mostra o erro médio da previsão de cada máquina; a que erra mais de 50% volta a ser só sugerida."
+    "Página Máquinas no painel (plugin fleet): um cartão por máquina com o build de agora, a última linha do log, CPU, memória, disco e carga, e quem espera por ela.",
+    "Pausar 30 min em um clique, com Desfazer, ou Pausar… com a hora de voltar e o motivo. O que já roda continua, e a máquina volta sozinha.",
+    "Desligar e Manutenção tiram a máquina da fila, e o motivo aparece para quem espera um build.",
+    "Adicionar máquina: instala o agente por SSH nas máquinas da Tailscale com tag:rpw, ou dá o comando com um token, ou cria um modelo.",
+    "rpw-agent servico instalar deixa o agente como serviço, que sobe com a máquina.",
+    "Pausas marcadas para o que se repete, como toda noite das 23h às 7h.",
+    "rpw machines pause, off, maintenance e resume fazem o mesmo no terminal, e o MCP também.",
+    "Telas de plugin ganham botões, formulários e atualização ao vivo."
   ],
-  "por_que_atualizar": "Para a fila andar sozinha para a máquina certa, e saber por que cada build foi para onde foi.",
+  "por_que_atualizar": "Para usar a sua máquina sem disputar com a fila, e sem parar o agente na mão.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1216
+    1217
   ]
 }

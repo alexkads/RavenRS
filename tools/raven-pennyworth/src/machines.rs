@@ -14,6 +14,8 @@
 //! |---|---|---|
 //! | `machines` | `GET /api/ci/machines` | who may enter |
 //! | `machines check` | `POST /api/ci/machines/check` | an administrator |
+//! | `machines pause NAME --for 30m` (or `--until 18:00`) | `POST /api/ci/agents/NAME/pause` | an administrator |
+//! | `machines off NAME`, `maintenance NAME`, `resume NAME` | `POST /api/ci/agents/NAME/…` | an administrator |
 //!
 //! `check` goes through the server and not through this terminal because the keys of the SSH and
 //! the way to each machine are the server's: what counts is what it reaches. It tries each machine
@@ -24,16 +26,16 @@
 
 use std::io::Write;
 
-use rpw_core::agents::BuildMachine;
+use rpw_core::agents::{BuildMachine, MachineHeld, time_of};
 use rpw_core::fleet::{FleetMachine, MachineBuild, MachineCheck, MachineKind, span};
 use rpw_plugin_api::{CiError, memory_words};
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::cliente::Server;
+use crate::cliente::{Server, encode};
 use crate::saida::{Exit, Refused, Said, refuse};
 
-const USAGE: &str = "uso: rpw machines [check] [--json] [--servidor URL]";
+const USAGE: &str = "uso: rpw machines [check | pause NOME --for 30m | off NOME | maintenance NOME | resume NOME] [--until HH:MM] [--reason TEXTO] [--cancel-running] [--json] [--servidor URL]";
 
 /// Runs `words` when they are of the machines; `None` for any other command.
 pub fn run(words: &[String], json: bool, out: &mut dyn Write) -> Option<Result<i32, CiError>> {
@@ -49,6 +51,7 @@ pub fn run(words: &[String], json: bool, out: &mut dyn Write) -> Option<Result<i
 fn asked(words: &[String], json: bool, out: &mut dyn Write) -> Result<i32, (Refused, bool)> {
     let mut json = json;
     let mut server = None;
+    let mut order = Map::new();
     let mut rest = Vec::new();
     let mut given = words.iter();
     while let Some(word) = given.next() {
@@ -58,6 +61,25 @@ fn asked(words: &[String], json: bool, out: &mut dyn Write) -> Result<i32, (Refu
                 server = Some(given.next().cloned().ok_or_else(wanted)?);
             }
             "--json" => json = true,
+            "--cancel-running" => {
+                order.insert("cancel_running".to_owned(), json!(true));
+            }
+            word @ ("--for" | "--until" | "--reason") => {
+                let said = given
+                    .next()
+                    .ok_or_else(|| (Refused::usage(format!("{word} precisa de um valor")), json))?;
+                let (field, value) = match word {
+                    "--for" => ("minutes", minutes(said)),
+                    "--until" => ("until_ms", time_of(said, now_ms()).map(|at| json!(at))),
+                    _ => ("reason", Some(json!(said))),
+                };
+                let value = value.ok_or_else(|| {
+                    let use_it =
+                        if word == "--for" { "30m, 2h ou 1d" } else { "18:00 ou \"2026-12-04 08:00\"" };
+                    (Refused::usage(format!("{word} {said}: use {use_it}")), json)
+                })?;
+                order.insert(field.to_owned(), value);
+            }
             "--format" => json = given.next().is_some_and(|format| format == "json"),
             word => rest.push(word),
         }
@@ -66,9 +88,50 @@ fn asked(words: &[String], json: bool, out: &mut dyn Write) -> Result<i32, (Refu
     let said = match rest.as_slice() {
         [] => list(&server, json, out),
         ["check"] => check(&server, json, out),
+        [what @ ("pause" | "off" | "maintenance" | "resume"), name] => {
+            hold(&server, what, name, &Value::Object(order), json, out)
+        }
         _ => Err(Refused::usage(USAGE)),
     };
     said.map_err(|refused| (refused, json))
+}
+
+/// `30m`, `2h` or `1d` in whole minutes, the next one up.
+fn minutes(text: &str) -> Option<Value> {
+    let each = match text.chars().last()? {
+        's' => 1,
+        'm' => 60,
+        'h' => 60 * 60,
+        'd' => 24 * 60 * 60,
+        _ => return None,
+    };
+    let seconds = text[..text.len() - 1].trim().parse::<u64>().ok()?.checked_mul(each)?;
+    Some(json!(seconds.div_ceil(60)))
+}
+
+fn now_ms() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// Stops the machine `name`, or the one an agent of that name is on, or lets it go on: `what` is the
+/// last part of the route. What the MCP's `pause`, `off`, `maintenance` and `resume` do.
+pub(crate) fn act(server: &Server, what: &str, name: &str, order: &Value) -> Result<Value, Refused> {
+    server.post(&format!("/api/ci/agents/{}/{what}", encode(name)), order)
+}
+
+fn hold(server: &Server, what: &str, name: &str, order: &Value, json: bool, out: &mut dyn Write) -> Said {
+    let answer = act(server, what, name, order)?;
+    if json {
+        writeln!(out, "{answer:#}")?;
+        return Ok(0);
+    }
+    let held: MachineHeld = read(&answer)?;
+    writeln!(out, "{}: {}", held.machine, held.words)?;
+    for moved in &held.again {
+        writeln!(out, "  {} #{} foi cancelado e volta como #{}", moved.job, moved.number, moved.again)?;
+    }
+    Ok(0)
 }
 
 /// The machines, as the server answers: what `--json` writes and the MCP's `machines` gives.

@@ -2,7 +2,8 @@
 //! last two hours, on a read-only `Scheduler` in quarters of an hour with a row per executor of the
 //! server, per agent connected and per template (an agent that went away hatched, saying when), the
 //! builds waiting with why and what lets them go (Ligar o plugin, Subir na fila), and the agents in
-//! a grid, with how busy the machine of each one is (#1215). "Adicionar agente" makes the token an agent comes in with.
+//! a grid, with how busy the machine of each one is (#1215). "Adicionar agente" opens the dialog of the
+//! machines on the way of the token.
 
 use std::rc::Rc;
 
@@ -78,7 +79,9 @@ fn lanes(occupancy: &Json, now_ms: i64) -> Vec<Lane> {
 pub(super) fn page(s: &Rc<S>) -> AnyView {
     let occupancy = s.occupancy.get();
     let now_ms = occupancy["now_ms"].as_i64().unwrap_or(0);
-    let now = now_ms.div_euclid(60_000);
+    // The line of time is on the clock of the server, as every hour of the panel (#1217).
+    let minute = |ms: i64| (ms + texto::offset()).div_euclid(60_000);
+    let now = minute(now_ms);
     let builds: Vec<Json> = occupancy["builds"].as_array().cloned().unwrap_or_default();
     let rows = lanes(&occupancy, now_ms);
     let index_of = |worker: &str| rows.iter().position(|lane| lane.worker == worker);
@@ -100,8 +103,8 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         .enumerate()
         .filter_map(|(i, b)| {
             let resource = index_of(b["worker"].as_str()?)? as u64 + 1;
-            let start = b["start_ms"].as_i64()?.div_euclid(60_000);
-            let end = b["end_ms"].as_i64().map_or(now, |e| e.div_euclid(60_000)).max(start + 1);
+            let start = minute(b["start_ms"].as_i64()?);
+            let end = b["end_ms"].as_i64().map_or(now, minute).max(start + 1);
             let status = b["status"].as_str().unwrap_or_default();
             let title = format!(
                 "{} #{}{}",
@@ -146,8 +149,8 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
             continue;
         };
         let (job, number) = (b["job"].as_str().unwrap_or_default(), b["number"].as_u64().unwrap_or(0));
-        let start = (now_ms + goes["wait_ms"].as_i64().unwrap_or(0)).div_euclid(60_000);
-        let end = (now_ms + end).div_euclid(60_000).min(now + FORECAST).max(start + 1);
+        let start = minute(now_ms + goes["wait_ms"].as_i64().unwrap_or(0));
+        let end = minute(now_ms + end).min(now + FORECAST).max(start + 1);
         if start >= now + FORECAST {
             continue;
         }
@@ -253,7 +256,7 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
             let add = s.clone();
             header =
                 header.action(Button::new("Adicionar agente").icon(IconName::Plus).on_click(move || {
-                    add.agent_dialog.set(true);
+                    super::maquinas::open(&add, super::maquinas::BY_TOKEN);
                 }));
         }
         header
@@ -266,7 +269,6 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
                 Text::new(format!("Na fila · {}", waiting.len())).style(TextStyle::Headline),
                 queue,
                 grid,
-                agent_dialog(s),
             ))
             .spacing(24.0)
             .padding(super::PAGE_PADDING)
@@ -304,7 +306,7 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         "Painéis da fila",
     );
     Box::new(
-        VStack::new((header, dock, agent_dialog(s)))
+        VStack::new((header, dock))
             .spacing(24.0)
             .padding(super::PAGE_PADDING)
             .align(Align::Stretch)
@@ -324,7 +326,7 @@ fn description(waiting: &[&Json], running: usize, now_ms: i64) -> String {
         Some(end) => format!(" A fila esvazia por volta das {}.", texto::clock(now_ms + end)),
         None => String::new(),
     };
-    format!("{queue}, {running} rodando.{empty} Horário do servidor (UTC), agora {}.", texto::clock(now_ms))
+    format!("{queue}, {running} rodando.{empty} Horário do servidor, agora {}.", texto::clock(now_ms))
 }
 
 /// What the server does with the machine where each build would end first (#1216), for who
@@ -444,78 +446,6 @@ fn state_badge(state: &str) -> AnyView {
             Box::new(Badge::new(format!("Sem resposta há {more}")).tone(Tone::Danger).icon(IconName::WifiOff))
         }
     }
-}
-
-/// The dialog of "Adicionar agente": the name and the labels, and the command that brings it in
-/// with a token used once.
-fn agent_dialog(s: &Rc<S>) -> AnyView {
-    if !s.agent_dialog.get() {
-        return nada();
-    }
-    let token = s.agent_token.get();
-    let make = {
-        let s = s.clone();
-        move || {
-            let name = s.agent_name.get().trim().to_owned();
-            let labels: Vec<String> = s
-                .agent_labels
-                .get()
-                .split(',')
-                .map(|l| l.trim().to_owned())
-                .filter(|l| !l.is_empty())
-                .collect();
-            s.send(
-                "/api/ci/agents/token",
-                &json!({ "name": name, "labels": labels, "executors": 1 }),
-                |s, status, body| {
-                    if status == 200 {
-                        s.agent_token.set(body["token"].as_str().unwrap_or_default().to_owned());
-                    } else {
-                        s.message.set(body["message"].as_str().unwrap_or("não fez o token").to_owned());
-                    }
-                },
-            );
-        }
-    };
-    let close = {
-        let s = s.clone();
-        move || {
-            s.agent_dialog.set(false);
-            s.agent_token.set(String::new());
-        }
-    };
-    let said: AnyView = if token.is_empty() {
-        nada()
-    } else {
-        Box::new(
-            VStack::new((
-                Text::new("Rode na máquina do agente, em até 10 minutos:").foreground(Semantic::InkMuted),
-                CodeBlock::new(format!(
-                    "RPW_AGENT_TOKEN={token} rpw-agent --servidor <endereço deste servidor> --nome {} --rotulos {}",
-                    s.agent_name.get().trim(),
-                    s.agent_labels.get().replace(' ', "")
-                )),
-            ))
-            .spacing(8.0)
-            .align(Align::Stretch),
-        )
-    };
-    Box::new(
-        Dialog::new(s.agent_dialog.binding(), "Adicionar agente")
-            .description("O agente entra com um token de uso único e guarda a chave dele. Os rótulos dizem quais builds ele pega.")
-            .width(520.0)
-            .content(
-                VStack::new((
-                    TextField::new(s.agent_name.binding()).placeholder("Nome, como linux-1"),
-                    TextField::new(s.agent_labels.binding()).placeholder("Rótulos, como linux, rust"),
-                    said,
-                ))
-                .spacing(12.0)
-                .align(Align::Stretch),
-            )
-            .action(Button::new("Fechar").style(ButtonStyle::Secondary).on_click(close))
-            .action(Button::new("Fazer o token").icon(IconName::Key).on_click(make)),
-    )
 }
 
 /// A build waiting: what it is, why it waits, and what lets it go: "Ligar o plugin" when a plugin

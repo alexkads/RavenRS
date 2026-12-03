@@ -97,6 +97,13 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
                           cada uma roda e por que não pega outro build
   machines check          experimenta cada máquina dos modelos de agente: a SSH, o rpw-agent de lá
                           e a volta dele até este servidor; saída 1 se alguma não estiver pronta
+  machines pause NOME --for 30m | --until 18:00 [--reason TEXTO] [--cancel-running]
+                          a máquina não pega build novo e volta sozinha no fim do prazo (até 7
+                          dias); o que roda nela continua, a não ser com --cancel-running, que o
+                          cancela e pede de novo, para outra máquina
+  machines off|maintenance NOME [--reason TEXTO] [--cancel-running]
+                          o mesmo, sem prazo: até machines resume
+  machines resume NOME    a máquina volta a pegar builds
   <comando> ...           um comando que um plugin ligado traz
   --self-test             confere o núcleo com um plugin falso de cada ponto
   --versao                a versão";

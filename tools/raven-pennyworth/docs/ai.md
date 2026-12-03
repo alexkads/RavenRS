@@ -11,7 +11,7 @@ session should use it (#941).
 | Piece | What it does | Where |
 |---|---|---|
 | The summary of a build | status, cause, commit, duration; the stage and the step that failed with their last 30 lines, with no noise (`Compiling …`, `test … ok`, codes of color); the tests that failed with their message; the diagnostics of `cargo` with file and line, each once; what the build kept. Never over 8 KB | `GET /api/ci/build/summary?job=&number=[&format=md]`, `rpw resumo JOB [NUMERO] [--format json]` |
-| The MCP server | 18 tools over standard input: read, act, check pipelines, take evidence, see the machines | `rpw mcp` |
+| The MCP server | 22 tools over standard input: read, act, check pipelines, take evidence, see the machines | `rpw mcp` |
 | The fleet | what runs on each machine, what waits and why, and the other servers this one reads, in one answer (#1215) | `GET /api/ci/fleet`, `rpw machines [--json]`, the tools `overview`, `machines` and `machine` |
 | The schema of the pipeline | the JSON Schema of `.rpw.toml`, made from the same lists of fields the reader takes | `rpw esquema`, the tool `esquema_pipeline` |
 | Checking a file | the errors of a `.rpw.toml`, a `Jenkinsfile` or an `azure-pipelines.yml` with their lines, and the steps no plugin of Raven Pennyworth offers, with no server | `rpw validar ARQUIVO [--format json]`, the tool `validar_pipeline` |
@@ -51,6 +51,7 @@ claude plugin install rpw@ravenrs
 | `placement` | `job`, `numero` | where a build goes or went, the end on each machine, the ones ruled out and why, and who decided (#1216) |
 | `rodar` | `job`, `parametros`, `objetivo` (recommended), `on`, `placement`, `esperar`, `prazo_s` | the number, or, with `esperar`, the summary when the build ends |
 | `cancelar`, `repetir` | `job`, `numero` | what the server did |
+| `pause`, `off`, `maintenance`, `resume` | `name`, and `minutes` for a pause, `reason`, `cancel_running` | how the machine is now; only with the key of an administrator, and only when the person asked (#1217) |
 | `validar_pipeline` | `texto`, `arquivo` | `{formato, valido, erros: [{linha, mensagem}]}` |
 | `converter_jenkinsfile` | `texto` | the TOML and the notes of what did not convert, with the line |
 | `converter_azure_pipelines` | `arquivo`, `branch`, `ajustes` | the same of an `azure-pipelines.yml`, with its templates read beside it ([guide](migrating-from-azure-pipelines.md)) |

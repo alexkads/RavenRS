@@ -42,7 +42,8 @@ use crate::cliente::Server;
 use crate::saida::Refused;
 
 /// The tools that act on builds: off for a key of a reader.
-pub const ACTING: [&str; 4] = ["rodar", "cancelar", "repetir", "explicar"];
+pub const ACTING: [&str; 8] =
+    ["rodar", "cancelar", "repetir", "explicar", "pause", "resume", "off", "maintenance"];
 /// The most lines `log` gives in one answer.
 const MOST_LINES: usize = 400;
 /// How long `rodar` with `esperar` waits unless told: half an hour.
@@ -86,6 +87,29 @@ struct LogOf {
 struct MachineOf {
     /// O nome da máquina, como machines diz.
     name: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct PauseOf {
+    /// O nome da máquina, como machines diz.
+    name: String,
+    /// Por quantos minutos; até 10080 (7 dias).
+    minutes: u64,
+    /// Para quê, em poucas palavras ("atualizando o sistema"): quem espera um build lê isto.
+    reason: Option<String>,
+    /// Cancela o que roda nela e pede de novo, do começo, para ir a outra máquina. Sem isto, o que roda
+    /// continua até acabar.
+    cancel_running: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct StopOf {
+    /// O nome da máquina, como machines diz.
+    name: String,
+    /// Para quê, em poucas palavras.
+    reason: Option<String>,
+    /// Cancela o que roda nela e pede de novo, do começo, para ir a outra máquina.
+    cancel_running: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -188,6 +212,12 @@ async fn blocking(work: impl FnOnce(&Server) -> Result<Value, Refused> + Send + 
         Ok(result) => answer(result),
         Err(e) => CallToolResult::structured_error(Refused::local_json(e.to_string())),
     }
+}
+
+/// Takes a machine out of the queue until somebody puts it back: `off` or `maintenance`.
+async fn stop(how: &'static str, input: StopOf) -> CallToolResult {
+    let order = json!({ "reason": input.reason, "cancel_running": input.cancel_running.unwrap_or_default() });
+    blocking(move |server| crate::machines::act(server, how, &input.name, &order)).await
 }
 
 /// The last build of `job`.
@@ -408,6 +438,43 @@ impl RpwServer {
     }
 
     #[tool(
+        description = "Pausa uma máquina por um tempo: ela não pega build novo e volta sozinha no fim do prazo. O que já roda nela continua. Só com uma chave de administrador, e só quando a pessoa pediu.",
+        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
+    )]
+    async fn pause(&self, Parameters(input): Parameters<PauseOf>) -> CallToolResult {
+        let order = json!({
+            "minutes": input.minutes,
+            "reason": input.reason,
+            "cancel_running": input.cancel_running.unwrap_or_default(),
+        });
+        blocking(move |server| crate::machines::act(server, "pause", &input.name, &order)).await
+    }
+
+    #[tool(
+        description = "Desliga uma máquina da fila: ela não pega build novo até alguém usar resume. A máquina continua ligada. Só com uma chave de administrador, e só quando a pessoa pediu.",
+        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
+    )]
+    async fn off(&self, Parameters(input): Parameters<StopOf>) -> CallToolResult {
+        stop("off", input).await
+    }
+
+    #[tool(
+        description = "Põe uma máquina em manutenção: ela não pega build novo até alguém usar resume, e quem vê a frota sabe que estão mexendo nela. Só com uma chave de administrador, e só quando a pessoa pediu.",
+        annotations(read_only_hint = false, destructive_hint = true, open_world_hint = false)
+    )]
+    async fn maintenance(&self, Parameters(input): Parameters<StopOf>) -> CallToolResult {
+        stop("maintenance", input).await
+    }
+
+    #[tool(
+        description = "Faz uma máquina pausada, desligada ou em manutenção voltar a pegar builds. Só com uma chave de administrador, e só quando a pessoa pediu.",
+        annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
+    )]
+    async fn resume(&self, Parameters(input): Parameters<MachineOf>) -> CallToolResult {
+        blocking(move |server| crate::machines::act(server, "resume", &input.name, &json!({}))).await
+    }
+
+    #[tool(
         description = "Confere um pipeline (.rpw.toml, ou Jenkinsfile e azure-pipelines.yml pelo nome do arquivo) sem servidor: os erros com a linha, os passos que nenhum plugin do Raven Pennyworth oferece e o que a máquina precisa ter.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
@@ -522,7 +589,7 @@ mod tests {
         for tool in ACTING {
             assert!(all.iter().any(|name| name == tool), "{tool} in {all:?}");
         }
-        assert_eq!(all.len(), 18, "{all:?}");
+        assert_eq!(all.len(), 22, "{all:?}");
         let read = names(&RpwServer::new(true));
         assert_eq!(read.len(), 14, "{read:?}");
         assert!(!read.iter().any(|name| ACTING.contains(&name.as_str())), "{read:?}");

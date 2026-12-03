@@ -4915,7 +4915,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",
@@ -4934,6 +4934,7 @@ dependencies = [
  "rpw-plugin-docker",
  "rpw-plugin-email",
  "rpw-plugin-explain",
+ "rpw-plugin-fleet",
  "rpw-plugin-format-azure-pipelines",
  "rpw-plugin-format-jenkinsfile",
  "rpw-plugin-format-toml",
@@ -4960,6 +4961,7 @@ version = "0.1.0"
 dependencies = [
  "ravenrs-app-remote",
  "ravenrs-app-server",
+ "ravenrs-app-update",
  "ravenrs-flows",
  "ravenrs-flows-runtime",
  "ravenrs-metrics",
@@ -4991,6 +4993,7 @@ name = "rpw-core"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "jiff",
  "ravenrs-app",
  "ravenrs-app-server",
  "ravenrs-app-sqlite",
@@ -5211,6 +5214,22 @@ dependencies = [
  "rpw-plugin-api",
  "rpw-plugin-format-toml",
  "rpw-plugin-shell",
+ "serde_json",
+]
+
+[[package]]
+name = "rpw-plugin-fleet"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "ravenrs",
+ "ravenrs-app",
+ "ravenrs-e2e",
+ "ravenrs-e2e-wire",
+ "rpw-core",
+ "rpw-painel",
+ "rpw-plugin-api",
+ "serde",
  "serde_json",
 ]
 

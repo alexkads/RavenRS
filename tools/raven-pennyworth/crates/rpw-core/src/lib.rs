@@ -37,6 +37,7 @@ pub mod agents;
 pub mod api;
 pub mod backup;
 pub mod capabilities;
+mod cards;
 pub mod checkout;
 pub mod config;
 pub mod credentials;
@@ -266,7 +267,8 @@ impl Ci {
             options.data_dir.as_deref().map(api::users_file),
             secrets.clone(),
             store.now_ms(),
-        );
+            &store.db(),
+        )?;
         let registry = Registry::new(store.clone(), plugins_dir, secrets, log.clone());
         Ok(Self {
             store,
@@ -715,6 +717,21 @@ impl Ci {
     /// the number of the new build.
     pub fn rebuild(&self, job: &str, number: u64, actor: Option<&str>) -> Result<u64, CiError> {
         let row = model::build(&self.db(), job, number)?;
+        let objective = format!("repete o #{number}: {}", row.objective.as_deref().unwrap_or(NO_OBJECTIVE));
+        let objective = rpw_plugin_api::objective_cut(&objective);
+        self.ask_again(job, number, actor, format!("repetição do #{number}"), Some(objective))
+    }
+
+    /// Asks for the build `number` of `job` again, saying `cause` and what it is for; its new number.
+    pub(crate) fn ask_again(
+        &self,
+        job: &str,
+        number: u64,
+        actor: Option<&str>,
+        cause: String,
+        objective: Option<String>,
+    ) -> Result<u64, CiError> {
+        let row = model::build(&self.db(), job, number)?;
         let _one = self.requests.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let run_id = self.runtime().rerun(&row.run_id, Revision::Original).map_err(runtime_error)?;
         let db = self.db();
@@ -726,11 +743,8 @@ impl Ci {
                 number: next,
                 run_id,
                 flow: row.flow,
-                cause: format!("repetição do #{number}"),
-                objective: Some(rpw_plugin_api::objective_cut(&format!(
-                    "repete o #{number}: {}",
-                    row.objective.as_deref().unwrap_or(NO_OBJECTIVE)
-                ))),
+                cause,
+                objective,
                 actor: actor.map(str::to_owned),
                 parameters: row.parameters,
                 origin: Some(number),
@@ -1214,6 +1228,10 @@ impl host::Attachments for Ci {
 
     fn attach(&self, job: &str, number: u64, attachment: &Attachment) -> Result<i64, CiError> {
         Ci::attach(self, job, number, attachment)
+    }
+
+    fn hold(&self, machine: &str, until_ms: i64, reason: &str, by: &str) -> Result<bool, CiError> {
+        self.hold_free_machine(machine, until_ms, reason, by)
     }
 }
 

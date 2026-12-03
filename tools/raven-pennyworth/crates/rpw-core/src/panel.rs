@@ -25,6 +25,10 @@
 //! | `POST /api/ci/job` | Administradores | saving a job (`name`, `format`, `pipeline`, `settings`), checked first |
 //! | `GET /api/ci/plugins`, `POST /api/ci/plugins/enable`, `/disable`, `/settings` | Administradores | the plugins, and the settings of one (`name`, `settings`) |
 //! | `POST /api/ci/agents/token` | Administradores | a token used once for a new agent: `name`, `labels`, `executors` |
+//! | `GET /api/ci/fleet/cards` | signed in | the machines as cards, for people ([`crate::Ci::machine_cards`], #1217), with what an administrator can do |
+//! | `GET /api/ci/machines/new` | Administradores | the machines marked for the server that have no agent, and how each installation goes ([`crate::Ci::new_machines`], #1217) |
+//! | `POST /api/ci/machines/new` | Administradores | puts an agent to stay on the machine `name`, one of those |
+//! | `POST /api/ci/agents/{name}/pause`, `/off`, `/maintenance`, `/resume` | Administradores | the machine takes no build for a while, or takes them again ([`crate::Ci::hold_machine`], #1217): `minutes` or `until_ms`, `reason`, `cancel_running` |
 //! | `DELETE /api/ci/agents?name=` | Administradores | the agent can no longer come in: its key stops working (#929) |
 //! | `GET /api/ci/agents/templates`, `POST`, `DELETE ?name=` | Administradores | the templates that bring agents up, saved whole (#929) |
 //! | `GET /api/ci/users`, `POST /api/ci/users` | Administradores | people and their roles |
@@ -56,6 +60,7 @@ use ravenrs_app_server::{ApiRequest, ApiResponse, Caller};
 use rpw_plugin_api::{BuildRequest, BuildStatus, CiError, ROLE_ADMIN, ROLE_RUN};
 use serde_json::{Value as Json, json};
 
+use crate::agents::MachineState;
 use crate::placement::Mode;
 use crate::{Ci, JobSpec};
 
@@ -184,7 +189,13 @@ pub fn answer(
         ("GET", ["api", "ci", "agents", "templates"]) => (Need::Admin, "templates"),
         ("POST", ["api", "ci", "agents", "templates"]) => (Need::Admin, "template-save"),
         ("DELETE", ["api", "ci", "agents", "templates"]) => (Need::Admin, "template-delete"),
+        ("GET", ["api", "ci", "fleet", "cards"]) => (Need::SignedIn, "cards"),
         ("POST", ["api", "ci", "machines", "check"]) => (Need::Admin, "machines-check"),
+        ("GET", ["api", "ci", "machines", "new"]) => (Need::Admin, "machines-new"),
+        ("POST", ["api", "ci", "machines", "new"]) => (Need::Admin, "machine-install"),
+        ("POST", ["api", "ci", "agents", _, what @ ("pause" | "resume" | "off" | "maintenance")]) => {
+            (Need::Admin, *what)
+        }
         _ => return None,
     };
     let Some(caller) = who() else {
@@ -231,7 +242,31 @@ fn act(
             let view = ci.placement(job, number)?;
             json!({ "job": job, "number": number, "words": view.words(), "line": view.line(), "placement": view })
         }
+        "cards" => to_json(&ci.machine_cards(options.executors, &options.version, administers(caller))?),
+        "machines-new" => to_json(&ci.new_machines()?),
+        "machine-install" => {
+            let name = text(&asked, "name")?;
+            ci.install_machine(name, &caller.name)?;
+            json!({ "name": name, "words": format!("Instalando o agente em {name}.") })
+        }
         "machines-check" => to_json(&ci.check_machines(&options.version)?),
+        "pause" | "off" | "maintenance" => {
+            let name = request.path.get(3).map(String::as_str).unwrap_or_default();
+            let given = if asked.is_null() { json!({}) } else { asked };
+            let order: crate::agents::PauseOrder = serde_json::from_value(given)
+                .map_err(|e| CiError::settings("corpo", format!("o pedido não se lê: {e}")))?;
+            let state = match what {
+                "pause" => MachineState::Paused,
+                "off" => MachineState::Off,
+                _ => MachineState::Maintenance,
+            };
+            let order = crate::agents::PauseOrder { state, ..order };
+            to_json(&ci.hold_machine(name, &order, &caller.name)?)
+        }
+        "resume" => {
+            let name = request.path.get(3).map(String::as_str).unwrap_or_default();
+            to_json(&ci.resume_machine(name, &caller.name)?)
+        }
         "history" => {
             let limit = query.get("limit").and_then(|s| s.parse().ok()).unwrap_or(50).clamp(1, 500);
             let before = query.get("before_ms").and_then(|s| s.parse().ok()).unwrap_or(i64::MAX);
@@ -400,6 +435,10 @@ pub struct Screen {
     pub group: String,
     /// The name of its icon, when it has one.
     pub icon: Option<String>,
+    /// The events of the live channel that make it read again (#1217).
+    pub live: Vec<String>,
+    /// The buttons at its top.
+    pub actions: Vec<rpw_plugin_api::screen::Action>,
     /// Its pieces, in order.
     pub items: Vec<ScreenItem>,
 }
@@ -411,6 +450,8 @@ pub struct ScreenItem {
     pub caption: String,
     /// The route whose JSON it shows, as `/api/ci/locks`, when it is one.
     pub source: Option<String>,
+    /// How it shows it: `cards` for a [`Deck`](rpw_plugin_api::screen::Deck), else as the JSON is.
+    pub show: Option<String>,
 }
 
 /// The screens the plugins on put in the panel, in the order the plugins started.
@@ -436,6 +477,14 @@ pub fn screens(ci: &Ci) -> Vec<Screen> {
                     caption: item.text("Caption").unwrap_or(&item.id).to_owned(),
                     group: group.text("Caption").unwrap_or(&group.id).to_owned(),
                     icon: item.text("Icon").map(str::to_owned),
+                    live: view
+                        .text("Live")
+                        .map(|live| live.split_whitespace().map(str::to_owned).collect())
+                        .unwrap_or_default(),
+                    actions: view
+                        .text("Actions")
+                        .and_then(|actions| serde_json::from_str(actions).ok())
+                        .unwrap_or_default(),
                     items,
                 });
             }
@@ -451,6 +500,7 @@ fn pieces(items: &ModelNode) -> Vec<ScreenItem> {
         .map(|piece| ScreenItem {
             caption: piece.text("Caption").unwrap_or(&piece.id).to_owned(),
             source: piece.text("Control").filter(|c| c.starts_with("/api/")).map(str::to_owned),
+            show: piece.text("Show").map(str::to_owned),
         })
         .collect()
 }
@@ -492,6 +542,8 @@ fn server(ci: &Ci, options: &PanelOptions) -> Json {
         "plugins_on": on,
         "formats": formats(ci),
         "now_ms": ci.store().now_ms(),
+        // The hours the panel says are those of the server's clock, as the server itself says them.
+        "utc_offset_ms": crate::agents::utc_offset_ms(ci.store().now_ms()),
     })
 }
 
@@ -851,7 +903,7 @@ const ACTIONS: &str = "CREATE TABLE IF NOT EXISTS ci_panel_actions (
 
 /// Keeps that `actor` did `what`; the audit must not stop what it watches, so a write that fails
 /// is left out.
-fn record(ci: &Ci, actor: &str, what: &str) {
+pub(crate) fn record(ci: &Ci, actor: &str, what: &str) {
     let now = ci.store().now_ms();
     let db = ci.store().db();
     if db.execute_batch(ACTIONS).is_ok() {

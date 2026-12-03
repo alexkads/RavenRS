@@ -11,7 +11,7 @@ check #resource:1 = executor-1                        | O executor-1 está na li
 check #resource:3 = oficina-1                         | E o agente oficina-1
 mention imagens-base #1 = pede o rótulo docker                                      | O build na fila diz por que espera
 check #cell:oficina-1:Memória livre = 10,0 GB         | A grade diz quanta memória a máquina do agente tem livre
-mention ociosa = ociosa                                | E que ela está à toa, com a carga por CPU
+check #cell:oficina-1:Carga por CPU = 0,31 ociosa      | E que ela está à toa, com a carga por CPU
 check #event:2 = apps · site #2                        | O último build do site está na linha do executor-1
 click #event:2                                         | Abrir o build pela linha do tempo
 wait Build #2                                          | A página do build abre

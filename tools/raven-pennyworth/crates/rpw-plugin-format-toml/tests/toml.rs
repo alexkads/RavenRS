@@ -496,6 +496,7 @@ fn the_description_of_the_pipeline_is_the_objective_of_a_build_unless_the_job_or
 #[test]
 fn what_a_command_leaves_running_goes_with_its_step_unless_it_keeps_it() {
     let marker = format!("rpw-daemon-{}", std::process::id());
+    // In a loop of short sleeps: whoever kills the shell by its marker leaves no long one behind.
     let alive = || {
         std::process::Command::new("pgrep")
             .args(["-f", &marker])
@@ -507,7 +508,7 @@ fn what_a_command_leaves_running_goes_with_its_step_unless_it_keeps_it() {
     ci.add_plugin(Arc::new(ShellPlugin::new()));
     ci.apply_plugins().expect("on");
     let pipeline =
-        format!("[[stages]]\nname = \"Daemon\"\nsteps = ['sh -c \"sleep 600; : {marker}\" & echo deixei']\n");
+        format!("[[stages]]\nname = \"Daemon\"\nsteps = ['sh -c \"while sleep 1; do :; done; : {marker}\" & echo deixei']\n");
     ci.save_job(JobSpec::new("daemon", "toml", pipeline)).expect("saved");
     let started = std::time::Instant::now();
     let n = ci.request_build(BuildRequest::new("daemon", "teste")).expect("asked").number;
@@ -520,7 +521,7 @@ fn what_a_command_leaves_running_goes_with_its_step_unless_it_keeps_it() {
 
     // Kept: it stays, and the log says so; the test stops it.
     let kept = format!(
-        "[[stages]]\nname = \"Fica\"\nsteps = [{{ sh = 'sh -c \"sleep 600; : {marker}\" >/dev/null 2>&1 & echo deixei', keep_daemons = true }}]\n"
+        "[[stages]]\nname = \"Fica\"\nsteps = [{{ sh = 'sh -c \"while sleep 1; do :; done; : {marker}\" >/dev/null 2>&1 & echo deixei', keep_daemons = true }}]\n"
     );
     ci.save_job(JobSpec::new("fica", "toml", kept)).expect("saved");
     let n = ci.request_build(BuildRequest::new("fica", "teste")).expect("asked").number;

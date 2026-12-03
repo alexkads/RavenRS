@@ -128,6 +128,7 @@ mod plugin;
 pub mod protocol;
 mod publish;
 mod scm;
+pub mod screen;
 #[cfg(feature = "serve")]
 mod serve;
 mod settings;
@@ -139,7 +140,8 @@ pub mod testing;
 
 pub use activity::{Activity, IDLE_CPU_PCT, STALLED_AFTER_S, TopCommand, memory_words};
 pub use agent::{
-    AgentArgs, AgentLauncher, HostCheck, HostView, LaunchRequest, LaunchedAgent, Place, TOKEN_VARIABLE,
+    AgentArgs, AgentLauncher, HostCheck, HostView, LaunchRequest, LaunchedAgent, NewHost, Place,
+    TOKEN_VARIABLE,
 };
 pub use build::{
     BuildContext, BuildLog, BuildScope, FILL_DEPTH, MemoryLog, ScopeGuard, StepScope, enter, fill_variables,

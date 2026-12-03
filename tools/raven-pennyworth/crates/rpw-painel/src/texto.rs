@@ -104,9 +104,25 @@ pub fn bytes(bytes: u64) -> String {
     if mb >= 1.0 { format!("{mb:.1} MB").replace('.', ",") } else { format!("{} KB", bytes / 1024) }
 }
 
-/// The hour and minute of `ms`, on the clock of the server (UTC).
+thread_local! {
+    /// How far the clock of the server is from UTC, as it said.
+    static OFFSET: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+}
+
+/// From now on the hours are those of a server whose clock is `ms` from UTC: the same it says in its own
+/// sentences ("pausada até 15:30"), wherever the panel is open.
+pub fn set_offset(ms: i64) {
+    OFFSET.set(ms);
+}
+
+/// How far the clock of the server is from UTC.
+pub fn offset() -> i64 {
+    OFFSET.get()
+}
+
+/// The hour and minute of `ms`, on the clock of the server.
 pub fn clock(ms: i64) -> String {
-    let minutes = ms.div_euclid(60_000);
+    let minutes = (ms + offset()).div_euclid(60_000);
     format!("{:02}:{:02}", minutes.div_euclid(60).rem_euclid(24), minutes.rem_euclid(60))
 }
 
@@ -219,6 +235,14 @@ mod tests {
         assert_eq!(stage_words("pending"), "esperando");
         assert_eq!(status_words("interrupted"), "Interrompido");
         assert!(ended("interrupted") && !ended("running"));
+    }
+
+    #[test]
+    fn the_hours_are_those_of_the_server() {
+        set_offset(-3 * 3_600_000);
+        assert_eq!(clock(18 * 3_600_000 + 30 * 60_000), "15:30");
+        assert_eq!(clock(60_000), "21:01");
+        set_offset(0);
     }
 
     #[test]

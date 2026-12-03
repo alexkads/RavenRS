@@ -114,6 +114,37 @@ fn the_machines_and_where_a_build_ran_are_said_in_the_terminal_and_in_json() {
     assert_eq!(remote(&running, Some(&reader), &["machines", "check"]).status.code(), Some(4));
 }
 
+/// A machine stopped from the terminal (#1217): the words of the pause in the list and in what waits,
+/// a pause with no end refused, and only for administrators.
+#[test]
+fn a_machine_is_paused_and_resumed_from_the_terminal() {
+    let running = start_with("remoto-pausa", jobs);
+    let key = token(&running, "ana");
+    let (_, machines) = get(&running, "/api/ci/machines", Some(&key));
+    let own = machines[0]["name"].as_str().expect("a name").to_owned();
+    let on = |words: &[&str]| remote(&running, Some(&key), &[&["machines"], words].concat());
+
+    let no_end = on(&["pause", &own, "--reason", "atualizando"]);
+    assert_ne!(no_end.status.code(), Some(0));
+    assert!(said(&no_end).contains("use Desligar"), "{}", said(&no_end));
+    assert_eq!(on(&["pause", &own, "--for", "logo"]).status.code(), Some(2));
+    let paused = on(&["pause", &own, "--for", "30m", "--reason", "atualizando"]);
+    assert_eq!(paused.status.code(), Some(0), "{}", said(&paused));
+    assert!(said(&paused).contains("pausada até ") && said(&paused).contains("(atualizando, ana)"));
+    assert!(said(&on(&[])).contains("pausada até "), "{}", said(&on(&[])));
+
+    let asked = remote(&running, Some(&key), &["rodar", "apps/demo"]);
+    assert_eq!(asked.status.code(), Some(0), "{}", said(&asked));
+    let status = said(&remote(&running, Some(&key), &["status", "apps/demo", "1"]));
+    assert!(status.contains(&format!("a máquina {own} está pausada até ")), "{status}");
+
+    create_user(&running.dir, "caio", "Executores");
+    let caio = token(&running, "caio");
+    let refused = remote(&running, Some(&caio), &["machines", "resume", &own]);
+    assert_eq!(refused.status.code(), Some(4), "{}", said(&refused));
+    assert!(said(&on(&["resume", &own])).contains(&format!("{own}: ativa")));
+}
+
 #[test]
 fn no_token_and_no_server_say_what_to_do() {
     let running = start_with("remoto-sem", jobs);

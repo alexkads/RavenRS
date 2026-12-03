@@ -212,6 +212,18 @@ fn the_panels_of_a_build_come_back_as_they_were_left_until_restored() {
 fn two_machines(ci: &rpw_core::Ci, dir: &std::path::Path) -> u64 {
     use rpw_core::agents::{Hello, Join};
     let db = rusqlite::Connection::open(dir.join(rpw_core::DATABASE_FILE)).expect("the file");
+    let past = |name: &str, minutes: i64| {
+        for n in 0..3 {
+            db.execute(
+                "INSERT INTO ci_past_runs (run_id, job, machine, passed, wait_ms, prep_ms, steps_ms, warm, at_ms)
+                 VALUES (?1, 'apps/pesado', ?2, 1, 0, 0, ?3, 0, ?4)",
+                rusqlite::params![format!("{name}-{n}"), name, minutes * 60_000, n],
+            )
+            .expect("kept");
+        }
+    };
+    // The agent of the demonstration may take it too: as slow as mesa, or it would end with casa.
+    past("oficina-1", 14);
     for (name, minutes) in [("mesa", 14), ("casa", 6)] {
         let token = ci.agent_token(name, &[], 1).expect("a token");
         let hello = Hello {
@@ -226,14 +238,7 @@ fn two_machines(ci: &rpw_core::Ci, dir: &std::path::Path) -> u64 {
             ..Hello::default()
         };
         ci.agent_join(&Join { name: name.to_owned(), token, hello }).expect("in");
-        for n in 0..3 {
-            db.execute(
-                "INSERT INTO ci_past_runs (run_id, job, machine, passed, wait_ms, prep_ms, steps_ms, warm, at_ms)
-                 VALUES (?1, 'apps/pesado', ?2, 1, 0, 0, ?3, 0, ?4)",
-                rusqlite::params![format!("{name}-{n}"), name, minutes * 60_000, n],
-            )
-            .expect("kept");
-        }
+        past(name, minutes);
     }
     let spec =
         rpw_core::JobSpec::new("apps/pesado", "toml", "[[stages]]\nname = \"Um\"\nsteps = [\"echo um\"]\n");
@@ -248,7 +253,9 @@ fn two_machines(ci: &rpw_core::Ci, dir: &std::path::Path) -> u64 {
 fn a_build_is_sent_where_it_would_end_sooner_and_says_why() {
     let dir = folder("colocacao");
     let (ci, client) = server(&dir).expect("the server of the tests");
-    two_machines(&ci, &dir);
+    let number = two_machines(&ci, &dir);
+    let goes = ci.placement("apps/pesado", number).expect("where it goes");
+    assert_eq!(goes.suggestion.as_ref().map(|s| s.machine.as_str()), Some("casa"), "{goes:#?}");
     let painel = rpw_painel::Painel::new(client, false).abrir(rpw_painel::Pagina::Fila);
     let mut session =
         ravenrs_e2e::E2e::new(rpw_painel::app_of(painel), ravenrs::prelude::Theme::raven_dark())
@@ -256,9 +263,9 @@ fn a_build_is_sent_where_it_would_end_sooner_and_says_why() {
     sign_in_and_see(&mut session, "#panel:esperando");
     play(
         &mut session,
-        "mention sugestão: casa, −8 min = casa | A fila diz onde ele terminaria antes\n\
+        "wait apps · pesado #1 sugestão: casa, −8 min Mandar para casa | A fila diz onde ele terminaria antes\n\
          click Mandar para casa | Mandar para lá\n\
-         mention mandado por bia = bia | O build vai, e a fila diz quem mandou\n\
+         wait apps · pesado #1 mandado por bia Deixar o servidor escolher | O build vai, e a fila diz quem mandou\n\
          click Deixar o servidor escolher | Voltar atrás\n\
          wait Mandar para casa | A sugestão volta\n",
     );

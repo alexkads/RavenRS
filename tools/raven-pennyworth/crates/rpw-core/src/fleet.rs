@@ -14,7 +14,7 @@ use std::time::Duration;
 use rpw_plugin_api::{CiError, HostCheck};
 use serde::{Deserialize, Serialize};
 
-use crate::agents::AgentView;
+use crate::agents::{AgentView, MachineState, Pause};
 pub use crate::machines::span;
 use crate::machines::{IdleRule, Machine, Slice};
 use crate::placement::Suggestion;
@@ -128,6 +128,12 @@ pub struct FleetMachine {
     /// until there are some to tell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forecast_error: Option<f64>,
+    /// Whether somebody stopped it (#1217).
+    #[serde(default)]
+    pub state: MachineState,
+    /// Until when, why and who, when somebody did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pause: Option<Pause>,
 }
 
 /// A build that waits, and why.
@@ -359,8 +365,20 @@ impl Ci {
             None => own,
         };
         let errors = self.forecast_errors()?;
+        let now = self.store.now_ms();
         let known = |mut machine: FleetMachine| {
             machine.forecast_error = errors.get(&machine.name).copied();
+            if let Some(pause) = self.machine_pause(&machine.name) {
+                let words = pause.words(now);
+                // One that went away while it was stopped did both.
+                machine.why = Some(match machine.why.take().filter(|_| !machine.online) {
+                    Some(quiet) => format!("{words}, {quiet}"),
+                    None => words,
+                });
+                (machine.idle, machine.free) = (false, 0);
+                machine.state = pause.state;
+                machine.pause = Some(pause);
+            }
             machine
         };
         Ok(std::iter::once(own).chain(machines.into_values()).map(known).collect())

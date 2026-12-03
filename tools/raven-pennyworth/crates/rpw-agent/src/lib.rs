@@ -30,6 +30,9 @@
 //!
 //! # How to use it
 //!
+//! To stay on a machine, as a service of its system, `rpw-agent servico instalar` with the same words
+//! ([`service`]); on the terminal:
+//!
 //! ```text
 //! rpw agentes token linux-1 --rotulos linux,x64        # on the server, prints the token
 //! RPW_AGENT_TOKEN=rva_… rpw-agent --servidor https://ci.local \
@@ -43,6 +46,7 @@ pub mod limits;
 pub mod link;
 pub mod load;
 pub mod plugins;
+pub mod service;
 pub mod site;
 
 use std::collections::HashMap;
@@ -538,6 +542,30 @@ fn size_of(dir: &std::path::Path) -> u64 {
             _ => 0,
         })
         .sum()
+}
+
+/// Gets in with the token of `config` and keeps the key in its folder, without running anything: what a
+/// service is installed with.
+pub fn enter(config: Config) -> Result<(), String> {
+    std::fs::create_dir_all(&config.dir).map_err(|e| format!("{}: {e}", config.dir.display()))?;
+    let token = config.token.clone().ok_or("falta o token")?;
+    let session = uuid::Uuid::new_v4().simple().to_string();
+    let link = Link::new(&config.server, session.clone(), Arc::new(AtomicBool::new(false)));
+    // No executor is free: no build comes before the service is up.
+    let hello = Hello {
+        labels: config.labels.clone(),
+        executors: config.executors,
+        host: config.load.machine.clone(),
+        version: VERSION.to_owned(),
+        session,
+        ..Hello::default()
+    };
+    link::answers(&config.server)?;
+    match link.call::<Joined>("entrar", &Join { name: config.name.clone(), token, hello }) {
+        Some(Ok(joined)) => write_key(&config.dir, &joined.key),
+        Some(Err((status, said))) => Err(format!("o servidor não deixou o agente entrar ({status}): {said}")),
+        None => Err("o servidor não respondeu".to_owned()),
+    }
 }
 
 /// Runs the agent of `config` until `stopping` is set.

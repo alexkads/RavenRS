@@ -13,12 +13,20 @@ use crate::bandeja::{self, Leitura, Pedido};
 
 /// How long the live channel may try to come back before the icon says the server is down.
 const FORA_DO_AR_DEPOIS: f64 = 5.0;
+/// The page of the machines, of the plugin `fleet`.
+const MACHINES: &str = "machines";
 
 impl S {
     /// Reads the queue for the menu, when the panel keeps an icon.
     pub(super) fn load_queue_for_tray(self: &Rc<Self>) {
         if self.bandeja.borrow().is_some() {
             self.read("/api/ci/queue", |s, body| s.tray_queue.set(body));
+            // With the plugin of the machines on, as their page in the menu says.
+            if self.screens.get().as_array().into_iter().flatten().any(|sc| sc["name"] == MACHINES) {
+                self.read("/api/ci/machines", |s, body| s.tray_machines.set(body));
+            } else {
+                self.tray_machines.set(Json::Null);
+            }
         }
     }
 
@@ -58,6 +66,8 @@ impl S {
         };
         let address = self.client.url_of("");
         let address = address.trim_start_matches("http://").trim_start_matches("https://").to_owned();
+        let here = ["127.0.0.1", "localhost", "[::1]"].iter().any(|host| address.starts_with(host));
+        let machines = self.tray_machines.get();
         let overview = self.overview.get();
         let queue = self.tray_queue.get();
         let seen = self.tray_seen.borrow().clone();
@@ -66,6 +76,8 @@ impl S {
         let quadro = bandeja::quadro(&Leitura {
             visao: &overview,
             fila: &queue,
+            maquinas: &machines,
+            pausa_esta: here && self.admin(),
             vistos: &seen,
             so_le: reads_only,
             avisar: self.tray_notices.get(),
@@ -89,6 +101,17 @@ impl S {
                 self.go(Pagina::Build(job, number));
             }
             Some(Pedido::Fila) => self.go(Pagina::Fila),
+            Some(Pedido::Maquinas) => self.go(Pagina::Plugin(MACHINES.to_owned())),
+            Some(Pedido::Pausar(machine)) => {
+                let route = format!("/api/ci/agents/{}/pause", super::escaped(&machine));
+                self.send(&route, &json!({ "minutes": 30 }), |s, status, body| {
+                    s.message.set(match (status, body["words"].as_str()) {
+                        (200, Some(words)) => format!("Esta máquina: {words}."),
+                        _ => super::said(&body),
+                    });
+                    s.load_queue_for_tray();
+                });
+            }
             Some(Pedido::Disparar(job) | Pedido::DispararNoPainel(job)) => jobs::ask_build(self, &job),
             Some(Pedido::Repetir(job, number)) => {
                 let message = format!("{job} #{number} na fila de novo.");

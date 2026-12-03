@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use rpw_plugin_api::CiError;
 use rpw_core::agents::Task;
 use rpw_core::checkout::{self, Checkout};
+use rpw_plugin_api::CiError;
 use serde_json::Value;
 
 /// How long a folder no build uses is kept.

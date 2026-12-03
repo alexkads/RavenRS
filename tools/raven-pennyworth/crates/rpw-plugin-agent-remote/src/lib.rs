@@ -55,21 +55,30 @@
 //! - A machine is idle when its load for each CPU is under `max_load` (0.7 unless said), and it gets
 //!   one agent at a time from the server, whatever the template.
 //!
+//! # A machine that stays
+//!
+//! The page "Máquinas" of the panel lists the machines of the tailnet with the tag `tag:rpw` (another one
+//! in the plugin's settings, `tag`) that have no agent yet, and a click installs one there to stay
+//! (#1217): its program, copied from this server when there is none and the system is the same, and its
+//! service. The settings `user`, `key`, `program`, `ssh` and
+//! `tailscale` say how they are reached.
+//!
 //! The server's address the agent connects to is the one `rpw servir --url-agentes URL` says:
 //! it has to be reachable from the other machine. Stopping the agent ends the SSH session, and with
 //! it the agent.
 
 mod hosts;
+mod join;
 mod ssh;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ravenrs_app::{Module, ModuleManifest};
+use ravenrs_app::{EntityInfo, FieldInfo, FieldKind, Module, ModuleManifest};
 use ravenrs_process::Spec;
 use rpw_core::agents::{ChildAgent, launch_args, launch_name, launch_text, limit_arguments};
 use rpw_plugin_api::{
-    AgentLauncher, CiError, CiPlugin, Host, HostCheck, HostView, LaunchRequest, LaunchedAgent, Permission,
-    Place,
+    AgentLauncher, CiError, CiPlugin, Host, HostCheck, HostView, LaunchRequest, LaunchedAgent, NewHost,
+    Permission, Place,
 };
 use serde_json::Value;
 
@@ -119,6 +128,12 @@ impl Module for AgentRemotePlugin {
 impl CiPlugin for AgentRemotePlugin {
     fn summary(&self) -> String {
         "Sobe agentes de build em outra máquina por SSH; o agente conecta de volta ao servidor.".to_owned()
+    }
+
+    fn config(&self) -> Option<EntityInfo> {
+        let fields = ["tag", "user", "key", "program", "ssh", "tailscale"];
+        let info = EntityInfo::new("AgentRemoteSettings");
+        Some(fields.into_iter().fold(info, |info, name| info.field(FieldInfo::new(name, FieldKind::Text))))
     }
 
     fn start(&self, host: Arc<dyn Host>) -> Result<(), CiError> {
@@ -191,6 +206,15 @@ impl AgentLauncher for Remote {
 
     fn probe(&self, settings: &Value, server: &str) -> Result<Vec<HostCheck>, CiError> {
         hosts::probe(self.host()?.as_ref(), settings, server)
+    }
+
+    fn finds(&self) -> Result<Vec<NewHost>, CiError> {
+        join::finds(&self.host()?.settings())
+    }
+
+    fn install(&self, name: &str, request: &LaunchRequest, say: &dyn Fn(String)) -> Result<(), CiError> {
+        let host = self.host()?;
+        join::install(host.as_ref(), &host.settings(), name, request, say)
     }
 
     fn launch(&self, request: &LaunchRequest) -> Result<Box<dyn LaunchedAgent>, CiError> {

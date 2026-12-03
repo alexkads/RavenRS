@@ -25,6 +25,8 @@ ravenrs-process.workspace = true
 # The vault of credentials.
 ravenrs-secrets.workspace = true
 rusqlite.workspace = true
+# When a pause of a machine ends, on the clock of whoever is near it (#1217).
+jiff = "0.2"
 serde.workspace = true
 serde_json.workspace = true
 # The tokens agents come in with: random, and kept only as their hash.

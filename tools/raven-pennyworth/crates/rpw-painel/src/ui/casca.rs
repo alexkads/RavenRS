@@ -125,7 +125,14 @@ impl Painel {
             let (name, caption) =
                 (screen["name"].as_str().unwrap_or_default(), screen["caption"].as_str().unwrap_or_default());
             let group = screen["group"].as_str().unwrap_or("Plugins").to_owned();
-            let entry: AnyView = Box::new(item(IconName::Package, caption, Pagina::Plugin(name.to_owned())));
+            let icon =
+                screen["icon"].as_str().and_then(super::plugin::icon_named).unwrap_or(IconName::Package);
+            let entry: AnyView = Box::new(item(icon, caption, Pagina::Plugin(name.to_owned())));
+            // The group with the jobs and the queue is the shell's own.
+            if group.eq_ignore_ascii_case("builds") {
+                content.insert(5, entry);
+                continue;
+            }
             match groups.iter_mut().find(|(g, _)| g.eq_ignore_ascii_case(&group)) {
                 Some((_, items)) => items.push(entry),
                 None => groups.push((group, vec![entry])),

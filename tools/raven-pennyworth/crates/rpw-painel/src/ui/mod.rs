@@ -20,14 +20,15 @@ mod config;
 mod fila;
 mod historico;
 mod jobs;
+mod maquinas;
 mod paineis;
 mod plugin;
 
-/// The role that administers the server.
 /// The margins of a page beside the sidebar, as the boards draw them: 24 above, 32 on the sides
 /// and below (T1).
 const PAGE_PADDING: Insets = Insets { top: 24.0, right: 32.0, bottom: 32.0, left: 32.0 };
 
+/// The role that administers the server.
 const ADMIN: &str = "Administradores";
 /// The role that runs builds.
 const RUN: &str = "Executores";
@@ -90,6 +91,17 @@ pub(crate) struct S {
     placement: State<Json>,
     placement_open: State<bool>,
     plugin_data: State<BTreeMap<String, Json>>,
+    /// The page of a plugin: the filter and the search of its cards, the action whose form is open with
+    /// what is filled in it and what the server refused, and when it was last read (#1217).
+    cards_filter: State<usize>,
+    cards_query: State<String>,
+    action: State<Json>,
+    action_values: State<BTreeMap<String, String>>,
+    action_error: State<String>,
+    screen_read: Cell<f64>,
+    toasts: Toasts,
+    /// The dialogs of the machines (#1217).
+    maquinas: maquinas::Estado,
     history: State<Json>,
     // How wide the window is, read at each build: the pages lay out by it (I7).
     width: Cell<f32>,
@@ -123,10 +135,6 @@ pub(crate) struct S {
     graph_of: RefCell<String>,
     // The queue (P-03).
     selected_event: State<Option<u64>>,
-    agent_dialog: State<bool>,
-    agent_name: State<String>,
-    agent_labels: State<String>,
-    agent_token: State<String>,
     // The pipeline (P-04).
     config_job: State<Option<String>>,
     config_new: State<bool>,
@@ -163,6 +171,7 @@ pub(crate) struct S {
     bandeja: RefCell<Option<crate::Bandeja>>,
     tray_started: Cell<bool>,
     tray_queue: State<Json>,
+    tray_machines: State<Json>,
     tray_seen: RefCell<BTreeSet<String>>,
     tray_notices: Cell<bool>,
     tray_before: RefCell<Json>,
@@ -213,6 +222,14 @@ impl Painel {
             placement: State::new(Json::Null),
             placement_open: State::new(false),
             plugin_data: State::new(BTreeMap::new()),
+            cards_filter: State::new(0),
+            cards_query: State::new(String::new()),
+            action: State::new(Json::Null),
+            action_values: State::new(BTreeMap::new()),
+            action_error: State::new(String::new()),
+            screen_read: Cell::new(0.0),
+            toasts: Toasts::new(),
+            maquinas: maquinas::Estado::default(),
             history: State::new(Json::Null),
             width: Cell::new(1440.0),
             sidebar: SidebarState::new(true),
@@ -241,10 +258,6 @@ impl Painel {
             graph: State::new(FlowGraph::new()),
             graph_of: RefCell::new(String::new()),
             selected_event: State::new(None),
-            agent_dialog: State::new(false),
-            agent_name: State::new(String::new()),
-            agent_labels: State::new(String::new()),
-            agent_token: State::new(String::new()),
             config_job: State::new(None),
             config_new: State::new(false),
             config_name: State::new(String::new()),
@@ -277,6 +290,7 @@ impl Painel {
             bandeja: RefCell::new(None),
             tray_started: Cell::new(false),
             tray_queue: State::new(bandeja::empty_queue()),
+            tray_machines: State::new(Json::Null),
             tray_seen: RefCell::new(BTreeSet::new()),
             tray_notices: Cell::new(true),
             tray_before: RefCell::new(Json::Null),
@@ -507,7 +521,10 @@ impl S {
 
     /// What every page shows around it: the server and the screens of the plugins.
     fn load_shell(self: &Rc<Self>) {
-        self.read("/api/ci/server", |s, body| s.server.set(body));
+        self.read("/api/ci/server", |s, body| {
+            crate::texto::set_offset(body["utc_offset_ms"].as_i64().unwrap_or(0));
+            s.server.set(body);
+        });
         self.read("/api/ci/screens", |s, body| s.screens.set(body));
     }
 
@@ -581,7 +598,9 @@ impl S {
             None => return,
         };
         let (mut builds, mut plugins, mut all) = (false, false, false);
+        let mut kinds = BTreeSet::new();
         for event in events {
+            kinds.insert(event.kind.clone());
             match event.kind.as_str() {
                 "line" => self.heard_line(&event.data),
                 "build" => builds = true,
@@ -608,6 +627,7 @@ impl S {
                 Pagina::Build(job, number) => self.reload_build(&job, number),
                 Pagina::Plugins if plugins => self.go(Pagina::Plugins),
                 Pagina::Jobs | Pagina::Fila | Pagina::Historico => self.go(self.page.get()),
+                Pagina::Plugin(name) => self.plugin_page_heard(&name, &kinds),
                 _ => {}
             }
         }
@@ -643,6 +663,7 @@ impl View for Painel {
         s.hear();
         s.keep_tray(cx);
         S::poll_without_live(s, cx);
+        S::poll_plugin_page(s, cx);
         s.fit_to(cx.viewport().width);
         let page = s.page.get();
         // Keyed by the kind of page: two pages never share the local state of a view at the same
@@ -711,6 +732,9 @@ impl View for Painel {
                 s.confirm.clone(),
                 jobs::dispatch_dialog(s),
                 self.palette(),
+                plugin::action_dialog(s),
+                maquinas::dialogs(s),
+                Toaster::new(s.toasts.clone()).bottom_inset(40.0),
             ))
             .spacing(0.0)
             .align(Align::Stretch)

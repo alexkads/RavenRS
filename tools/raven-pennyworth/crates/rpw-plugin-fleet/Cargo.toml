@@ -1,0 +1,28 @@
+[package]
+name = "rpw-plugin-fleet"
+description = "The plugin fleet of Raven Pennyworth: the times a machine takes no build, every night or on some days, and what comes next on each."
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+ravenrs-app.workspace = true
+# The windows are on the clock of the server's machine, days and daylight saving included.
+jiff = "0.2"
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
+rpw-core = { path = "../rpw-core" }
+# The page the plugin puts in the panel, clicked as a person does.
+rpw-painel = { path = "../rpw-painel" }
+ravenrs.workspace = true
+ravenrs-e2e.workspace = true
+ravenrs-e2e-wire.workspace = true
+
+[lints]
+workspace = true

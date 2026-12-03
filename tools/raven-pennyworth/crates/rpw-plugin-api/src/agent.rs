@@ -81,6 +81,17 @@ pub struct HostCheck {
     pub why: Option<String>,
 }
 
+/// A machine a launcher knows of that may become one of the server: [`AgentLauncher::finds`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewHost {
+    /// What it is called.
+    pub name: String,
+    /// Its system, as people read it: `Linux`, `macOS`.
+    pub system: String,
+    /// Whether it is reached now.
+    pub online: bool,
+}
+
 /// Where a launcher brings the next agent up: [`AgentLauncher::place`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Place {
@@ -150,6 +161,20 @@ pub trait AgentLauncher: Send + Sync {
     fn probe(&self, settings: &Value, server: &str) -> Result<Vec<HostCheck>, CiError> {
         let _ = (settings, server);
         Ok(Vec::new())
+    }
+
+    /// The machines it knows of that were marked for the server (#1217), an agent on them or not. None
+    /// for a launcher that finds none by itself. It waits for the answer, for seconds.
+    fn finds(&self) -> Result<Vec<NewHost>, CiError> {
+        Ok(Vec::new())
+    }
+
+    /// Puts an agent to stay on `host`, one of [`finds`](Self::finds): its program when it is not there,
+    /// and its service. The agent is named `host` and gets in with the token of `request`. `say` hears
+    /// each thing that is done.
+    fn install(&self, host: &str, request: &LaunchRequest, say: &dyn Fn(String)) -> Result<(), CiError> {
+        let _ = (request, say);
+        Err(CiError::unavailable(format!("{} não instala agentes em {host}", self.id())))
     }
 }
 

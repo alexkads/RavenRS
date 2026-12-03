@@ -202,12 +202,83 @@ rpw rodar ravenrs/pr --param PASTA=/home/eu/ravenrs --placement stay  # where it
 `--on` is refused with the reason when that machine lacks what the job needs. It works in every mode. Only
 an administrator changes the mode, which is of the server.
 
+## Pausing, switching off and maintenance
+
+A machine stays in the fleet and takes no build for a while (#1217):
+
+```text
+rpw machines pause oficina --for 30m --reason "atualizando o sistema"
+rpw machines pause oficina --until 18:00
+rpw machines off notebook --reason "em viagem"
+rpw machines maintenance oficina
+rpw machines resume oficina
+```
+
+| | Takes new builds | What runs there | Ends |
+|---|---|---|---|
+| `pause` | no | goes on | by itself, 7 days later at most |
+| `off` | no | goes on | with `resume` |
+| `maintenance` | no, and its load and memory go on being shown | goes on | with `resume`, or at the `--for` or `--until` it was given |
+| `rpw drenar` | the **whole server** starts none | goes on | when the server comes back, for an upgrade |
+
+- **It is of the machine**: every agent on it stops taking builds, and the server's own executors too, on
+  the server's machine. A name of an agent stands for its machine.
+- **A pause has an end.** Without `--for` or `--until`, or past 7 days, it is refused: what is meant then is
+  `off`.
+- **`--cancel-running`** cancels what runs there and asks for it again, from its start and under a new
+  number, so it goes to another machine.
+- **What waits says it**: `a máquina oficina está pausada até 15:30 (atualizando o sistema, alex)`. The
+  redistribution sends nothing there, and takes elsewhere what was going.
+- Only administrators do it. Each change goes to the audit, with who, until when and why, and to the live
+  channel as the event `machine`. It is kept in the server's file, so it outlives a restart.
+- The routes are `POST /api/ci/agents/{name}/pause` (`minutes`, `until_ms`, or `until` with an hour of the
+  server's clock as `15:30`; `reason`, `cancel_running`), `/off`, `/maintenance` and `/resume`, and the tools
+  of the MCP have the same names.
+
+How it compares: pausing with an end that always comes is what Buildkite does, a comment and who did it is
+TeamCity's, and letting what runs go on is Jenkins's. `pause` is the *cordon* of Kubernetes, and
+`--cancel-running` the *drain*.
+
+### The page Máquinas
+
+With the plugin `fleet` on, the menu of the panel has the page **Máquinas**: a card for each machine with its
+state, what it runs now and the last line of its log, who waits for it, its CPU, memory, disk and load, the
+last hour, how its day went and its next pause. One that went away by itself is red and says since when. The
+page changes by itself with the events `machine` and `build`, and every ten seconds for the load.
+
+- The menu of a card pauses it at once for half an hour (and offers to undo), pauses it until an hour with a
+  reason, puts it in maintenance, switches it off and puts it back. Switching off says which jobs run nowhere
+  else. Who does not administer sees no action, and the routes refuse them (403).
+- **Pausas marcadas** shows the lines of `schedule` below, switches each on and off and marks new ones.
+- **Adicionar máquina** has three ways: a click on a machine of the tailnet
+  ([below](#a-machine-of-the-tailnet-that-stays)), a command with a token, or a template.
+- Beside the clock, the icon of the panel says how many machines there are and how many are stopped, and on
+  the server's own computer it pauses it for half an hour.
+
+The cards are `GET /api/ci/fleet/cards`. With the plugin off the page goes away, and a machine somebody
+stopped stays stopped.
+
+### Times that repeat
+
+The plugin `fleet` puts a machine in maintenance by itself, every night or on some days of the week. Its
+setting `schedule` has one time a line: the machine, from when to when, the days if not all, and what for.
+
+```text
+oficina 23:00-07:00 bateria noturna
+notebook 08:00-18:00 seg-sex em uso
+```
+
+The hours are of the server's machine. A time that ends before it starts goes on to the next day, and its
+day is the one it starts on. Each time begins once: a machine somebody put back in the middle of it stays
+back, and one somebody had stopped is left as it was. `GET /api/ci/fleet/schedule` says what comes next.
+With the plugin off, no new time begins, and a machine already stopped stays so until its end.
+
 ## How an agent gets in
 
 1. A **token used once**: 32 random bytes, kept only as their SHA-256, for 10 minutes, for one
    name. A launcher gets one in `LaunchRequest::token`; for an agent installed by hand,
-   `rpw agentes token linux-1 --rotulos linux` prints one, and so does "Adicionar agente" on the
-   page Fila e agentes of the panel (`POST /api/ci/agents/token`, for administrators), with the
+   `rpw agentes token linux-1 --rotulos linux` prints one, and so does "Com um token", in
+   "Adicionar máquina" of the panel (`POST /api/ci/agents/token`, for administrators), with the
    command to run on the agent's machine.
 2. `POST entrar` spends it, whatever comes of the try, and makes the agent a key of
    `ravenrs-app-server` for the user `agente:linux-1`, whose only role, `Agentes`
@@ -226,6 +297,20 @@ rpw agentes token linux-1 --rotulos linux,x64 --executores 2
 RPW_AGENT_TOKEN=rva_… rpw-agent --servidor https://ci.local \
     --nome linux-1 --rotulos linux,x64 --executores 2 --pasta /var/lib/rpw-agente
 ```
+
+To stay on the machine, as a service of its user that comes up with it, the same words go after
+`servico instalar` (#1217):
+
+```text
+RPW_AGENT_TOKEN=rva_… rpw-agent servico instalar --servidor https://ci.local --nome linux-1
+rpw-agent servico ver --nome linux-1
+rpw-agent servico remover --nome linux-1
+```
+
+It gets in first, so the file of the service has no token, only the folder with the key
+(`~/rpw-agente/<nome>` unless `--pasta`). It is a unit of `systemctl --user`, an agent of launchd or a task of
+Windows; on Linux, `loginctl enable-linger` lets it run with nobody signed in. Installing again takes the
+binary and the options of now.
 
 ## When an agent is told to stop
 
@@ -442,6 +527,18 @@ sudo tailscale up --advertise-tags=tag:rpw
 
 **The agent goes away by itself.** With an idle time short in the template (`--ocioso 2`), a machine
 is only used while there is something to build.
+
+### A machine of the tailnet that stays
+
+"Adicionar máquina › Pela Tailscale", on the page Máquinas, lists the machines of the tailnet **with the tag
+`tag:rpw`** that have no agent yet, and "Instalar" puts one there to stay (#1217). A machine with no tag is
+never on the list, whatever it is. The server gets in through `ssh`, looks for `rpw-agent`, copies its own
+when there is none and the system is the same, and runs `rpw-agent servico instalar` there with a token on
+its input. Each step shows as it goes, and leaving the page stops nothing.
+
+The settings of the plugin `agent-remote` say how: `tag` (another one), `user`, `key` (a credential
+`ssh-key`), `program` (the agent on the machines), `ssh` and `tailscale` (the programs on the server). On
+Windows, use the way of the token. The routes are `GET` and `POST /api/ci/machines/new`, for administrators.
 
 ### Reading other servers
 

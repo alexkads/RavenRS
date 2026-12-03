@@ -442,12 +442,10 @@ impl Ci {
                 placed.home.get_or_insert_with(|| first.place.name.clone());
             }
             if having.is_empty() {
-                if brought {
-                    continue;
-                }
+                // One that is brought waits for the answers too: where it is now is what a move leaves.
                 let silent = groups.iter().any(|g| !g.own && g.answers && !g.paths.contains_key(path));
                 unknown |= silent;
-                if !silent {
+                if !silent && !brought {
                     notes.push(format!("nenhuma máquina diz ter o caminho {path} ({from})"));
                 }
             } else if !brought {
@@ -588,6 +586,29 @@ impl Ci {
             Some(why) => Err(CiError::settings("on", format!("{on} não roda este job: {why}"))),
             None => Ok(()),
         }
+    }
+
+    /// The jobs that run on one machine only, by machine, as their last build asks: what waits when that
+    /// machine stops.
+    pub(crate) fn jobs_of_one_machine(&self) -> Result<BTreeMap<String, Vec<String>>, CiError> {
+        let groups = self.groups(&mut lock(&self.agents.place), self.store.now_ms())?;
+        let mut only: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for job in self.jobs()? {
+            let Some(row) = model::builds_of(&self.db(), &job.name)?.into_iter().next() else { continue };
+            let wants = Extras::from_value(&row.extras).agent;
+            if wants.as_ref().is_some_and(|wanted| wanted.id != "label" && wanted.id != MACHINE) {
+                continue;
+            }
+            let wants = wants.and_then(|wanted| Wants::of(&wanted.settings).ok()).unwrap_or_default();
+            let needs = self.needs_of(&row, &wants, Mode::Suggest);
+            let (mine, _) = with_label(&row, &groups, &needs);
+            let (needs, _) = placement::known_needs(needs, &mine);
+            let mut can = mine.iter().filter(|place| placement::lacks(&needs, place).is_none());
+            if let (Some(one), None) = (can.next(), can.next()) {
+                only.entry(one.name.clone()).or_default().push(job.name);
+            }
+        }
+        Ok(only)
     }
 
     /// Where the build `number` of `job` goes, or went, and why.
@@ -894,6 +915,10 @@ impl Ci {
             }
         }
         for group in &mut groups {
+            let state = self.agents.state();
+            let held = state.held(&group.place.name, now);
+            group.place.barred = held.map(|pause| format!("{STOPPED}{}", pause.words(now)));
+            drop(state);
             group.place.off_by = errors.get(&group.place.name).copied().filter(|error| *error > MOST_ERROR);
         }
         for (at, run) in runs {
@@ -1052,9 +1077,21 @@ fn nowhere(view: &PlacementView, mine: &[Place]) -> Option<String> {
     }
     let out: Vec<&Discarded> =
         view.discarded.iter().filter(|out| mine.iter().any(|place| place.name == out.machine)).collect();
+    if out.iter().all(|out| out.why.starts_with(STOPPED)) {
+        return Some(stopped(out.iter().map(|out| (&out.machine, &out.why))));
+    }
     let whys: Vec<String> = out.iter().map(|out| format!("{} {}", out.machine, out.why)).collect();
     let verb = if out.iter().all(|out| out.never) { "cumpre" } else { "serve agora" };
     Some(format!("nenhuma máquina {verb}: {}", whys.join(", ")))
+}
+
+/// How what is said of a machine somebody stopped starts: `está pausada até 15:30 (alex)`.
+const STOPPED: &str = "está ";
+
+/// `a máquina casa está pausada até 15:30 (alex), a máquina mesa está desligada (ana)`.
+pub(super) fn stopped<'s>(machines: impl Iterator<Item = (&'s String, &'s String)>) -> String {
+    let each: Vec<String> = machines.map(|(machine, why)| format!("a máquina {machine} {why}")).collect();
+    each.join(", ")
 }
 
 /// What a look at the queue depends on, so one is not made again for nothing.
@@ -1063,7 +1100,7 @@ fn mark_of(groups: &[Group], waiting: &[BuildRow]) -> u64 {
     for group in groups {
         let place = &group.place;
         (&place.name, &place.tags, place.executors, place.running.len()).hash(&mut hasher);
-        (place.busy, group.known, &group.paths, &group.labels).hash(&mut hasher);
+        (place.busy, &place.barred, group.known, &group.paths, &group.labels).hash(&mut hasher);
     }
     for row in waiting {
         row.run_id.hash(&mut hasher);

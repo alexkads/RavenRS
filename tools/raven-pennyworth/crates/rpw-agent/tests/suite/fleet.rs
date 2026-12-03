@@ -262,6 +262,75 @@ fn a_machine_of_the_tailnet_without_the_tag_never_gets_an_agent() {
     assert!(!names.iter().any(|name| name == "loja" || name == "celular"), "{names:?}");
 }
 
+/// A machine with the tag becomes one of the server with a click (#1217), and one without it is not there.
+#[cfg(unix)]
+#[test]
+fn a_marked_machine_of_the_tailnet_gets_an_agent_to_stay() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use rpw_core::agents::InstallState;
+
+    let server = fleet_server("adicionar");
+    let network = Network::new("adicionar-rede");
+    let peer = |name: &str, online: bool, tags: &[&str]| json!({ "DNSName": format!("{name}.rede.ts.net."), "OS": "linux", "Online": online, "Tags": tags });
+    let status = json!({ "BackendState": "Running", "Peer": {
+        "a": peer("oficina", true, &["tag:rpw"]),
+        "b": peer("loja", true, &["tag:producao"]),
+        "c": peer("notebook", false, &["tag:rpw"]),
+    } });
+    std::fs::write(network.folder.0.join("tailscale.json"), status.to_string()).expect("the tailnet");
+    // In place of the agent of the machine, one that runs it without a service: the test leaves none here.
+    let (there, pid) = (network.folder.0.join("rpw-agent-de-la"), network.folder.0.join("pid"));
+    let script = format!(
+        "#!/bin/sh\n[ \"$1 $2\" = 'servico instalar' ] || exit 9\nshift 2\nread -r token\n\
+         echo \"$token\" | '{}' \"$@\" --pasta '{}' > /dev/null 2>&1 &\necho $! > '{}'\necho instalado\n",
+        program(),
+        network.folder("oficina"),
+        pid.display(),
+    );
+    std::fs::write(&there, script).expect("the script");
+    std::fs::set_permissions(&there, std::fs::Permissions::from_mode(0o755)).expect("runs");
+    let settings = json!({
+        "ssh": network.program(), "tailscale": network.program(), "program": there.display().to_string(),
+    });
+    server.ci.configure_plugin("agent-remote", settings).expect("the settings");
+
+    let names = |ci: &rpw_core::Ci| -> Vec<(String, bool)> {
+        let new = ci.new_machines().expect("the machines");
+        assert!(new.why.is_none(), "{new:?}");
+        new.machines.into_iter().map(|machine| (machine.host.name, machine.host.online)).collect()
+    };
+    assert_eq!(names(&server.ci), [("notebook".to_owned(), false), ("oficina".to_owned(), true)]);
+    let refused = server.ci.install_machine("loja", "ana").expect_err("it has no tag").to_string();
+    assert!(refused.contains("marcada"), "{refused}");
+
+    server.ci.install_machine("oficina", "ana").expect("asked");
+    let came = server.wait(Duration::from_secs(60), |_| server.connected("oficina"));
+    assert!(came, "{:#?}\n{:#?}", server.ci.new_machines(), server.ci.log().lines());
+    // It is one of the fleet, and no longer one to add.
+    assert_eq!(names(&server.ci), [("notebook".to_owned(), false)]);
+    assert!(server.ci.install_machine("oficina", "ana").is_err(), "it is in already");
+    let machines = server.ci.machines(0, "teste").expect("the machines");
+    assert!(machines.iter().any(|machine| machine.name == "oficina" && machine.online), "{machines:#?}");
+
+    // One that cannot be reached says why, and may be tried again.
+    server.ci.configure_plugin(
+        "agent-remote",
+        json!({ "ssh": network.program(), "tailscale": network.program(), "program": "/nao/ha/rpw-agent" }),
+    ).expect("the settings");
+    server.ci.install_machine("notebook", "ana").expect("asked");
+    let failed = |ci: &rpw_core::Ci| {
+        let new = ci.new_machines().expect("the machines");
+        let install = new.machines.into_iter().find_map(|machine| machine.install);
+        install.is_some_and(|install| install.state == InstallState::Failed && install.lines.len() > 1)
+    };
+    assert!(server.wait(Duration::from_secs(30), failed), "{:#?}", server.ci.new_machines());
+    server.ci.install_machine("notebook", "ana").expect("again");
+
+    let pid = std::fs::read_to_string(&pid).expect("the agent's process");
+    let _ = std::process::Command::new("kill").arg(pid.trim()).status();
+}
+
 #[test]
 fn each_machine_of_a_template_is_tried_and_the_answer_says_what_is_wrong() {
     let server = fleet_server("conferir");
