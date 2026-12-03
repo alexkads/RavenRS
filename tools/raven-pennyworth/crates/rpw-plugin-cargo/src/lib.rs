@@ -298,7 +298,8 @@ impl NodeKind for Cargo {
         if args.is_empty() {
             return Err(NodeError::new("o passo cargo precisa do comando, como \"test\" ou \"clippy\""));
         }
-        let environment = build.environment();
+        let scope = build.step(cx, &[]);
+        let environment = scope.environment();
         let path = environment.get("PATH").map(std::ffi::OsString::from).or_else(|| std::env::var_os("PATH"));
         let program = setting_text(&settings, "program", "cargo");
         let Some(cargo) = find_program(program, path.as_deref()) else {

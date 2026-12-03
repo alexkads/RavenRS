@@ -43,16 +43,16 @@ mod convert;
 mod groovy;
 
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use ravenrs_app::{Module, ModuleManifest, VersionRange};
 use rpw_plugin_api::{
     CiError, CiPlugin, CliCommand, FormatError, HttpRequest, HttpResponse, Pipeline, PipelineFormat, Route,
 };
-use rpw_plugin_format_toml::TomlFormat;
+use rpw_plugin_format_toml::convert::{Asked, answer, read_input, usage};
 
-pub use convert::{Conversion, Note, NoteKind, convert};
+pub use convert::convert;
+pub use rpw_plugin_format_toml::convert::{Conversion, Note, NoteKind};
 
 /// The name of the file the format reads.
 pub const FILE_NAME: &str = "Jenkinsfile";
@@ -100,32 +100,7 @@ impl CiPlugin for JenkinsfilePlugin {
 pub const CONVERT_ROUTE: &str = "/api/ci/jenkinsfile/convert";
 
 fn convert_route(request: &HttpRequest) -> HttpResponse {
-    let asked: serde_json::Value = serde_json::from_slice(&request.body).unwrap_or_default();
-    let Some(text) = asked["text"].as_str() else {
-        return HttpResponse::json(400, &serde_json::json!({ "message": "falta o text, com o Jenkinsfile" }));
-    };
-    let conversion = convert(text);
-    let notes: Vec<serde_json::Value> = conversion
-        .notes
-        .iter()
-        .map(|note| {
-            serde_json::json!({
-                "kind": match note.kind {
-                    convert::NoteKind::Warning => "aviso",
-                    convert::NoteKind::Ignored => "ignorado",
-                    convert::NoteKind::NotConverted => "não convertido",
-                },
-                "line": note.line,
-                "column": note.column,
-                "what": note.what,
-                "why": note.why,
-            })
-        })
-        .collect();
-    HttpResponse::json(
-        200,
-        &serde_json::json!({ "toml": conversion.toml, "complete": conversion.complete(), "notes": notes }),
-    )
+    answer(request, "falta o text, com o Jenkinsfile", |text, _| convert(text))
 }
 
 /// The format `jenkinsfile`. See the [crate](crate).
@@ -142,20 +117,7 @@ impl PipelineFormat for JenkinsfileFormat {
     }
 
     fn read(&self, job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> {
-        let conversion = convert(text);
-        let pending: Vec<FormatError> = conversion
-            .pending()
-            .map(|note| FormatError::at(note.line, format!("não convertido: {} ({})", note.what, note.why)))
-            .collect();
-        if !pending.is_empty() {
-            return Err(pending);
-        }
-        TomlFormat.read(job, &conversion.toml).map_err(|errors| {
-            errors
-                .into_iter()
-                .map(|error| FormatError::whole(format!("no .rpw.toml convertido, {error}")))
-                .collect()
-        })
+        convert(text).pipeline(job)
     }
 }
 
@@ -175,55 +137,11 @@ impl CliCommand for ConvertCommand {
     }
 
     fn run(&self, args: &[String], out: &mut dyn Write) -> Result<i32, CiError> {
-        let mut input = None;
-        let mut output = None;
-        let mut replace = false;
-        let mut words = args.iter();
-        while let Some(word) = words.next() {
-            match word.as_str() {
-                "--saida" => match words.next() {
-                    Some(path) => output = Some(PathBuf::from(path)),
-                    None => return usage(out, "--saida precisa do arquivo"),
-                },
-                "--substituir" => replace = true,
-                flag if flag.starts_with("--") => return usage(out, &format!("não conheço {flag}")),
-                path if input.is_none() => input = Some(PathBuf::from(path)),
-                extra => return usage(out, &format!("sobrou {extra}")),
-            }
-        }
-        let Some(input) = input else { return usage(out, "falta o Jenkinsfile") };
-        let text = std::fs::read_to_string(&input)
-            .map_err(|e| CiError::failed(format!("não consegui ler {}: {e}", input.display())))?;
-        let conversion = convert(&text);
-        let write_error = |e: std::io::Error| CiError::failed(format!("não consegui escrever: {e}"));
-        match &output {
-            None => out.write_all(conversion.toml.as_bytes()).map_err(write_error)?,
-            Some(path) => {
-                if path.exists() && !replace {
-                    writeln!(out, "{} já existe; use --substituir para escrever por cima", path.display())
-                        .map_err(write_error)?;
-                    return Ok(1);
-                }
-                std::fs::write(path, &conversion.toml)
-                    .map_err(|e| CiError::failed(format!("não consegui escrever {}: {e}", path.display())))?;
-                let pending = conversion.pending().count();
-                let others = conversion.notes.len() - pending;
-                writeln!(
-                    out,
-                    "escrevi {}: {pending} não convertido(s), {others} aviso(s) ou ignorado(s)",
-                    path.display()
-                )
-                .map_err(write_error)?;
-                for note in &conversion.notes {
-                    writeln!(out, "  {note}").map_err(write_error)?;
-                }
-            }
-        }
-        Ok(if conversion.complete() { 0 } else { 1 })
+        let asked = match Asked::read(args, &[]) {
+            Ok(asked) => asked,
+            Err(why) => return usage(out, USAGE, &why),
+        };
+        let Some(input) = &asked.input else { return usage(out, USAGE, "falta o Jenkinsfile") };
+        convert(&read_input(input)?).deliver(&asked, out)
     }
-}
-
-fn usage(out: &mut dyn Write, why: &str) -> Result<i32, CiError> {
-    writeln!(out, "{why}\n{USAGE}").map_err(|e| CiError::failed(format!("não consegui escrever: {e}")))?;
-    Ok(2)
 }

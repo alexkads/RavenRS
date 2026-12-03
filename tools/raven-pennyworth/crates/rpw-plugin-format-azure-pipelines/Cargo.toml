@@ -1,0 +1,29 @@
+[package]
+name = "rpw-plugin-format-azure-pipelines"
+description = "The plugin format-azure-pipelines of Raven Pennyworth: runs an azure-pipelines.yml as it is, without publishing, or converts it into .rpw.toml, listing on its line every part it does not convert."
+version = "0.1.0"
+edition.workspace = true
+# rpw-plugin-format-toml needs 1.89.
+rust-version = "1.89"
+license.workspace = true
+publish = false
+
+[dependencies]
+# YAML with the line and the column of every event, no unsafe code and two small dependencies.
+granit-parser = { version = "1.3", default-features = false, features = ["std", "error_messages"] }
+rpw-plugin-api = { path = "../rpw-plugin-api" }
+# Makes the flow from the converted TOML, so every format runs a pipeline the same way.
+rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
+ravenrs-app.workspace = true
+ravenrs-flows.workspace = true
+serde_json.workspace = true
+# The settings of the job, in the file of `--ajustes`.
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+[dev-dependencies]
+rpw-core = { path = "../rpw-core" }
+rpw-plugin-artifacts = { path = "../rpw-plugin-artifacts" }
+rpw-plugin-shell = { path = "../rpw-plugin-shell" }
+
+[lints]
+workspace = true

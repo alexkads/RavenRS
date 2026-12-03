@@ -13,7 +13,7 @@ rpw-plugin-api = { path = "../rpw-plugin-api" }
 # Makes the flow from the converted TOML, so both formats run a pipeline the same way.
 rpw-plugin-format-toml = { path = "../rpw-plugin-format-toml" }
 ravenrs-app.workspace = true
-# The route of the converter answers JSON (#919).
+# The default of a parameter, as the draft of the .rpw.toml takes it.
 serde_json.workspace = true
 
 [dev-dependencies]

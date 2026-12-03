@@ -12,129 +12,12 @@
 
 use std::fmt::Write as _;
 
+use rpw_plugin_format_toml::convert::{
+    Container, Conversion, Credential, Draft, Note, NoteKind, Parameter, Stage, Step, is_name, quoted, short,
+};
+use serde_json::Value as Json;
+
 use crate::groovy::{self, Arg, At, Part, Stmt, Value};
-
-/// How a part of the file ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoteKind {
-    /// Converted, with a difference worth saying.
-    Warning,
-    /// Left out because Raven Pennyworth does it alone or it belongs elsewhere.
-    Ignored,
-    /// Not converted: the pipeline would not do the same without it.
-    NotConverted,
-}
-
-impl NoteKind {
-    fn word(self) -> &'static str {
-        match self {
-            Self::Warning => "aviso",
-            Self::Ignored => "ignorado",
-            Self::NotConverted => "não convertido",
-        }
-    }
-}
-
-/// A part of the `Jenkinsfile` that did not become the TOML as it was, and why.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Note {
-    /// How it ended.
-    pub kind: NoteKind,
-    /// The line in the `Jenkinsfile`, from 1.
-    pub line: usize,
-    /// The column, from 1.
-    pub column: usize,
-    /// What it is, as written: `script { }`, `withCredentials`.
-    pub what: String,
-    /// Why, in words.
-    pub why: String,
-}
-
-impl std::fmt::Display for Note {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "linha {}:{}, {}: {} ({})", self.line, self.column, self.kind.word(), self.what, self.why)
-    }
-}
-
-/// The TOML of a `Jenkinsfile`, and what did not become it as it was.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Conversion {
-    /// The `.rpw.toml`, the notes written as comments at its start.
-    pub toml: String,
-    /// Every note, in the order of the file.
-    pub notes: Vec<Note>,
-}
-
-impl Conversion {
-    /// Whether everything was converted (warnings and ignored parts do not count).
-    pub fn complete(&self) -> bool {
-        self.pending().next().is_none()
-    }
-
-    /// The parts not converted.
-    pub fn pending(&self) -> impl Iterator<Item = &Note> {
-        self.notes.iter().filter(|note| note.kind == NoteKind::NotConverted)
-    }
-}
-
-#[derive(Clone, Debug, Default)]
-struct Step {
-    script: String,
-    name: Option<String>,
-    timeout: Option<String>,
-    retry: Option<u64>,
-    /// The `credentials` of the step, by variable, each as its TOML: `"x"`, `{ file = "x" }`.
-    credentials: Vec<(String, String)>,
-}
-
-#[derive(Clone, Debug, Default)]
-struct Container {
-    image: String,
-    args: Option<String>,
-}
-
-#[derive(Clone, Debug, Default)]
-struct Stage {
-    name: String,
-    branches: Vec<String>,
-    pull_request: Option<bool>,
-    parameter: Option<String>,
-    timeout: Option<String>,
-    retry: Option<u64>,
-    lock: Option<String>,
-    container: Option<Container>,
-    steps: Vec<Step>,
-    parallel: Vec<(String, Vec<Step>)>,
-}
-
-#[derive(Clone, Debug)]
-struct Parameter {
-    name: String,
-    kind: &'static str,
-    default: Option<Literal>,
-    description: Option<String>,
-    choices: Vec<String>,
-}
-
-#[derive(Clone, Debug)]
-enum Literal {
-    Text(String),
-    Bool(bool),
-}
-
-#[derive(Default)]
-struct Out {
-    timeout: Option<String>,
-    keep: Option<u64>,
-    label: Option<String>,
-    container: Option<Container>,
-    environment: Vec<(String, String)>,
-    parameters: Vec<Parameter>,
-    stages: Vec<Stage>,
-    post: Vec<(&'static str, Vec<Step>)>,
-    artifacts: Vec<String>,
-    junit: Vec<String>,
-}
 
 /// What a block around steps gives them: `dir`, `timeout`, `retry`.
 #[derive(Clone, Default)]
@@ -143,11 +26,13 @@ struct Around {
     timeout: Option<String>,
     retry: Option<u64>,
     /// What a `withCredentials` around the steps binds (#922).
-    credentials: Vec<(String, String)>,
+    credentials: Vec<(String, Credential)>,
 }
 
 struct Converter {
-    out: Out,
+    out: Draft,
+    /// The image of the `agent` of the pipeline: the one of each stage without its own.
+    container: Option<Container>,
     notes: Vec<Note>,
 }
 
@@ -232,7 +117,7 @@ impl Converter {
                 }
                 "docker" => {
                     if let Some(container) = self.docker(kind) {
-                        self.out.container = Some(container);
+                        self.container = Some(container);
                     }
                 }
                 _ => self.pending(
@@ -247,7 +132,7 @@ impl Converter {
     /// `docker 'img'` or `docker { image 'img'; args '…' }`.
     fn docker(&mut self, stmt: &Stmt) -> Option<Container> {
         if let Some(image) = stmt.positional().next().and_then(|a| a.value.text()) {
-            return Some(Container { image, args: None });
+            return Some(Container { image, ..Container::default() });
         }
         let mut container = Container::default();
         for field in stmt.body() {
@@ -311,8 +196,8 @@ impl Converter {
                 continue;
             };
             let default = parameter.named("defaultValue").and_then(|arg| match &arg.value {
-                Value::Bool(b) => Some(Literal::Bool(*b)),
-                value => value.text().map(Literal::Text),
+                Value::Bool(b) => Some(Json::Bool(*b)),
+                value => value.text().map(Json::String),
             });
             let choices = match parameter.named("choices").map(|a| &a.value) {
                 Some(Value::List(items)) => items.iter().filter_map(Value::text).collect(),
@@ -659,13 +544,7 @@ impl Converter {
                     }
                 }
                 "echo" => match stmt.positional().next().map(|a| self.shell_text(a)) {
-                    Some(Some(text)) => steps.push(Step {
-                        script: with_dir(around, &format!("echo {}", quoted(&text))),
-                        name: None,
-                        timeout: around.timeout.clone(),
-                        retry: around.retry,
-                        credentials: around.credentials.clone(),
-                    }),
+                    Some(Some(text)) => steps.push(command(around, &format!("echo {}", quoted(&text)))),
                     Some(None) => {}
                     None => self.pending(stmt.at, "echo", "echo precisa de um texto"),
                 },
@@ -747,7 +626,7 @@ impl Converter {
                     if let Some(bindings) = self.bindings(stmt) {
                         let names: Vec<String> = bindings
                             .iter()
-                            .map(|(_, toml)| credential_of(toml))
+                            .map(|(_, credential)| credential.name().to_owned())
                             .collect::<std::collections::BTreeSet<_>>()
                             .into_iter()
                             .collect();
@@ -781,8 +660,8 @@ impl Converter {
     }
 
     /// What `withCredentials([string(...), usernamePassword(...), file(...)])` binds, by variable,
-    /// each as the TOML of `credentials`; `None`, with the part noted, when one cannot be.
-    fn bindings(&mut self, stmt: &Stmt) -> Option<Vec<(String, String)>> {
+    /// each as the credential it is; `None`, with the part noted, when one cannot be.
+    fn bindings(&mut self, stmt: &Stmt) -> Option<Vec<(String, Credential)>> {
         let list = match stmt.positional().next().map(|arg| &arg.value) {
             Some(Value::List(items)) => items.clone(),
             Some(Value::Call(one)) => vec![Value::Call(one.clone())],
@@ -807,14 +686,14 @@ impl Converter {
             };
             match call.name.as_str() {
                 "string" | "usernameColonPassword" => match text("variable") {
-                    Some(variable) => out.push((variable, toml_string(&id))),
+                    Some(variable) => out.push((variable, Credential::Value(id))),
                     None => {
                         missing(self, "variable");
                         return None;
                     }
                 },
                 "file" => match text("variable") {
-                    Some(variable) => out.push((variable, format!("{{ file = {} }}", toml_string(&id)))),
+                    Some(variable) => out.push((variable, Credential::File(id))),
                     None => {
                         missing(self, "variable");
                         return None;
@@ -822,8 +701,8 @@ impl Converter {
                 },
                 "usernamePassword" => match (text("usernameVariable"), text("passwordVariable")) {
                     (Some(user), Some(password)) => {
-                        out.push((user, toml_string(&format!("{id}:user"))));
-                        out.push((password, toml_string(&format!("{id}:password"))));
+                        out.push((user, Credential::Value(format!("{id}:user"))));
+                        out.push((password, Credential::Value(format!("{id}:password"))));
                     }
                     _ => {
                         missing(self, "usernameVariable e passwordVariable");
@@ -832,9 +711,9 @@ impl Converter {
                 },
                 "sshUserPrivateKey" => match text("keyFileVariable") {
                     Some(key) => {
-                        out.push((key, format!("{{ file = {} }}", toml_string(&id))));
+                        out.push((key, Credential::File(id.clone())));
                         if let Some(passphrase) = text("passphraseVariable") {
-                            out.push((passphrase, toml_string(&format!("{id}:passphrase"))));
+                            out.push((passphrase, Credential::Value(format!("{id}:passphrase"))));
                         }
                         if call.named("usernameVariable").is_some() {
                             self.note(
@@ -882,13 +761,7 @@ impl Converter {
             }
         }
         let text = self.shell_text(script)?;
-        Some(Step {
-            script: with_dir(around, &text),
-            name: stmt.named("label").and_then(|a| a.value.text()),
-            timeout: around.timeout.clone(),
-            retry: around.retry,
-            credentials: around.credentials.clone(),
-        })
+        Some(Step { name: stmt.named("label").and_then(|a| a.value.text()), ..command(around, &text) })
     }
 
     /// The text of a string for the shell: `${env.X}` and `${params.X}` become `${X}`, which the
@@ -965,10 +838,14 @@ fn lock_name(option: &Stmt) -> Option<String> {
     option.named("resource").or_else(|| option.positional().next()).and_then(|a| a.value.text())
 }
 
-fn is_name(text: &str) -> bool {
-    let mut chars = text.chars();
-    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+/// The step that runs `script`, with what is around it.
+fn command(around: &Around, script: &str) -> Step {
+    Step {
+        timeout: around.timeout.clone(),
+        retry: around.retry,
+        credentials: around.credentials.clone(),
+        ..Step::sh(with_dir(around, script))
+    }
 }
 
 /// `cd 'a/b' && script`, for the folders of `dir` around a step.
@@ -978,13 +855,6 @@ fn with_dir(around: &Around, script: &str) -> String {
     }
     let path = around.dir.join("/");
     format!("cd {} && {script}", quoted(&path))
-}
-
-/// `text` for the shell: as it is when it is safe, between single quotes otherwise.
-fn quoted(text: &str) -> String {
-    let safe =
-        !text.is_empty() && text.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:,+@%".contains(c));
-    if safe { text.to_owned() } else { format!("'{}'", text.replace('\'', "'\\''")) }
 }
 
 /// A statement as the person wrote it, short: `withCredentials(…)`, `cron('H 2 * * *')`.
@@ -1014,227 +884,10 @@ fn shown(stmt: &Stmt) -> String {
     }
 }
 
-fn short(text: &str) -> String {
-    let line = text.lines().next().unwrap_or_default();
-    if line.chars().count() > 40 || text.contains('\n') {
-        format!("{}…", line.chars().take(40).collect::<String>())
-    } else {
-        line.to_owned()
-    }
-}
-
-/// A TOML string: literal and many lines when the text has lines, basic and escaped otherwise.
-fn toml_string(text: &str) -> String {
-    let plain = !text.contains("'''") && text.chars().all(|c| c == '\n' || c == '\t' || !c.is_control());
-    if text.contains('\n') && plain {
-        return format!("'''\n{text}'''");
-    }
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            c if c.is_control() => {
-                let _ = write!(out, "\\u{:04X}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-fn toml_list(items: &[String]) -> String {
-    let items: Vec<String> = items.iter().map(|i| toml_string(i)).collect();
-    format!("[{}]", items.join(", "))
-}
-
-/// A key of TOML: bare when it can be, quoted otherwise.
-fn toml_key(key: &str) -> String {
-    if !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-        key.to_owned()
-    } else {
-        toml_string(key)
-    }
-}
-
-/// The credential a `credentials` value names: `x` of `"x:user"` or `{ file = "x" }`.
-fn credential_of(toml: &str) -> String {
-    let start = toml.find(['"', '\'']).map_or(0, |at| at + 1);
-    let rest = &toml[start..];
-    let end = rest.find(['"', '\'', ':']).unwrap_or(rest.len());
-    rest[..end].to_owned()
-}
-
-fn step_toml(step: &Step) -> String {
-    if step.name.is_none() && step.timeout.is_none() && step.retry.is_none() && step.credentials.is_empty() {
-        return toml_string(&step.script);
-    }
-    let mut fields = vec![format!("sh = {}", toml_string(&step.script))];
-    if let Some(name) = &step.name {
-        fields.push(format!("name = {}", toml_string(name)));
-    }
-    if let Some(timeout) = &step.timeout {
-        fields.push(format!("timeout = {}", toml_string(timeout)));
-    }
-    if let Some(retry) = step.retry {
-        fields.push(format!("retry = {retry}"));
-    }
-    if !step.credentials.is_empty() {
-        let bound: Vec<String> = step
-            .credentials
-            .iter()
-            .map(|(variable, value)| format!("{} = {value}", toml_key(variable)))
-            .collect();
-        fields.push(format!("credentials = {{ {} }}", bound.join(", ")));
-    }
-    format!("{{ {} }}", fields.join(", "))
-}
-
-fn steps_toml(steps: &[Step], indent: &str) -> String {
-    let mut out = String::from("[\n");
-    for step in steps {
-        let _ = writeln!(out, "{indent}  {},", step_toml(step));
-    }
-    out.push_str(indent);
-    out.push(']');
-    out
-}
-
-fn container_toml(container: &Container) -> String {
-    match &container.args {
-        Some(args) => {
-            format!("{{ image = {}, args = {} }}", toml_string(&container.image), toml_string(args))
-        }
-        None => format!("{{ image = {} }}", toml_string(&container.image)),
-    }
-}
-
-impl Out {
-    fn write(&self, notes: &[Note]) -> String {
-        let mut out = String::from("# Convertido de um Jenkinsfile por rpw converter.\n");
-        if !notes.is_empty() {
-            out.push_str("#\n");
-            for note in notes {
-                let _ = writeln!(out, "# {note}");
-            }
-        }
-        // Keys at the top come before any table, or TOML would put them inside it.
-        let top: Vec<String> = [("artifacts", &self.artifacts), ("junit", &self.junit)]
-            .into_iter()
-            .filter(|(_, paths)| !paths.is_empty())
-            .map(|(key, paths)| format!("{key} = {}", toml_list(paths)))
-            .collect();
-        if !top.is_empty() {
-            out.push('\n');
-            for line in top {
-                out.push_str(&line);
-                out.push('\n');
-            }
-        }
-        if self.timeout.is_some() || self.keep.is_some() || self.label.is_some() {
-            out.push_str("\n[pipeline]\n");
-            if let Some(timeout) = &self.timeout {
-                let _ = writeln!(out, "timeout = {}", toml_string(timeout));
-            }
-            if let Some(keep) = self.keep {
-                let _ = writeln!(out, "keep = {keep}");
-            }
-            if let Some(label) = &self.label {
-                let _ = writeln!(out, "agent = {{ label = {} }}", toml_string(label));
-            }
-        }
-        if !self.environment.is_empty() {
-            out.push_str("\n[environment]\n");
-            for (name, value) in &self.environment {
-                let _ = writeln!(out, "{} = {}", toml_key(name), toml_string(value));
-            }
-        }
-        for parameter in &self.parameters {
-            out.push_str("\n[[parameters]]\n");
-            let _ = writeln!(out, "name = {}", toml_string(&parameter.name));
-            let _ = writeln!(out, "type = \"{}\"", parameter.kind);
-            match &parameter.default {
-                Some(Literal::Bool(b)) => {
-                    let _ = writeln!(out, "default = {b}");
-                }
-                Some(Literal::Text(text)) if parameter.kind == "bool" => {
-                    let _ = writeln!(out, "default = {}", text == "true");
-                }
-                Some(Literal::Text(text)) => {
-                    let _ = writeln!(out, "default = {}", toml_string(text));
-                }
-                None => {}
-            }
-            if !parameter.choices.is_empty() {
-                let _ = writeln!(out, "choices = {}", toml_list(&parameter.choices));
-            }
-            if let Some(description) = &parameter.description {
-                let _ = writeln!(out, "description = {}", toml_string(description));
-            }
-        }
-        for stage in &self.stages {
-            out.push_str("\n[[stages]]\n");
-            let _ = writeln!(out, "name = {}", toml_string(&stage.name));
-            let mut when = Vec::new();
-            match stage.branches.as_slice() {
-                [] => {}
-                [one] => when.push(format!("branch = {}", toml_string(one))),
-                many => when.push(format!("branch = {}", toml_list(many))),
-            }
-            if let Some(pr) = stage.pull_request {
-                when.push(format!("pull_request = {pr}"));
-            }
-            if let Some(parameter) = &stage.parameter {
-                when.push(format!("parameter = {}", toml_string(parameter)));
-            }
-            if !when.is_empty() {
-                let _ = writeln!(out, "when = {{ {} }}", when.join(", "));
-            }
-            if let Some(timeout) = &stage.timeout {
-                let _ = writeln!(out, "timeout = {}", toml_string(timeout));
-            }
-            if let Some(retry) = stage.retry {
-                let _ = writeln!(out, "retry = {retry}");
-            }
-            if let Some(lock) = &stage.lock {
-                let _ = writeln!(out, "lock = {}", toml_string(lock));
-            }
-            if let Some(container) = stage.container.as_ref().or(self.container.as_ref()) {
-                let _ = writeln!(out, "container = {}", container_toml(container));
-            }
-            if stage.parallel.is_empty() {
-                let _ = writeln!(out, "steps = {}", steps_toml(&stage.steps, ""));
-            } else {
-                out.push_str("parallel = [\n");
-                for (name, steps) in &stage.parallel {
-                    let _ = writeln!(
-                        out,
-                        "  {{ name = {}, steps = {} }},",
-                        toml_string(name),
-                        steps_toml(steps, "  ")
-                    );
-                }
-                out.push_str("]\n");
-            }
-        }
-        if !self.post.is_empty() {
-            out.push_str("\n[post]\n");
-            for (when, steps) in &self.post {
-                let _ = writeln!(out, "{when} = {}", steps_toml(steps, ""));
-            }
-        }
-        out
-    }
-}
-
 /// Converts the declarative `Jenkinsfile` in `text`.
 pub fn convert(text: &str) -> Conversion {
     let (stmts, problems) = groovy::parse(text);
-    let mut converter = Converter { out: Out::default(), notes: Vec::new() };
+    let mut converter = Converter { out: Draft::default(), container: None, notes: Vec::new() };
     for problem in problems {
         converter.pending(problem.at, "um trecho", problem.message);
     }
@@ -1256,26 +909,9 @@ pub fn convert(text: &str) -> Conversion {
     if !seen && converter.notes.iter().all(|n| n.what != "node { }") {
         converter.pending(At { line: 1, column: 1 }, "o arquivo", "não achei o bloco pipeline { }");
     }
-    converter.notes.sort_by_key(|note| (note.line, note.column));
-    let toml = converter.out.write(&converter.notes);
-    Conversion { toml, notes: converter.notes }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn text_for_the_shell_is_quoted_only_when_it_needs() {
-        assert_eq!(quoted("build/out"), "build/out");
-        assert_eq!(quoted("a b"), "'a b'");
-        assert_eq!(quoted("it's"), "'it'\\''s'");
+    let Converter { mut out, container, notes } = converter;
+    for stage in out.stages.iter_mut().filter(|stage| stage.container.is_none()) {
+        stage.container.clone_from(&container);
     }
-
-    #[test]
-    fn toml_strings_are_literal_with_lines_and_escaped_otherwise() {
-        assert_eq!(toml_string("a \"b\""), "\"a \\\"b\\\"\"");
-        assert_eq!(toml_string("l1\nl2\n"), "'''\nl1\nl2\n'''");
-        assert_eq!(toml_string("x'''\ny"), "\"x'''\\ny\"");
-    }
+    out.write("Convertido de um Jenkinsfile por rpw converter.", notes)
 }

@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use ravenrs_flows::{NodeContext, NodeError, NodeKind, NodeSpec, Ports};
+use ravenrs_flows::{Item, NodeContext, NodeError, NodeKind, NodeSpec, Ports};
 use ravenrs_process::End;
-use rpw_plugin_api::BuildScope;
-use rpw_plugin_shell::{ended, watch};
-use serde_json::Value;
+use rpw_plugin_api::{BuildScope, ENV_KEY};
+use rpw_plugin_shell::{UNSTABLE, ended, leaves_unstable, watch};
+use serde_json::{Value, json};
 
 use crate::cleanup::{self, LABEL};
 use crate::engine::{Engine, slug};
@@ -23,6 +23,9 @@ pub const CONTAINER: &str = "container";
 /// name: the docker command reads its own `PATH`, `HOME` and `DOCKER_*`, so it cannot be given
 /// the build's.
 const BY_VALUE: &[&str] = &["PATH", "HOME"];
+
+/// The variable that takes the script into the container when its `$(NAME)` were filled.
+const SCRIPT_VARIABLE: &str = "RPW_SCRIPT";
 
 /// Who the container runs as: the owner of the build's folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +55,8 @@ pub struct RunPlan {
     pub workspace: String,
     /// Where it is mounted in the container.
     pub mounted: String,
+    /// The folder the script runs in, in the container: [`mounted`](Self::mounted) or one inside it.
+    pub folder: String,
     /// Who it runs as.
     pub run_as: RunAs,
     /// The variables it gets, by name (their values go in the docker command's environment).
@@ -64,6 +69,8 @@ pub struct RunPlan {
     pub extra: Vec<String>,
     /// The `nice` of the stage.
     pub nice: Option<i64>,
+    /// Who reads the script: `sh` or `bash`.
+    pub shell: String,
     /// The script.
     pub script: String,
 }
@@ -89,7 +96,7 @@ impl RunPlan {
         } else {
             args.extend(["-v".to_owned(), format!("{}:{}", self.workspace, self.mounted)]);
         }
-        args.extend(["-w".to_owned(), self.mounted.clone()]);
+        args.extend(["-w".to_owned(), self.folder.clone()]);
         match self.run_as {
             RunAs::User(uid, gid) => args.extend(["--user".to_owned(), format!("{uid}:{gid}")]),
             RunAs::KeepId => args.push("--userns=keep-id".to_owned()),
@@ -110,9 +117,9 @@ impl RunPlan {
         match self.nice {
             Some(level) => {
                 args.extend(["--entrypoint".to_owned(), "nice".to_owned(), self.image.clone()]);
-                args.extend(["-n".to_owned(), level.to_string(), "sh".to_owned()]);
+                args.extend(["-n".to_owned(), level.to_string(), self.shell.clone()]);
             }
-            None => args.extend(["--entrypoint".to_owned(), "sh".to_owned(), self.image.clone()]),
+            None => args.extend(["--entrypoint".to_owned(), self.shell.clone(), self.image.clone()]),
         }
         args.extend(["-e".to_owned(), "-c".to_owned(), self.script.clone()]);
         args
@@ -178,6 +185,7 @@ impl NodeKind for Container {
             .title("Comando num contêiner")
             .input("main")
             .output("main")
+            .output(UNSTABLE)
             .requires("container")
             .requires("script")
     }
@@ -198,25 +206,46 @@ impl NodeKind for Container {
         let script = cx
             .parameter("script")
             .and_then(Value::as_str)
-            .ok_or_else(|| NodeError::new("o passo container precisa do script, em texto"))?
-            .to_owned();
+            .ok_or_else(|| NodeError::new("o passo container precisa do script, em texto"))?;
+        let shell = cx.parameter("shell").and_then(Value::as_str).unwrap_or("sh").to_owned();
+        if !["sh", "bash"].contains(&shell.as_str()) {
+            return Err(NodeError::new(format!("um passo container roda com sh ou bash, não com {shell}")));
+        }
+        let scope = build.step(cx, &[]);
+        let folder = scope.folder(cx, &build.context().workspace)?;
         cleanup::watch(&build, &engine);
         fetch_image(cx, &engine, &image, &log)?;
 
         let context = build.context();
         let workspace = context.workspace.display().to_string();
         let mounted = if cfg!(windows) { "/workspace".to_owned() } else { workspace.clone() };
-        // What the container gets: the build's variables, then the container's own `env`.
-        let mut values: BTreeMap<String, String> = build.environment().clone();
+        let folder = match folder.strip_prefix(&context.workspace) {
+            Ok(inside) if !inside.as_os_str().is_empty() => {
+                format!("{mounted}/{}", inside.display().to_string().replace('\\', "/"))
+            }
+            _ => mounted.clone(),
+        };
+        // What the container gets: the build's variables, then the container's own `env`, and the
+        // step's over all.
+        let mut values: BTreeMap<String, String> = scope.environment().clone();
         if cfg!(windows) {
             values.insert("WORKSPACE".to_owned(), mounted.clone());
         }
+        let own = cx.parameter(ENV_KEY);
         if let Some(Value::Object(env)) = container.get("env") {
-            for (name, value) in env {
+            for (name, value) in env.iter().filter(|(name, _)| own.is_none_or(|own| own.get(name).is_none()))
+            {
                 let text = value.as_str().map_or_else(|| value.to_string(), str::to_owned);
-                values.insert(name.clone(), text);
+                values.insert(name.clone(), scope.text(&text));
             }
         }
+        let script = if scope.expands() {
+            // What was filled may be secret: it goes by the name of a variable, as the others do.
+            values.insert(SCRIPT_VARIABLE.to_owned(), scope.text(script));
+            format!("eval \"${SCRIPT_VARIABLE}\"")
+        } else {
+            script.to_owned()
+        };
         let (by_value, by_name): (Vec<_>, Vec<_>) = values
             .into_iter()
             .partition(|(name, _)| BY_VALUE.contains(&name.as_str()) || name.starts_with("DOCKER_"));
@@ -243,12 +272,14 @@ impl NodeKind for Container {
             image: image.clone(),
             workspace,
             mounted,
+            folder,
             run_as: run_as(&engine, &context.workspace),
             env_names: by_name.iter().map(|(name, _)| name.clone()).collect(),
             env_values: by_value,
             network,
             extra: extra_args(&container),
             nice: cx.parameter("nice").and_then(Value::as_i64),
+            shell,
             script,
         };
         let mut create = engine.command(plan.args()).dir(&context.workspace).timeout(crate::engine::QUICK);
@@ -275,7 +306,7 @@ impl NodeKind for Container {
             spec = spec.timeout(Duration::from_millis(ms));
         }
         log(&format!("rodando em {image}, como {}", describe(plan.run_as)));
-        let watched = match watch(cx, spec, &log, &stop) {
+        let watched = match watch(cx, spec, &|line| build.program_line(cx, line), &stop) {
             Ok(watched) => watched,
             Err(why) => {
                 stop();
@@ -291,6 +322,13 @@ impl NodeKind for Container {
                 engine.name(),
                 said(&watched.errors)
             ))),
+            End::Code(code) if code != 0 && leaves_unstable(cx, i64::from(code)) => {
+                let reason = format!("o comando terminou com o código {code}");
+                log(&format!("{reason}: o build fica instável e segue (unstable)"));
+                let mut ports = BuildScope::pass_on(cx);
+                ports.insert(UNSTABLE.to_owned(), vec![Item::new(json!({ "reason": reason }))]);
+                Ok(ports)
+            }
             end => ended(end, cx.node().retry.is_some()).map(|()| BuildScope::pass_on(cx)),
         }
     }
@@ -325,7 +363,6 @@ fn describe(run_as: RunAs) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn plan() -> RunPlan {
         RunPlan {
@@ -336,12 +373,14 @@ mod tests {
             image: "rust:1".into(),
             workspace: "/b/site/1".into(),
             mounted: "/b/site/1".into(),
+            folder: "/b/site/1".into(),
             run_as: RunAs::User(501, 20),
             env_names: vec!["TOKEN".into()],
             env_values: vec![("PATH".into(), "/x".into())],
             network: Some("rpw-run-1_default".into()),
             extra: vec!["--cpus".into(), "2".into()],
             nice: None,
+            shell: "sh".into(),
             script: "cargo --version".into(),
         }
     }

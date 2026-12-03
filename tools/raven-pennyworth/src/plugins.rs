@@ -15,6 +15,7 @@ use rpw_plugin_cron::CronPlugin;
 use rpw_plugin_docker::DockerPlugin;
 use rpw_plugin_email::EmailPlugin;
 use rpw_plugin_explain::ExplainPlugin;
+use rpw_plugin_format_azure_pipelines::AzurePipelinesPlugin;
 use rpw_plugin_format_jenkinsfile::JenkinsfilePlugin;
 use rpw_plugin_format_toml::TomlFormatPlugin;
 use rpw_plugin_git::GitPlugin;
@@ -33,6 +34,7 @@ pub fn builtin() -> Vec<Arc<dyn CiPlugin>> {
     vec![
         Arc::new(TomlFormatPlugin),
         Arc::new(JenkinsfilePlugin),
+        Arc::new(AzurePipelinesPlugin::new()),
         Arc::new(ShellPlugin::new()),
         Arc::new(GitPlugin::new()),
         Arc::new(LockPlugin::new()),

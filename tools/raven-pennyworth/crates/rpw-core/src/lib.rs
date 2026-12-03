@@ -62,7 +62,8 @@ use ravenrs_app::EntityInfo;
 use ravenrs_flows::{BinaryRef, Clock, FlowDefinition, SystemClock};
 use ravenrs_flows_runtime::{Request, Retention, Revision, Runtime, StoreError};
 use rpw_plugin_api::{
-    Attachment, BuildRequest, BuildStatus, Builds, CiError, CiPlugin, PipelineFormat, check_settings,
+    Attachment, BuildRequest, BuildStatus, Builds, CiError, CiPlugin, FormatContext, PipelineFormat,
+    ReadFile, check_settings,
 };
 use rpw_plugin_api::{AttachmentInfo, Permission, Trigger};
 use serde::Serialize;
@@ -393,13 +394,37 @@ impl Ci {
         let job = self.job(&request.job)?;
         let from_scm = self.pipeline_from_scm(&job)?;
         let (format_id, text) = match &from_scm {
-            Some((format, text, _)) => (format.as_str(), text.as_str()),
+            Some((format, text, ..)) => (format.as_str(), text.as_str()),
             None => (job.format.as_str(), job.pipeline.as_str()),
         };
         let format = self.format(format_id)?;
-        let mut pipeline = format.read(&job.name, text).map_err(|errors| {
+        // The other files the format may ask for come from the same commit; a job that keeps its
+        // pipeline looks its repository up only when one is asked.
+        let kept = std::cell::OnceCell::new();
+        let files = |path: &str| -> Result<Option<String>, String> {
+            match &from_scm {
+                Some((.., repository)) => repository.read(path),
+                None => match kept.get_or_init(|| self.repository_of(&job)) {
+                    Ok(repository) => repository.read(path),
+                    Err(why) => return Err(why.to_string()),
+                },
+            }
+            .map_err(|e| e.to_string())
+        };
+        let file = match &from_scm {
+            Some((_, _, from, _)) => from.file.clone(),
+            None => format.file_names().into_iter().next().unwrap_or_default(),
+        };
+        let cx = FormatContext {
+            job: &job.name,
+            settings: &job.settings,
+            parameters: &request.parameters,
+            file: &file,
+            files: job.settings.get("scm").map(|_| &files as &ReadFile<'_>),
+        };
+        let mut pipeline = format.read_in(&cx, text).map_err(|errors| {
             let said: Vec<String> = errors.iter().map(ToString::to_string).collect();
-            let whence = from_scm.as_ref().map(|(_, _, from)| format!(" ({} do repositório)", from.file));
+            let whence = from_scm.as_ref().map(|(_, _, from, _)| format!(" ({} do repositório)", from.file));
             CiError::failed(format!(
                 "o pipeline de {}{}: {}",
                 job.name,
@@ -439,7 +464,7 @@ impl Ci {
             .map(|text| rpw_plugin_api::objective_cut(&text));
         let input = lifecycle::start_item(&job.name, &request.parameters);
         let mut extras = lifecycle::Extras::of(&pipeline);
-        extras.pipeline_from = from_scm.map(|(_, _, from)| from);
+        extras.pipeline_from = from_scm.map(|(_, _, from, _)| from);
         let extras = extras.to_value();
         let mut run = Request::new(pipeline.flow.clone())
             .starting(&pipeline.start, vec![input])

@@ -149,7 +149,7 @@ pacotes = [
     "rpw-plugin-agent-local", "rpw-plugin-agent-remote", "rpw-plugin-api-trigger",
     "rpw-plugin-api", "rpw-plugin-artifacts", "rpw-plugin-azure-devops",
     "rpw-plugin-cargo", "rpw-plugin-credentials", "rpw-plugin-cron", "rpw-plugin-docker",
-    "rpw-plugin-email", "rpw-plugin-explain", "rpw-plugin-format-jenkinsfile",
+    "rpw-plugin-email", "rpw-plugin-explain", "rpw-plugin-format-azure-pipelines", "rpw-plugin-format-jenkinsfile",
     "rpw-plugin-format-toml", "rpw-plugin-git", "rpw-plugin-github", "rpw-plugin-junit",
     "rpw-plugin-kubernetes", "rpw-plugin-lock", "rpw-plugin-metrics", "rpw-plugin-shell",
     "rpw-plugin-webhook-github", "rpw-plugin-webhook-out", "rpw-plugin-workspace",

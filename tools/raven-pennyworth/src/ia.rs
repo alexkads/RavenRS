@@ -13,9 +13,9 @@
 //!
 //! - **`esquema`** prints the JSON Schema of the format `toml`, made from the same lists of
 //!   fields its reader takes (`rpw_plugin_format_toml::schema`).
-//! - **`validar ARQUIVO`** reads the file with the format its name says (`Jenkinsfile`, else
-//!   `.rpw.toml`), as the server would, and checks that every step is of a plugin that comes
-//!   with Raven Pennyworth. It ends with 0 when the file is right, 1 with the errors, 6 when the file
+//! - **`validar ARQUIVO`** reads the file with the format its name says (`Jenkinsfile`,
+//!   `azure-pipelines.yml`, else `.rpw.toml`), as the server would, and checks that every step is
+//!   of a plugin that comes with Raven Pennyworth. It ends with 0 when the file is right, 1 with the errors, 6 when the file
 //!   cannot be read. With `--format json`: `{arquivo, formato, valido, erros: [{linha, mensagem}],
 //!   avisos: [...]}`. A warning does not make the file wrong: a `.rpw.toml` with no
 //!   `[pipeline].description`, a job with no `description` and none in its pipeline (#1214).
@@ -64,17 +64,35 @@ fn esquema(out: &mut dyn Write) -> Result<i32, CiError> {
     Ok(Exit::Done.code())
 }
 
+/// The format the name of a file says, by its id, as the server picks it.
+fn format_of(name: &str) -> &'static str {
+    match Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name) {
+        "Jenkinsfile" => "jenkinsfile",
+        file if rpw_plugin_format_azure_pipelines::FILE_NAMES.contains(&file) => "azure-pipelines",
+        _ => "toml",
+    }
+}
+
 /// The errors of the pipeline `text`, whose file is called `name`: the format the name says, and
 /// every step of a plugin that comes with Raven Pennyworth. The format's id and the errors.
 pub fn check(name: &str, text: &str) -> Result<(String, Vec<Value>), CiError> {
-    let file = Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name);
-    let format: Box<dyn PipelineFormat> = if file == "Jenkinsfile" {
-        Box::new(rpw_plugin_format_jenkinsfile::JenkinsfileFormat)
-    } else {
-        Box::new(rpw_plugin_format_toml::TomlFormat)
+    check_with(name, &Value::Null, text)
+}
+
+/// [`check`], for a job with `settings`.
+fn check_with(name: &str, settings: &Value, text: &str) -> Result<(String, Vec<Value>), CiError> {
+    let format = format_of(name);
+    let read = match format {
+        "jenkinsfile" => rpw_plugin_format_jenkinsfile::JenkinsfileFormat.read("validar", text),
+        "azure-pipelines" => {
+            // Its templates are read from the repository the file is in.
+            let file = rpw_plugin_format_azure_pipelines::LocalFile::find(Path::new(name));
+            rpw_plugin_format_azure_pipelines::check(&file, settings, text)
+        }
+        _ => rpw_plugin_format_toml::TomlFormat.read("validar", text),
     };
-    let id = format.id().to_owned();
-    let pipeline = match format.read("validar", text) {
+    let id = format.to_owned();
+    let pipeline = match read {
         Ok(pipeline) => pipeline,
         Err(errors) => {
             let errors = errors.iter().map(|e| json!({ "linha": e.line, "mensagem": e.message })).collect();
@@ -105,8 +123,7 @@ const NO_DESCRIPTION: &str = "falta description em [pipeline]: diga para que ser
 /// The warnings of the pipeline `text`, whose file is called `name`: a `.rpw.toml` that does not
 /// say what the job is for. A warning never makes the file wrong.
 pub fn warnings(name: &str, text: &str) -> Vec<String> {
-    let file = Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name);
-    if file == "Jenkinsfile" {
+    if format_of(name) != "toml" {
         return Vec::new();
     }
     match rpw_plugin_format_toml::TomlFormat.read("validar", text) {
@@ -151,8 +168,14 @@ fn check_jobs(file: &Path) -> Result<(String, Vec<Value>), CiError> {
     let mut errors = Vec::new();
     for job in &config.jobs {
         let Some(pipeline) = job.pipeline.as_deref().filter(|p| !p.trim().is_empty()) else { continue };
-        let name = if job.format.as_deref() == Some("jenkinsfile") { "Jenkinsfile" } else { ".rpw.toml" };
-        let (_, found) = check(name, pipeline)?;
+        let name = match job.format.as_deref() {
+            Some("jenkinsfile") => "Jenkinsfile",
+            Some("azure-pipelines") => rpw_plugin_format_azure_pipelines::FILE_NAMES[0],
+            _ => ".rpw.toml",
+        };
+        let name = file.with_file_name(name);
+        let settings = job.settings.as_ref().unwrap_or(&Value::Null);
+        let (_, found) = check_with(&name.to_string_lossy(), settings, pipeline)?;
         for mut error in found {
             let said = error["mensagem"].as_str().unwrap_or_default().to_owned();
             let at =

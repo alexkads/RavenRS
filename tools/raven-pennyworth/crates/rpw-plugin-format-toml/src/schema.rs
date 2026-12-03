@@ -15,7 +15,8 @@
 use serde_json::{Map, Value, json};
 
 use crate::read::{
-    AGENT, BRANCH, CONTAINER, CREDENTIAL_FILE, LOCK, PARAMETER, PIPELINE, POST, STAGE, STEP, TOP, WHEN,
+    AGENT, BRANCH, CONTAINER, CREDENTIAL_FILE, LOCK, PARAMETER, PIPELINE, POST, SHELLS, STAGE, STEP,
+    STEP_WHEN, TOP, WHEN,
 };
 
 /// A period as the house writes it.
@@ -71,12 +72,41 @@ fn credentials() -> Value {
     })
 }
 
-/// `unstable = [3]`: the exit codes that leave the build unstable (#947).
-fn codes() -> Value {
+/// `unstable = [3]`: the exit codes that leave the build unstable (#947), or `true` for any.
+fn unstable() -> Value {
     json!({
-        "type": "array",
-        "items": { "type": "integer", "minimum": 1, "maximum": 255 },
-        "description": "Códigos de saída que deixam o build instável (amarelo) e seguem, como o unstable() do Jenkins",
+        "oneOf": [
+            { "type": "boolean", "description": "true: qualquer código que não seja 0" },
+            { "type": "array", "items": { "type": "integer", "minimum": 1, "maximum": 255 } },
+        ],
+        "description": "Códigos de saída que deixam o build instável (amarelo) e seguem, como o unstable() do Jenkins; true é qualquer um",
+    })
+}
+
+/// `env = { … }` of a stage or of a step.
+fn env(description: &str) -> Value {
+    json!({
+        "type": "object",
+        "description": description,
+        "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "additionalProperties": { "type": "string" },
+    })
+}
+
+/// A `when` with `fields`.
+fn when(fields: &[&str], description: &str) -> Value {
+    table(fields, &[], description, |field| match field {
+        "branch" => texts("A branch, ou a lista; um padrão que acaba em * pega o começo"),
+        "pull_request" => boolean("Só num pull request (true) ou só numa branch (false)"),
+        "parameter" => text("Um parâmetro bool que tem de ser verdadeiro"),
+        "result" => json!({
+            "enum": ["success", "failure", "always"],
+            "description": "Como tem de ter terminado o que veio antes: sem falha (o padrão), com falha, ou de qualquer jeito",
+        }),
+        "only_needs" => boolean(
+            "Só conta o que fizeram os estágios de needs, e um deles tem de ter rodado; o que falhou antes deles não conta",
+        ),
+        _ => json!({}),
     })
 }
 
@@ -89,13 +119,18 @@ fn step() -> Value {
             "uses" => text("O passo de um plugin: plugin/passo, como kubernetes/kubectl"),
             "with" => json!({ "type": "object", "description": "Os parâmetros do passo de uses" }),
             "name" => text("O que o painel e o log mostram"),
+            "when" => when(STEP_WHEN, "Quando o passo roda: toda condição dada tem de valer"),
+            "env" => env("Variáveis só deste passo; vencem as do estágio e as do build"),
+            "dir" => text("A pasta do passo, dentro do workspace"),
+            "shell" => json!({ "enum": SHELLS, "description": "Quem lê o comando: sh quando não dito; num contêiner, sh ou bash" }),
+            "expand" => boolean("Troca $(NOME) pela variável antes de rodar, como o Azure Pipelines"),
             "timeout" => duration("O limite do passo"),
             "retry" => integer("Quantas vezes mais o passo é tentado quando falha"),
             "nice" => integer("A prioridade: nice -n N (Linux e macOS)"),
             "credentials" => credentials(),
             "keep_daemons" => boolean("Deixa vivo o que o comando deixou rodando"),
             "activity_dir" => text("A pasta cujos arquivos escritos a atividade do passo conta: no workspace ou na pasta temporária"),
-            "unstable" => codes(),
+            "unstable" => unstable(),
             _ => json!({}),
         }),
     ]})
@@ -115,15 +150,9 @@ fn stage() -> Value {
             "steps" => steps(),
             _ => json!({}),
         })}),
-        "when" => {
-            table(WHEN, &[], "Quando o estágio roda: toda condição dada tem de valer", |field| match field
-            {
-                "branch" => texts("A branch, ou a lista; um padrão que acaba em * pega o começo"),
-                "pull_request" => boolean("Só num pull request (true) ou só numa branch (false)"),
-                "parameter" => text("Um parâmetro bool que tem de ser verdadeiro"),
-                _ => json!({}),
-            })
-        }
+        "needs" => texts("Os estágios que têm de terminar antes; sem isso, o de cima; [] começa já"),
+        "when" => when(WHEN, "Quando o estágio roda: toda condição dada tem de valer"),
+        "env" => env("Variáveis de todo passo do estágio; vencem as do build"),
         "timeout" => duration("O limite de cada passo do estágio"),
         "retry" => integer("Quantas vezes mais cada passo é tentado"),
         "lock" => json!({ "oneOf": [
@@ -146,7 +175,7 @@ fn stage() -> Value {
             })
         }
         "credentials" => credentials(),
-        "unstable" => codes(),
+        "unstable" => unstable(),
         _ => json!({}),
     })
 }
@@ -219,12 +248,13 @@ mod tests {
         let root = schema();
         let stage = &root["properties"]["stages"]["items"];
         let step = &stage["properties"]["steps"]["items"]["oneOf"][1];
-        let tables: [(&str, &Value, &[&str]); 9] = [
+        let tables: [(&str, &Value, &[&str]); 10] = [
             ("o arquivo", &root, TOP),
             ("pipeline", &root["properties"]["pipeline"], PIPELINE),
             ("stage", stage, STAGE),
             ("when", &stage["properties"]["when"], WHEN),
             ("step", step, STEP),
+            ("when do passo", &step["properties"]["when"], STEP_WHEN),
             ("parameter", &root["properties"]["parameters"]["items"], PARAMETER),
             ("branch", &stage["properties"]["parallel"]["items"], BRANCH),
             ("container", &stage["properties"]["container"], CONTAINER),

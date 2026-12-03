@@ -6,7 +6,7 @@ use std::fmt;
 use ravenrs_app::FieldInfo;
 use ravenrs_flows::FlowDefinition;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The parameter of a node that names its stage: the core groups the steps of a build by it, in
 /// the order the stages first come.
@@ -16,6 +16,22 @@ pub const STAGE_KEY: &str = "$stage";
 /// that plugin switched off, the core refuses the build saying "falta o plugin `shell`" rather
 /// than only the missing kind.
 pub const PLUGIN_KEY: &str = "$plugin";
+
+/// The parameter of a node with the variables of its stage, as an object of texts: what
+/// [`BuildScope::step`](crate::BuildScope::step) puts over the build's (#1250).
+pub const STAGE_ENV_KEY: &str = "$stage_env";
+
+/// The parameter of a node with the variables of that step alone, as an object of texts (#1250).
+pub const ENV_KEY: &str = "$env";
+
+/// The parameter of a node that names the folder it runs in, inside the folder of the build
+/// (#1250).
+pub const DIR_KEY: &str = "$dir";
+
+/// The parameter of a node whose texts have `$(NAME)` changed into the value of the variable
+/// `NAME`, when it is `true` (#1250). A name that is no variable is left as it is, so the
+/// `$(command)` of a shell keeps working.
+pub const EXPAND_KEY: &str = "$expand";
 
 /// When the steps of a [`PostSteps`] run, by how the steps of the build ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -171,6 +187,43 @@ impl fmt::Display for FormatError {
     }
 }
 
+/// Reads another file of where the pipeline file came from, by its path from the root of the
+/// repository, with `/`: its text, `None` when there is none, or why it could not be read.
+pub type ReadFile<'a> = dyn Fn(&str) -> Result<Option<String>, String> + 'a;
+
+/// What a format may use besides the text of the file: see [`PipelineFormat::read_in`] (#1250).
+///
+/// **Its role.** Most formats say everything in one file. Some ask for more: a file that includes
+/// others of the same repository, a file whose shape changes with the parameters of the build, or
+/// a job that allows what the file alone may not (sending an image to its registry).
+///
+/// **How it works.** The core fills it when it makes a build. Where there is no job (the check of
+/// a text in the panel, a command), what is missing is empty and [`files`](Self::files) is
+/// `None`.
+#[derive(Clone, Copy)]
+pub struct FormatContext<'a> {
+    /// The job, by its path: its last part is the branch, in a job of many branches.
+    pub job: &'a str,
+    /// The settings of the job, by the name of the plugin: only administrators change them, so
+    /// what the repository must not decide alone goes here.
+    pub settings: &'a Value,
+    /// The parameters the build was asked with, before the defaults.
+    pub parameters: &'a Map<String, Value>,
+    /// The path of the file in its repository, when it came from one.
+    pub file: &'a str,
+    /// The other files of the same place, at the same commit.
+    pub files: Option<&'a ReadFile<'a>>,
+}
+
+impl fmt::Debug for FormatContext<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FormatContext")
+            .field("job", &self.job)
+            .field("file", &self.file)
+            .finish_non_exhaustive()
+    }
+}
+
 /// A way of reading a pipeline file: `.rpw.toml`, a declarative `Jenkinsfile`.
 ///
 /// **Its role.** The core runs flows of `ravenrs-flows`; it reads no file. A format turns the
@@ -193,4 +246,11 @@ pub trait PipelineFormat: Send + Sync {
 
     /// The pipeline of the job `job` in `text`, or every error found.
     fn read(&self, job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>>;
+
+    /// The pipeline in `text` with what the core knows of the job and the build in `cx`: what
+    /// the core calls when it makes a build. A format that needs nothing but the text keeps the
+    /// default, which is [`read`](Self::read).
+    fn read_in(&self, cx: &FormatContext<'_>, text: &str) -> Result<Pipeline, Vec<FormatError>> {
+        self.read(cx.job, text)
+    }
 }

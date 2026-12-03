@@ -21,6 +21,7 @@ The plan and the state of each part are in [#803](https://github.com/alexkads/Ra
 |---|---|
 | [The pipeline](docs/pipeline.md) | every field of `.rpw.toml`, the steps of each plugin, and the errors it says |
 | [Moving from Jenkins](docs/migrating-from-jenkins.md) | what maps to what, `rpw converter`, what has no counterpart, and how to switch with no day without CI |
+| [Running and moving from Azure Pipelines](docs/migrating-from-azure-pipelines.md) | running an `azure-pipelines.yml` as it is, without publishing, `rpw azure`, what maps to what, and what has no counterpart |
 | [Running the server](docs/operations.md) | installing, the folder of data, roles, the vault and its key, metrics, updating, and what to do when something goes wrong |
 | [Build agents](docs/agents.md) | agents on other machines, as other users, in containers and pods, and how they resume a build |
 | [Writing a plugin](docs/writing-a-plugin.md) | both kinds of plugin, the manifest, the protocol and the tests |
@@ -107,6 +108,8 @@ cargo run --manifest-path tools/raven-pennyworth/Cargo.toml -p rpw -- --plugins 
 | `rpw plugins compilar PASTA` | builds a plugin written in Rust with the standard traits (`cargo build --release`, a target of its own removed at the end) and installs it in `plugins/<nome>/`; refuses one that asks for another `rpw-plugin-api` |
 | `rpw backup criar [PASTA] [--com-chave]`, `backup ver PASTA`, `backup restaurar PASTA` | the folder of data in a backup, with the server running, and back, with it stopped ([Operations](docs/operations.md#backup-and-restore)) |
 | `rpw converter Jenkinsfile [--saida ARQ] [--substituir]` | the `.rpw.toml` of a declarative `Jenkinsfile`, with what was not converted, ignored or converted with a difference in comments at its start, each with its line; exits with 1 when a part was not converted (plugin `format-jenkinsfile`) |
+| `rpw azure conferir ARQ [--branch NOME] [--ajustes ARQ]` | says whether an `azure-pipelines.yml` runs whole, and each part that does not, with its line; exits with 1 when one does not (plugin `format-azure-pipelines`) |
+| `rpw azure converter ARQ [--branch NOME] [--ajustes ARQ] [--saida ARQ] [--substituir]` | the `.rpw.toml` of the same file, with the notes in comments at its start |
 | `rpw <comando>` | a command a plugin brings, such as `rpw hello Ana` |
 | `rpw servir [--endereco HOST:PORTA] [--executores N]` | the server: HTTP with sign-in (`/health` open; `/api/ci/jobs`, `build`, `log?after=`, `queue` and the routes of the plugins behind a token), the executors and the triggers of the jobs; it stops on Ctrl+C or `SIGTERM` |
 | `echo SENHA \| rpw usuario criar NOME [--papel P]` | someone who may sign in; the first is an administrator, then `Executores` (asks for builds) or `Leitores` (reads) |
@@ -253,6 +256,7 @@ RPW_AGENT_TOKEN=rva_… rpw-agent --servidor http://ci.local:8080 --nome linux-1
 |---|---|---|
 | `format-toml` | pipeline format | reads `.rpw.toml`: stages, steps, parameters, `when`, `parallel`, `post`, `timeout`, `retry`, `lock`, `container`, `artifacts`, `junit`; every error with its line |
 | `format-jenkinsfile` | pipeline format, command | reads a declarative `Jenkinsfile` straight, or converts it with `rpw converter Jenkinsfile [--saida .rpw.toml]`; what it cannot convert (Groovy code, steps with no counterpart; `withCredentials` becomes `credentials` on the steps) is listed with its line and refuses the job, and what Raven Pennyworth does alone (`checkout scm`, `cleanWs()`) is ignored, saying why. The flow is made by `format-toml` |
+| `format-azure-pipelines` | pipeline format, steps, command, route | runs an `azure-pipelines.yml` as it is: templates, parameters, matrices, conditions and the usual tasks, each job a stage in the order of `dependsOn`. It publishes nothing unless an administrator says `azure.publicar` in the settings of the job: the `push` of an image, a `deployment` and a task of deploy are only told of in the log. `rpw azure conferir` checks a file and `rpw azure converter` writes its `.rpw.toml`. A part with no counterpart is an error on its line and nothing runs ([the guide](docs/migrating-from-azure-pipelines.md)). The flow is made by `format-toml` |
 | `shell` | step | `sh`: runs a command in the folder of the build with each line in the log, `nice`, a time limit, cancelling, and the credentials it names as variables or secret files |
 | `git` | scm, branch source | fetches a branch, a commit, or a pull request merged onto its target into the folder of the build; lists the branches of any git server and reads the pipeline of each from the branch itself (`branches = { id = "git" }`, `pipeline_from = "scm"`); the credential goes as a header, never as an argument |
 | `lock` | step | named locks (`lock = "maquina"` in a stage) on the same files `flock` uses, let go when the build ends however it ends, never handed to the programs a step starts |
@@ -467,6 +471,10 @@ curl -fsSL https://raw.githubusercontent.com/alexkads/RavenRS/master/tools/raven
 - `crates/rpw-plugin-format-jenkinsfile/tests`: Jenkinsfiles converted and read by
   `format-toml`, each part not converted on its line, the command, and a converted pipeline run
   for real with the same log as the TOML written by hand.
+- `crates/rpw-plugin-format-azure-pipelines/tests`: made-up pipelines of Azure converted and read
+  by `format-toml`, each part not converted on its line, the command, the route, and builds run for
+  real: order, variables a step sets, conditions after a failure, artifacts between jobs, and what is
+  skipped for publishing.
 - `crates/rpw-plugin-webhook-github/tests`: signed and unsigned deliveries, a secret of one
   repository naming another, a delivery sent twice, pull requests that move and ones that do not;
   `tests/suite/webhook.rs` does it on `rpw servir` with a credential of the vault.

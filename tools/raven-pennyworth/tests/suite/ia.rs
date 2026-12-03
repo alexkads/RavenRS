@@ -120,6 +120,7 @@ fn a_session_of_ai_runs_waits_and_reads_why_a_build_failed_through_mcp() {
         "explicar",
         "validar_pipeline",
         "converter_jenkinsfile",
+        "converter_azure_pipelines",
         "esquema_pipeline",
         "evidencia",
         "fila_e_agentes",
@@ -158,6 +159,19 @@ fn a_session_of_ai_runs_waits_and_reads_why_a_build_failed_through_mcp() {
         json!({ "texto": "pipeline {\n  agent any\n  stages {\n    stage('A') { steps { sh 'make' } }\n  }\n}\n" }),
     );
     assert_eq!(converted["completo"], true, "{converted}");
+    let azure = running.dir.join("azure-pipelines.yml");
+    std::fs::write(&azure, "steps:\n- script: make\n- task: Nenhuma@1\n").expect("written");
+    let (error, converted) =
+        session.call("converter_azure_pipelines", json!({ "arquivo": azure.display().to_string() }));
+    assert!(!error, "{converted}");
+    assert_eq!(converted["completo"], false, "{converted}");
+    assert_eq!(converted["notas"][0]["linha"], 3, "{converted}");
+    let (_, checked) = session.call(
+        "validar_pipeline",
+        json!({ "texto": "steps:\n- script: make\n", "arquivo": azure.display().to_string() }),
+    );
+    assert_eq!(checked["formato"], "azure-pipelines", "{checked}");
+    assert_eq!(checked["valido"], true, "{checked}");
 
     let folder = running.dir.join("evidencia-mcp");
     let (error, evidence) = session

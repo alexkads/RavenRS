@@ -5,13 +5,14 @@
     "rpw"
   ],
   "package": "rpw",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "summary": "A small CI/CD server whose core holds only the queue, the model of jobs and builds and the register of plugins; every function of a CI (pipeline formats, steps, git, providers, triggers, publishers, agents) is a plugin, compiled in or a program of any language over JSON-RPC.",
   "when_to_use": [
     "To see which plugins Raven Pennyworth has, whether each is on, and why one was refused.",
     "To switch a plugin on or off without restarting anything.",
     "To check that the core and the API of plugins work on this machine (--self-test).",
     "To ask a running server for a build, follow it and take its evidence from a terminal or an agent (rodar, status, log, resumo, evidencia, with --format json).",
+    "To find out, before the push, whether an azure-pipelines.yml works (azure conferir), or to run it without publishing.",
     "To install the server as a service of the system (servico instalar).",
     "To back up the folder of data with the server running, and put it back on another machine (backup criar, backup restaurar)."
   ],
@@ -59,6 +60,14 @@
     {
       "command": "rpw rodar JOB [--param NOME=VALOR]... [--prioridade N] [--esperar] [--servidor URL] [--format json]",
       "does": "Pede um build ao servidor (POST /api/ci/run, com a chave em RPW_TOKEN); com --esperar segue o log e sai com 0 se passou, 7 se ficou instável e 1 se falhou."
+    },
+    {
+      "command": "rpw azure conferir ARQUIVO [--branch NOME] [--ajustes ARQ]",
+      "does": "Diz, sem servidor, se um azure-pipelines.yml roda inteiro aqui, e cada parte que não roda com a linha dela; sai com 1 quando alguma não roda."
+    },
+    {
+      "command": "rpw azure converter ARQUIVO [--branch NOME] [--ajustes ARQ] [--saida ARQ] [--substituir]",
+      "does": "Escreve o .rpw.toml do mesmo arquivo, com as notas em comentários no começo."
     },
     {
       "command": "rpw status JOB [NUMERO] [--format json]",
