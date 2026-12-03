@@ -28,7 +28,7 @@ import { socialImage } from "./seo/social.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] || "target/site-preview");
 const canonicalBase = (
-  process.env.RAVENRS_CANONICAL_URL || "https://ravenrs.vercel.app"
+  process.env.RAVENRS_CANONICAL_URL || "https://alexkads.github.io/RavenRS"
 ).replace(/\/$/, "");
 const siteBase = (
   process.env.RAVENRS_SITE_URL || "https://alexkads.github.io/RavenRS"
@@ -49,7 +49,7 @@ const esc = (s) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 const catalog = parse(
-  await readFile(join(root, "site/components/index.html"), "utf8"),
+  await readFile(join(root, "site/public/components/index.html"), "utf8"),
 );
 const components = walk(
   catalog,
@@ -92,7 +92,7 @@ const exampleRoutes = Object.fromEntries(
 );
 await mkdir(join(out, "assets/seo"), { recursive: true });
 for (const file of ["canvas.js", "playground.js"])
-  await copyFile(join(root, "site/seo", file), join(out, "assets/seo", file));
+  await copyFile(join(root, "site/public/assets/seo", file), join(out, "assets/seo", file));
 const playground = await readFile(join(out, "playground/index.html"), "utf8");
 for (const sample of samples) {
   const folder = join(out, "playground/examples", sample.slug);
@@ -459,23 +459,6 @@ await writeFile(
 await writeFile(
   join(out, "robots.txt"),
   `User-agent: *\nAllow: /\n\nSitemap: ${siteBase}/sitemap.xml\n`,
-);
-// Redirect before the filesystem: rewrites cannot override playground/index.html.
-const config = JSON.parse(
-  await readFile(join(root, "site/vercel.json"), "utf8"),
-);
-config.redirects = [
-  ...samples.map((s) => ({
-    source: "/playground/",
-    has: [{ type: "query", key: "example", value: s.name }],
-    destination: `/playground/examples/${s.slug}/`,
-    permanent: true,
-  })),
-  ...(config.redirects || []),
-];
-await writeFile(
-  join(out, "vercel.json"),
-  JSON.stringify(config, null, 2) + "\n",
 );
 await writeFile(join(out, ".nojekyll"), "");
 console.log(

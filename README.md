@@ -164,7 +164,7 @@ The [getting started guide](https://github.com/alexkads/RavenRS/blob/master/docs
 
 A complete reporting suite in Rust, on the desktop, in the browser and on servers. [Open the designer in your browser](https://alexkads.github.io/RavenRS/designer/) and build a report without installing anything.
 
-![The RavenRS report designer, with bands, a field list and properties](https://raw.githubusercontent.com/alexkads/RavenRS/master/site/assets/report-design.jpg)
+![The RavenRS report designer, with bands, a field list and properties](https://raw.githubusercontent.com/alexkads/RavenRS/master/site/public/assets/report-design.jpg)
 
 - **Engine:** banded reports with nested groups, master-detail, summaries, expressions, parameters, conditional formatting, charts, barcodes and watermarks. A report is a JSON document, so it can live in git or a database, and be written by code. A grouped report of 10,000 rows and 305 pages lays out in 80 ms.
 - **Designer:** a wizard, a ribbon, drag and drop, a field list, a live preview and undo, ready to embed in your own app for your users.
@@ -205,9 +205,9 @@ See [docs/REPORTING.md](https://github.com/alexkads/RavenRS/blob/master/docs/REP
 | Navigation | `Ribbon`, `Menubar`, `Tabs`, `DocumentTabs`, `Sidebar`, `SidebarBrand`, `Breadcrumb`, `Pagination`, `Disclosure`, `Collapse`, `Accordion`, `CommandPalette` (⌘K) |
 | Overlays | `Dialog`, `ConfirmDialog`, `Sheet`, `FloatingPanel`, `SplashScreen`, `Popover`, `HoverCard`, `Tooltip`, `DropdownMenu`, `ContextMenu`, `Toaster` |
 | Data | `DataGrid`, `TreeView`, `CardView`, `Table`, `List`, `VirtualList`, `LogView` (a build log with ANSI colors), `SortableList`, `FileBrowser`, `Stat`, `Barcode` (QR Code and linear codes), `DataInspector` (JSON as table, tree and schema) |
-| Charts | `Chart` (line, area, bar, pie, doughnut, radar, radial, scatter, sparkline, candlestick), `ChartCard`, `ChartReference`, `SankeyChart`, `FlowCanvas` (nodes and connections) with `FlowToolbox`, `FlowInspector`, `FlowLayers` and `FlowLibrary`, `CablePlug` (cables that hang and swing between widgets), `PatchPanel` (jacks joined by cables), `BarChart`, `AreaChart`: all 70 patterns of the shadcn/ui chart catalog are in the gallery |
+| Charts | `Chart` (line, area, bar, pie, doughnut, radar, radial, scatter, sparkline, candlestick), `ChartCard`, `ChartReference`, `SankeyChart`, `TrackMap`, `ParticleField`, `FlowCanvas` (nodes and connections) with `FlowToolbox`, `FlowInspector`, `FlowLayers` and `FlowLibrary`, `CablePlug` (cables that hang and swing between widgets), `PatchPanel` (jacks joined by cables), `BarChart`, `AreaChart`: all 70 patterns of the shadcn/ui chart catalog are in the gallery |
 | Layout | `TileLayout`, `VStack`, `HStack`, `Grid`, `ScrollView`, `Sticky`, `ScrollScene`, `ScrollLinked`, `Anchor`, `Ticker`, `Link`, `QuadField`, `ScrollEdgeArrow`, `QuarterTurn`, `Splitter`, `SplitPanes`, `SplitHandle`, `DockArea`, `Card`, `GlassCard`, `Section`, `AspectRatio`, `ZStack`, `PropertyRow`, `PageHeader`, `Spacer`, `Footer`, `StatusBar`, `TitleBar`, `ToolRail`, `responsive`, and `.padding()`, `.background()`, `.frame()`, `.grow()` on any view |
-| Media and feedback | `Text` (the theme's type scale), `Image` (PNG/JPEG), `Icon` (205 Lucide icons), `Filmstrip`, `PagedDocumentView`, `ImageLightbox`, `CompareView`, `Eyedropper`, `CropOverlay`, `Protractor`, `TransformHandles`, `Marquee`, `RubberBand`, `RuleOfThirdsGrid`, `Minimap`, `ZoomPanView`, `ZoomControl`, `CurveEditor`, `ColorWheel`, `Ruler`, `Histogram`, `Carousel`, `Avatar`, `Badge`, `Dot`, `OverlayBadge`, `IconTile`, `EmptyState`, `Alert`, `HeroBanner`, `ProgressBar`, `MultiProgress`, `CountUp`, `ShimmerText`, `Spinner`, `Skeleton`, `Kbd`, `ShortcutSheet`, `ShortcutHintBar`, `Divider`, `DaySeparator`, `Canvas`, `CodeBlock`, `ReleaseNotes`, `Lottie` |
+| Media and feedback | `Text` (the theme's type scale), `Image` (PNG/JPEG), `Icon` (205 Lucide icons), `Filmstrip`, `PagedDocumentView`, `ImageLightbox`, `CompareView`, `Eyedropper`, `CropOverlay`, `Protractor`, `TransformHandles`, `Marquee`, `RubberBand`, `RuleOfThirdsGrid`, `Minimap`, `ZoomPanView`, `ZoomControl`, `CurveEditor`, `ColorWheel`, `Ruler`, `Histogram`, `Carousel`, `Avatar`, `Badge`, `Dot`, `OverlayBadge`, `IconTile`, `EmptyState`, `Alert`, `HeroBanner`, `ProgressBar`, `MultiProgress`, `Speedometer`, `LedBar`, `CountUp`, `ShimmerText`, `Spinner`, `Skeleton`, `Kbd`, `ShortcutSheet`, `ShortcutHintBar`, `Divider`, `DaySeparator`, `Canvas`, `CodeBlock`, `ReleaseNotes`, `Lottie` |
 | Assistants | `Chat`, `RichText`, `AttachmentStrip`, `AudioPlayerButton`, `SelectionBar`, `ModelPicker` |
 | Training and support (`ravenrs::movie`) | `Recorder`, `MoviePlayer`, `MovieAssistant`, `MovieChat`, `MovieEditor`, `FlightRecorder`, `BugReporter` |
 
@@ -246,7 +246,7 @@ The guided setup prepares Rust and the matching CLI, then creates an app with th
 MCP server, skill and instructions for coding assistants. Choose `hello`, `app`, `app-sqlite`
 or `relatorios`, and desktop, web or both. Use `--yes` for noninteractive setup. Existing
 installations are reused and system packages are reported with manual instructions.
-See [create-ravenrs](npm/create-ravenrs/README.md).
+See [create-ravenrs](https://github.com/alexkads/RavenRS/blob/master/npm/create-ravenrs/README.md).
 
 If Rust is already installed:
 
@@ -256,7 +256,7 @@ cargo ravenrs new minha-loja
 ```
 
 Use `--tag vYY.R.P` when installing to match a particular release.
-See [the CLI guide](crates/cargo-ravenrs/README.md).
+See [the CLI guide](https://github.com/alexkads/RavenRS/blob/master/crates/cargo-ravenrs/README.md).
 
 
 ## Run the examples
