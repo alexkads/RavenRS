@@ -256,6 +256,8 @@ pub struct Ui {
     scrollbar_showing: bool,
     /// Seconds since start, set by the platform.
     time: f64,
+    /// The clock on the wall at second zero, when a test set it.
+    wall_start: Option<f64>,
     shortcuts: Vec<Shortcut>,
     close_guards: Vec<Rc<dyn Fn() -> bool>>,
     closer: crate::WindowCloser,
@@ -387,6 +389,7 @@ impl Ui {
             scrolled_at: HashMap::new(),
             scrollbar_showing: false,
             time: 0.0,
+            wall_start: None,
             shortcuts: Vec::new(),
             close_guards: Vec::new(),
             closer: crate::WindowCloser::default(),
@@ -734,6 +737,14 @@ impl Ui {
         self.motion.clock += if (0.0..=MAX_FRAME_GAP).contains(&elapsed) { elapsed } else { STALL_STEP };
         self.motion.enabled = true;
         self.time = seconds;
+    }
+
+    /// Sets what [`BuildCx::wall_ms`] reads, in milliseconds since 1970-01-01, from now on going
+    /// with the clock of [`Self::set_time`] instead of the system's: for tests, where the same steps
+    /// have to see the same time.
+    pub fn set_wall_ms(&mut self, ms: f64) {
+        self.wall_start = Some(ms - self.time * 1000.0);
+        self.ask_build(BuildCause::System);
     }
 
     /// Tells the runtime that the system asks for reduced motion. Things stop
@@ -1770,6 +1781,7 @@ impl Ui {
         let Self { root, text, layout, elements, interaction, observer, hover_chain, local, scroll, .. } =
             self;
         let now = self.time;
+        let wall_start = self.wall_start;
         let motion_clock = self.motion.clock;
         let motion_enabled = self.motion.enabled;
         let reduced_motion = self.system_reduced_motion || theme.peek().interaction.reduced_motion;
@@ -1809,6 +1821,7 @@ impl Ui {
                 ui_waker,
             );
             cx.now = now;
+            cx.wall_start = wall_start;
             cx.sound = sound;
             cx.links = links;
             cx.full_screen = full_screen;

@@ -1538,7 +1538,6 @@ name = "lista-fixa-cockpit"
 version = "0.3.0"
 dependencies = [
  "console_error_panic_hook",
- "js-sys",
  "ravenrs",
  "ravenrs-app-update",
  "ravenrs-e2e",
@@ -2557,6 +2556,9 @@ dependencies = [
 [[package]]
 name = "ravenrs-core"
 version = "27.1.28"
+dependencies = [
+ "js-sys",
+]
 
 [[package]]
 name = "ravenrs-criteria"

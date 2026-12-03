@@ -85,6 +85,24 @@ fn a_good_catalog_opens() {
     assert_eq!(ChavePublica::de_hex(&editor.publica.para_hex()), Some(editor.publica));
 }
 
+/// Ed25519 gives one signature for a key and a text, so a catalog signed by another library, as by the
+/// version of this one's before, has these bytes: they are Node's, of the same key and text (#1174).
+#[test]
+fn a_catalog_signed_elsewhere_opens_and_this_one_signs_the_same() {
+    const TEXTO: &str = r#"{"formato":1,"sequencia":7,"validade":"2026-12-31","drivers":[]}"#;
+    const PUBLICA: &str = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
+    const ASSINATURA: &str = concat!(
+        "6104ed65712a9feae21ed2807ffdf1667081448cc9990c377e6a8a2dc92e9d1b",
+        "824d01144badda10e8ea7bfdfaebe42071474190cb9555a21da4735e96538f06"
+    );
+    assert_eq!(chave_publica_de(&[7; 32]).para_hex(), PUBLICA);
+    let publica = ChavePublica::de_hex(PUBLICA).unwrap();
+    let envelope = json!({ "conteudo": TEXTO, "assinatura": ASSINATURA }).to_string();
+    assert_eq!(Catalogo::abrir(envelope.as_bytes(), &publica, HOJE, 0).unwrap().sequencia(), 7);
+    let nosso: Value = serde_json::from_str(&assinar(TEXTO, &[7; 32]).unwrap()).unwrap();
+    assert_eq!(nosso["assinatura"], ASSINATURA);
+}
+
 #[test]
 fn another_key_is_refused() {
     let (editor, outro) = (Editor::novo(), Editor::novo());

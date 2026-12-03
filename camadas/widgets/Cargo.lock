@@ -954,6 +954,7 @@ dependencies = [
 name = "ravenrs-core"
 version = "27.1.28"
 dependencies = [
+ "js-sys",
  "ravenrs-live",
 ]
 

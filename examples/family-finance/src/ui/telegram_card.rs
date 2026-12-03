@@ -2,7 +2,6 @@
 //! pairs a private chat with this database for one member, and the chats linked.
 
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use ravenrs::prelude::*;
 use ravenrs_ai::{HEARING_CATALOG, ModelManager, ModelManagerLabels};
@@ -25,7 +24,7 @@ enum Pairing {
 type Shared = Arc<Mutex<Pairing>>;
 
 fn now() -> i64 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
+    (ravenrs::core::clock::wall_ms() / 1000.0) as i64
 }
 
 fn set(shared: &Shared, pairing: Pairing) {

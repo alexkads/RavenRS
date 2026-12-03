@@ -47,6 +47,28 @@ fn the_clock_moves_only_when_the_session_moves_it() {
     assert!((e2e.clock() - 0.55).abs() < 1e-9, "{}", e2e.clock());
 }
 
+/// Says the time on the wall, in whole seconds since 1970.
+struct Wall;
+
+impl View for Wall {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        cx.wake_at(cx.now() + 0.25);
+        cx.child(&Text::new(format!("{:.0}", cx.wall_ms() / 1000.0)).test_id("hora"))
+    }
+}
+
+#[test]
+fn the_time_on_the_wall_is_the_same_in_every_session_and_goes_with_its_clock() {
+    let (mut one, mut other) = (session(Wall), session(Wall));
+    for e2e in [&mut one, &mut other] {
+        e2e.by_test_id("hora").expect().to_have_name("1767268800").unwrap();
+        e2e.advance(60.0);
+        e2e.by_test_id("hora").expect().to_have_name("1767268860").unwrap();
+        e2e.set_wall_ms(1_795_450_502_000.0);
+        e2e.by_test_id("hora").expect().to_have_name("1795450502").unwrap();
+    }
+}
+
 #[test]
 fn a_wait_sees_a_timer_fire_and_times_out_with_the_screen_when_it_does_not() {
     let mut e2e = session(Later);

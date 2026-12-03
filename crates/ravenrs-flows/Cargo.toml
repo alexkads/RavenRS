@@ -22,15 +22,13 @@ default = ["canvas"]
 canvas = ["dep:ravenrs-graphics"]
 
 [dependencies]
+# The machine's clock, in a browser too.
+ravenrs-core.workspace = true
 ravenrs-graphics = { workspace = true, optional = true }
 # The conditions and values of the built-in nodes, over each item's JSON.
 ravenrs-criteria = { workspace = true, features = ["json"] }
 serde.workspace = true
 serde_json.workspace = true
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-# The machine's clock in a browser, where std has none.
-js-sys.workspace = true
 
 [lints]
 workspace = true
