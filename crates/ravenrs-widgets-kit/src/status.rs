@@ -547,6 +547,7 @@ impl View for DateTile {
         let (ground, ink) = match self.tone {
             Tone::Neutral => (theme.color(Semantic::Control), theme.color(Semantic::Ink)),
             Tone::Accent => (theme.color(Semantic::Accent), theme.color(Semantic::OnAccent)),
+            Tone::Ink => (theme.color(Semantic::Ink), theme.color(Semantic::Canvas)),
             tone => (tone.color(&theme), theme.color(Semantic::OnAccent)),
         };
         let style = if self.size > 64.0 { TextStyle::Title } else { TextStyle::Headline };

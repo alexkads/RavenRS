@@ -65,7 +65,21 @@ pub enum Semantic {
     /// `guide`: the lines a dragged shape snaps to, kept apart from the accent of the
     /// selection.
     Guide,
+    /// `accent-soft`: the accent taken toward the focus ring, so it reads as small text, a dot or
+    /// an icon where the fill of a button would be too dark. It is the color of `Tone::Accent`.
+    AccentSoft,
+    /// `highlight`: what is happening right now, apart from the accent of actions and selection
+    /// and from the status colors.
+    Highlight,
+    /// `track`: the part of a ring, a bar or a dial still to fill, and neutral details of a
+    /// drawing. Stronger than `border`; a decoration, never the only cue.
+    Track,
 }
+
+/// How far `accent-soft` goes from the focus ring to the accent.
+const ACCENT_SOFT_TOWARD_ACCENT: f32 = 0.35;
+/// How far `track` goes from the border to the ink.
+const TRACK_TOWARD_INK: f32 = 0.2;
 
 /// The color tokens of one theme.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,6 +150,10 @@ impl Palette {
             Semantic::ChartGrid => self.border,
             // Magenta on any ground, unlike the blues of the accent and the focus ring.
             Semantic::Guide => self.chart_color(0xdb2777, 0xf472b6),
+            Semantic::AccentSoft => self.focus_ring.lerp(self.accent, ACCENT_SOFT_TOWARD_ACCENT),
+            // Orange, between the amber of a warning and the red of a danger.
+            Semantic::Highlight => self.chart_color(0xc2410c, 0xff8a4c),
+            Semantic::Track => self.border.lerp(self.ink, TRACK_TOWARD_INK),
         }
     }
 
@@ -200,6 +218,9 @@ pub enum TextStyle {
     Callout,
     /// Small labels and metadata (12px).
     Caption,
+    /// The short line over a title that says what it belongs to (11px, spaced out). It is meant
+    /// for capitals, which the text brings itself: a style does not change the letters.
+    Overline,
 }
 
 /// The type scale: one [`TypeStyle`] per [`TextStyle`].
@@ -220,6 +241,8 @@ pub struct Typography {
     pub callout: TypeStyle,
     /// Style for [`TextStyle::Caption`].
     pub caption: TypeStyle,
+    /// Style for [`TextStyle::Overline`].
+    pub overline: TypeStyle,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -234,6 +257,7 @@ impl Typography {
             TextStyle::Body => self.body,
             TextStyle::Callout => self.callout,
             TextStyle::Caption => self.caption,
+            TextStyle::Overline => self.overline,
         }
     }
 }
@@ -251,6 +275,7 @@ pub const TYPOGRAPHY: Typography = Typography {
     body: ts(15.0, 22.0, Weight::REGULAR, 0.0),
     callout: ts(13.0, 18.0, Weight::REGULAR, 0.0),
     caption: ts(12.0, 16.0, Weight::SEMIBOLD, 0.4),
+    overline: ts(11.0, 16.0, Weight::SEMIBOLD, 1.0),
 };
 
 /// The 4px spacing grid (`space-*` tokens).
@@ -334,6 +359,49 @@ pub struct Interaction {
     pub reduced_motion: bool,
 }
 
+/// How much room the components of a screen take. [`Theme::density`] sets it for all of them, and
+/// the ones that have a compact look of their own (`List::dense`, `Card::compact`,
+/// `Stat::compact`) can take it one by one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "variants"))]
+pub enum Density {
+    /// The usual room.
+    #[default]
+    Comfortable,
+    /// Less room around the same content, for a narrow panel or a screen full of numbers.
+    Compact,
+}
+
+/// The window widths where a screen changes its layout, in logical pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
+pub struct Breakpoints {
+    /// Windows narrower than this are [`SizeClass::Compact`]: a phone, a side panel.
+    pub compact: f32,
+    /// Windows narrower than this, and not compact, are [`SizeClass::Medium`]; wider ones are
+    /// [`SizeClass::Expanded`].
+    pub medium: f32,
+    /// Windows narrower than this stack the areas of a `Footer`.
+    pub footer: f32,
+}
+
+/// The breakpoints shared by all themes.
+pub const BREAKPOINTS: Breakpoints = Breakpoints { compact: 600.0, medium: 840.0, footer: 640.0 };
+
+/// How wide a window is, for a screen to choose its layout; [`Theme::size_class`] says which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "variants"))]
+pub enum SizeClass {
+    /// One column: a phone, a side panel.
+    Compact,
+    /// Room for a little more: a tablet held upright, half of a screen.
+    Medium,
+    /// Room for columns side by side: a desktop window.
+    Expanded,
+}
+
 /// Motion tokens: how long things take and how they move.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
@@ -380,6 +448,12 @@ pub struct Theme {
     pub motion: MotionTokens,
     /// The colors of the second to fifth series of a chart, when the theme chooses them.
     pub charts: ChartSeries,
+    /// The colors of `highlight` and `track`, when the theme chooses them.
+    pub marks: MarkColors,
+    /// How much room components take.
+    pub density: Density,
+    /// The window widths where a screen changes its layout.
+    pub breakpoints: Breakpoints,
 }
 
 /// The colors a theme chooses for the series of a chart after the first, which is its accent.
@@ -411,6 +485,41 @@ impl ChartSeries {
     }
 }
 
+/// The colors a theme chooses for what it points out: `highlight` and `track`. Each one left as
+/// `None` follows [`Palette`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
+pub struct MarkColors {
+    /// `highlight`: what is happening right now.
+    pub highlight: Option<Color>,
+    /// `track`: the part of a ring or a bar still to fill.
+    pub track: Option<Color>,
+}
+
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl MarkColors {
+    /// The roles a theme can choose here.
+    pub const ROLES: [Semantic; 2] = [Semantic::Highlight, Semantic::Track];
+
+    /// The color chosen for `role`, if it is one of these and one was chosen.
+    pub fn get(&self, role: Semantic) -> Option<Color> {
+        match role {
+            Semantic::Highlight => self.highlight,
+            Semantic::Track => self.track,
+            _ => None,
+        }
+    }
+
+    /// Chooses the color of `role`; nothing happens for a role that is not one of these.
+    pub fn set(&mut self, role: Semantic, color: Color) {
+        match role {
+            Semantic::Highlight => self.highlight = Some(color),
+            Semantic::Track => self.track = Some(color),
+            _ => {}
+        }
+    }
+}
+
 const INTERACTION: Interaction =
     Interaction { min_target: 40.0, focus_ring_width: 2.0, focus_ring_offset: 3.0, reduced_motion: false };
 
@@ -426,6 +535,9 @@ const MOTION: MotionTokens = MotionTokens {
 const fn shadow(y: f32, blur: f32, color: Color) -> Shadow {
     Shadow { offset: Point::new(0.0, y), blur, color }
 }
+
+/// Padding of a card in [`Density::Compact`].
+const COMPACT_CARD_PADDING: f32 = 10.0;
 
 /// The least opacity of what floats over the content (#978): the text of a dialog stays
 /// readable over any screen behind it.
@@ -467,6 +579,9 @@ impl Theme {
             interaction: INTERACTION,
             motion: MOTION,
             charts: ChartSeries { series: [None; 4] },
+            marks: MarkColors { highlight: None, track: None },
+            density: Density::Comfortable,
+            breakpoints: BREAKPOINTS,
         }
     }
 
@@ -504,6 +619,9 @@ impl Theme {
             interaction: INTERACTION,
             motion: MOTION,
             charts: ChartSeries { series: [None; 4] },
+            marks: MarkColors { highlight: None, track: None },
+            density: Density::Comfortable,
+            breakpoints: BREAKPOINTS,
         }
     }
 
@@ -542,6 +660,9 @@ impl Theme {
             interaction: INTERACTION,
             motion: MOTION,
             charts: ChartSeries { series: [None; 4] },
+            marks: MarkColors { highlight: None, track: None },
+            density: Density::Comfortable,
+            breakpoints: BREAKPOINTS,
         }
     }
 
@@ -554,7 +675,7 @@ impl Theme {
     /// assert_eq!(theme.color(Semantic::Accent), theme.palette.accent);
     /// ```
     pub fn color(&self, role: Semantic) -> Color {
-        self.charts.get(role).unwrap_or_else(|| self.palette.get(role))
+        self.charts.get(role).or_else(|| self.marks.get(role)).unwrap_or_else(|| self.palette.get(role))
     }
 
     /// The surface of what floats over the content: dialogs, menus, popovers, sheets, toasts and
@@ -573,11 +694,14 @@ impl Theme {
         Color::rgba(mix(raised.r, under.r), mix(raised.g, under.g), mix(raised.b, under.b), FLOATING_OPACITY)
     }
 
-    /// Changes the color of a role: a series of a chart in [`Theme::charts`], any other in the
-    /// palette. Roles that follow from others stay as they are.
+    /// Changes the color of a role: a series of a chart in [`Theme::charts`], `highlight` and
+    /// `track` in [`Theme::marks`], any other in the palette. Roles that follow from others stay
+    /// as they are.
     pub fn set_color(&mut self, role: Semantic, color: Color) {
         if ChartSeries::ROLES.contains(&role) {
             self.charts.set(role, color);
+        } else if MarkColors::ROLES.contains(&role) {
+            self.marks.set(role, color);
         } else {
             self.palette.set(role, color);
         }
@@ -588,9 +712,37 @@ impl Theme {
         self.typography.get(style)
     }
 
-    /// Padding of a card (`space-6`).
+    /// Padding of a card in this theme's [density](Self::density): `space-6` unless it is compact.
     pub fn card_padding(&self) -> Insets {
-        Insets::uniform(self.spacing.s6)
+        self.card_padding_at(self.density)
+    }
+
+    /// Padding of a card in `density`, whatever the theme's own.
+    pub fn card_padding_at(&self, density: Density) -> Insets {
+        Insets::uniform(match density {
+            Density::Comfortable => self.spacing.s6,
+            Density::Compact => COMPACT_CARD_PADDING,
+        })
+    }
+
+    /// Which layout a window `width` logical pixels wide has room for, by
+    /// [`Theme::breakpoints`].
+    ///
+    /// ```
+    /// use ravenrs_style::{SizeClass, Theme};
+    ///
+    /// let theme = Theme::raven_dark();
+    /// assert_eq!(theme.size_class(400.0), SizeClass::Compact);
+    /// assert!(theme.size_class(1280.0) > SizeClass::Medium);
+    /// ```
+    pub fn size_class(&self, width: f32) -> SizeClass {
+        if width < self.breakpoints.compact {
+            SizeClass::Compact
+        } else if width < self.breakpoints.medium {
+            SizeClass::Medium
+        } else {
+            SizeClass::Expanded
+        }
     }
 }
 
@@ -643,6 +795,69 @@ mod tests {
             }
             assert!(p.focus_ring.contrast_ratio(p.bg_000) >= 3.0, "{}: focus ring", theme.name);
         }
+    }
+
+    /// The colors that paint small text keep 4.5:1 too, on the canvas and on a card.
+    #[test]
+    fn the_highlight_and_the_soft_accent_read_as_text() {
+        for theme in [Theme::raven_dark(), Theme::raven_light(), Theme::raven_glass()] {
+            let canvas = theme.color(Semantic::Canvas);
+            let card = opaque_over(theme.color(Semantic::SurfaceElevated), canvas);
+            for role in [Semantic::Highlight, Semantic::AccentSoft] {
+                for ground in [canvas, card] {
+                    let ratio = theme.color(role).contrast_ratio(ground);
+                    assert!(ratio >= 4.5, "{}: {role:?} is {ratio:.2}:1", theme.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_highlight_is_no_other_color_and_the_track_stands_out_from_what_it_lies_on() {
+        for theme in [Theme::raven_dark(), Theme::raven_light(), Theme::raven_glass()] {
+            let highlight = theme.color(Semantic::Highlight);
+            for other in [Semantic::Accent, Semantic::AccentSoft, Semantic::Warning, Semantic::Danger] {
+                assert_ne!(highlight, theme.color(other), "{}: {other:?}", theme.name);
+            }
+            let canvas = theme.color(Semantic::Canvas);
+            let over = |role: Semantic| opaque_over(theme.color(role), canvas);
+            let contrast = |role: Semantic| over(role).contrast_ratio(over(Semantic::SurfaceElevated));
+            assert!(contrast(Semantic::Track) > contrast(Semantic::Border), "{}", theme.name);
+            assert!(contrast(Semantic::Track) > contrast(Semantic::Control), "{}", theme.name);
+        }
+    }
+
+    #[test]
+    fn an_overline_is_smaller_than_a_caption_and_spaced_out() {
+        for theme in [Theme::raven_dark(), Theme::raven_light(), Theme::raven_glass()] {
+            let (overline, caption) = (theme.text(TextStyle::Overline), theme.text(TextStyle::Caption));
+            assert!(overline.size < caption.size, "{}", theme.name);
+            assert!(overline.letter_spacing > caption.letter_spacing, "{}", theme.name);
+        }
+    }
+
+    #[test]
+    fn a_window_has_a_size_class_by_its_width() {
+        let theme = Theme::raven_dark();
+        for (width, class) in [
+            (599.0, SizeClass::Compact),
+            (600.0, SizeClass::Medium),
+            (839.0, SizeClass::Medium),
+            (840.0, SizeClass::Expanded),
+        ] {
+            assert_eq!(theme.size_class(width), class, "{width}");
+        }
+        let own = Theme { breakpoints: Breakpoints { compact: 400.0, ..BREAKPOINTS }, ..theme };
+        assert_eq!(own.size_class(500.0), SizeClass::Medium, "a theme chooses its own widths");
+    }
+
+    #[test]
+    fn a_compact_theme_pads_its_cards_less_and_the_usual_one_as_always() {
+        let theme = Theme::raven_dark();
+        assert_eq!(theme.density, Density::Comfortable);
+        assert_eq!(theme.card_padding(), Insets::uniform(24.0));
+        let compact = Theme { density: Density::Compact, ..theme };
+        assert_eq!(compact.card_padding(), Insets::uniform(10.0));
     }
 
     #[test]

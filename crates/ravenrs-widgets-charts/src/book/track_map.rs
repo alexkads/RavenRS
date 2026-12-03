@@ -107,6 +107,19 @@ fn all_flags(_: &Args) -> AnyView {
     Box::new(HStack::new(tracks).spacing(12.0))
 }
 
+/// As tall as the column it is in lets it.
+fn growing(_: &Args) -> AnyView {
+    Box::new(
+        VStack::new((
+            TrackMap::new(session(6, 2.4)).marker(2, 0.4).grow(1.0).label("Session"),
+            Text::new("2 of 6 sectors").style(TextStyle::Caption).foreground(Semantic::InkMuted),
+        ))
+        .spacing(12.0)
+        .align(Align::Stretch)
+        .height(420.0),
+    )
+}
+
 impl ComponentBook for TrackMap {
     fn book() -> Meta {
         Meta::new("Data/TrackMap", render)
@@ -165,5 +178,6 @@ impl ComponentBook for TrackMap {
             )
             .story("Replay", Args::new().with("replay_minutes", 17.0))
             .story_with("All flags", Args::new(), all_flags)
+            .story_with("Growing in a column", Args::new(), growing)
     }
 }

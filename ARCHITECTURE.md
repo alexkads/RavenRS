@@ -86,7 +86,7 @@ ravenrs-barcode  (what a barcode is, GTIN checks; no RavenRS dependencies, nothi
         ▲
         ├── ravenrs-graphics, ravenrs-nfe, ravenrs-app-ui (GTIN editor), ravenrs-pos
         │
-ravenrs-graphics  ──► ravenrs-core  (shapes, chart layout, barcodes; shared, knows no engine)
+ravenrs-graphics  ──► ravenrs-core, ravenrs-criteria  (shapes, chart layout, barcodes, diagrams; shared, knows no engine)
         ▲
         │
 ravenrs-lottie  ──► ravenrs-core  (reads Lottie files into curves; no GPU, no widgets)
@@ -135,6 +135,7 @@ ravenrs-e2e-wire       ──► ravenrs-e2e (the test channel: a tool drives an
 ravenrs-ai             ──► ravenrs-widgets (models on the machine; desktop only)
 ravenrs-metrics        (leaf, no dependencies: counters, gauges and histograms in the Prometheus text format; the process's memory)
 ravenrs-git            ──► ravenrs-process (git installed on the machine: clone, pull request refs, merge; the credential in the environment)
+ravenrs-data-validation (leaf: JSON against a schema, a declared part of JSON Schema 2020-12; only serde_json and regex-lite; feature `flows` ──► ravenrs-flows, the node `validate`)
 ravenrs-junit          ──► quick-xml (JUnit XML both ways: the model, the reader a CI uses, the writer of ravenrs-e2e-runner, the summary)
 ravenrs-secrets        (leaf, no ravenrs crate: the vault, sealing, rights, rotation and the one redactor; used by ravenrs-agent-cli)
 ravenrs-schedule       (leaf, only jiff: cron, triggers, misfire and the running guard; no runtime; used by ravenrs-report-server, and the engine for the app framework's tasks #66, Raven Flows #537 and Raven Pennyworth #803)
@@ -174,7 +175,7 @@ There are no cycles. `ravenrs-render` also uses `ravenrs-text`, and the platform
 | `ravenrs-platform-web` | `app` (canvas, events, frames), `access` (ARIA mirror), `error` |
 | `ravenrs-criteria` | `ast`, `parse`, `format`, `eval`, `functions`, `validate`, `sql`, `value` |
 | `ravenrs-report` | `model`, `engine`, `document`, `base64`, `paint`, `wizard`, `samples` |
-| `ravenrs-graphics` | `vector`, `chart`, `plot`, `sankey`, `flow` (diagrams of nodes and the routes of their lines), `barcode`; also the optional layout behind `Chart` and `Barcode` in `ravenrs-widgets` |
+| `ravenrs-graphics` | `vector`, `chart`, `plot`, `sankey`, `flow` (diagrams of nodes, the routes of their lines and the templates they start from), `barcode`; also the optional layout behind `Chart` and `Barcode` in `ravenrs-widgets` |
 | `ravenrs-lottie` | `document` (reading a file, and what it asks for that is not done yet), `property` (keyframes), `geometry` (trim, dash, stroke), `player` (one moment as `PathFill`s) |
 | `ravenrs-barcode` | `lib` (`Symbology`, `Pattern`, `encode`, GTIN) |
 | `ravenrs-report-label` | `raster` (a page as dots), `bitmap`, `language` (`LabelJob`, `Language`, `compile`), `output` (TCP 9100, CUPS, file, Windows share), `preset` |
@@ -192,6 +193,7 @@ There are no cycles. `ravenrs-render` also uses `ravenrs-text`, and the platform
 | `ravenrs-flow-bpmn` | `elements`, `xml`, `rules`, `plan` |
 | `ravenrs-flows` | `item`, `time` (clocks and `CancelToken`), `definition`, `catalog` (kinds and `NodeContext`), `plan`, `run` (`Executor`, loops), `nodes` (the built-in kinds, `Catalog::builtin`), `graph` (the bridge to `FlowGraph` and `FlowRunRules`) |
 | `ravenrs-flows-runtime` | `store` (the tables and statements), `runtime` (`Runtime`: queue, leases, checkpoints, waits, reruns, retention) |
+| `ravenrs-data-validation` | `read` (a schema into its parts, refusing what is outside the dialect), `rules` (the parts), `check` (a value against them, and the limits of work), `value` (types, equality, numbers and paths as JSON Schema has them), `flows` (the node) |
 | `ravenrs-app-spec` | `lib` |
 | `ravenrs-project` | `lib` |
 | `ravenrs-app-derive` | `lib` |
@@ -218,7 +220,7 @@ There are no cycles. `ravenrs-render` also uses `ravenrs-text`, and the platform
 | `ravenrs-deck` | `geom`, `color`, `model` (slides, layouts, masters, shapes, text, tables, charts), `fonts`, `text` (line breaking, bidi, fields), `anim`, `render` (slides to pixels), `pptx`, `format` (the native zip), `pdf`, `media` (probing, poster frames), `engine` (`Session`: every action a command with undo), `mcp` (the commands as agent tools); `craft` holds the craft-libs crates DeckCraft uses (metafile, pdf, media, audio, video) and `third_party` the krilla it patches. Kept as it came, with its own `rustfmt.toml` and `clippy.toml`; built at `opt-level = 1` in dev, as DeckCraft is |
 | `ravenrs-spreadsheet` | `lib` (`Spreadsheet`, labels), `state` (`SpreadsheetState`), `surface` (the painted grid, pointer and keys), `geometry` |
 | `ravenrs-ai` | `machine` (memory and disk), `models` (`LocalModel`, `ModelFolder`: download checked by hash, remove), `catalog`, `manager` (`ModelManager`). Desktop only |
-| `ravenrs-movie` | `movie` (the film: draw lists, each thing stored once), `project` (non-destructive edits), `composition` (one moment drawn), `record` (`Recorder`), `player` (with sound and the boxes that explain each step), `search` (`MovieLibrary`), `assistant` (`MovieAssistant`), `chat` (`MovieChat`), `editor`, `flight` (`FlightRecorder`, `BugReporter`) |
+| `ravenrs-movie` | `movie` (the film: draw lists, each thing stored once), `project` (non-destructive edits), `composition` (one moment drawn), `record` (`Recorder`), `spoken` (what a film says and when, for the player, the soundtrack and the subtitles), `narration` (the recorded voice), `player` (with sound and the boxes that explain each step), `search` (`MovieLibrary`), `assistant` (`MovieAssistant`), `chat` (`MovieChat`), `editor`, `flight` (`FlightRecorder`, `BugReporter`) |
 | `ravenrs-report-server` | `config`, `store`, `job`, `render`, `deliver`, `scheduler`, `http`, `main` (`cron` re-exported from `ravenrs-schedule`) |
 | `ravenrs-schedule` | `cron`, `trigger`, `running` |
 | `ravenrs-mcp` | `api` (index of the public API, parsed from embedded sources), `docs`, `expression`, `server` |

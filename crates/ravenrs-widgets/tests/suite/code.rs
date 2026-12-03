@@ -858,3 +858,214 @@ fn a_followed_log_keeps_its_end_in_sight_as_it_grows() {
     let top = glyphs(&other);
     assert!(top.contains(&1), "one-digit lines at the top: {top:?}");
 }
+
+/// An editor over names made once, whose way of searching and limit can change (#1223).
+struct Searching {
+    source: State<String>,
+    names: std::rc::Rc<[CodeCompletion]>,
+    way: State<CompletionMatch>,
+    limit: Option<usize>,
+}
+
+impl View for Searching {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let editor = CodeEditor::new(self.source.binding())
+            .language(CodeLanguage::Plain)
+            .on_complete(|_| {})
+            .completions_shared(self.names.clone())
+            .completion_match(self.way.get());
+        cx.child(&match self.limit {
+            Some(limit) => editor.completion_limit(limit),
+            None => editor,
+        })
+    }
+}
+
+/// An editor with the list open over `names`, with nothing typed yet.
+fn searching(
+    names: &std::rc::Rc<[CodeCompletion]>,
+    way: CompletionMatch,
+    limit: Option<usize>,
+) -> (Ui, State<CompletionMatch>) {
+    let way = State::new(way);
+    let view = Searching { source: State::new(String::new()), names: names.clone(), way: way.clone(), limit };
+    let mut ui = ui(view);
+    focus_editor(&mut ui);
+    press(&mut ui, Key::Space, Modifiers { ctrl: true, ..Modifiers::default() });
+    (ui, way)
+}
+
+fn names(all: &[&str]) -> std::rc::Rc<[CodeCompletion]> {
+    all.iter().map(|name| CodeCompletion::new(*name)).collect()
+}
+
+fn says_exactly(ui: &mut Ui, words: &str) -> bool {
+    ui.access_tree().nodes.iter().any(|n| n.name.as_deref() == Some(words))
+}
+
+#[test]
+fn suggestions_match_by_the_start_unless_told_otherwise() {
+    let all = names(&["PO_HEADERS_ALL", "PO_LINES_ALL", "LINES_X"]);
+    let (mut ui, way) = searching(&all, CompletionMatch::default(), None);
+    assert_eq!(options(&mut ui), ["PO_HEADERS_ALL", "PO_LINES_ALL", "LINES_X"], "as they were given");
+    typed(&mut ui, "lines");
+    assert_eq!(options(&mut ui), ["LINES_X"], "whatever the capitals");
+    // Anywhere in the name: what starts with the word first, and then the rest as it was given.
+    way.set(CompletionMatch::Contains);
+    ui.update();
+    assert_eq!(options(&mut ui), ["LINES_X", "PO_LINES_ALL"]);
+}
+
+#[test]
+fn suggestions_match_by_the_parts_of_a_name() {
+    let all = names(&["PO_HEADERS_ALL", "PO_LINES_ALL", "getName", "schema.table", "PLAIN"]);
+    let found = |word: &str| {
+        let (mut ui, _) = searching(&all, CompletionMatch::Words, None);
+        typed(&mut ui, word);
+        options(&mut ui)
+    };
+    assert_eq!(found("pla"), ["PLAIN", "PO_LINES_ALL"], "what starts with the word comes first");
+    assert_eq!(found("lines"), ["PO_LINES_ALL"], "a part that is not the first");
+    assert_eq!(found("po_li"), ["PO_LINES_ALL"], "with the `_` written too");
+    assert_eq!(found("gn"), ["getName"], "a capital starts a part");
+    assert_eq!(found("tab"), ["schema.table"], "and so does what comes after a dot");
+    assert!(found("ines").is_empty(), "the middle of a part does not count");
+    assert!(found("alp").is_empty(), "nor parts out of their order");
+}
+
+#[test]
+fn the_list_of_suggestions_says_how_many_stayed_out_of_its_limit() {
+    let all: std::rc::Rc<[CodeCompletion]> =
+        (0..25).map(|n| CodeCompletion::new(format!("name_{n:02}"))).collect();
+    let (mut ui, _) = searching(&all, CompletionMatch::Prefix, Some(10));
+    typed(&mut ui, "name");
+    assert_eq!(options(&mut ui).len(), 10);
+    assert!(says_exactly(&mut ui, "15 more"), "screen readers read the note");
+
+    let (mut ui, _) = searching(&all, CompletionMatch::Prefix, None);
+    typed(&mut ui, "name");
+    assert!(!shows(&mut ui, " more"), "25 are under the 50 of always");
+
+    // No limit at all would hide the list and say nothing: zero counts as one.
+    let (mut ui, _) = searching(&all, CompletionMatch::Prefix, Some(0));
+    typed(&mut ui, "name");
+    assert_eq!(options(&mut ui), ["name_00"]);
+    assert!(says_exactly(&mut ui, "24 more"));
+}
+
+#[test]
+fn a_shared_list_of_suggestions_is_not_copied_as_a_word_is_typed() {
+    let all: std::rc::Rc<[CodeCompletion]> =
+        (0..20_000).map(|n| CodeCompletion::new(format!("name_{n:05}"))).collect();
+    let (mut ui, _) = searching(&all, CompletionMatch::Contains, None);
+    let held = std::rc::Rc::strong_count(&all);
+    typed(&mut ui, "0");
+    typed(&mut ui, "1");
+    assert_eq!(options(&mut ui).first().map(String::as_str), Some("name_00001"));
+    assert_eq!(std::rc::Rc::strong_count(&all), held, "the editor holds the same list, once");
+}
+
+/// The colors of the runs of glyphs drawn, with how many glyphs each has.
+fn ink(ui: &Ui, semantic: Semantic) -> usize {
+    let color = Theme::raven_dark().color(semantic);
+    ui.scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Glyphs(g) if g.color == color => Some(g.glyphs.len()),
+            _ => None,
+        })
+        .sum()
+}
+
+fn colored_editor(text: &str, language: CodeLanguage) -> Ui {
+    let code = State::new(text.to_owned());
+    ui(CodeEditor::new(code.binding()).language(language).line_numbers(false))
+}
+
+#[test]
+fn json_is_colored_by_token() {
+    let ui =
+        colored_editor("{\"key\": \"text\", \"n\": -12.5, \"on\": true, \"off\": null}", CodeLanguage::Json);
+    assert_eq!(ink(&ui, Semantic::Chart2), "\"key\"\"n\"\"on\"\"off\"".len(), "keys");
+    assert_eq!(ink(&ui, Semantic::Success), "\"text\"".len(), "strings");
+    assert_eq!(ink(&ui, Semantic::Chart3), "-12.5".len(), "numbers");
+    assert_eq!(ink(&ui, Semantic::FocusRing), "truenull".len(), "booleans and null");
+}
+
+#[test]
+fn a_shell_command_is_colored_with_its_variables_and_quotes() {
+    let ui = colored_editor("if echo \"to $HOME\" 'a $b' # done", CodeLanguage::Shell);
+    assert_eq!(ink(&ui, Semantic::Chart2), "$HOME".len(), "a variable, inside double quotes too");
+    // Spaces draw no glyph of their own or one each: count the quotes and the letters at least.
+    assert!(ink(&ui, Semantic::Success) >= "\"to\"'a$b'".len(), "what is quoted, `$b` too in single quotes");
+    assert_eq!(ink(&ui, Semantic::FocusRing), "if".len(), "keywords, and not the one in the comment");
+    assert!(ink(&ui, Semantic::InkMuted) >= "#done".len(), "comments");
+}
+
+/// What screen readers hear about the code after its name.
+fn said_of_the_code(ui: &mut Ui) -> Option<String> {
+    ui.access_tree().nodes.iter().find(|n| n.role == Role::TextInput).and_then(|n| n.description.clone())
+}
+
+#[test]
+fn json_that_is_not_json_is_marked_where_it_stops_being_it() {
+    let danger = Theme::raven_dark().color(Semantic::Danger);
+    for (text, place) in [
+        ("{\"a\": 1,}", "line 1, column 9"),
+        ("{\n  \"a\": tru\n}", "line 2, column 8"),
+        ("[1 2]", "line 1, column 4"),
+        ("[01]", "line 1, column 2"),
+        ("{\"a\" 1}", "line 1, column 6"),
+        ("[1, 2", "line 1, column 6"),
+        ("[\"open]\n", "line 1, column 2"),
+        ("[\"\\x\"]", "line 1, column 3"),
+        ("{} {}", "line 1, column 4"),
+    ] {
+        let mut ui = colored_editor(text, CodeLanguage::Json);
+        let said = said_of_the_code(&mut ui);
+        assert!(said.as_deref().is_some_and(|s| s.ends_with(place)), "{text}: {said:?}");
+        let marked = ui
+            .scene()
+            .primitives()
+            .iter()
+            .any(|p| matches!(p, Primitive::Quad(q) if q.fill == ravenrs_core::Brush::Solid(danger)));
+        assert!(marked, "{text}: its place is underlined");
+    }
+    for good in ["", " \n", "0", "-1.5e+3", "\"\\u00e9\\n\"", "[]", "{}", "[{\"a\": [null, false]}, \"b\"]\n"]
+    {
+        let mut ui = colored_editor(good, CodeLanguage::Json);
+        assert_eq!(said_of_the_code(&mut ui), None, "{good}");
+    }
+    // The same text in another language is none of its business.
+    assert_eq!(said_of_the_code(&mut colored_editor("{\"a\": 1,}", CodeLanguage::Plain)), None);
+}
+
+#[test]
+fn changing_the_language_keeps_the_text_and_the_caret() {
+    struct Switching(State<String>, State<CodeLanguage>);
+    impl View for Switching {
+        fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+            cx.child(&CodeEditor::new(self.0.binding()).language(self.1.get()))
+        }
+    }
+    let (code, language) = (State::new("ab".to_owned()), State::new(CodeLanguage::Plain));
+    let mut ui = ui(Switching(code.clone(), language.clone()));
+    focus_editor(&mut ui);
+    key(&mut ui, Key::Home);
+    key(&mut ui, Key::ArrowRight);
+    for (other, letter) in [(CodeLanguage::Json, "1"), (CodeLanguage::Shell, "2"), (CodeLanguage::Rust, "3")]
+    {
+        language.set(other);
+        ui.update();
+        typed(&mut ui, letter);
+    }
+    assert_eq!(code.get(), "a123b", "typing goes on where the caret was");
+}
+
+#[test]
+fn the_editor_takes_a_name_for_screen_readers() {
+    let code = State::new(String::new());
+    let mut ui = ui(CodeEditor::new(code.binding()).label("main.rs"));
+    assert!(ui.access_tree().find(Role::TextInput, "main.rs").is_some());
+}

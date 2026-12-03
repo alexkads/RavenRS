@@ -180,7 +180,7 @@ pub(crate) fn linha(f: &Foto, p: &Painel) -> Box<dyn View> {
 }
 
 /// Foco no agora: o anel, o passo atual em letras grandes e o que vem depois.
-pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme, tela: Tela) -> Box<dyn View> {
+pub(crate) fn foco(f: &Foto, p: &Painel, tela: Tela) -> Box<dyn View> {
     let total = f.lista.passos.len();
     let tempo = match (decorrido(p), p.media) {
         (Some(d), Some(m)) => format!("há {} · média {}", relogio(d), relogio(m)),
@@ -196,8 +196,8 @@ pub(crate) fn foco(f: &Foto, p: &Painel, tema: &Theme, tela: Tela) -> Box<dyn Vi
     let agora = HStack::new((
         Chart::new(ChartKind::RadialBar)
             .categories(["Passos"])
-            .series_color("Feitos", tema.color(Semantic::Success), [p.feitos as f64])
-            .series_color("Agora", tema.color(Semantic::Accent), [f64::from(u8::from(p.atual.is_some()))])
+            .series_color("Feitos", Semantic::Success, [p.feitos as f64])
+            .series_color("Agora", Semantic::Accent, [f64::from(u8::from(p.atual.is_some()))])
             // O trilho mostra o que falta: o anel vai de 0 ao total de passos.
             .stack(ChartStack::Normal)
             .value_domain(0.0, total.max(1) as f64)

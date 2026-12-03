@@ -474,6 +474,7 @@ impl View for LogRow {
                             Tone::Warning => Semantic::Warning,
                             Tone::Danger => Semantic::Danger,
                             Tone::Accent => Semantic::Accent,
+                            Tone::Ink => Semantic::Ink,
                             _ => Semantic::InkMuted,
                         };
                         let plain = &line.plain;

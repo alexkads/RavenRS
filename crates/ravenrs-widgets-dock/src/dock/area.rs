@@ -12,11 +12,11 @@ use ravenrs_core::{
 };
 use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
 use ravenrs_reactive::{Binding, State};
-use ravenrs_style::{Semantic, TextStyle};
+use ravenrs_style::{Semantic, TextStyle, Weight};
 
 use super::drag::{self, Dragger, PanelDrag, Shown};
 use super::geometry::{self, BarKind, BarPlace, GroupPlace, Metrics};
-use super::layout::{DockChange, DockDrop, DockEdge, DockLayout, DockSide, Tree};
+use super::layout::{DockChange, DockDrop, DockEdge, DockLayout, DockNode, DockSide, Tree};
 use super::native::{Desk, Over};
 use super::settle::{self, Settle, Settling};
 use super::targets::{self, Held, On};
@@ -30,8 +30,8 @@ use crate::stack::ScrollEdgeArrow;
 use crate::util::{self, FocusTarget, Roving};
 use crate::view::{AnyView, Keyed, View, ViewSeq};
 use crate::{
-    Button, ButtonSize, ButtonStyle, ContextMenu, IconButton, IconName, Labels, MenuItem, QuarterTurn,
-    SplitHandle, Text, Turn,
+    Badge, Button, ButtonSize, ButtonStyle, ContextMenu, IconButton, IconName, Labels, MenuItem, QuarterTurn,
+    SplitHandle, Text, Tone, Turn,
 };
 
 pub(super) const TAB_HEIGHT: f32 = 32.0;
@@ -51,6 +51,7 @@ const KEY_RAIL: u8 = 5;
 const KEY_RAIL_TAB: u8 = 6;
 pub(super) const KEY_FLOATING: u8 = 7;
 pub(super) const KEY_GUIDE: u8 = 8;
+const KEY_BADGE: u8 = 9;
 /// How long the pointer rests on a tab of a rail before its panel opens, in seconds.
 const HOVER_OPEN: f64 = 0.4;
 /// How long after the pointer leaves a panel it opened that the panel goes back, in seconds.
@@ -60,6 +61,39 @@ const OPEN_MIN: f32 = 160.0;
 const OPEN_MARGIN: f32 = 48.0;
 /// How large the dot of unsaved changes is.
 const UNSAVED_DOT: f32 = 7.0;
+
+/// How tall the badge of a panel is, and the room it keeps around its text.
+const BADGE_HEIGHT: f32 = 18.0;
+const BADGE_PADDING: f32 = 18.0;
+
+/// The badge of a panel, if it has one, as [`Badge`] draws it.
+fn pill(panel: &DockPanel) -> Option<Badge> {
+    let text = panel.badge.clone()?;
+    Some(Badge::new(text).tone(panel.badge_tone).height(BADGE_HEIGHT))
+}
+
+/// The badge of a panel, if it has one; screen readers hear it from the tab, not from the badge.
+pub(super) fn badge_of(cx: &mut BuildCx<'_>, panel: &DockPanel) -> Option<NodeId> {
+    let badge = cx.keyed_child(key_of(KEY_BADGE, &panel.id), &pill(panel)?);
+    cx.semantics(badge, Semantics::hidden());
+    Some(badge)
+}
+
+/// How wide the badge of a panel is, or zero without one.
+fn badge_width(cx: &mut BuildCx<'_>, panel: &DockPanel) -> f32 {
+    let Some(text) = &panel.badge else { return 0.0 };
+    let attrs = util::attrs(cx.theme(), TextStyle::Caption, Some(Weight::SEMIBOLD));
+    cx.measure_text(text, &attrs).width.ceil() + BADGE_PADDING + 1.0
+}
+
+/// What screen readers hear of a panel after its name: its badge, and that it is not saved.
+pub(super) fn heard(panel: &DockPanel, labels: &Labels) -> Option<String> {
+    let unsaved = panel.unsaved.then(|| labels.unsaved.clone());
+    match (panel.badge.clone(), unsaved) {
+        (Some(badge), Some(unsaved)) => Some(format!("{badge}, {unsaved}")),
+        (badge, unsaved) => badge.or(unsaved),
+    }
+}
 
 /// The dot of a panel with unsaved changes; screen readers hear it from the tab, not from the dot.
 pub(super) fn unsaved_dot(cx: &mut BuildCx<'_>) -> NodeId {
@@ -77,6 +111,7 @@ const SWITCHER_WIDTH: f32 = 560.0;
 #[derive(Clone, Debug, PartialEq)]
 struct Switch {
     order: Vec<String>,
+    /// Past the last panel, the arrangement the app starts with.
     index: usize,
     /// When it started, which its first build learns.
     since: Option<f64>,
@@ -131,6 +166,8 @@ const NOTICE_SECONDS: f64 = 4.0;
 
 /// What runs when the arrangement settles.
 type OnEnd = Rc<dyn Fn(&DockLayout)>;
+/// Makes the arrangement the app starts with.
+type Start = Rc<dyn Fn() -> DockLayout>;
 
 /// Decides whether a person may make a change, given the arrangement before and after it. When
 /// they may not, the arrangement stays as it was, nothing is saved, and the reason shows.
@@ -182,6 +219,10 @@ pub struct DockPanel {
     pub close_action: DockCloseAction,
     /// It has changes that are not saved (off by default).
     pub unsaved: bool,
+    /// A few characters after its title, as a count (none by default).
+    pub badge: Option<String>,
+    /// The color of its badge ([`Tone::Neutral`] by default).
+    pub badge_tone: Tone,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -196,6 +237,8 @@ impl DockPanel {
             kind: DockPanelKind::Tool,
             close_action: DockCloseAction::Hide,
             unsaved: false,
+            badge: None,
+            badge_tone: Tone::Neutral,
         }
     }
 
@@ -223,6 +266,27 @@ impl DockPanel {
     /// when it floats, and "unsaved" for screen readers. The app says it on every build.
     pub fn unsaved(mut self, unsaved: bool) -> Self {
         self.unsaved = unsaved;
+        self
+    }
+
+    /// A few characters in a pill after its title, as how many tests failed: on its tab, on its
+    /// rail when it is hidden, on its header when it floats and in the list of Ctrl+Tab. Screen
+    /// readers hear it as a description, so the name of the panel stays the same as it changes. The
+    /// app says it on every build; an empty text shows nothing.
+    ///
+    /// ```
+    /// use ravenrs_widgets::{DockPanel, Tone};
+    ///
+    /// let failed = 3;
+    /// let mut tests = DockPanel::new("tests", "Tests");
+    /// if failed > 0 {
+    ///     tests = tests.badge(failed.to_string(), Tone::Danger);
+    /// }
+    /// assert_eq!(tests.badge.as_deref(), Some("3"));
+    /// ```
+    pub fn badge(mut self, text: impl Into<String>, tone: Tone) -> Self {
+        self.badge = Some(text.into()).filter(|text| !text.is_empty());
+        self.badge_tone = tone;
         self
     }
 
@@ -273,6 +337,10 @@ pub enum DockTabBar {
 /// Before each change a person makes, [`on_change`](Self::on_change) asks the app, which can refuse
 /// it and say why; a panel with unsaved work stays open that way.
 ///
+/// In a narrow window, [`collapse_below`](Self::collapse_below) shows docks as rails without
+/// changing the arrangement. With [`default_layout`](Self::default_layout), the menus and the list
+/// of Ctrl+Tab have a way back to the arrangement the app starts with.
+///
 /// The arrangement is a [`DockLayout`] in a [`Binding`], which holds ids alone and can be saved as
 /// text. What a panel shows is asked from the app, by id, for the panel at the front of each group:
 /// that is all a change of tab builds, and what a panel must remember while behind others belongs in
@@ -317,6 +385,10 @@ pub struct DockArea {
     pub(super) tab_bar: DockTabBar,
     on_end: Option<OnEnd>,
     guard: Option<DockGuard>,
+    /// The docks that show as rails, each with the width of the area it does below.
+    collapse: Vec<(f32, DockSide)>,
+    start: Option<Start>,
+    on_restore: Option<Rc<dyn Fn()>>,
     label: Option<String>,
 }
 
@@ -357,6 +429,9 @@ impl DockArea {
             tab_bar: DockTabBar::Always,
             on_end: None,
             guard: None,
+            collapse: Vec::new(),
+            start: None,
+            on_restore: None,
             label: None,
         }
     }
@@ -478,6 +553,49 @@ impl DockArea {
         self
     }
 
+    /// Shows these docks as rails while the area is narrower than `width`, in logical pixels, so
+    /// the center has room. Their panels open over the rest from the rail, as hidden ones do, but
+    /// have no pin: what puts them back is the width. The arrangement in the [`Binding`] and what
+    /// [`on_change`](Self::on_change) and [`on_end`](Self::on_end) are given stay as the person left
+    /// them, whatever the width. Call it again for other docks or another width. The center never
+    /// collapses.
+    ///
+    /// ```
+    /// use ravenrs_reactive::State;
+    /// use ravenrs_widgets::{AnyView, DockArea, DockLayout, DockNode, DockPanel, DockSide, Text, Ui};
+    ///
+    /// let layout = State::new(
+    ///     DockLayout::new().center(DockNode::tabs(["log"])).right(DockNode::tabs(["details"]), 300.0),
+    /// );
+    /// let before = layout.get();
+    /// let panels = vec![DockPanel::new("log", "Log"), DockPanel::new("details", "Details")];
+    /// let area = DockArea::new(layout.binding(), panels, |id| -> AnyView { Box::new(Text::new(id.to_owned())) })
+    ///     .collapse_below(1100.0, [DockSide::Right]);
+    /// let mut ui = Ui::new(area, ravenrs_style::Theme::raven_dark());
+    /// ui.set_viewport(ravenrs_core::Size::new(1024.0, 700.0), 1.0);
+    /// ui.update();
+    /// assert_eq!(layout.get(), before, "the details are on a rail, and the arrangement is the same");
+    /// ```
+    pub fn collapse_below(mut self, width: f32, sides: impl IntoIterator<Item = DockSide>) -> Self {
+        self.collapse.extend(sides.into_iter().map(|side| (width, side)));
+        self
+    }
+
+    /// Makes the arrangement the app starts with. With it, "Restore layout" comes in the menu of
+    /// every panel and at the end of the list of Ctrl+Tab, and puts the area back as `layout` says.
+    /// It is asked as any change ([`DockChange::Restore`]), without a confirmation.
+    pub fn default_layout(mut self, layout: impl Fn() -> DockLayout + 'static) -> Self {
+        self.start = Some(Rc::new(layout));
+        self
+    }
+
+    /// Runs after the area went back to its [`default_layout`](Self::default_layout), and after
+    /// [`on_end`](Self::on_end): the moment to forget the arrangement that was saved.
+    pub fn on_restore(mut self, handler: impl Fn() + 'static) -> Self {
+        self.on_restore = Some(Rc::new(handler));
+        self
+    }
+
     /// What screen readers call the area, instead of the name in [`Labels`].
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
@@ -494,6 +612,11 @@ impl DockArea {
 
     fn strip_height(&self, panels: usize) -> f32 {
         strip_height(self.tab_bar, panels)
+    }
+
+    /// The docks that show as rails in an area this wide.
+    fn collapsed_at(&self, width: f32) -> Rc<[DockSide]> {
+        self.collapse.iter().filter(|(below, _)| width < *below).map(|(_, side)| *side).collect()
     }
 }
 
@@ -627,6 +750,10 @@ pub(super) struct Actions {
     pub(super) layout: Binding<DockLayout>,
     on_end: Option<OnEnd>,
     guard: Option<DockGuard>,
+    start: Option<Start>,
+    on_restore: Option<Rc<dyn Fn()>>,
+    /// The docks that show as rails because the area is too narrow for them.
+    pub(super) collapsed: Rc<[DockSide]>,
     pub(super) notice: State<Option<Notice>>,
     /// What is painted around this part: in the window of the app, or in another.
     pub(super) frames: Rc<Frames>,
@@ -682,6 +809,32 @@ impl Actions {
         true
     }
 
+    /// The arrangement as it shows, with the docks the width collapses as rails.
+    fn as_shown(&self) -> DockLayout {
+        let layout = self.layout.get();
+        if self.collapsed.is_empty() { layout } else { layout.collapsed(&self.collapsed) }
+    }
+
+    /// Goes back to the arrangement the app starts with, with focus on what shows in the center.
+    fn restore(&self) {
+        let Some(start) = &self.start else { return };
+        let next = start();
+        let front = next.node(DockSide::Center).and_then(DockNode::front).map(str::to_owned);
+        let restored = self.apply(DockChange::Restore, |layout| {
+            *layout = next;
+            true
+        });
+        if !restored {
+            return;
+        }
+        self.opened.set(None);
+        *self.focus.borrow_mut() = front;
+        self.spoken.set(self.labels.dock_restored.clone());
+        if let Some(on_restore) = &self.on_restore {
+            on_restore();
+        }
+    }
+
     /// Puts a panel first in the order of use, for Ctrl+Tab.
     fn remember(&self, id: &str) {
         let mut recent = self.recent.borrow_mut();
@@ -692,7 +845,7 @@ impl Actions {
     /// Brings a panel up wherever it is, for Ctrl+Tab: the front of its group, open over the
     /// rest if it is hidden, in front if it floats.
     fn go_to(&self, id: &str) {
-        let layout = self.layout.get();
+        let layout = self.as_shown();
         if layout.is_auto_hidden(id) {
             self.focus_open.set(true);
             self.opened.set(Some(Opened { panel: id.to_owned(), by_hover: false }));
@@ -835,8 +988,12 @@ impl Actions {
         hidden
     }
 
-    /// Puts a hidden panel back in its dock, with focus on its tab there.
+    /// Puts a hidden panel back in its dock, with focus on its tab there. Where the width hides the
+    /// whole dock, there is nowhere to put it back.
     fn pin(&self, id: &str, title: &str) -> bool {
+        if self.as_shown().auto_hidden_side(id).is_some_and(|side| self.collapsed.contains(&side)) {
+            return false;
+        }
         let pinned = self.apply(DockChange::Pin { panel: id.to_owned() }, |layout| layout.pin(id));
         if pinned {
             self.opened.set(None);
@@ -1131,6 +1288,10 @@ pub(super) fn panel_items(
     if let Some(reopen) = reopen_item(area, layout, actions) {
         items.push(reopen);
     }
+    if actions.start.is_some() {
+        let restorer = actions.clone();
+        items.push(MenuItem::new(labels.dock_restore.clone()).on_select(move || restorer.restore()));
+    }
     items
 }
 
@@ -1203,6 +1364,12 @@ impl View for TabView<'_> {
         );
         cx.semantics(title, Semantics::hidden());
         parts.push(title);
+        if panel.badge.is_some() {
+            width += badge_width(cx, panel) + gap;
+            if !dragged {
+                parts.extend(badge_of(cx, panel));
+            }
+        }
         if panel.unsaved {
             width += UNSAVED_DOT + gap;
             if !dragged {
@@ -1284,7 +1451,10 @@ impl View for TabView<'_> {
         let semantics = Semantics::new(Role::Tab).name(panel.title.clone()).selected(on);
         cx.semantics(
             node,
-            if panel.unsaved { semantics.description(labels.unsaved.clone()) } else { semantics },
+            match heard(panel, &labels) {
+                Some(heard) => semantics.description(heard),
+                None => semantics,
+            },
         );
         cx.test_id(node, &format!("panel:{id}"));
         if self.actions.focus.borrow().as_deref() == Some(id.as_str()) {
@@ -1608,6 +1778,18 @@ impl View for Options {
     }
 }
 
+/// The arrow that points the way a dock will go: out to hide when it is open, in to show.
+fn way(side: DockSide, open: bool) -> IconName {
+    match (side, open) {
+        (DockSide::Left, true) | (DockSide::Right, false) => IconName::ChevronLeft,
+        (DockSide::Left, false) | (DockSide::Right, true) => IconName::ChevronRight,
+        (DockSide::Top, true) => IconName::ChevronUp,
+        (DockSide::Top, false) => IconName::ChevronDown,
+        (_, true) => IconName::ChevronDown,
+        (_, false) => IconName::ChevronUp,
+    }
+}
+
 /// The strip that collapses a dock and brings it back.
 struct EdgeToggle {
     rect: Rect,
@@ -1621,15 +1803,7 @@ impl View for EdgeToggle {
         let theme = *cx.theme();
         let labels = cx.labels();
         let lit = cx.is_hovered() || cx.is_focus_visible();
-        // It points the way the dock will go: out to hide, in to show.
-        let icon = match (self.side, self.open) {
-            (DockSide::Left, true) | (DockSide::Right, false) => IconName::ChevronLeft,
-            (DockSide::Left, false) | (DockSide::Right, true) => IconName::ChevronRight,
-            (DockSide::Top, true) => IconName::ChevronUp,
-            (DockSide::Top, false) => IconName::ChevronDown,
-            (_, true) => IconName::ChevronDown,
-            (_, false) => IconName::ChevronUp,
-        };
+        let icon = way(self.side, self.open);
         let ink = theme.color(if lit { Semantic::Ink } else { Semantic::InkMuted });
         let glyph = util::icon(cx, icon, 10.0, ink);
         cx.semantics(glyph, Semantics::hidden());
@@ -1730,6 +1904,16 @@ impl View for DockArea {
         if layout.reconcile(&known) | desk.reopen(&mut layout) {
             self.layout.set(layout.clone());
         }
+        // Known from the second build on; until then the window is the best guess there is.
+        let size = cx.scroll_viewport().unwrap_or_else(|| {
+            let window = cx.viewport();
+            Size::new(window.width, self.height.unwrap_or(window.height))
+        });
+        // What shows from here on. The changes go to the arrangement as the person has it.
+        let collapsed = self.collapsed_at(size.width);
+        if !collapsed.is_empty() {
+            layout = layout.collapsed(&collapsed);
+        }
         let notice: State<Option<Notice>> = cx.use_state(|| None);
         let opened: State<Option<Opened>> = cx.use_state(|| None);
         let focus_open: Rc<Cell<bool>> = cx.use_state(|| Rc::new(Cell::new(false))).peek().clone();
@@ -1741,6 +1925,9 @@ impl View for DockArea {
             layout: self.layout.clone(),
             on_end: self.on_end.clone(),
             guard: self.guard.clone(),
+            start: self.start.clone(),
+            on_restore: self.on_restore.clone(),
+            collapsed,
             notice: notice.clone(),
             frames: frames.clone(),
             home: frames.clone(),
@@ -1756,11 +1943,6 @@ impl View for DockArea {
             labels: labels.clone(),
             metrics: self.metrics,
         };
-        // Known from the second build on; until then the window is the best guess there is.
-        let size = cx.scroll_viewport().unwrap_or_else(|| {
-            let window = cx.viewport();
-            Size::new(window.width, self.height.unwrap_or(window.height))
-        });
         let arranged = Rc::new(self.arrange(cx, &actions.desk, &layout, size, sizing.get().as_ref()));
         let parts = Parts {
             layout: &layout,
@@ -1872,6 +2054,8 @@ impl DockArea {
 
     /// Ctrl+Tab and Ctrl+Shift+Tab: a quick press goes back to the panel used before, a longer one
     /// shows the list, Tab walks it while Ctrl is held, and letting Ctrl go opens what is chosen.
+    /// The way back to the arrangement the app starts with is after the last panel, and only a list
+    /// that was on the screen gets there.
     fn switch_panels(
         &self,
         cx: &mut BuildCx<'_>,
@@ -1881,6 +2065,7 @@ impl DockArea {
         nodes: &mut Vec<NodeId>,
     ) {
         let known: Vec<String> = self.panels.iter().map(|panel| panel.id.clone()).collect();
+        let restores = self.start.is_some();
         let step = {
             let (switch, binding, recent) = (switch.clone(), self.layout.clone(), actions.recent.clone());
             move |by: isize| {
@@ -1895,7 +2080,8 @@ impl DockArea {
                         switch.set(Some(Switch { order, index, since: None, shown: false }));
                     }
                     Some(mut going) => {
-                        let count = going.order.len() as isize;
+                        let stops = going.order.len() + usize::from(restores && going.shown);
+                        let count = stops as isize;
                         going.index = (going.index as isize + by).rem_euclid(count) as usize;
                         going.shown = true;
                         switch.set(Some(going));
@@ -1918,8 +2104,9 @@ impl DockArea {
         let since = *going.since.get_or_insert(now);
         if !(held.ctrl || held.meta) {
             switch.set(None);
-            if let Some(id) = going.order.get(going.index) {
-                actions.go_to(id);
+            match going.order.get(going.index) {
+                Some(id) => actions.go_to(id),
+                None => actions.restore(),
             }
             return;
         }
@@ -1934,7 +2121,7 @@ impl DockArea {
         }
         if going.shown {
             let window = cx.viewport();
-            let rows = going.order.len() as f32 + 1.0;
+            let rows = going.order.len() as f32 + if restores { 2.0 } else { 1.0 };
             let height = rows * 38.0 + 32.0;
             let at =
                 Point::new((window.width - SWITCHER_WIDTH) / 2.0, ((window.height - height) / 2.0).max(16.0));
@@ -2228,9 +2415,19 @@ impl View for RailTab<'_> {
         let words =
             if across { cx.child(&words) } else { cx.child(&QuarterTurn::new(words, Turn::Clockwise)) };
         cx.semantics(words, Semantics::hidden());
-        let unsaved = rail.area.panel(&id).is_some_and(|panel| panel.unsaved);
+        let panel = rail.area.panel(&id);
         let mut inside = vec![words];
-        if unsaved {
+        if let Some(badge) = panel.and_then(pill) {
+            let key = key_of(KEY_BADGE, &id);
+            let badge = if across {
+                cx.keyed_child(key, &badge)
+            } else {
+                cx.keyed_child(key, &QuarterTurn::new(badge, Turn::Clockwise))
+            };
+            cx.semantics(badge, Semantics::hidden());
+            inside.push(badge);
+        }
+        if panel.is_some_and(|panel| panel.unsaved) {
             inside.push(unsaved_dot(cx));
         }
         let accent = theme.color(Semantic::Accent);
@@ -2281,7 +2478,14 @@ impl View for RailTab<'_> {
         );
         cx.focusable(node, radius);
         let semantics = Semantics::new(Role::Button).name(labels.dock_hidden_name(&title, side)).expanded(on);
-        cx.semantics(node, if unsaved { semantics.description(labels.unsaved.clone()) } else { semantics });
+        cx.semantics(
+            node,
+            match panel.and_then(|panel| heard(panel, &labels)) {
+                Some(heard) => semantics.description(heard),
+                None => semantics,
+            },
+        );
+        cx.test_id(node, &format!("rail:{id}"));
         if actions.focus.borrow().as_deref() == Some(id.as_str()) {
             actions.focus.borrow_mut().take();
             cx.request_focus_node(node);
@@ -2323,7 +2527,8 @@ impl View for RailTab<'_> {
 }
 
 /// A hidden panel open over the rest, beside its rail: its name, the pin that puts it back, what
-/// it shows, and the edge that resizes it.
+/// it shows, and the edge that resizes it. Where the width hides the whole dock, a button that
+/// lets it go back to the rail takes the place of the pin.
 struct OpenPanel<'a> {
     area: &'a DockArea,
     id: String,
@@ -2371,24 +2576,28 @@ impl View for OpenPanel<'_> {
             had_focus.set(false);
             actions.opened.set(None);
         }
-        let attrs = util::attrs(&theme, TextStyle::Callout, Some(ravenrs_style::Weight::SEMIBOLD));
+        let attrs = util::attrs(&theme, TextStyle::Callout, Some(Weight::SEMIBOLD));
         let name = cx.text(&title, &attrs, theme.color(Semantic::Ink), LayoutStyle::leaf());
         let room = cx.container(LayoutStyle { grow: 1.0, ..LayoutStyle::leaf() }, &[], Paint::None);
         let (pinner, pinned, named) = (actions.clone(), id.clone(), title.clone());
-        let pin = IconButton::new(IconName::PinOff)
-            .label(labels.dock_pin_name(&title))
-            .style(ButtonStyle::Ghost)
-            .size(ButtonSize::Mini)
-            .on_click(move || {
+        let pin = if actions.collapsed.contains(&side) {
+            IconButton::new(way(side, true)).label(labels.dock_hide_name(side)).on_click(move || {
+                pinner.opened.set(None);
+                *pinner.focus.borrow_mut() = Some(pinned.clone());
+            })
+        } else {
+            IconButton::new(IconName::PinOff).label(labels.dock_pin_name(&title)).on_click(move || {
                 pinner.pin(&pinned, &named);
-            });
-        let pin = cx.child(&pin);
+            })
+        };
+        let pin = cx.child(&pin.style(ButtonStyle::Ghost).size(ButtonSize::Mini));
         if actions.focus_open.replace(false) && !self.by_hover {
             cx.request_focus_node(pin);
         }
-        let unsaved = self.area.panel(&id).is_some_and(|panel| panel.unsaved);
+        let panel = self.area.panel(&id);
         let mut header_parts = vec![name];
-        if unsaved {
+        header_parts.extend(panel.and_then(|panel| badge_of(cx, panel)));
+        if panel.is_some_and(|panel| panel.unsaved) {
             header_parts.push(unsaved_dot(cx));
         }
         header_parts.extend([room, pin]);
@@ -2436,7 +2645,16 @@ impl View for OpenPanel<'_> {
         let value = self.size;
         let binding = Binding::new(
             move || value,
-            move |next: f32| writer.resize(|layout| layout.set_auto_hidden_size(&sized, next)),
+            move |next: f32| {
+                writer.resize(|layout| {
+                    // Hidden by the width, it is as deep as its dock.
+                    if layout.is_auto_hidden(&sized) {
+                        layout.set_auto_hidden_size(&sized, next);
+                    } else {
+                        layout.set_size(side, next);
+                    }
+                });
+            },
         );
         let mut handle = SplitHandle::new(if across { Axis::Vertical } else { Axis::Horizontal }, binding)
             .range(OPEN_MIN, self.most)
@@ -2484,7 +2702,8 @@ impl View for OpenPanel<'_> {
 }
 
 /// The list Ctrl+Tab shows while Ctrl is held: the panels by how lately they were used, the
-/// documents apart from the tools, each with where it is.
+/// documents apart from the tools, each with where it is. Under them, the way back to the
+/// arrangement the app starts with, if it gave one.
 struct Switcher<'a> {
     area: &'a DockArea,
     layout: &'a DockLayout,
@@ -2504,6 +2723,77 @@ impl Switcher<'_> {
             return labels.dock_where_hidden.replace("{place}", &labels.dock_place(side).to_lowercase());
         }
         self.layout.side_of(id).map(|side| labels.dock_place(side).to_lowercase()).unwrap_or_default()
+    }
+
+    /// The text of a line, and what is said after it, by whether the line is the one chosen.
+    fn inks(&self, cx: &BuildCx<'_>, index: usize) -> (Color, Color) {
+        let theme = cx.theme();
+        if index == self.switch.index {
+            (theme.color(Semantic::OnAccent), theme.color(Semantic::OnAccent))
+        } else {
+            (theme.color(Semantic::Ink), theme.color(Semantic::InkMuted))
+        }
+    }
+
+    /// A line with these parts, which closes the list and runs `choose` when clicked.
+    fn line(
+        &self,
+        cx: &mut BuildCx<'_>,
+        index: usize,
+        parts: &[NodeId],
+        choose: impl Fn() + 'static,
+    ) -> NodeId {
+        let theme = *cx.theme();
+        let on = index == self.switch.index;
+        let fill = if on { theme.color(Semantic::Accent) } else { Color::TRANSPARENT };
+        let row = cx.container(
+            LayoutStyle {
+                height: Some(36.0),
+                padding: Insets::symmetric(0.0, theme.spacing.s3),
+                spacing: theme.spacing.s2,
+                align: Align::Center,
+                align_self: Some(Align::Stretch),
+                ..LayoutStyle::stack(Axis::Horizontal)
+            },
+            parts,
+            Paint::Quad(QuadPaint { corner_radius: theme.radii.md, ..QuadPaint::new(fill) }),
+        );
+        let state = self.state.clone();
+        cx.on_click(
+            row,
+            Rc::new(move || {
+                state.set(None);
+                choose();
+            }),
+        );
+        cx.cursor(row, CursorIcon::Pointer);
+        row
+    }
+
+    /// The way back to the arrangement the app starts with, after the last panel.
+    fn restore_line(&self, cx: &mut BuildCx<'_>, labels: &Labels) -> NodeId {
+        let index = self.switch.order.len();
+        let (ink, muted) = self.inks(cx, index);
+        let icon = util::icon(cx, IconName::RotateCcw, 14.0, muted);
+        let words = util::label(cx, &labels.dock_restore, TextStyle::Callout, None, ink);
+        let actions = self.actions.clone();
+        let line = self.line(cx, index, &[icon, words], move || actions.restore());
+        let on = index == self.switch.index;
+        cx.semantics(
+            line,
+            Semantics::new(Role::ListBoxOption).name(labels.dock_restore.clone()).selected(on),
+        );
+        let list = cx.container(
+            LayoutStyle {
+                align: Align::Stretch,
+                align_self: Some(Align::Stretch),
+                ..LayoutStyle::stack(Axis::Vertical)
+            },
+            &[line],
+            Paint::None,
+        );
+        cx.semantics(list, Semantics::new(Role::ListBox).name(labels.dock_area_name.clone()));
+        list
     }
 }
 
@@ -2529,11 +2819,7 @@ impl View for Switcher<'_> {
                 vec![cx.text(&heading, &caption, theme.color(Semantic::InkMuted), LayoutStyle::leaf())];
             for (index, id) in rows {
                 let on = index == self.switch.index;
-                let (ink, muted) = if on {
-                    (theme.color(Semantic::OnAccent), theme.color(Semantic::OnAccent))
-                } else {
-                    (theme.color(Semantic::Ink), theme.color(Semantic::InkMuted))
-                };
+                let (ink, muted) = self.inks(cx, index);
                 let title = self.area.title_of(id).to_owned();
                 let whereabouts = self.whereabouts(&labels, id);
                 let body = util::attrs(&theme, TextStyle::Callout, None);
@@ -2543,37 +2829,24 @@ impl View for Switcher<'_> {
                     ink,
                     LayoutStyle { grow: 1.0, min_width: Some(0.0), ..LayoutStyle::leaf() },
                 );
-                let place = cx.text(
-                    &whereabouts,
-                    &util::attrs(&theme, TextStyle::Caption, None),
-                    muted,
-                    LayoutStyle::leaf(),
-                );
-                let fill = if on { theme.color(Semantic::Accent) } else { Color::TRANSPARENT };
-                let row = cx.container(
-                    LayoutStyle {
-                        height: Some(36.0),
-                        padding: Insets::symmetric(0.0, theme.spacing.s3),
-                        spacing: theme.spacing.s2,
-                        align: Align::Center,
-                        align_self: Some(Align::Stretch),
-                        ..LayoutStyle::stack(Axis::Horizontal)
-                    },
-                    &[name, place],
-                    Paint::Quad(QuadPaint { corner_radius: theme.radii.md, ..QuadPaint::new(fill) }),
-                );
-                let (actions, state, chosen) = (self.actions.clone(), self.state.clone(), id.clone());
-                cx.on_click(
-                    row,
-                    Rc::new(move || {
-                        state.set(None);
-                        actions.go_to(&chosen);
-                    }),
-                );
-                cx.cursor(row, CursorIcon::Pointer);
+                let mut inside = vec![name];
+                let panel = self.area.panel(id);
+                match panel.and_then(|panel| panel.badge.as_deref()) {
+                    // The tones do not read over the accent.
+                    Some(badge) if on => inside.push(cx.text(badge, &caption, ink, LayoutStyle::leaf())),
+                    _ => inside.extend(panel.and_then(|panel| badge_of(cx, panel))),
+                }
+                inside.push(cx.text(&whereabouts, &caption, muted, LayoutStyle::leaf()));
+                let (actions, chosen) = (self.actions.clone(), id.clone());
+                let row = self.line(cx, index, &inside, move || actions.go_to(&chosen));
+                let semantics =
+                    Semantics::new(Role::ListBoxOption).name(format!("{title}, {whereabouts}")).selected(on);
                 cx.semantics(
                     row,
-                    Semantics::new(Role::ListBoxOption).name(format!("{title}, {whereabouts}")).selected(on),
+                    match panel.and_then(|panel| panel.badge.clone()) {
+                        Some(badge) => semantics.description(badge),
+                        None => semantics,
+                    },
                 );
                 parts.push(row);
             }
@@ -2591,12 +2864,23 @@ impl View for Switcher<'_> {
             cx.semantics(column, Semantics::new(Role::ListBox).name(heading.clone()));
             columns.push(column);
         }
+        let mut axis = Axis::Horizontal;
+        if self.actions.start.is_some() {
+            let across = LayoutStyle {
+                spacing: theme.spacing.s3,
+                align_self: Some(Align::Stretch),
+                ..LayoutStyle::stack(Axis::Horizontal)
+            };
+            let panels = cx.container(across, &columns, Paint::None);
+            columns = vec![panels, self.restore_line(cx, &labels)];
+            axis = Axis::Vertical;
+        }
         let node = cx.container(
             LayoutStyle {
                 width: Some(SWITCHER_WIDTH),
                 padding: Insets::uniform(theme.spacing.s4),
                 spacing: theme.spacing.s3,
-                ..LayoutStyle::stack(Axis::Horizontal)
+                ..LayoutStyle::stack(axis)
             },
             &columns,
             Paint::Quad(QuadPaint {

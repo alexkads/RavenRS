@@ -827,6 +827,8 @@ impl View for Bar<'_> {
         let ink = match self.tinted {
             Some(_) => color.lerp(theme.color(Semantic::Ink), TINT_TEXT_TOWARD_INK),
             None if e.done => theme.color(Semantic::Ink),
+            // Of the color of the text itself, only the canvas reads on it.
+            None if color == theme.color(Semantic::Ink) => theme.color(Semantic::Canvas),
             None => theme.color(Semantic::OnAccent),
         };
         let mut children = Vec::new();

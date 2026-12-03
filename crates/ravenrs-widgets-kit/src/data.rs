@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use ravenrs_core::{Border, Color, CursorIcon, Insets, Role};
 use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
-use ravenrs_style::{Semantic, TextStyle, Weight};
+use ravenrs_style::{Density, Semantic, TextStyle, Weight};
 
 use crate::context::{BuildCx, NodeId, Paint, QuadPaint, Semantics};
 use crate::{AnyView, Avatar, IconName, Tone, View, ViewSeq, util};
@@ -13,13 +13,17 @@ use crate::{AnyView, Avatar, IconName, Tone, View, ViewSeq, util};
 /// How tall a row of a [`List::compact`] is, in logical pixels.
 const COMPACT_ROW: f32 = 48.0;
 
-/// What a [`List::compact`] tells the rows built inside it.
-struct CompactRows;
+/// How tall a row of a [`List::dense`] is.
+const DENSE_ROW: f32 = 32.0;
 
-/// A bordered list; rows are separated by hairlines.
+/// What a [`List::compact`] or a [`List::dense`] tells the rows built inside it: how tall they are.
+struct CompactRows(f32);
+
+/// A bordered list; rows are separated by hairlines. In a theme with [`Density::Compact`] its rows
+/// are those of [`dense`](Self::dense).
 pub struct List<C> {
     rows: C,
-    compact: bool,
+    row_height: Option<f32>,
 }
 
 impl<C> fmt::Debug for List<C> {
@@ -32,13 +36,22 @@ impl<C> fmt::Debug for List<C> {
 impl<C: ViewSeq> List<C> {
     /// A list of `rows`, usually [`ListItem`]s.
     pub fn new(rows: C) -> Self {
-        Self { rows, compact: false }
+        Self { rows, row_height: None }
     }
 
     /// Rows of 48 from edge to edge, for a list of stages or a queue: the icon without its tile
     /// and in the color of its [`ListItem::tone`], the subtitle beside the title, and no arrow.
     pub fn compact(mut self) -> Self {
-        self.compact = true;
+        self.row_height = Some(COMPACT_ROW);
+        self
+    }
+
+    /// The rows of [`compact`](Self::compact), 32 tall, for a narrow panel with many of them. A
+    /// row with [`ListItem::on_click`] still answers in the theme's
+    /// [`min_target`](ravenrs_style::Interaction::min_target): it reaches below itself, where the
+    /// row after it, if there is one, comes first.
+    pub fn dense(mut self) -> Self {
+        self.row_height = Some(DENSE_ROW);
         self
     }
 }
@@ -46,7 +59,8 @@ impl<C: ViewSeq> List<C> {
 impl<C: ViewSeq> View for List<C> {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
-        let outer = self.compact.then(|| cx.replace_scoped(Some(Rc::new(CompactRows))));
+        let row_height = self.row_height.or((theme.density == Density::Compact).then_some(DENSE_ROW));
+        let outer = row_height.map(|height| cx.replace_scoped(Some(Rc::new(CompactRows(height)))));
         let rows = cx.children(&self.rows);
         if let Some(outer) = outer {
             cx.replace_scoped::<CompactRows>(outer);
@@ -63,7 +77,7 @@ impl<C: ViewSeq> View for List<C> {
         }
         // Compact rows reach the hairline around them.
         let style = LayoutStyle {
-            padding: Insets::uniform(if self.compact { 1.0 } else { 4.0 }),
+            padding: Insets::uniform(if row_height.is_some() { 1.0 } else { 4.0 }),
             align: Align::Stretch,
             ..LayoutStyle::stack(Axis::Vertical)
         };
@@ -218,7 +232,9 @@ impl ListItem {
 impl View for ListItem {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
-        let compact = cx.scoped::<CompactRows>().is_some();
+        let row_height = cx.scoped::<CompactRows>().map(|rows| rows.0);
+        let compact = row_height.is_some();
+        let least_target = theme.interaction.min_target;
         let hovered = cx.is_hovered() && self.on_click.is_some();
         let icon_color = self.tone.map_or(theme.color(Semantic::InkMuted), |tone| tone.color(&theme));
         let mut children = Vec::new();
@@ -308,9 +324,32 @@ impl View for ListItem {
         } else {
             Color::TRANSPARENT
         };
+        // A row shorter than a target is reached below itself too. It comes first among the
+        // children, under what is in the row, and before the next row, which goes over it.
+        let reach = self.on_click.as_ref().zip(row_height).filter(|(_, height)| *height < least_target);
+        if let Some((handler, _)) = reach
+            && let Some(size) = cx.scroll_viewport().filter(|size| size.height < least_target)
+        {
+            let below = cx.container(
+                LayoutStyle {
+                    absolute: Some((0.0, size.height)),
+                    width: Some(size.width),
+                    height: Some(least_target - size.height),
+                    ..LayoutStyle::leaf()
+                },
+                &[],
+                Paint::None,
+            );
+            cx.semantics(below, Semantics::hidden());
+            cx.on_click(below, handler.clone());
+            cx.cursor(below, CursorIcon::Pointer);
+            children.insert(0, below);
+        }
         let style = if compact {
             LayoutStyle {
-                min_height: Some(COMPACT_ROW),
+                min_height: row_height,
+                // What reaches below the row is not part of its size.
+                overflow_hidden: reach.is_some(),
                 padding: Insets::symmetric(0.0, 16.0),
                 spacing: 12.0,
                 align: Align::Center,
@@ -340,6 +379,9 @@ impl View for ListItem {
             semantics = semantics.description(said.join(" · "));
         }
         cx.semantics(node, semantics);
+        if reach.is_some() {
+            cx.report_frame(node);
+        }
         if let Some(h) = &self.on_click {
             cx.on_click(node, h.clone());
             cx.focusable(node, radius);

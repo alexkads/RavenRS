@@ -27,15 +27,21 @@ A generated application has a theme menu in the footer of its navigation, unless
 - `border` is the hairline of dividers and cards, and may be faint. The outline of a field or control at rest (text field, select, checkbox, radio, toggle, stepper) takes `control-border` instead, at 3:1 or more against `bg-000` to `bg-200`, so a field can be found before it is hovered or focused. A theme whose `control-border` falls under that is refused like one whose text is unreadable.
 - `ink` for content, `ink-muted` for labels and metadata. Never put `ink-muted` on `bg-300` for body text.
 - `accent` fills the primary button and marks selection. Text on it is always `on-accent`. Hover and press shift lightness (`accent-hover`, `accent-pressed`), not hue.
+- `accent-soft` is the accent where it has to be read: the words of a badge, a dot, an icon. It is the color of `Tone::Accent`. A fill keeps `accent`.
+- `highlight` says what is happening right now, such as the step that is running, once per view. It is neither an action (`accent`) nor a warning. `track` is the part of a ring or a bar still to fill, and neutral details of a drawing.
 - `success`, `warning` and `danger` signal state only and always come with a label or icon.
 
 ## Typography
 
-Inter, embedded in every build (the web has no system fonts to fall back on), at two weights: 400 and 600. Scale: `metric` 42, `display` 32, `title` 22, `headline` 17, `body` 15, `callout` 13, `caption` 12. Numbers in `metric` use tabular figures. `caption` is uppercase with +0.4px tracking.
+Inter, embedded in every build (the web has no system fonts to fall back on), at two weights: 400 and 600. Scale: `metric` 42, `display` 32, `title` 22, `headline` 17, `body` 15, `callout` 13, `caption` 12, `overline` 11. Numbers in `metric` use tabular figures. `caption` is uppercase with +0.4px tracking. `overline`, the short line over a title that says what it belongs to, is uppercase with +1px; the text brings its own capitals.
 
 ## Space and shape
 
 Spacing is a 4px grid: `space-1` (4) through `space-12` (48). Screens pad by `space-8`, cards by `space-6`, stacks default to `space-4`. Radii grow with the size of the object: `radius-md` (10) for buttons, `radius-xl` (24) for cards, `radius-full` for pills.
+
+A theme has a density (`theme.density`). `Density::Compact` is for narrow panels and screens full of numbers: cards pad by 10, the value of a `Stat` takes `headline` and the rows of a `List` are 32 tall. `Card::compact`, `Stat::compact` and `List::dense` do it one by one. A short row still answers in the 40 of `interaction.min_target`.
+
+Layouts change at the window widths of `theme.breakpoints`: `Theme::size_class(width)` is `Compact` under 600, `Medium` under 840 and `Expanded` from there on.
 
 ## Motion
 
