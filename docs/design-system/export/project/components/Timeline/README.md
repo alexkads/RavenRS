@@ -45,17 +45,17 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Label "Notes" | 37.0 × 18.0 | — | — | — | Inter 400 13.0px ink | — | 0.0 |
 | Example | Button "Callout" | 82.0 × 26.0 | radius-sm | ink-muted@34 | 2.0 focus-ring | Inter 600 12.0px ink | — | 10.0 |
 | Example | Button "Zoom" | 110.0 × 26.0 | radius-sm | success@18 | 1.0 success | Inter 600 12.0px ink | — | 10.0 |
-| Example | Button "Take 1" | 390.0 × 36.0 | radius-sm | #8196f92e | 1.0 mix(accent, focus-ring, 35) | Inter 600 12.0px ink | — | 10.0 |
+| Example | Button "Take 1" | 390.0 × 36.0 | radius-sm | accent-soft@18 | 1.0 accent-soft | Inter 600 12.0px ink | — | 10.0 |
 | Example | Button "Chapter two" | 10.0 × 10.0 | radius-full | warning | — | — | — | — |
 | Session of 1 h (fit) | Button "4:00" | 32.0 × 22.0 | radius-sm | success@18 | 1.0 success | — | — | — |
 | Session of 1 h (fit) | Button "19:00" | 160.0 × 22.0 | radius-sm | warning@18 | 1.0 warning | Inter 600 12.0px ink | — | 10.0 |
 | Session of 1 h (fit) | Button "6:00" | 49.0 × 22.0 | radius-sm | success@18 | 1.0 success | Inter 600 12.0px ink | — | 10.0 |
-| Session of 1 h (fit) | Button "18:03" | 152.0 × 22.0 | radius-sm | #8196f957 | 2.0 focus-ring | Inter 600 12.0px ink | — | 10.0 |
+| Session of 1 h (fit) | Button "18:03" | 152.0 × 22.0 | radius-sm | accent-soft@34 | 2.0 focus-ring | Inter 600 12.0px ink | — | 10.0 |
 | Session of 1 h (fit) | Button "~9:40" | 74.0 × 22.0 | — | — | — | Inter 600 12.0px ink | — | 10.0 |
 | Session of 1 h (fit) | Label "0:47" | 41.0 × 18.0 | radius-full | danger | — | Inter 400 13.0px ink-muted | — | space-8 |
 | Work day (minutes) | Label "Lunch" | 76.0 × 3.0 | 0.0 | ink-muted@70 | — | — | — | — |
-| Work day (minutes) | Button "Stand-up" | 36.0 × 26.0 | radius-sm | #8196f92e | 1.0 mix(accent, focus-ring, 35) | — | — | — |
-| Work day (minutes) | Button "Review" | 74.0 × 26.0 | radius-sm | #8196f92e | 1.0 mix(accent, focus-ring, 35) | Inter 600 12.0px ink | — | 10.0 |
+| Work day (minutes) | Button "Stand-up" | 36.0 × 26.0 | radius-sm | accent-soft@18 | 1.0 accent-soft | — | — | — |
+| Work day (minutes) | Button "Review" | 74.0 × 26.0 | radius-sm | accent-soft@18 | 1.0 accent-soft | Inter 600 12.0px ink | — | 10.0 |
 | Work day (minutes) | Button "Reports engine" | 150.0 × 26.0 | radius-sm | focus-ring@18 | 1.0 focus-ring | Inter 600 12.0px ink | — | 10.0 |
 | Work day (minutes) | Button "Release notes" | 112.0 × 26.0 | — | — | — | Inter 600 12.0px ink | — | 10.0 |
 | Work day (minutes) | Button "Tickets" | 30.0 × 26.0 | radius-sm | warning@18 | 1.0 warning | — | — | — |

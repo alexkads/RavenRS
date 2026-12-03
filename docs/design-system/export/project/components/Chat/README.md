@@ -12,12 +12,14 @@ A conversation: messages, a field to write, examples to start and an answer on i
 | `intro` | text | `It does not know who answers: yours adds to the messages, now or later.` |  |
 | `conversation` | on/off | `false` | Messages already there; off, the intro and the examples. |
 | `busy` | on/off | `false` | An answer on its way. |
+| `on_stop` | on/off | `false` | While an answer is on its way, the button that sends interrupts it. |
 
 ## Stories
 
-- **Empty**: 413 × 380 pt, settings `{"busy":false,"conversation":false,"intro":"It does not know who answers: yours adds to the messages, now or later.","placeholder":"Ask something"}`
-- **Conversation**: 332 × 380 pt, settings `{"busy":false,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","placeholder":"Ask something"}`
-- **Answering**: 332 × 380 pt, settings `{"busy":true,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","placeholder":"Ask something"}`
+- **Empty**: 413 × 380 pt, settings `{"busy":false,"conversation":false,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something"}`
+- **Conversation**: 332 × 380 pt, settings `{"busy":false,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something"}`
+- **Answering**: 332 × 380 pt, settings `{"busy":true,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something"}`
+- **Answering, with a stop**: 332 × 380 pt, settings `{"busy":true,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":true,"placeholder":"Ask something"}`
 
 ## Sizing
 
@@ -33,7 +35,7 @@ The pointer over the first control, the focus brought to it with Tab and the but
 
 ## Behavior
 
-- **Events**: `on_link`, `on_listen`, `on_send`.
+- **Events**: `on_link`, `on_listen`, `on_send`, `on_stop`.
 - **Keys** its first control handles once focused: `Enter`, `Space`.
 - **Accessibility**: role `Group`.
 - **Focus order** (Tab): Button "How do I start?" → Button "Where are my files?" → TextInput "Ask something" → Button "Send".
@@ -52,10 +54,11 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Conversation | Status | 320.0 × 52.0 | — | — | — | Inter 400 15.0px ink | — | 0.0 |
 | Conversation | Label "In Documents, sorted by the day you added them." | 320.0 × 44.0 | — | — | — | Inter 400 15.0px ink | — | 0.0 |
 | Answering | Button "Send" | 40.0 × 40.0 | radius-md | accent@45 | — | — | send 16.0px on-accent@45 | space-3 |
+| Answering, with a stop | Button "Stop answering" | 40.0 × 40.0 | radius-md | accent | — | — | square 16.0px on-accent | space-3 |
 
 ## API
 
-Builder methods: `busy`, `examples`, `intro`, `new`, `on_link`, `on_listen`, `on_send`, `placeholder`.
+Builder methods: `busy`, `examples`, `intro`, `new`, `on_link`, `on_listen`, `on_send`, `on_stop`, `placeholder`.
 
 `ChatAuthor`: `Assistant`, `Person`.
 

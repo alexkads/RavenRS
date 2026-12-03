@@ -44,6 +44,7 @@ A race circuit made from the stretches of something that goes in steps: sectors 
 - **Celebration**: 756 × 240 pt, settings `{"animated":true,"camera":"Overview","celebrate":true,"closed":true,"drs_active":false,"drs_zones":false,"flag":"Checkered","ghost":-1.0,"height":240.0,"kerbs":false,"marker":"Dot","marker_in_pit":false,"pit_lane":false,"progress":6.0,"replay_minutes":-1.0,"safety_car":false,"sectors":6.0,"view":"Flat","weather":"Dry"}`
 - **Replay**: 728 × 240 pt, settings `{"animated":true,"camera":"Overview","celebrate":false,"closed":true,"drs_active":false,"drs_zones":false,"flag":"None","ghost":-1.0,"height":240.0,"kerbs":false,"marker":"Dot","marker_in_pit":false,"pit_lane":false,"progress":2.4,"replay_minutes":17.0,"safety_car":false,"sectors":6.0,"view":"Flat","weather":"Dry"}`
 - **All flags**: 948 × 110 pt, settings `{"animated":true,"camera":"Overview","celebrate":false,"closed":true,"drs_active":false,"drs_zones":false,"flag":"None","ghost":-1.0,"height":240.0,"kerbs":false,"marker":"Dot","marker_in_pit":false,"pit_lane":false,"progress":2.4,"replay_minutes":-1.0,"safety_car":false,"sectors":6.0,"view":"Flat","weather":"Dry"}`
+- **Growing in a column**: 86 × 420 pt, settings `{"animated":true,"camera":"Overview","celebrate":false,"closed":true,"drs_active":false,"drs_zones":false,"flag":"None","ghost":-1.0,"height":240.0,"kerbs":false,"marker":"Dot","marker_in_pit":false,"pit_lane":false,"progress":2.4,"replay_minutes":-1.0,"safety_car":false,"sectors":6.0,"view":"Flat","weather":"Dry"}`
 
 ## Sizing
 
@@ -52,6 +53,7 @@ Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 12
 - **Rain**: Hugs its content: 753 × 240 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 313 pt.
 - **Celebration**: Hugs its content: 756 × 240 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 317 pt.
 - **All flags**: Hugs its content: 948 × 110 pt in a parent of 760 pt.
+- **Growing in a column**: Hugs its content: 86 × 420 pt in a parent of 760 pt; in a parent that stretches its children, as a form column, it takes the whole width.
 
 ## Interaction
 
@@ -78,9 +80,11 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Chase camera | ProgressIndicator "Session" | 728.0 × 240.0 | 0.0 | bg-000@16 | — | — | — | — |
 | Rain | ProgressIndicator "Session" | 728.0 × 240.0 | 0.0 | bg-000@26 | — | — | — | — |
 | All flags | ProgressIndicator "Track" | 180.0 × 110.0 | — | — | — | — | — | — |
+| Growing in a column | ProgressIndicator "Session" | 86.0 × 392.0 | — | — | — | — | — | — |
+| Growing in a column | Label "2 of 6 sectors" | 86.0 × 16.0 | — | — | — | Inter 600 12.0px ink-muted | — | 0.0 |
 
 ## API
 
-Builder methods: `animated`, `camera`, `celebrate`, `closed`, `drs_active`, `drs_zones`, `edge_lines`, `flag`, `ghost`, `height`, `kerbs`, `label`, `marker`, `marker_color`, `marker_in_pit`, `marker_shape`, `minimap`, `new`, `on_flag`, `on_sector_closed`, `on_segment_click`, `on_segment_hover`, `perspective`, `pit_lane`, `racing_line`, `runoff`, `safety_car`, `sector_marks`, `start_line`, `time`, `weather`, `width`, `zoom`, `zoomable`.
+Builder methods: `animated`, `camera`, `celebrate`, `closed`, `drs_active`, `drs_zones`, `edge_lines`, `flag`, `ghost`, `grow`, `height`, `kerbs`, `label`, `marker`, `marker_color`, `marker_in_pit`, `marker_shape`, `minimap`, `new`, `on_flag`, `on_sector_closed`, `on_segment_click`, `on_segment_hover`, `perspective`, `pit_lane`, `racing_line`, `runoff`, `safety_car`, `sector_marks`, `start_line`, `time`, `weather`, `width`, `zoom`, `zoomable`.
 
 Every number above is in `TrackMap.json` beside this card.

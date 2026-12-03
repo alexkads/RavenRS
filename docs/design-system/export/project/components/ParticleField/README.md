@@ -41,6 +41,7 @@ Thousands of points of light that form a shape, morph into another, flow along a
 - **Rolling terrain**: 512 × 274 pt, settings `{"bloom":0.8,"camera":"Orbit","colors":"Height","count":6000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Terrain","spin":0.0,"trail":0.0,"twinkle":0.0}`
 - **Ring in a palette**: 493 × 270 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Palette","count":2000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"None","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Circle","spin":0.0,"trail":0.0,"twinkle":0.0}`
 - **Fluid pointer**: 706 × 268 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Gradient","count":5000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Fluid","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Grid","spin":0.0,"trail":0.5,"twinkle":0.0}`
+- **Growing in a column**: 54 × 420 pt, settings `{"bloom":0.8,"camera":"Flat","colors":"Accent","count":2000.0,"drift":0.0,"flow":0.0,"from":"Cloud","height":280.0,"label":"","marker":-1.0,"physics":"Lively","pitch":0.55,"progress":1.0,"scatter":0.0,"shape":"Text","spin":0.0,"trail":0.0,"twinkle":0.0}`
 
 ## Sizing
 
@@ -57,6 +58,7 @@ Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 12
 - **Rolling terrain**: Hugs its content: 512 × 274 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 292 pt.
 - **Ring in a palette**: Hugs its content: 493 × 270 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 273 pt.
 - **Fluid pointer**: Hugs its content: 706 × 268 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 279 pt.
+- **Growing in a column**: Hugs its content: 54 × 420 pt in a parent of 760 pt; in a parent that stretches its children, as a form column, it takes the whole width.
 
 ## Behavior
 
@@ -69,9 +71,10 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Story | Part | Size | Radius | Fill | Border | Text | Icon | Left padding |
 |---|---|---|---|---|---|---|---|---|
 | Logo in particles | Image "RavenRS in points of light" | 728.0 × 280.0 | — | — | — | — | — | — |
+| Growing in a column | Label "All quiet" | 51.0 × 16.0 | — | — | — | Inter 600 12.0px ink-muted | — | 0.0 |
 
 ## API
 
-Builder methods: `bloom`, `camera`, `color`, `count`, `depth_of_field`, `drift`, `flow`, `fog`, `glow`, `gradient`, `height`, `intensity`, `label`, `lane`, `marker`, `morph_progress`, `morph_to`, `new`, `padding`, `palette`, `physics`, `scatter`, `seed`, `segments`, `size`, `spread`, `stagger`, `swell`, `trail`, `twinkle`, `width`.
+Builder methods: `bloom`, `camera`, `color`, `count`, `depth_of_field`, `drift`, `flow`, `fog`, `glow`, `gradient`, `grow`, `height`, `intensity`, `label`, `lane`, `marker`, `morph_progress`, `morph_to`, `new`, `padding`, `palette`, `physics`, `scatter`, `seed`, `segments`, `size`, `spread`, `stagger`, `swell`, `trail`, `twinkle`, `width`.
 
 Every number above is in `ParticleField.json` beside this card.

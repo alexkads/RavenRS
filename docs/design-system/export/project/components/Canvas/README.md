@@ -7,6 +7,7 @@ Box that draws whatever its closure appends to the scene.
 ## Stories
 
 - **Example**: 218 × 130 pt, settings `{}`
+- **Live, in the colors of the theme**: 240 × 8 pt, settings `{}`
 
 ## Sizing
 
@@ -14,7 +15,7 @@ Hugs its content: 218 × 130 pt in a parent of 760 pt.
 
 ## API
 
-Builder methods: `grow`, `new`, `size`.
+Builder methods: `grow`, `live`, `new`, `size`.
 
 ## Example
 
