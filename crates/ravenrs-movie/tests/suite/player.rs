@@ -5,7 +5,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ravenrs_core::{AccessAction, AccessNode, Color, Point, Primitive, Quad, Rect, Role, Size};
-use ravenrs_movie::{FilmBuilder, Hotspot, HotspotKind, Movie, MovieLabels, MoviePlayer, Narration};
+use ravenrs_movie::{
+    FilmBuilder, Hotspot, HotspotKind, Movie, MovieLabels, MoviePlayer, Narration, Soundtrack,
+};
 use ravenrs_reactive::State;
 use ravenrs_style::Theme;
 use ravenrs_widgets::{AnyView, SoundClip, SoundProvider, Text, Ui, View, responsive};
@@ -351,7 +353,7 @@ fn recorded_player(narration: Narration) -> (Ui, Heard) {
 
 fn narration_of(text: &str) -> Narration {
     let bytes = Narration::pack(&[(text.to_owned(), vec![0.1; 1600])], 16_000);
-    Narration::new(Box::leak(bytes.into_boxed_slice()))
+    Narration::from_bytes(bytes).expect("a package")
 }
 
 #[test]
@@ -443,7 +445,7 @@ fn a_farewell_with_no_recording_stays_quiet() {
 fn a_recorded_box_lasts_as_long_as_its_recording() {
     use ravenrs_movie::Recorder;
     let three_seconds = Narration::pack(&[("Hi. There".to_owned(), vec![0.1; 48_000])], 16_000);
-    let narration = Narration::new(Box::leak(three_seconds.into_boxed_slice()));
+    let narration = Narration::from_bytes(three_seconds).expect("a package");
     let mut recorder =
         Recorder::new(Text::new("App"), Theme::raven_light(), Size::new(400.0, 300.0)).narration(narration);
     recorder.intro("Hi", "There").intro("Not", "recorded");
@@ -453,4 +455,71 @@ fn a_recorded_box_lasts_as_long_as_its_recording() {
     assert!((3_550..=3_650).contains(&lasts(0)), "its recording and a breath: {}", lasts(0));
     assert!((2_000..=2_400).contains(&lasts(1)), "as long as reading it: {}", lasts(1));
     assert!(movie.duration_ms() >= spots[1].until_ms, "the film lasts until the last box ends");
+}
+
+/// Each line of `movie` as it is said, and when, in milliseconds.
+fn lines(movie: &Movie) -> Vec<(String, u64, u64)> {
+    movie.spoken_lines().iter().map(|line| (line.said(), line.from_ms, line.until_ms)).collect()
+}
+
+#[test]
+fn the_player_says_each_line_of_the_film_from_the_opening_to_the_farewell() {
+    let movie = opened_and_closed(&noisy_film());
+    // The words of a card are said once they come in, as `CardLook` says: 1.1 s into the
+    // opening and 0.7 s into the farewell. The opening moves the film on by its three seconds.
+    assert_eq!(
+        lines(&movie),
+        [
+            ("Welcome. Part one".to_owned(), 1_100, 3_000),
+            ("A note. A note text".to_owned(), 6_000, 7_000),
+            ("Até logo. Você já sabe o caminho".to_owned(), 13_700, 16_000),
+        ]
+    );
+    let recordings: Vec<(String, Vec<f32>)> =
+        movie.spoken_lines().iter().map(|line| (line.said(), vec![0.1; 1_600])).collect();
+    let narration = Narration::from_bytes(Narration::pack(&recordings, 16_000)).expect("a package");
+    assert!(narration.missing(&movie).is_empty());
+    let heard = Heard::default();
+    let mut ui = Ui::new(MoviePlayer::new(movie).narration(narration), Theme::raven_light());
+    ui.set_sound(heard.clone());
+    ui.set_viewport(Size::new(1200.0, 900.0), 1.0);
+    ui.set_time(0.0);
+    ui.update();
+    click(&mut ui, "Play");
+    run_to(&mut ui, 0.0, 15.8);
+    assert_eq!(heard.count("recording"), 3);
+}
+
+#[test]
+fn a_box_that_gives_way_to_another_is_said_again_afterwards() {
+    let mut film = FilmBuilder::new(Size::new(W as f32, H as f32), Color::WHITE);
+    film.frame(0, &[]);
+    film.hotspot(spot(HotspotKind::Note, "Long", 0, 5_000));
+    film.hotspot(spot(HotspotKind::Note, "Short", 1_000, 2_000));
+    let movie = film.finish(4_000).expect("film");
+    assert_eq!(
+        lines(&movie),
+        [
+            ("Long. Long text".to_owned(), 0, 1_000),
+            ("Short. Short text".to_owned(), 1_000, 2_000),
+            ("Long. Long text".to_owned(), 2_000, 4_000),
+        ],
+        "and the last one ends with the film"
+    );
+    let nothing = Narration::from_bytes(Narration::pack(&[], 16_000)).expect("a package");
+    assert_eq!(nothing.missing(&movie), ["Long. Long text", "Short. Short text"], "each once");
+}
+
+#[test]
+fn the_soundtrack_says_the_opening_when_its_words_come_in() {
+    let movie = opened_and_closed(&noisy_film());
+    let narration = narration_of("Welcome. Part one");
+    let sound = Soundtrack::of(&movie, Some(&narration), 16_000);
+    // 1.1 s at 16 samples a millisecond.
+    let start = 17_600;
+    assert!(sound.samples()[..start].iter().all(|sample| *sample == 0.0), "the logo plays first");
+    assert!(sound.samples()[start..start + 1_600].iter().any(|sample| sample.abs() > 0.05));
+    let unsaid = ["A note. A note text", "Até logo. Você já sabe o caminho"];
+    assert_eq!(sound.unrecorded(), unsaid);
+    assert_eq!(narration.missing(&movie), unsaid);
 }

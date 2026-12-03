@@ -93,6 +93,9 @@ pub enum VideoError {
     Io(std::io::Error),
     /// There is nothing to show.
     Empty,
+    /// The narration has no recording of these words the films say, in order: the video would
+    /// show them in silence. See [`Video::allow_unrecorded`].
+    Unrecorded(Vec<String>),
 }
 
 impl std::fmt::Display for VideoError {
@@ -102,6 +105,7 @@ impl std::fmt::Display for VideoError {
             Self::Coder(why) => write!(f, "the picture coder failed: {why}"),
             Self::Io(error) => write!(f, "the video could not be written: {error}"),
             Self::Empty => write!(f, "there is no film to show"),
+            Self::Unrecorded(said) => write!(f, "the narration has no recording of: {}", said.join(" | ")),
         }
     }
 }
@@ -124,7 +128,8 @@ pub struct VideoReport {
     pub duration_ms: u64,
     /// How big the file is, in bytes.
     pub bytes: u64,
-    /// What the boxes say that had no recording, so it was shown and not said.
+    /// What the films say that had no recording, so it was shown and not said: all of it in a
+    /// video with no narration, or what [`Video::allow_unrecorded`] let through.
     pub unrecorded: Vec<String>,
     /// Whether it is longer than the format's place takes.
     pub too_long: bool,
@@ -142,6 +147,7 @@ pub struct Video {
     theme: Theme,
     brand: String,
     quality: u32,
+    allow_unrecorded: bool,
 }
 
 /// The moment the video is at, read by the view while drawing.
@@ -179,6 +185,7 @@ impl Video {
             theme: Theme::raven_light(),
             brand: String::new(),
             quality: 8_000_000,
+            allow_unrecorded: false,
         }
     }
 
@@ -188,9 +195,18 @@ impl Video {
         self
     }
 
-    /// The voice of the boxes, recorded ahead.
+    /// The voice of the boxes and of the opening and farewell cards, recorded ahead. With it,
+    /// everything the films say needs a recording: [`Video::write`] fails naming what has none,
+    /// since the video would go quiet where the player does not.
     pub fn narration(mut self, narration: Narration) -> Self {
         self.narration = Some(narration);
+        self
+    }
+
+    /// Makes the video even when the narration lacks some of what the films say. It is shown
+    /// and not said, and [`VideoReport::unrecorded`] lists it.
+    pub fn allow_unrecorded(mut self) -> Self {
+        self.allow_unrecorded = true;
         self
     }
 
@@ -220,11 +236,38 @@ impl Video {
 
     /// How long the whole video is, in milliseconds.
     pub fn duration_ms(&self) -> u64 {
-        self.films.iter().map(|film| self.frames_of(film) * 1000 / u64::from(self.format.fps)).sum()
+        text::shown_ms(self.frames(), self.format.fps)
     }
 
     fn frames_of(&self, film: &Movie) -> u64 {
-        (film.duration_ms() * u64::from(self.format.fps)).div_ceil(1000)
+        text::picture_at(film.duration_ms(), self.format.fps)
+    }
+
+    fn frames(&self) -> u64 {
+        self.films.iter().map(|film| self.frames_of(film)).sum()
+    }
+
+    /// What the video says and when, as [`subtitles`], at its own pace.
+    pub fn subtitles(&self) -> String {
+        text::subtitles_at(&self.films, self.format.fps)
+    }
+
+    /// Its chapters, as [`chapters`], at its own pace.
+    pub fn chapters(&self) -> String {
+        text::chapters_at(&self.films, self.format.fps)
+    }
+
+    /// What its films say that its narration has no recording of, in order and each once.
+    /// None when it has no narration.
+    pub fn missing(&self) -> Vec<String> {
+        let mut missing: Vec<String> = Vec::new();
+        let Some(narration) = &self.narration else { return missing };
+        for said in self.films.iter().flat_map(|film| narration.missing(film)) {
+            if !missing.contains(&said) {
+                missing.push(said);
+            }
+        }
+        missing
     }
 
     /// The logical size the views are laid out at, and the scale to the pixels.
@@ -272,12 +315,17 @@ impl Video {
         Ok(png)
     }
 
-    /// Writes the video to `path`. `progress` hears each picture done, out of all.
+    /// Writes the video to `path`. `progress` hears each picture done, out of all. Nothing is
+    /// written when the narration lacks something the films say ([`VideoError::Unrecorded`]).
     pub fn write(
         &self,
         path: impl AsRef<Path>,
         mut progress: impl FnMut(u64, u64),
     ) -> Result<VideoReport, VideoError> {
+        let missing = if self.allow_unrecorded { Vec::new() } else { self.missing() };
+        if !missing.is_empty() {
+            return Err(VideoError::Unrecorded(missing));
+        }
         let (mut ui, film, scale) = self.ui().ok_or(VideoError::Empty)?;
         let (width, height, fps) = (self.format.width, self.format.height, self.format.fps);
         let mut canvas = draw::Canvas::new((width, height)).ok_or(VideoError::NoGpu)?;
@@ -296,7 +344,7 @@ impl Video {
         let mut encoder = Encoder::with_api_config(OpenH264API::from_source(), config)
             .map_err(|e| VideoError::Coder(e.to_string()))?;
         let mut writer = mov::MovWriter::new(BufWriter::new(File::create(path.as_ref())?))?;
-        let total: u64 = self.films.iter().map(|f| self.frames_of(f)).sum();
+        let total = self.frames();
         let mut report = VideoReport::default();
         let mut done = 0;
         let mut clock = 0.0;
@@ -339,7 +387,7 @@ impl Video {
         let out = writer.finish((width, height), fps, SOUND_RATE)?;
         let file = out.into_inner().map_err(|e| VideoError::Io(e.into_error()))?;
         report.frames = done;
-        report.duration_ms = done * 1000 / u64::from(fps);
+        report.duration_ms = text::shown_ms(done, fps);
         report.bytes = file.metadata()?.len();
         report.too_long =
             self.format.longest_seconds.is_some_and(|s| report.duration_ms > u64::from(s) * 1000);

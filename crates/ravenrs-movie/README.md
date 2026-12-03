@@ -70,6 +70,23 @@ that finds nothing never reaches the model.
 
 `Narration` holds what the films say, recorded ahead of time and compressed to about 8 KB a second, so that nobody who watches needs a voice model. `MoviePlayer::narration` and `MovieAssistant::narration` play it in place of the system's voice, which still says whatever has no recording.
 
+A package the program embeds goes to `Narration::new`. One read or made while it runs goes to
+`Narration::from_bytes`, which owns the bytes, frees them with the last clone, and answers with a
+`NarrationError` when the package was cut short or is in a version it does not read. A `Narration`
+can be built on a worker thread.
+
+```rust,ignore
+let narration = Narration::from_bytes(std::fs::read("narration.voz")?)?;
+// What the film says and no one recorded yet, and then only that.
+let texts = narration.missing(&movie);
+let narration = narration.updated(&record(&texts), SPEECH_RATE);
+std::fs::write("narration.voz", narration.as_bytes())?;
+```
+
+**What a film says** is one list, `Movie::spoken_lines`: the boxes, and the opening and farewell
+cards once their words come in, each with its times. The player says it, `Soundtrack` mixes it and
+the subtitles of `ravenrs-movie-video` write it, so a video says what the app says.
+
 **Publishing** outside the app starts from `MovieFrame`, one moment of a film with its box and no
 controls, and `SocialFrame`, the same moment laid out for a phone screen with the words under the
 film. `Movie::following` brings the camera close to each spot explained, and `Soundtrack` gives
