@@ -194,3 +194,45 @@ fn a_host_with_no_picture_answers_503_saying_why() {
     let off = MetricsPlugin::new();
     assert_eq!(get(&off, PATH).0, 503);
 }
+
+#[test]
+fn a_build_keeps_what_its_steps_measure_and_says_what_it_refuses() {
+    let dir = std::env::temp_dir().join(format!("rpw-medidas-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let (ci, _) = core_on(&dir);
+    let text = r#"metrics = true
+[[stages]]
+name = "Medir"
+steps = [
+  "echo ::metrica build_s=203 s",
+  "echo ::metrica Build-S=1",
+  """echo '{ "temp_max_c": 100 }' > "$RPW_METRICAS" """,
+]
+"#;
+    ci.save_job(JobSpec::new("varredura", "toml", text).every_request()).expect("saved");
+    ci.request_build(BuildRequest::new("varredura", "teste")).expect("asked");
+    ci.work_until_idle("e1").expect("runs");
+
+    let log: Vec<String> =
+        ci.build_log("varredura", 1, 0).expect("a log").into_iter().map(|line| line.text).collect();
+    assert!(log.iter().any(|line| line == "métrica build_s = 203 s"), "{log:#?}");
+    assert!(!log.iter().any(|line| line.starts_with("::metrica")), "the line itself stays out: {log:#?}");
+    assert!(log.iter().any(|line| line.contains("recusada") && line.contains("Build-S")), "{log:#?}");
+
+    let summary = ci.summary("varredura", 1).expect("a summary");
+    let words: Vec<String> = summary.metrics.iter().map(rpw_plugin_api::BuildMetric::words).collect();
+    assert_eq!(words, ["build_s = 203 s", "temp_max_c = 100"]);
+    let json = serde_json::to_value(&summary).expect("JSON");
+    assert_eq!(json["metricas"][0]["value"], 203);
+    let markdown = rpw_core::summary::to_markdown(&summary);
+    assert!(markdown.contains("## Métricas\n\n- build_s = 203 s"), "{markdown}");
+
+    // One that does not ask for them keeps nothing.
+    let without = text.replace("metrics = true", "");
+    ci.save_job(JobSpec::new("outro", "toml", without).every_request()).expect("saved");
+    ci.request_build(BuildRequest::new("outro", "teste")).expect("asked");
+    ci.work_until_idle("e1").expect("runs");
+    assert!(ci.summary("outro", 1).expect("a summary").metrics.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

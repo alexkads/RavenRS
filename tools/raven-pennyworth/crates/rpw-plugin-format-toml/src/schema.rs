@@ -271,6 +271,9 @@ pub fn schema() -> Value {
             }
             "artifacts" => texts("O que o build guarda, por padrão de caminho (plugin artifacts)"),
             "junit" => texts("Os relatórios de teste JUnit (plugin junit)"),
+            "metrics" => boolean(
+                "Guarda com o build o que os passos medem: ::metrica nome=valor [unidade] e $RPW_METRICAS (plugin metrics)",
+            ),
             _ => json!({}),
         }
     });

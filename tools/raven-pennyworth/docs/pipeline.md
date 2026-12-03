@@ -447,6 +447,33 @@ They go at the top of the file, before `[pipeline]`.
 A pipeline with a step `cargo` keeps the diagnostics of the compiler too, as the attachment
 `cargo-diagnostics.json`: nothing to say for that.
 
+## What a step measures
+
+With `metrics = true` at the top of the file, the build keeps what its steps measure: how long something
+took, a temperature, the result of a benchmark. A step says it in one of two ways:
+
+```toml
+metrics = true
+
+[[stages]]
+name = "Medir"
+steps = [
+  'echo "::metrica build_s=203 s"',
+  """echo '{ "temp_max_c": 100 }' > "$RPW_METRICAS" """,
+]
+```
+
+- **A line of its output**, `::metrica name=value [unit]`. The line does not go to the log; `métrica build_s =
+  203 s` goes in its place.
+- **The file `$RPW_METRICAS`**, one for each step: a JSON object of names and values, read when the build ends.
+
+A name has only `a-z`, `0-9` and `_`, and a value is a number or a short text. Any other is refused in the log
+or in the attachment, with the reason, and not kept. The last value said of a name is the one that stays.
+
+They are kept as the attachment `metricas.json`. `rpw resumo JOB N` shows them under "Métricas", and
+`rpw resumo JOB N --format json` brings them in `metricas`. To compare builds, read that JSON from a script of
+your own. The metrics of `/metrics` are of the server, and are another thing ([operations](operations.md)).
+
 ## When the file is wrong
 
 The whole file is read before anything runs, and every error is said at once, each with its line:

@@ -1,21 +1,17 @@
 {
-  "versao": "0.1.25",
-  "titulo": "O primeiro acesso é pelo painel, e quem entrou continua conectado.",
+  "versao": "0.1.26",
+  "titulo": "Um build guarda o que mediu, e o resumo mostra.",
   "importante": false,
   "novidades": [
-    "Servidor novo: o painel abre em Primeiro acesso e cria o administrador com o código que o servidor escreve no log. rpw servico instalar e estado mostram o endereço e o código.",
-    "Manter conectado: o aparelho fica conectado por 30 dias sem uso, mesmo que o servidor reinicie. O aplicativo guarda a sessão no cofre do sistema, e o navegador num cookie que a página não lê.",
-    "Meus aparelhos, no menu da pessoa, mostra onde ela está conectada e desconecta qualquer um. Um administrador vê os de todos.",
-    "Quem foi criado por um administrador escolhe a própria senha ao entrar. Sem senha no pedido, sai uma provisória, dita uma vez.",
-    "rpw usuario senha NOME gera uma senha provisória para quem esqueceu a sua. --senha-definitiva cria uma pessoa sem a troca, para automação.",
-    "Quando a sessão termina, a entrada diz por quê e volta para a página em que a pessoa estava."
+    "Um passo diz uma medida com ::metrica nome=valor unidade na saída, ou escreve em $RPW_METRICAS. Com metrics = true no pipeline, o build guarda todas no anexo metricas.json.",
+    "O resumo do build mostra as medidas, no painel, em rpw resumo, no MCP e no resumo.md da evidência.",
+    "Uma linha de medida malfeita não derruba o build: o log diz o que faltou nela."
   ],
-  "por_que_atualizar": "Para não digitar a senha todo dia, nem criar o administrador pelo terminal.",
+  "por_que_atualizar": "Para ver o tamanho, o tempo ou a cobertura de um build sem procurar no log.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1173,
-    1175
+    1157
   ]
 }

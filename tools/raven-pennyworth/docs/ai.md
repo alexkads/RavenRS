@@ -10,7 +10,7 @@ session should use it (#941).
 
 | Piece | What it does | Where |
 |---|---|---|
-| The summary of a build | status, cause, commit, duration; the stage and the step that failed with their last 30 lines, with no noise (`Compiling …`, `test … ok`, codes of color); the tests that failed with their message; the diagnostics of `cargo` with file and line, each once; what the build kept. Never over 8 KB | `GET /api/ci/build/summary?job=&number=[&format=md]`, `rpw resumo JOB [NUMERO] [--format json]` |
+| The summary of a build | status, cause, commit, duration; the stage and the step that failed with their last 30 lines, with no noise (`Compiling …`, `test … ok`, codes of color); the tests that failed with their message; the diagnostics of `cargo` with file and line, each once; what the build kept. Never over 8 KB; what the build measured, when the pipeline keeps it (`metrics = true`) | `GET /api/ci/build/summary?job=&number=[&format=md]`, `rpw resumo JOB [NUMERO] [--format json]` |
 | The MCP server | 22 tools over standard input: read, act, check pipelines, take evidence, see the machines | `rpw mcp` |
 | The fleet | what runs on each machine, what waits and why, and the other servers this one reads, in one answer (#1215) | `GET /api/ci/fleet`, `rpw machines [--json]`, the tools `overview`, `machines` and `machine` |
 | The schema of the pipeline | the JSON Schema of `.rpw.toml`, made from the same lists of fields the reader takes | `rpw esquema`, the tool `esquema_pipeline` |

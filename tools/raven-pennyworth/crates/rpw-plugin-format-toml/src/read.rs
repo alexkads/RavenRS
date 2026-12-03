@@ -20,8 +20,17 @@ use crate::placing;
 pub(crate) type Node<'i> = Spanned<DeValue<'i>>;
 
 /// The keys at the top of the file.
-pub(crate) const TOP: &[&str] =
-    &["pipeline", "placement", "environment", "parameters", "stages", "post", "artifacts", "junit"];
+pub(crate) const TOP: &[&str] = &[
+    "pipeline",
+    "placement",
+    "environment",
+    "parameters",
+    "stages",
+    "post",
+    "artifacts",
+    "junit",
+    "metrics",
+];
 pub(crate) const PIPELINE: &[&str] = &["description", "timeout", "keep", "agent"];
 pub(crate) const STAGE: &[&str] = &[
     "name",
@@ -1074,6 +1083,11 @@ pub(crate) fn read(job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> 
         if let Some(node) = top.get(id) {
             pipeline.publishers.push(read.publisher(node, id));
         }
+    }
+    if let Some(node) = top.get("metrics")
+        && read.reader.boolean(node, "metrics") == Some(true)
+    {
+        pipeline.publishers.push(Use::new("metricas", "metrics", json!({})));
     }
     pipeline.flow = builder.finish();
     // A step cargo keeps its diagnostics; its plugin's publisher turns them into an attachment.

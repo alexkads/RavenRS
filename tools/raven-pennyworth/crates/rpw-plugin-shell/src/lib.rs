@@ -52,6 +52,9 @@
 //! reason, without reading it). Only the last sample is kept, in the build's
 //! [`BuildScope::activities`], and it goes when the step ends; on Windows there is none.
 //!
+//! A line `::metrica build_s=203 s` on its output is a metric (#1157): it is kept, for the publisher
+//! `metricas`, and the log says it in the line's place. `$RPW_METRICAS` is the path of a JSON file for the same.
+//!
 //! A step of another plugin that runs a program (`container` of `docker`, `kubectl` of
 //! `kubernetes`) watches it with [`watch`], the same loop `sh` uses: each line to the log, the
 //! program stopped when the build is cancelled or runs out of time, and the last lines of its
@@ -172,6 +175,10 @@ pub fn watch(
         Some(build) => spec.note_group(build.context().groups_dir().join(note_name(&cx.node().id))),
         None => spec,
     };
+    // The folder of `$RPW_METRICAS`, where the program may write what it measured (#1157).
+    if let Some(build) = &build {
+        rpw_plugin_api::prepare_metrics(&build.context().workspace);
+    }
     let running = spec.spawn().map_err(|e| NodeError::new(format!("{NOT_STARTED}: {e}")))?;
     let control = running.control();
     // What the step is doing, while it runs (#1208); dropped when this returns, which forgets it.

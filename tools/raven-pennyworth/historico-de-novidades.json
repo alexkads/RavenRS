@@ -1,5 +1,23 @@
 [
   {
+    "versao": "0.1.26",
+    "data": "2026-12-03",
+    "titulo": "Um build guarda o que mediu, e o resumo mostra.",
+    "importante": false,
+    "novidades": [
+      "Um passo diz uma medida com ::metrica nome=valor unidade na saída, ou escreve em $RPW_METRICAS. Com metrics = true no pipeline, o build guarda todas no anexo metricas.json.",
+      "O resumo do build mostra as medidas, no painel, em rpw resumo, no MCP e no resumo.md da evidência.",
+      "Uma linha de medida malfeita não derruba o build: o log diz o que faltou nela."
+    ],
+    "por_que_atualizar": "Para ver o tamanho, o tempo ou a cobertura de um build sem procurar no log.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1157
+    ]
+  },
+  {
     "versao": "0.1.25",
     "data": "2026-12-03",
     "titulo": "O primeiro acesso é pelo painel, e quem entrou continua conectado.",

@@ -12,6 +12,7 @@
 //! # Keys of the top come before the first table, or TOML puts them inside it.
 //! artifacts = ["target/*.tar.gz"]   # plugin artifacts
 //! junit = ["**/junit.xml"]          # plugin junit
+//! metrics = true                    # plugin metrics: what the steps measured
 //!
 //! [pipeline]
 //! timeout = "30m"         # the whole build; the build is cancelled when it passes

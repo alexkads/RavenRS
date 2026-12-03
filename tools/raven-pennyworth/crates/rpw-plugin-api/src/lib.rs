@@ -122,6 +122,7 @@ mod hook;
 mod host;
 mod http;
 pub mod legado;
+mod metric;
 mod permission;
 mod pipeline;
 mod plugin;
@@ -155,6 +156,9 @@ pub use error::CiError;
 pub use hook::BuildHook;
 pub use host::Host;
 pub use http::{HttpRequest, HttpResponse, ROLE_ADMIN, ROLE_AGENT, ROLE_READ, ROLE_RUN, Route};
+pub use metric::{
+    BuildMetric, METRICS_KIND, METRICS_VARIABLE, metrics_file, prepare_metrics, read_metrics, take_metric,
+};
 pub use permission::Permission;
 pub use pipeline::{
     DIR_KEY, ENV_KEY, EXPAND_KEY, FormatContext, FormatError, PLUGIN_KEY, Pipeline, PipelineFormat,

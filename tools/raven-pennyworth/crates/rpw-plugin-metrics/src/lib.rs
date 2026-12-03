@@ -1,5 +1,5 @@
 //! The plugin `metrics` of Raven Pennyworth: `/metrics` in the Prometheus format, for Prometheus to read
-//! and Grafana to show.
+//! and Grafana to show, and the publisher `metricas`, which keeps what each build measured.
 //!
 //! # Its role
 //!
@@ -38,6 +38,12 @@
 //!   sign-in, for a Prometheus that keeps no token; without it, that path answers 404.
 //! - **A core that gives no picture** answers 503, saying so.
 //!
+//! # What a build measured
+//!
+//! A pipeline with `metrics = true` keeps, with each build, the attachment `metricas.json` (#1157): what its
+//! steps said with `::metrica nome=valor [unidade]` on their output or wrote to `$RPW_METRICAS`. The summary of
+//! the build shows them. They are of the build, and never go to `/metrics`, which is of the server.
+//!
 //! # How to use it
 //!
 //! ```yaml
@@ -53,8 +59,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ravenrs_app::{EntityInfo, FieldInfo, FieldKind, Module, ModuleManifest};
 use ravenrs_metrics::{MetricError, Registry};
-use rpw_plugin_api::{CiError, CiPlugin, CiSnapshot, Host, HttpRequest, HttpResponse, Route};
-use serde_json::Value;
+use rpw_plugin_api::{
+    Attachment, BuildInfo, BuildMetric, CiError, CiPlugin, CiSnapshot, Host, HttpRequest, HttpResponse,
+    METRICS_KIND, Publisher, Route, read_metrics,
+};
+use serde_json::{Value, json};
 
 /// The path for someone signed in.
 pub const PATH: &str = "/api/ci/metrics";
@@ -96,7 +105,8 @@ impl Module for MetricsPlugin {
 
 impl CiPlugin for MetricsPlugin {
     fn summary(&self) -> String {
-        "O /metrics do servidor no formato Prometheus: fila, builds, agentes, plugins e memória.".to_owned()
+        "O /metrics do servidor no formato Prometheus, e as métricas que os passos de um build publicam."
+            .to_owned()
     }
 
     fn config(&self) -> Option<EntityInfo> {
@@ -110,6 +120,10 @@ impl CiPlugin for MetricsPlugin {
 
     fn stop(&self) {
         self.host.lock().unwrap_or_else(PoisonError::into_inner).take();
+    }
+
+    fn publishers(&self) -> Vec<Arc<dyn Publisher>> {
+        vec![Arc::new(BuildMetrics)]
     }
 
     fn routes(&self) -> Vec<Route> {
@@ -131,6 +145,35 @@ impl CiPlugin for MetricsPlugin {
             })
             .public(),
         ]
+    }
+}
+
+/// The publisher `metricas`: what the steps measured, as one JSON for each build.
+struct BuildMetrics;
+
+impl Publisher for BuildMetrics {
+    fn id(&self) -> &str {
+        METRICS_KIND
+    }
+
+    fn publish(
+        &self,
+        _: &BuildInfo,
+        _: &Value,
+        workspace: &std::path::Path,
+    ) -> Result<Vec<Attachment>, CiError> {
+        let (metrics, refused) = read_metrics(workspace);
+        if metrics.is_empty() && refused.is_empty() {
+            return Ok(Vec::new());
+        }
+        let body = json!({ "metricas": metrics, "recusadas": refused });
+        let bytes =
+            serde_json::to_vec_pretty(&body).map_err(|e| CiError::failed(format!("metricas: {e}")))?;
+        let words: Vec<String> = metrics.iter().take(20).map(BuildMetric::words).collect();
+        Ok(vec![
+            Attachment::new(METRICS_KIND, "metricas.json", "application/json", bytes)
+                .summary(json!({ "count": metrics.len(), "refused": refused.len(), "first": words })),
+        ])
     }
 }
 

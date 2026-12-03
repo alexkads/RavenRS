@@ -33,7 +33,7 @@
 //! [`to_markdown`] writes the same as a `resumo.md` for a pull request, a person or a session
 //! that prefers text.
 
-use rpw_plugin_api::{Activity, BuildStatus, CiError, memory_words};
+use rpw_plugin_api::{Activity, BuildMetric, BuildStatus, CiError, METRICS_KIND, memory_words};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -92,6 +92,9 @@ pub struct BuildSummary {
     pub tests: Option<Tests>,
     /// The diagnostics of `cargo`, when the build kept them.
     pub diagnostics: Option<Diagnostics>,
+    /// What the steps measured, when the pipeline keeps it (#1157).
+    #[serde(rename = "metricas", skip_serializing_if = "Vec::is_empty")]
+    pub metrics: Vec<BuildMetric>,
     /// What else the build kept, to download by id.
     pub attachments: Vec<AttachmentLine>,
     /// Some list was cut to keep the summary small.
@@ -388,6 +391,10 @@ impl BuildSummary {
                 diagnostics.first.truncate(most);
                 cut_any = true;
             }
+            if self.metrics.len() > most {
+                self.metrics.truncate(most);
+                cut_any = true;
+            }
             if self.attachments.len() > most {
                 self.attachments.truncate(most);
                 cut_any = true;
@@ -513,6 +520,7 @@ impl Ci {
             failed,
             tests: None,
             diagnostics: None,
+            metrics: Vec::new(),
             attachments: Vec::new(),
             truncated: false,
         };
@@ -525,6 +533,11 @@ impl Ci {
             match attachment.kind.as_str() {
                 "junit" => summary.tests = read().map(|value| tests_of(&value)),
                 "cargo" => summary.diagnostics = read().map(|value| diagnostics_of(&value)),
+                METRICS_KIND => {
+                    summary.metrics = read()
+                        .and_then(|value| serde_json::from_value(value["metricas"].clone()).ok())
+                        .unwrap_or_default();
+                }
                 _ => {}
             }
             summary.attachments.push(AttachmentLine {
@@ -619,6 +632,12 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
                 out.push('\n');
             }
             out.push_str("```\n");
+        }
+    }
+    if !summary.metrics.is_empty() {
+        out.push_str("\n## Métricas\n\n");
+        for metric in &summary.metrics {
+            out.push_str(&format!("- {}\n", metric.words()));
         }
     }
     if let Some(tests) = &summary.tests {

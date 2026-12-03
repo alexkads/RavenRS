@@ -202,10 +202,15 @@ impl BuildScope {
     /// Writes to the log `line`, which the program of the step of `cx` wrote, or does what it
     /// asks for: `##vso[task.setvariable …]` keeps a variable for the next steps of the stage
     /// ([`set_variable`](Self::set_variable)), `##vso[task.setsecret]` hides its value from then
-    /// on and `##vso[task.logissue type=…]` is written as the warning or error it says. Any other
-    /// line is written as it came.
+    /// on and `##vso[task.logissue type=…]` is written as the warning or error it says.
+    /// `::metrica nome=valor [unidade]` keeps a metric of the build (#1157). Any other line is
+    /// written as it came.
     pub fn program_line(&self, cx: &NodeContext<'_>, line: &str) {
         let step = cx.node().id.as_str();
+        // A metric is kept, and the log says it in the place of the line (#1157).
+        if let Some(said) = crate::take_metric(&self.context.workspace, step, line) {
+            return self.log(step, &said);
+        }
         let Some(command) = LogCommand::parse(line) else { return self.log(step, line) };
         match command.name.as_str() {
             "task.setvariable" => {
@@ -268,6 +273,10 @@ impl BuildScope {
                 (name, value)
             })
             .collect();
+        // Where the step may write what it measured (#1157).
+        environment.entry(crate::METRICS_VARIABLE.to_owned()).or_insert_with(|| {
+            crate::metrics_file(&self.context.workspace, &cx.node().id).display().to_string()
+        });
         for (name, value) in object_of_texts(cx.parameter(ENV_KEY)) {
             let value = if expand { seen.fill(&value) } else { value };
             environment.insert(name, value);

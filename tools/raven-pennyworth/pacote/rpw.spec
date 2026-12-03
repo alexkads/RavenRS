@@ -145,6 +145,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.26-1
+- A build keeps what its steps measured, and its summary shows it
+
 * Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.25-1
 - The first administrator is made from the panel, with the code in the log of the server
 - People stay signed in on their devices, and each device can be signed out

@@ -231,7 +231,8 @@ drop-in `/usr/share/rpw/agentes-de-outro-usuario.conf` (`NoNewPrivileges=false`,
   go; for how many builds ran in a day use the counters, which never go down, not even after a
   restart: `increase(rpw_builds_total{status="failed"}[1d])`, or the mean time of a job's
   builds with `rate(rpw_build_seconds_total[1h]) / rate(rpw_builds_total[1h])`. They
-  count from `rpw_totals_since_seconds`, the first start of a server with them (#970).
+  count from `rpw_totals_since_seconds`, the first start of a server with them (#970). What a build measures is
+  kept with it, not here ([the pipeline](pipeline.md#what-a-step-measures)).
 - **Notices**: the plugins `email` and `webhook-out` tell of a build that failed, of one that passed
   again, or of every build, by what each job says in `notify`.
 - **The panel**: Jobs says what waits and why, Fila e agentes shows the last two hours of each

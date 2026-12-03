@@ -5090,7 +5090,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.25"
+version = "0.1.26"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",
@@ -5155,6 +5155,7 @@ dependencies = [
  "rpw-plugin-junit",
  "rpw-plugin-kubernetes",
  "rpw-plugin-lock",
+ "rpw-plugin-metrics",
  "rpw-plugin-shell",
  "rpw-plugin-workspace",
  "serde",
