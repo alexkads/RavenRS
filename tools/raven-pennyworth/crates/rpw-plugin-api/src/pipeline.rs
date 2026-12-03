@@ -112,6 +112,9 @@ pub struct Pipeline {
     pub agent: Option<Use>,
     /// What the job is for, in words, when the pipeline says (#1214).
     pub description: Option<String>,
+    /// How much of a machine a build takes, when the pipeline says (#1162): the first that holds for
+    /// its parameters.
+    pub resources: Vec<crate::Resources>,
 }
 
 impl Pipeline {
@@ -128,6 +131,7 @@ impl Pipeline {
             keep_builds: None,
             agent: None,
             description: None,
+            resources: Vec::new(),
         }
     }
 

@@ -20,6 +20,18 @@
 //!   [folders]
 //!   apps = "Aplicativos"
 //!
+//!   [[remote_servers]]                 # another server this one reads, never acts on (#1215)
+//!   name = "fedora"
+//!   url = "http://fedora:8090"
+//!   key = "rpw-fedora"                 # the credential with the key of a reader of that server
+//!
+//!   [[agent_templates]]                # how agents are brought up when a build needs one (#1215)
+//!   name = "frota"
+//!   labels = ["linux"]
+//!   launcher = "agent-remote"
+//!   max_agents = 3
+//!   settings = { hosts = ["fedora", "oficina"], defaults = { user = "ci" } }
+//!
 //!   [[jobs]]
 //!   name = "apps/site"
 //!   description = "Publica o site"     # what it is for; wins over the pipeline's (#1214)
@@ -31,8 +43,9 @@
 //!   A field it does not know is refused, naming it; `file` is read from beside the file.
 //! - **[`Ci::apply_config`]** makes the server match it: plugins switched on or off and
 //!   configured, folders titled, each job made or changed (one that did not change is left as it
-//!   is). A job no more in the file stays unless asked to remove it. Credentials (in the vault)
-//!   and builds are never touched.
+//!   is). A job no more in the file stays unless asked to remove it, and so does a template of
+//!   agents, which is removed only by a file that says at least one: a server whose templates were
+//!   all made by command keeps them. Credentials (in the vault) and builds are never touched.
 //! - **The `url`** is kept by the core ([`Ci::url`]), for the links of builds.
 //! - **The triggers** of each job made, changed or removed are watched again at once
 //!   ([`Ci::watch_job`]) when the core is shared, so a server running takes the change without
@@ -42,9 +55,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use rpw_plugin_api::CiError;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
+use crate::agents::AgentTemplate;
+use crate::fleet::RemoteServer;
 use crate::{Ci, JobSpec, PluginState};
 
 /// The name of the file of a server, by custom.
@@ -63,9 +78,35 @@ pub struct ServerConfig {
     /// The title of each folder, by its path.
     #[serde(default)]
     pub folders: BTreeMap<String, String>,
+    /// The other servers this one reads and never acts on (#1215); as they are when not said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remote_servers: Vec<RemoteServer>,
+    /// How much of this machine its own executors give to builds, and over what they take none (#1162);
+    /// as it is when not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<CapacityConfig>,
+    /// The templates of agents (#1215); as they are when not said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "templates")]
+    pub agent_templates: Vec<AgentTemplate>,
     /// The jobs.
     #[serde(default)]
     pub jobs: Vec<JobConfig>,
+}
+
+/// How much of the server's machine goes to builds, as the file says it: each as in the command, and
+/// one that is not said as it is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CapacityConfig {
+    /// How much: `cpu=8,memory=12G`, `auto`, or `off` to count only the executors.
+    #[serde(default)]
+    pub size: Option<String>,
+    /// Over what nothing new starts: `85%`, `memory=85%,load=1.5,stall=20%`, or `off`.
+    #[serde(default)]
+    pub max_pressure: Option<String>,
+    /// How long a build that does not fit lets smaller ones go first: `10m`.
+    #[serde(default)]
+    pub max_wait: Option<String>,
 }
 
 /// A plugin, as the file says it.
@@ -168,6 +209,22 @@ impl JobConfig {
     }
 }
 
+/// The templates of the file. The API takes a template with a field of a newer version; the file
+/// refuses it, as everything else in it.
+fn templates<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<AgentTemplate>, D::Error> {
+    let given: Vec<Map<String, Value>> = Vec::deserialize(from)?;
+    let read = |fields: Map<String, Value>| {
+        if let Some(other) = fields.keys().find(|field| !AgentTemplate::FIELDS.contains(&field.as_str())) {
+            let known = AgentTemplate::FIELDS.join(", ");
+            return Err(serde::de::Error::custom(format!(
+                "um modelo de agente não tem o campo {other}: ele tem {known}"
+            )));
+        }
+        serde_json::from_value(Value::Object(fields)).map_err(serde::de::Error::custom)
+    };
+    given.into_iter().map(read).collect()
+}
+
 impl ServerConfig {
     /// The configuration in `text`, TOML. A field it does not know is refused, with its line.
     pub fn parse(text: &str) -> Result<Self, CiError> {
@@ -193,8 +250,16 @@ impl ServerConfig {
         Ok(config)
     }
 
-    /// Two jobs with one name, or a job with no name, are refused.
+    /// Two jobs or two templates of agents with one name, or one with no name, are refused.
     pub fn check(&self) -> Result<(), CiError> {
+        RemoteServer::check(&self.remote_servers)?;
+        let mut templates = std::collections::BTreeSet::new();
+        for template in &self.agent_templates {
+            if !templates.insert(template.name.as_str()) {
+                let field = format!("agent_templates.{}", template.name);
+                return Err(CiError::settings(field, "aparece duas vezes"));
+            }
+        }
         let mut seen = std::collections::BTreeSet::new();
         for job in &self.jobs {
             if job.name.trim().is_empty() {
@@ -209,6 +274,36 @@ impl ServerConfig {
 }
 
 impl Ci {
+    /// Makes the templates of agents match `wanted`, and says what changed.
+    fn apply_templates(&self, wanted: &[AgentTemplate], remove: bool) -> Result<Vec<String>, CiError> {
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let kept = self.agent_templates()?;
+        let mut changes = Vec::new();
+        for template in wanted {
+            let before = kept.iter().find(|kept| kept.name == template.name);
+            if before == Some(template) {
+                continue;
+            }
+            self.save_agent_template(template)?;
+            let done = if before.is_some() { "mudado" } else { "criado" };
+            changes.push(format!("modelo de agente {}: {done}", template.name));
+        }
+        for template in kept.iter().filter(|kept| !wanted.iter().any(|wanted| wanted.name == kept.name)) {
+            if remove {
+                self.delete_agent_template(&template.name)?;
+                changes.push(format!("modelo de agente {}: removido", template.name));
+            } else {
+                changes.push(format!(
+                    "modelo de agente {}: fora do arquivo; fica (aplique com remover para tirá-lo)",
+                    template.name
+                ));
+            }
+        }
+        Ok(changes)
+    }
+
     /// The address people reach this server at, as its configuration says.
     pub fn url(&self) -> Result<Option<String>, CiError> {
         self.store.setting("url")
@@ -228,6 +323,24 @@ impl Ci {
         {
             self.store.set_setting("url", url)?;
             changes.push(format!("url: {url}"));
+        }
+        // Like a job, one no more in the file stays unless `remove`.
+        if (remove || !config.remote_servers.is_empty()) && self.remote_servers()? != config.remote_servers {
+            self.set_remote_servers(&config.remote_servers)?;
+            let names: Vec<&str> = config.remote_servers.iter().map(|server| server.name.as_str()).collect();
+            let names = if names.is_empty() { "nenhum".to_owned() } else { names.join(", ") };
+            changes.push(format!("servidores que este lê: {names}"));
+        }
+        if let Some(said) = &config.capacity {
+            let rules = self.rules_with(
+                said.size.as_deref(),
+                said.max_pressure.as_deref(),
+                said.max_wait.as_deref(),
+            )?;
+            if rules != self.rules() {
+                self.keep_rules(rules)?;
+                changes.push(format!("capacidade: {}", rules.words()));
+            }
         }
         let mut plugins_changed = false;
         for (name, plugin) in &config.plugins {
@@ -256,6 +369,8 @@ impl Ci {
                 plugins_changed = true;
             }
         }
+        // After the plugins: a template is checked by its launcher.
+        changes.extend(self.apply_templates(&config.agent_templates, remove)?);
         for (path, title) in &config.folders {
             self.set_folder_title(path, title)?;
         }

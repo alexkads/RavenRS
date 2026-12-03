@@ -16,6 +16,10 @@
 //! | `GET /api/ci/server` | signed in | version, executors, memory of the process, plugins on |
 //! | `GET /api/ci/overview` | signed in | every job with its last build, the last durations and its parameters |
 //! | `GET /api/ci/occupancy?since_ms=` | signed in | the executors, the agents and their templates, and the builds since then, with who ran each and why one waits |
+//! | `GET /api/ci/machines`, `GET /api/ci/machine?name=` | signed in | every machine, how busy and with which builds; one of them with its last hour ([`crate::fleet`]) |
+//! | `GET /api/ci/update`, `POST /api/ci/update` | signed in; Administradores | whether there is a newer version and where the update of this server is ([`crate::update`], #1168); asking for it |
+//! | `POST /api/ci/update/postpone` `{minutes?}`, `POST /api/ci/update/restart` | Administradores | with the new version in place: the queue goes on and the server restarts later, or when nothing runs; restarting now |
+//! | `GET /api/ci/fleet` | signed in | the machines, the queue with why each build waits, and the other servers of `remote_servers` |
 //! | `GET /api/ci/history?limit=&before_ms=` | signed in | every build, the newest first, `limit` of them (50 unless said) asked before `before_ms` |
 //! | `GET /api/ci/attachment?id=` | signed in | the bytes of what a build left |
 //! | `POST /api/ci/pipeline/check` | signed in | the errors of a pipeline, with their lines |
@@ -23,9 +27,14 @@
 //! | `POST /api/ci/job` | Administradores | saving a job (`name`, `format`, `pipeline`, `settings`), checked first |
 //! | `GET /api/ci/plugins`, `POST /api/ci/plugins/enable`, `/disable`, `/settings` | Administradores | the plugins, and the settings of one (`name`, `settings`) |
 //! | `POST /api/ci/agents/token` | Administradores | a token used once for a new agent: `name`, `labels`, `executors` |
+//! | `GET /api/ci/fleet/cards` | signed in | the machines as cards, for people ([`crate::Ci::machine_cards`], #1217), with what an administrator can do |
+//! | `GET /api/ci/machines/new` | Administradores | the machines marked for the server that have no agent, and how each installation goes ([`crate::Ci::new_machines`], #1217) |
+//! | `POST /api/ci/machines/new` | Administradores | puts an agent to stay on the machine `name`, one of those |
+//! | `POST /api/ci/agents/{name}/pause`, `/off`, `/maintenance`, `/resume` | Administradores | the machine takes no build for a while, or takes them again ([`crate::Ci::hold_machine`], #1217): `minutes` or `until_ms`, `reason`, `cancel_running` |
 //! | `DELETE /api/ci/agents?name=` | Administradores | the agent can no longer come in: its key stops working (#929) |
 //! | `GET /api/ci/agents/templates`, `POST`, `DELETE ?name=` | Administradores | the templates that bring agents up, saved whole (#929) |
-//! | `GET /api/ci/users`, `POST /api/ci/users` | Administradores | people and their roles |
+//! | `GET /api/ci/users`, `POST /api/ci/users` | Administradores | people and their roles; one made with no `password` gets a provisional one, said only in the answer, and every one is changed on the first entry but with `"definitive": true` |
+//! | `POST /api/ci/users/password` | Administradores | a provisional password for `name`, who forgot theirs |
 //! | `GET /api/ci/audit?plugin=&limit=` | Administradores | what plugins and people did, the newest first |
 //! | `GET /painel/...` | anyone | the files of the panel for the browser, from [`PanelOptions::files`] |
 //!
@@ -54,6 +63,10 @@ use ravenrs_app_server::{ApiRequest, ApiResponse, Caller};
 use rpw_plugin_api::{BuildRequest, BuildStatus, CiError, ROLE_ADMIN, ROLE_RUN};
 use serde_json::{Value as Json, json};
 
+use crate::agents::MachineState;
+use crate::people::GivenPassword;
+use crate::placement::Mode;
+use crate::update::is_older;
 use crate::{Ci, JobSpec};
 
 /// The topic of the live channel the panel listens to: `build`, `line` and `plugins` events.
@@ -80,6 +93,9 @@ pub struct PanelOptions {
     pub version: String,
     /// The file of people and roles.
     pub users_file: Option<PathBuf>,
+    /// For how many days without use someone who asks to stays signed in (#1175); `None` is the library's
+    /// thirty, and 0 keeps nobody.
+    pub keep_days: Option<u32>,
 }
 
 fn reply(status: u16, value: Json) -> ApiResponse {
@@ -162,22 +178,37 @@ pub fn answer(
             [
                 "api",
                 "ci",
-                what @ ("screens" | "server" | "overview" | "occupancy" | "attachment" | "history"),
+                what @ ("screens" | "server" | "overview" | "occupancy" | "attachment" | "history"
+                | "machines" | "machine" | "fleet" | "placement" | "update"),
             ],
         ) => (Need::SignedIn, *what),
         ("POST", ["api", "ci", "pipeline", "check"]) => (Need::SignedIn, "check"),
         ("POST", ["api", "ci", what @ ("cancel" | "rebuild" | "priority")]) => (Need::Runner, *what),
+        ("POST", ["api", "ci", "placement"]) => (Need::Runner, "send-to"),
+        ("POST", ["api", "ci", "redistribute"]) => (Need::Admin, "redistribute"),
+        ("POST", ["api", "ci", "capacity"]) => (Need::Admin, "capacity"),
         ("POST", ["api", "ci", "job"]) => (Need::Admin, "job"),
         ("GET", ["api", "ci", what @ ("plugins" | "users" | "audit")]) => (Need::Admin, *what),
         ("POST", ["api", "ci", "plugins", what @ ("enable" | "disable" | "settings")]) => {
             (Need::Admin, *what)
         }
         ("POST", ["api", "ci", "users"]) => (Need::Admin, "new-user"),
+        ("POST", ["api", "ci", "users", "password"]) => (Need::Admin, "user-password"),
         ("POST", ["api", "ci", "agents", "token"]) => (Need::Admin, "agent-token"),
         ("DELETE", ["api", "ci", "agents"]) => (Need::Admin, "agent-remove"),
         ("GET", ["api", "ci", "agents", "templates"]) => (Need::Admin, "templates"),
         ("POST", ["api", "ci", "agents", "templates"]) => (Need::Admin, "template-save"),
         ("DELETE", ["api", "ci", "agents", "templates"]) => (Need::Admin, "template-delete"),
+        ("POST", ["api", "ci", "update"]) => (Need::Admin, "update-now"),
+        ("POST", ["api", "ci", "update", "postpone"]) => (Need::Admin, "update-later"),
+        ("POST", ["api", "ci", "update", "restart"]) => (Need::Admin, "update-restart"),
+        ("GET", ["api", "ci", "fleet", "cards"]) => (Need::SignedIn, "cards"),
+        ("POST", ["api", "ci", "machines", "check"]) => (Need::Admin, "machines-check"),
+        ("GET", ["api", "ci", "machines", "new"]) => (Need::Admin, "machines-new"),
+        ("POST", ["api", "ci", "machines", "new"]) => (Need::Admin, "machine-install"),
+        ("POST", ["api", "ci", "agents", _, what @ ("pause" | "resume" | "off" | "maintenance")]) => {
+            (Need::Admin, *what)
+        }
         _ => return None,
     };
     let Some(caller) = who() else {
@@ -211,6 +242,66 @@ fn act(
         "occupancy" => {
             let since = query.get("since_ms").and_then(|s| s.parse().ok()).unwrap_or(0);
             occupancy(ci, options, since)?
+        }
+        "machines" => to_json(&ci.machines(options.executors, &options.version)?),
+        "machine" => to_json(&ci.machine(asked_name(query)?, options.executors, &options.version)?),
+        "fleet" => to_json(&ci.fleet(options.executors, &options.version)?),
+        "placement" => {
+            let of = |name: &str| query.get(name).map(String::as_str).filter(|v| !v.is_empty());
+            let job = of("job").ok_or_else(|| CiError::settings("job", "falta na consulta"))?;
+            let number = of("number").and_then(|n| n.parse().ok());
+            let number =
+                number.ok_or_else(|| CiError::settings("number", "falta na consulta, como número"))?;
+            let view = ci.placement(job, number)?;
+            json!({ "job": job, "number": number, "words": view.words(), "line": view.line(), "placement": view })
+        }
+        "update" => {
+            let mut view = ci.update_view();
+            view.can_update &= administers(caller);
+            to_json(&view)
+        }
+        "update-now" => {
+            let ticket = ci.request_update(&caller.name)?;
+            if !ticket.joined {
+                record(ci, &caller.name, "pediu a atualização do servidor");
+            }
+            json!({ "job": crate::update::JOB, "number": ticket.number, "joined": ticket.joined })
+        }
+        "update-later" => {
+            let minutes = asked["minutes"].as_u64();
+            ci.postpone_restart(minutes.map(|n| Duration::from_secs(n.saturating_mul(60))), &caller.name)?;
+            record(ci, &caller.name, "adiou o reinício da atualização");
+            to_json(&ci.update_view())
+        }
+        "update-restart" => {
+            ci.restart_updated(&caller.name)?;
+            record(ci, &caller.name, "reiniciou o servidor na versão nova");
+            to_json(&ci.update_view())
+        }
+        "cards" => to_json(&ci.machine_cards(options.executors, &options.version, administers(caller))?),
+        "machines-new" => to_json(&ci.new_machines()?),
+        "machine-install" => {
+            let name = text(&asked, "name")?;
+            ci.install_machine(name, &caller.name)?;
+            json!({ "name": name, "words": format!("Instalando o agente em {name}.") })
+        }
+        "machines-check" => to_json(&ci.check_machines(&options.version)?),
+        "pause" | "off" | "maintenance" => {
+            let name = request.path.get(3).map(String::as_str).unwrap_or_default();
+            let given = if asked.is_null() { json!({}) } else { asked };
+            let order: crate::agents::PauseOrder = serde_json::from_value(given)
+                .map_err(|e| CiError::settings("corpo", format!("o pedido não se lê: {e}")))?;
+            let state = match what {
+                "pause" => MachineState::Paused,
+                "off" => MachineState::Off,
+                _ => MachineState::Maintenance,
+            };
+            let order = crate::agents::PauseOrder { state, ..order };
+            to_json(&ci.hold_machine(name, &order, &caller.name)?)
+        }
+        "resume" => {
+            let name = request.path.get(3).map(String::as_str).unwrap_or_default();
+            to_json(&ci.resume_machine(name, &caller.name)?)
         }
         "history" => {
             let limit = query.get("limit").and_then(|s| s.parse().ok()).unwrap_or(50).clamp(1, 500);
@@ -275,6 +366,39 @@ fn act(
             record(ci, &caller.name, &format!("repetiu {job} #{number} como #{new}"));
             json!({ "number": new })
         }
+        "send-to" => {
+            let (job, number) = (text(&asked, "job")?, whole(&asked, "number")?);
+            let machine = asked.get("machine").and_then(Json::as_str).filter(|m| !m.is_empty());
+            let view = ci.send_to(job, number, machine, &caller.name)?;
+            let words = match machine {
+                Some(machine) => format!("mandou {job} #{number} para {machine}"),
+                None => format!("deixou {job} #{number} onde o servidor escolher"),
+            };
+            record(ci, &caller.name, &words);
+            json!({ "line": view.line(), "placement": view })
+        }
+        "redistribute" => {
+            let (before, mode) = (ci.redistribute(), Mode::parse(text(&asked, "mode")?)?);
+            ci.keep_redistribute(mode)?;
+            let what = format!("mudou a redistribuição da fila de {} para {}", before.word(), mode.word());
+            record(ci, &caller.name, &what);
+            json!({ "mode": mode })
+        }
+        "capacity" => {
+            let said = |name: &str| match asked.get(name) {
+                None | Some(Json::Null) => Ok(None),
+                Some(Json::String(text)) => Ok(Some(text.as_str())),
+                Some(_) => Err(CiError::settings(name, "é um texto, como no rpw servir")),
+            };
+            let rules = ci.rules_with(said("size")?, said("max_pressure")?, said("max_wait")?)?;
+            let before = ci.rules();
+            ci.keep_rules(rules)?;
+            if before != rules {
+                let what = format!("mudou a capacidade de {} para {}", before.words(), rules.words());
+                record(ci, &caller.name, &what);
+            }
+            json!({ "words": rules.words(), "capacity": ci.capacity_view()? })
+        }
         "priority" => {
             let (job, number) = (text(&asked, "job")?, whole(&asked, "number")?);
             let priority = asked.get("priority").and_then(Json::as_i64).unwrap_or(1);
@@ -333,11 +457,36 @@ fn act(
                 .users_file
                 .as_deref()
                 .ok_or_else(|| CiError::unavailable("este servidor não guarda usuários"))?;
-            let (name, password) = (text(&asked, "name")?, text(&asked, "password")?);
+            let name = text(&asked, "name")?;
+            let typed = asked.get("password").and_then(Json::as_str).filter(|typed| !typed.is_empty());
+            let stays = asked.get("definitive") == Some(&Json::Bool(true));
+            let password = match typed {
+                Some(typed) if stays => GivenPassword::Definitive(typed),
+                Some(typed) => GivenPassword::ToChange(typed),
+                None if stays => {
+                    return Err(CiError::settings("password", "uma senha que fica vem no pedido"));
+                }
+                None => GivenPassword::Provisional,
+            };
             let role = asked.get("role").and_then(Json::as_str).unwrap_or(ROLE_RUN);
-            let role = crate::people::create_user(file, name, password, role)?;
-            record(ci, &caller.name, &format!("criou o usuário {name} com o papel {role}"));
-            json!({ "name": name, "role": role })
+            let made = crate::people::create_person(file, name, password, role)?;
+            record(ci, &caller.name, &format!("criou o usuário {name} com o papel {}", made.role));
+            let mut said =
+                json!({ "name": name, "role": made.role, "must_change_password": made.must_change_password });
+            if let Some(provisional) = made.provisional {
+                said["password"] = json!(provisional);
+            }
+            said
+        }
+        "user-password" => {
+            let file = options
+                .users_file
+                .as_deref()
+                .ok_or_else(|| CiError::unavailable("este servidor não guarda usuários"))?;
+            let name = text(&asked, "name")?;
+            let password = crate::people::reset_password(file, name)?;
+            record(ci, &caller.name, &format!("gerou uma senha provisória para {name}"));
+            json!({ "name": name, "password": password, "must_change_password": true })
         }
         _ => {
             let limit = query.get("limit").and_then(|l| l.parse().ok()).unwrap_or(200);
@@ -362,6 +511,10 @@ pub struct Screen {
     pub group: String,
     /// The name of its icon, when it has one.
     pub icon: Option<String>,
+    /// The events of the live channel that make it read again (#1217).
+    pub live: Vec<String>,
+    /// The buttons at its top.
+    pub actions: Vec<rpw_plugin_api::screen::Action>,
     /// Its pieces, in order.
     pub items: Vec<ScreenItem>,
 }
@@ -373,6 +526,8 @@ pub struct ScreenItem {
     pub caption: String,
     /// The route whose JSON it shows, as `/api/ci/locks`, when it is one.
     pub source: Option<String>,
+    /// How it shows it: `cards` for a [`Deck`](rpw_plugin_api::screen::Deck), else as the JSON is.
+    pub show: Option<String>,
 }
 
 /// The screens the plugins on put in the panel, in the order the plugins started.
@@ -398,6 +553,14 @@ pub fn screens(ci: &Ci) -> Vec<Screen> {
                     caption: item.text("Caption").unwrap_or(&item.id).to_owned(),
                     group: group.text("Caption").unwrap_or(&group.id).to_owned(),
                     icon: item.text("Icon").map(str::to_owned),
+                    live: view
+                        .text("Live")
+                        .map(|live| live.split_whitespace().map(str::to_owned).collect())
+                        .unwrap_or_default(),
+                    actions: view
+                        .text("Actions")
+                        .and_then(|actions| serde_json::from_str(actions).ok())
+                        .unwrap_or_default(),
                     items,
                 });
             }
@@ -413,6 +576,7 @@ fn pieces(items: &ModelNode) -> Vec<ScreenItem> {
         .map(|piece| ScreenItem {
             caption: piece.text("Caption").unwrap_or(&piece.id).to_owned(),
             source: piece.text("Control").filter(|c| c.starts_with("/api/")).map(str::to_owned),
+            show: piece.text("Show").map(str::to_owned),
         })
         .collect()
 }
@@ -454,6 +618,8 @@ fn server(ci: &Ci, options: &PanelOptions) -> Json {
         "plugins_on": on,
         "formats": formats(ci),
         "now_ms": ci.store().now_ms(),
+        // The hours the panel says are those of the server's clock, as the server itself says them.
+        "utc_offset_ms": crate::agents::utc_offset_ms(ci.store().now_ms()),
     })
 }
 
@@ -667,15 +833,14 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
             "status": to_json(&build.status),
             "objective": build.objective,
             "worker": worker,
+            "machine": build.machine,
             "created_ms": build.created_ms,
             "start_ms": begun,
             "end_ms": build.ended_ms,
             "priority": build.priority,
             "reason": build.reason,
-            "waiting": (build.status == BuildStatus::Queued)
-                .then(|| ci.waiting_for(&build.job, build.number).ok())
-                .flatten()
-                .map(|w| to_json(&w)),
+            "waiting": ci.why_waits(&build).map(|waiting| to_json(&waiting)),
+            "goes": goes(ci, &build),
         }));
     }
     let busy: BTreeMap<String, usize> = builds
@@ -686,9 +851,15 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
             *busy.entry(worker).or_default() += 1;
             busy
         });
+    // Every executor of the server is on the same machine (#1215).
+    let own = ci.own_machine();
+    let (own_name, own) = (own.name, to_json(&own.machine));
     let executors: Vec<Json> = workers
         .iter()
-        .map(|name| json!({ "name": name, "kind": "local", "busy": busy.get(name).copied().unwrap_or(0) }))
+        .map(|name| {
+            let busy = busy.get(name).copied().unwrap_or(0);
+            json!({ "name": name, "kind": "local", "machine": own_name, "busy": busy, "load": own })
+        })
         .collect();
     let agents: Vec<Json> = ci
         .agents()?
@@ -701,7 +872,17 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
                 "executors": agent.executors,
                 "connected": agent.connected,
                 "seen_ms_ago": agent.seen_ms_ago,
-                "busy": hello.map_or(0, |h| h.executors.saturating_sub(h.free)),
+                // Not the executors less the free ones: an agent whose machine is busy has none
+                // free and may run nothing (#1215).
+                "busy": hello.map_or(0, |h| h.running.len()),
+                "machine": agent.machine_name(),
+                "version": hello.map(|h| h.version.as_str()),
+                // Only when the agent is older: it works, and should be updated (#1168).
+                "wanted_version": hello
+                    .filter(|h| is_older(&h.version, &options.version))
+                    .map(|_| options.version.as_str()),
+                "load": hello.and_then(|h| h.machine).as_ref().map(to_json),
+                "busy_reason": hello.and_then(|h| h.busy_reason.as_deref()),
                 "memory_bytes": hello.and_then(|h| h.memory_bytes),
                 "launched_by": agent.launched_by,
             })
@@ -728,6 +909,27 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
         "agents": agents,
         "templates": templates,
         "builds": builds,
+        "redistribute": ci.redistribute(),
+        // `null` in a server that says none: the panel shows nothing of it (#1162).
+        "capacity": ci.capacity_view()?,
+        "forecast_error": ci.mean_forecast_error()?,
+    }))
+}
+
+/// Where a build that did not end goes and when it would end there (#1216), in a few words: the page
+/// of the queue shows them all at once. `GET /api/ci/placement` has the whole comparison.
+fn goes(ci: &Ci, build: &crate::Build) -> Option<Json> {
+    if !matches!(build.status, BuildStatus::Queued | BuildStatus::Running) {
+        return None;
+    }
+    let view = ci.placement(&build.job, build.number).ok()?;
+    let chosen = view.chosen();
+    Some(json!({
+        "machine": view.machine,
+        "end_ms": chosen.map(|chosen| chosen.end_ms),
+        "wait_ms": chosen.map(|chosen| chosen.wait_ms),
+        "suggestion": view.suggestion,
+        "sent": view.by.strip_prefix("pedido: ").filter(|by| !by.starts_with("--")),
     }))
 }
 
@@ -784,7 +986,7 @@ const ACTIONS: &str = "CREATE TABLE IF NOT EXISTS ci_panel_actions (
 
 /// Keeps that `actor` did `what`; the audit must not stop what it watches, so a write that fails
 /// is left out.
-fn record(ci: &Ci, actor: &str, what: &str) {
+pub(crate) fn record(ci: &Ci, actor: &str, what: &str) {
     let now = ci.store().now_ms();
     let db = ci.store().db();
     if db.execute_batch(ACTIONS).is_ok() {
@@ -904,6 +1106,7 @@ struct Seen {
     status: BTreeMap<(String, u64), String>,
     lines: BTreeMap<(String, u64), u64>,
     plugins: Vec<String>,
+    update: Option<crate::update::UpdateView>,
     primed: bool,
 }
 
@@ -916,6 +1119,13 @@ impl Seen {
             publish("plugins", json!({ "on": on }));
         }
         self.plugins = on;
+        let mut update = ci.update_view();
+        // When it last looked changes with nothing new to show.
+        update.checked_ms = None;
+        if self.update.as_ref().is_some_and(|seen| *seen != update) {
+            publish("update", json!({ "status": update.status, "message": update.message }));
+        }
+        self.update = Some(update);
         let since = ci.store().now_ms() - 6 * 60 * 60 * 1000;
         let Ok(builds) = recent(ci, since, 200) else { return };
         for build in builds {

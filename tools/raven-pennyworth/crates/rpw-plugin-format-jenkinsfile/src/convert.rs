@@ -362,7 +362,8 @@ impl Converter {
             self.pending(stmt.at, "stage", "o estágio precisa de um nome em texto");
             return None;
         };
-        let mut stage = Stage { name: name.clone(), ..Stage::default() };
+        // In a Jenkinsfile the other branches end unless it says `failFast true`.
+        let mut stage = Stage { name: name.clone(), others_end: true, ..Stage::default() };
         for part in stmt.body() {
             match part.name.as_str() {
                 "steps" => stage.steps = self.steps(part.body(), &Around::default(), &name),
@@ -414,11 +415,10 @@ impl Converter {
                         );
                     }
                 }
-                "failFast" => self.pending(
-                    part.at,
-                    shown(part),
-                    "o Raven Pennyworth não para os outros ramos de parallel",
-                ),
+                "failFast" => {
+                    stage.others_end =
+                        part.positional().next().and_then(|a| a.value.text()).as_deref() != Some("true");
+                }
                 "environment" => self.pending(
                     part.at,
                     "environment { }",

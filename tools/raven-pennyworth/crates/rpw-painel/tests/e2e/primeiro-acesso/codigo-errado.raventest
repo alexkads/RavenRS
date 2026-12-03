@@ -1,0 +1,13 @@
+scenario: Raven Pennyworth: código de primeiro acesso errado
+// Quem não tem o código do servidor não cria o administrador, e nada é criado.
+open Raven Pennyworth                                          | Abrir o painel de um servidor novo
+wait Primeiro acesso                                           | Não há ninguém, então não pede para entrar
+fill #door:code = AAAA-AAAA                                    | Escrever um código que não é o do servidor
+fill #door:user = ana                                          | Escrever o nome
+fill #door:password = senha da ana 2026                        | Escolher a senha
+fill #door:repeat = senha da ana 2026                          | Repetir a senha
+click #door:create                                             | Tentar criar
+wait O código não confere. Copie de novo do log do servidor.   | O painel diz por que não criou
+fill #door:code = 7KQX-M2PD                                    | Corrigir só o código
+click #door:create                                             | Criar o administrador
+wait Pipelines deste servidor, com o último build de cada um.  | Entra direto, em Jobs

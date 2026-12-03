@@ -470,9 +470,9 @@ fn someone_who_has_to_change_their_password_does_that_first() {
     window.type_into("Senha", PASSWORD);
     window.press("Entrar");
     assert!(!window.says("Da bia"));
-    window.type_into("Senha atual", PASSWORD);
     window.type_into("Nova senha", "uma-senha-bem-nova");
-    window.press("Trocar senha");
+    window.type_into("Repita a senha", "uma-senha-bem-nova");
+    window.press("Salvar senha");
     assert!(window.says("Da bia"));
 }
 

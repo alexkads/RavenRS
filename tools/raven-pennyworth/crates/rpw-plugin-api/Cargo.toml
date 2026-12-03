@@ -20,6 +20,8 @@ serve = ["dep:toml"]
 base64 = "0.23"
 ravenrs-app.workspace = true
 ravenrs-app-i18n.workspace = true
+# The condition of a `when` written as text.
+ravenrs-criteria.workspace = true
 # Without the bridge to the FlowCanvas: a plugin compiled on its own builds no drawing.
 ravenrs-flows = { path = "../../../../crates/ravenrs-flows", default-features = false }
 serde.workspace = true

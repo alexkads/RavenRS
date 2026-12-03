@@ -37,8 +37,8 @@ The agent connects out: nothing is open where it runs. It speaks HTTP to the rou
 |---|---|
 | `POST entrar` | the only one with no key: spends a token used once and gives a key `rvk_…` |
 | `GET /api/live/agente-<name>` | the doorbell: `trabalho` (there may be a build for it) and `cancelar`; no data of a build goes here |
-| `POST oi` | every 5 s: labels, executors free, the builds it runs, its memory and limits. The server renews their leases and answers which to cancel and which to forget |
-| `POST pegar` | the next build for it: one of its own it lost when it fell, else the one due first its labels allow. It comes with the job's settings, the plugins it needs and the run's `Lease` (the checkpoint) |
+| `POST oi` | every 5 s: labels, executors free, the builds it runs and what each of their steps does, its memory and limits, and the load and the memory of its machine (#1215). The server renews their leases and answers which to cancel and which to forget |
+| `POST pegar` | the next build for it: one of its own it lost when it fell, else the one due first its labels allow. It comes with the job's settings, the plugins it needs and the run's `Lease` (the checkpoint). An agent of a busy machine gets none, with the reason |
 | `POST passos` | the steps it ran, in order: `Runtime::record`, which renews the lease and says whether it still holds the run |
 | `POST log` | lines, with the agent's session and the place of the first one; the server drops what it has |
 | `POST codigo` | the commit fetched: the commit's status goes pending, the notices hear the start |
@@ -72,6 +72,8 @@ neither a token nor a key refuses to start, saying so. It connects by itself, an
 agent = { label = "linux" }   # or "any", { docker = {} }, { docker = { image = "minha-imagem" } }
 ```
 
+- With `requires`, only a machine that has it all takes the build: see
+  [`agent`](pipeline.md#agent-what-the-machine-has-to-have).
 - With a label, the build leaves the queue only for an agent with that label. The server's own
   executors never take it.
 - With `"any"`, or no `agent`, any agent takes it, or an executor of the server. `rpw servir
@@ -87,17 +89,196 @@ agent = { label = "linux" }   # or "any", { docker = {} }, { docker = { image = 
   saiu com o código 1: … GLIBC_2.44 not found`. After 3 in a row (`tentativas` in the launcher's
   settings) the build ends as failed with that reason, instead of waiting in the queue.
 
+- Of the agents that may take it, the one of the **least loaded** machine gets it, and only a
+  machine that is idle: see [Where a build goes](#where-a-build-goes).
+
 ```text
 rpw agentes modelo local --lancador agent-local --rotulos local,linux --executores 2 --ocioso 10
 rpw agentes modelos
 ```
 
+## Where a build goes
+
+Each agent tells the server, with its hello of every 5 s, how busy its machine is: the load of the
+last minute and of the last five, the CPUs, and the memory free. It reads them from the system
+(`ravenrs_metrics::MachineSampler`), with no process started. Windows keeps no load: there, the part
+of the CPU in use stands for it.
+
+A machine is **idle** when all three are true:
+
+| What | Unless said | The option |
+|---|---|---|
+| its load, divided by its CPUs, is under the limit | `0.7` | `rpw-agent --max-load 0.7` |
+| more than this much of its memory is free | `15%` | `rpw-agent --min-free-memory 15%` (or a size, `4G`) |
+| one of its executors is free | | `--executores` |
+
+- **The least loaded first.** A build that waits is offered to the idle agent of the lowest load for
+  each CPU (with the same load, the most memory free). One that does not take it in 10 s loses its
+  turn, and the next one is told.
+- **A busy machine stays connected.** It announces no free executor and says why, and takes builds
+  again when the load falls, with no one asking. The builds it already has go on.
+- **A build that waits says for what**, on the panel, in `rpw status`, in `rpw rodar --esperar` and in
+  the MCP: `esperando máquina ociosa: mac carga 4,6/CPU, fedora sem executor livre`.
+- `--max-load off` and `--min-free-memory off` switch each rule off. In the settings of a template
+  they are `max_load` and `min_free_memory`, for the agents it brings up.
+- **The server's own executors follow no rule**: whoever sets `--executores` says how many builds
+  that machine bears. With a fleet, `rpw servir --executores 0` leaves every build to the agents.
+- Two agents on one machine are one machine to the server when both are started with the same
+  `--machine NAME`. Without it, the machine has the name of the agent.
+
+`rpw machines` shows them, and `rpw machines check` tries each machine of the templates: whether its
+SSH answers, the version of its `rpw-agent` against the server's, and whether it reaches the server:
+
+```text
+$ rpw machines
+MÁQUINA  SITUAÇÃO       CARGA                    MEMÓRIA LIVRE      EXECUTORES     VERSÃO
+fedora   ociosa         carga 0,10/CPU (8 CPUs)  9,1 GB de 15,5 GB  1 de 2 livres  0.1.21
+  apps/site #12: confere o login (testes · cargo test)
+mac      carga 4,6/CPU  carga 4,6/CPU (10 CPUs)  5,2 GB de 16,0 GB  0 de 1 livres  0.1.21
+```
+
+A machine that said nothing for 30 s stays in the list as `sem resposta há 42 s`, with the builds it
+held and how much of the [grace time](#when-an-agent-falls) is left. The server keeps the last hour
+of each machine in memory (the tool `machine` of the MCP, `GET /api/ci/machine?name=`), and each build
+keeps the machine it ran on, with its load at the start and at the highest.
+
+## Redistributing the queue
+
+An idle machine is not always the one where a build ends first: a slower one with the cache warm may
+beat it, and a queue may be shorter next door. For each build that waits, the server works out **when it
+would end on each machine** that can run it, and says it or does it (#1216):
+
+```text
+rpw servir --redistribute suggest      # unless said; the mode chosen on the panel is kept and counts over it
+```
+
+| Mode | What it does |
+|---|---|
+| `off` | nothing is worked out; a build goes to the first idle machine that has what its job requires |
+| `suggest` | a build stays where it was asked, and says where it would end sooner: `sugestão: oficina, termina ~6 min antes` |
+| `act` | it goes there |
+
+### How the end is worked out
+
+```text
+end = what is ahead of it + getting ready + its steps × how this machine compares
+```
+
+- **What is ahead** is what the builds there still need, by their own history, and the builds before it
+  in the queue.
+- **Its steps** take what they took in the last builds of the job that passed on that machine. A machine
+  that never ran the job gets the time of the others, corrected by the speed of its CPU, which each agent
+  measures when it starts.
+- **Getting ready** is the folder and the code, and is shorter where the cache is warm. `rpw-agent --warm
+  PATH` says which folders are the cache of a machine; one written in the last day is warm.
+- **The CPU in use** makes it longer, and **memory** can rule a machine out: one with less free than the
+  highest the job ever used and 20% more is left out, as `memória: precisa ~6,0 GB, livre 3,1 GB`.
+
+The server keeps each forecast with how long the build really took. `rpw machines` shows the mean error of
+each machine, and one wrong by more than 50% on average goes back to only being suggested, with a line in
+the log of the server, until it is right again.
+
+### What never happens
+
+- A build that has started is not moved, nor one whose job says `pin`.
+- A build changes machine twice at most, with 60 s between, and only for a gain of 20% **and** a minute.
+  A job changes those numbers in [`[placement]`](pipeline.md#placement).
+- A machine out of the fleet is never a candidate: only agents that came in with a token are.
+- A build with a path of one machine stays there, and says why. A parameter of the type
+  [`checkout`](pipeline.md#parameters) lets it go, when what is in the folder is published.
+
+### Seeing it, and having the last word
+
+`rpw status`, the tool `placement` of the MCP and `GET /api/ci/placement?job=&number=` say where a build
+goes, when it would end on each machine, which were ruled out and why, and who decided: the server
+(`padrão`), the job (`job: local-first`), its script (`gancho decide`) or the request
+(`pedido: --on oficina`).
+
+```text
+rpw rodar ravenrs/pr --param PASTA=/home/eu/ravenrs --on oficina      # that one, and no other
+rpw rodar ravenrs/pr --param PASTA=/home/eu/ravenrs --placement stay  # where it was asked
+```
+
+`--on` is refused with the reason when that machine lacks what the job needs. It works in every mode. Only
+an administrator changes the mode, which is of the server.
+
+## Pausing, switching off and maintenance
+
+A machine stays in the fleet and takes no build for a while (#1217):
+
+```text
+rpw machines pause oficina --for 30m --reason "atualizando o sistema"
+rpw machines pause oficina --until 18:00
+rpw machines off notebook --reason "em viagem"
+rpw machines maintenance oficina
+rpw machines resume oficina
+```
+
+| | Takes new builds | What runs there | Ends |
+|---|---|---|---|
+| `pause` | no | goes on | by itself, 7 days later at most |
+| `off` | no | goes on | with `resume` |
+| `maintenance` | no, and its load and memory go on being shown | goes on | with `resume`, or at the `--for` or `--until` it was given |
+| `rpw drenar` | the **whole server** starts none | goes on | when the server comes back, for an upgrade |
+
+- **It is of the machine**: every agent on it stops taking builds, and the server's own executors too, on
+  the server's machine. A name of an agent stands for its machine.
+- **A pause has an end.** Without `--for` or `--until`, or past 7 days, it is refused: what is meant then is
+  `off`.
+- **`--cancel-running`** cancels what runs there and asks for it again, from its start and under a new
+  number, so it goes to another machine.
+- **What waits says it**: `a máquina oficina está pausada até 15:30 (atualizando o sistema, alex)`. The
+  redistribution sends nothing there, and takes elsewhere what was going.
+- Only administrators do it. Each change goes to the audit, with who, until when and why, and to the live
+  channel as the event `machine`. It is kept in the server's file, so it outlives a restart.
+- The routes are `POST /api/ci/agents/{name}/pause` (`minutes`, `until_ms`, or `until` with an hour of the
+  server's clock as `15:30`; `reason`, `cancel_running`), `/off`, `/maintenance` and `/resume`, and the tools
+  of the MCP have the same names.
+
+How it compares: pausing with an end that always comes is what Buildkite does, a comment and who did it is
+TeamCity's, and letting what runs go on is Jenkins's. `pause` is the *cordon* of Kubernetes, and
+`--cancel-running` the *drain*.
+
+### The page Máquinas
+
+With the plugin `fleet` on, the menu of the panel has the page **Máquinas**: a card for each machine with its
+state, what it runs now and the last line of its log, who waits for it, its CPU, memory, disk and load, the
+last hour, how its day went and its next pause. One that went away by itself is red and says since when. The
+page changes by itself with the events `machine` and `build`, and every ten seconds for the load.
+
+- The menu of a card pauses it at once for half an hour (and offers to undo), pauses it until an hour with a
+  reason, puts it in maintenance, switches it off and puts it back. Switching off says which jobs run nowhere
+  else. Who does not administer sees no action, and the routes refuse them (403).
+- **Pausas marcadas** shows the lines of `schedule` below, switches each on and off and marks new ones.
+- **Adicionar máquina** has three ways: a click on a machine of the tailnet
+  ([below](#a-machine-of-the-tailnet-that-stays)), a command with a token, or a template.
+- Beside the clock, the icon of the panel says how many machines there are and how many are stopped, and on
+  the server's own computer it pauses it for half an hour.
+
+The cards are `GET /api/ci/fleet/cards`. With the plugin off the page goes away, and a machine somebody
+stopped stays stopped.
+
+### Times that repeat
+
+The plugin `fleet` puts a machine in maintenance by itself, every night or on some days of the week. Its
+setting `schedule` has one time a line: the machine, from when to when, the days if not all, and what for.
+
+```text
+oficina 23:00-07:00 bateria noturna
+notebook 08:00-18:00 seg-sex em uso
+```
+
+The hours are of the server's machine. A time that ends before it starts goes on to the next day, and its
+day is the one it starts on. Each time begins once: a machine somebody put back in the middle of it stays
+back, and one somebody had stopped is left as it was. `GET /api/ci/fleet/schedule` says what comes next.
+With the plugin off, no new time begins, and a machine already stopped stays so until its end.
+
 ## How an agent gets in
 
 1. A **token used once**: 32 random bytes, kept only as their SHA-256, for 10 minutes, for one
    name. A launcher gets one in `LaunchRequest::token`; for an agent installed by hand,
-   `rpw agentes token linux-1 --rotulos linux` prints one, and so does "Adicionar agente" on the
-   page Fila e agentes of the panel (`POST /api/ci/agents/token`, for administrators), with the
+   `rpw agentes token linux-1 --rotulos linux` prints one, and so does "Com um token", in
+   "Adicionar máquina" of the panel (`POST /api/ci/agents/token`, for administrators), with the
    command to run on the agent's machine.
 2. `POST entrar` spends it, whatever comes of the try, and makes the agent a key of
    `ravenrs-app-server` for the user `agente:linux-1`, whose only role, `Agentes`
@@ -116,6 +297,20 @@ rpw agentes token linux-1 --rotulos linux,x64 --executores 2
 RPW_AGENT_TOKEN=rva_… rpw-agent --servidor https://ci.local \
     --nome linux-1 --rotulos linux,x64 --executores 2 --pasta /var/lib/rpw-agente
 ```
+
+To stay on the machine, as a service of its user that comes up with it, the same words go after
+`servico instalar` (#1217):
+
+```text
+RPW_AGENT_TOKEN=rva_… rpw-agent servico instalar --servidor https://ci.local --nome linux-1
+rpw-agent servico ver --nome linux-1
+rpw-agent servico remover --nome linux-1
+```
+
+It gets in first, so the file of the service has no token, only the folder with the key
+(`~/rpw-agente/<nome>` unless `--pasta`). It is a unit of `systemctl --user`, an agent of launchd or a task of
+Windows; on Linux, `loginctl enable-linger` lets it run with nobody signed in. Installing again takes the
+binary and the options of now.
 
 ## When an agent is told to stop
 
@@ -270,6 +465,98 @@ Leave `DefaultShell` as `cmd.exe`: a machine whose `DefaultShell` is PowerShell 
 other rules. The tests run the line through a fake `ssh` that reads it as `cmd` does; a Windows of
 verdade is checked by hand before a release.
 
+### A fleet through Tailscale
+
+One server and several machines: the builds go to the one that is idle (#1215). What each machine
+needs is `rpw-agent`, an SSH the server gets into, and a way back to the server. Tailscale gives the
+last two to machines that are not on one network, and a name to each.
+
+The template says the machines in `hosts`, in place of `host`:
+
+```toml
+# rpw.toml, applied with `rpw aplicar` or `rpw servir --config`
+[[agent_templates]]
+name = "frota"
+labels = ["linux", "frota"]
+launcher = "agent-remote"
+max_agents = 3
+settings = { hosts = ["fedora", "oficina"], defaults = { user = "ci" }, per_host = { oficina = { port = 2222 } } }
+```
+
+or, with the machines taken from the tailnet by their tag:
+
+```toml
+settings = { hosts = { tailscale = { tag = "tag:rpw" } }, defaults = { user = "ci", program = "/usr/bin/rpw-agent" } }
+```
+
+```text
+rpw agentes modelo frota --lancador agent-remote --rotulos linux,frota \
+    --config '{"hosts": {"tailscale": {"tag": "tag:rpw"}}, "defaults": {"user": "ci"}}'
+rpw servir --executores 0 --url-agentes http://fedora.minha-tailnet.ts.net:8090
+```
+
+- **Each machine** takes `user`, `port`, `system`, `program`, `folder` and `key`: beside its name
+  (`{ host = "win11.local", name = "win11", system = "windows" }`), in `per_host`, or in `defaults` for
+  all of them. They are `usuario`, `porta`, `sistema`, `programa`, `pasta` and `chave` of a template of
+  one machine.
+- **Which one gets the agent.** When a build needs an agent of these labels and none is connected,
+  the server asks the load of each machine over the same SSH, all at once, and the agent comes up on
+  the least loaded one that is idle by `max_load`. It is named after the machine: `frota-fedora-ab12`.
+  Each machine gets one agent at a time, up to `max_agents` in the template.
+- **A machine that does not answer** in 5 s is skipped and left alone for 5 minutes, and the log of
+  the server says so once: no build waits for it.
+- **By the tag, and only by the tag.** `tailscale status --json` is read on the server, and only the
+  machines online **with that tag** enter, at their MagicDNS name. There is no way to ask for every
+  machine of the tailnet, so one that serves customers never gets an agent by mistake. **Never give
+  the tag to a machine of production**: a build runs what the repository says, with all the CPU it
+  finds. One with the tag and offline shows as `fora da tailnet`.
+- **Without `tailscale`** in the `PATH` of the server, the template is refused saying so, by `rpw
+  aplicar` and by `rpw validar`, and never read as an empty list. `rpw validar` looks at the `PATH` of
+  the machine it runs on: to check a file that names the tailnet, run it where the server is. A
+  `tailscale` outside the `PATH` is said with `program` beside `tag`.
+
+To tag a machine, the tag has an owner in the policy of the tailnet, and the machine takes it:
+
+```json
+{ "tagOwners": { "tag:rpw": ["autogroup:admin"] } }
+```
+
+```bash
+sudo tailscale up --advertise-tags=tag:rpw
+```
+
+**The agent goes away by itself.** With an idle time short in the template (`--ocioso 2`), a machine
+is only used while there is something to build.
+
+### A machine of the tailnet that stays
+
+"Adicionar máquina › Pela Tailscale", on the page Máquinas, lists the machines of the tailnet **with the tag
+`tag:rpw`** that have no agent yet, and "Instalar" puts one there to stay (#1217). A machine with no tag is
+never on the list, whatever it is. The server gets in through `ssh`, looks for `rpw-agent`, copies its own
+when there is none and the system is the same, and runs `rpw-agent servico instalar` there with a token on
+its input. Each step shows as it goes, and leaving the page stops nothing.
+
+The settings of the plugin `agent-remote` say how: `tag` (another one), `user`, `key` (a credential
+`ssh-key`), `program` (the agent on the machines), `ssh` and `tailscale` (the programs on the server). On
+Windows, use the way of the token. The routes are `GET` and `POST /api/ci/machines/new`, for administrators.
+
+### Reading other servers
+
+A team with more than one Raven Pennyworth sees all of them in one place. This one reads the others,
+with a key of a reader of each, kept in the vault, and never changes anything there:
+
+```toml
+[[remote_servers]]
+name = "oficina"
+url = "http://oficina:8090"
+key = "rpw-oficina"      # the credential of the kind token, with a key of the role Leitores
+```
+
+`GET /api/ci/fleet`, the tool `overview` of the MCP and `rpw ia` use it: the machines and the queue
+of each server together. One that does not answer shows as `sem resposta`, with what it last said,
+and holds nothing back: it is asked away from the request. A build is asked, cancelled or repeated
+only at its own server.
+
 ### Settings of plugins that are the agent's own
 
 A plugin that runs on the agent may need a path only the agent reaches: the folder of the locks of
@@ -338,6 +625,15 @@ After `systemctl restart rpw`: the server and the agents of `agent-local` it sta
 taken up again by the next agent of its label; nothing of it stays running. The folders of the
 agents a template had brought up join its list when the server comes back, so the next agent of
 the template removes them (#962).
+
+## How much an agent runs at once
+
+`rpw-agent --capacidade cpu=8,memoria=12G` (or `auto`) says how much of the machine its builds may take together
+(#1162), as the [capacity of the server](operations.md#how-much-runs-at-once). The server only gives it the builds
+that fit in what is left. Without `--executores`, it has as many executors as the cores of its capacity.
+
+It also says, with its hello, the memory of the control group it is in, when a group above it has a limit: a build that
+says its memory is not given to an agent whose group does not have it.
 
 ## Limits
 

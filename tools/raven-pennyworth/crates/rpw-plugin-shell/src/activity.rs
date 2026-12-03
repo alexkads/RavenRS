@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use ravenrs_metrics::{GroupSampler, RecentFiles, recent_files, written_files};
-use rpw_plugin_api::{Activity, BuildScope, TopCommand};
+use ravenrs_metrics::{GroupMemory, GroupSampler, RecentFiles, group_memory, recent_files, written_files};
+use rpw_plugin_api::{Activity, BuildScope, TopCommand, memory_words};
 
 /// When the first sample is taken, after the step starts: soon enough to show a short step.
 const FIRST_AFTER: Duration = Duration::from_secs(1);
@@ -26,6 +26,45 @@ const FILES_WITHIN: Duration = Duration::from_secs(60);
 
 /// The most entries of the folder read at each count.
 const MOST_ENTRIES: usize = 100_000;
+
+/// For how long the kernel has to go on slowing the processes of the group down for the step to say
+/// so: a moment over the limit is no news.
+const BRAKED_AFTER: Duration = Duration::from_secs(20);
+
+/// Sees whether the kernel holds the step back for the memory of a control group it is in (#1162):
+/// over `memory.high` a machine with memory to spare has compilers at 4% of CPU for twenty minutes,
+/// and nothing in the log says why.
+#[derive(Debug, Default)]
+struct Brake {
+    /// The group and how many times it was slowed, at the last look.
+    last: Option<(PathBuf, u64)>,
+    /// Since when it is slowed at every look.
+    since: Option<Instant>,
+}
+
+impl Brake {
+    /// What to say with the tightest group as `group` at `now`.
+    fn look(&mut self, group: Option<&GroupMemory>, now: Instant) -> Option<String> {
+        let seen = group.and_then(|group| Some((group.folder.clone(), group.slowed?)));
+        let rising = match (&self.last, &seen) {
+            (Some((before, was)), Some((folder, slowed))) => before == folder && slowed > was,
+            _ => false,
+        };
+        self.last = seen;
+        if !rising {
+            self.since = None;
+            return None;
+        }
+        let since = *self.since.get_or_insert(now);
+        let group = group.filter(|_| now.duration_since(since) >= BRAKED_AFTER)?;
+        Some(format!(
+            "freado pela memória: {} está em {} de {}",
+            group.name,
+            memory_words(group.used_bytes),
+            memory_words(group.limit_bytes)
+        ))
+    }
+}
 
 /// Takes the samples of one step while it is held; dropped, it stops and the step's activity goes.
 pub(crate) struct Sampler {
@@ -57,6 +96,7 @@ impl Sampler {
                     let mut group = GroupSampler::new(pid);
                     let mut files: Option<(Instant, RecentFiles)> = None;
                     let mut writing: Option<(Instant, Option<Option<String>>)> = None;
+                    let mut brake = Brake::default();
                     let mut wait = FIRST_AFTER;
                     // Until it is told to stop, or its sender goes.
                     while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(wait) {
@@ -99,7 +139,8 @@ impl Sampler {
                             busiest,
                             note,
                             writing.as_ref().and_then(|(_, read)| read.clone()),
-                        );
+                        )
+                        .braked(brake.look(group_memory().as_ref(), Instant::now()));
                         build.set_activity(&step, Some(activity));
                     }
                 })
@@ -172,6 +213,41 @@ pub(crate) fn activity_folder(workspace: &Path, asked: Option<&str>) -> Result<P
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_step_held_back_for_memory_says_so_in_time_and_stops_when_it_ends() {
+        let mut brake = Brake::default();
+        let start = Instant::now();
+        let mut slowed = 100;
+        let mut look = |seconds: u64, more: u64| {
+            slowed += more;
+            let group = GroupMemory {
+                name: "user-1000.slice".into(),
+                folder: "/sys/fs/cgroup/user.slice/user-1000.slice".into(),
+                used_bytes: 92 * (1 << 30) / 10,
+                limit_bytes: 9 << 30,
+                slowed: Some(slowed),
+                pressure_pct: None,
+            };
+            brake.look(Some(&group), start + Duration::from_secs(seconds))
+        };
+        assert_eq!(look(0, 0), None, "nothing to compare with");
+        assert_eq!(look(5, 900), None, "only since now");
+        assert_eq!(look(10, 900), None);
+        assert_eq!(
+            look(25, 900).as_deref(),
+            Some("freado pela memória: user-1000.slice está em 9,2 GB de 9,0 GB")
+        );
+        assert_eq!(look(30, 0), None, "it ended");
+        assert_eq!(look(35, 900), None);
+        assert_eq!(Brake::default().look(None, start), None);
+
+        let activity = Activity::new(3, vec![], 12, 1 << 20, 4, None, None, None, None);
+        let braked = activity.clone().braked(Some("freado pela memória: x".into()));
+        assert_eq!(braked.brief, "freado pela memória");
+        assert!(braked.words.starts_with("freado pela memória: x · 3 processos"), "{}", braked.words);
+        assert_eq!(braked.braked(None), activity);
+    }
 
     #[test]
     fn the_folder_is_the_workspace_or_inside_it_and_others_are_refused_with_why() {

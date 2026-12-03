@@ -95,15 +95,34 @@ pub fn ago(then_ms: i64, now_ms: i64) -> String {
     }
 }
 
-/// Bytes as people read them: "38,4 MB".
+/// Bytes as people read them: "38,4 MB", "9,8 GB".
 pub fn bytes(bytes: u64) -> String {
     let mb = bytes as f64 / (1024.0 * 1024.0);
+    if mb >= 1024.0 {
+        return format!("{:.1} GB", mb / 1024.0).replace('.', ",");
+    }
     if mb >= 1.0 { format!("{mb:.1} MB").replace('.', ",") } else { format!("{} KB", bytes / 1024) }
 }
 
-/// The hour and minute of `ms`, on the clock of the server (UTC).
+thread_local! {
+    /// How far the clock of the server is from UTC, as it said.
+    static OFFSET: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+}
+
+/// From now on the hours are those of a server whose clock is `ms` from UTC: the same it says in its own
+/// sentences ("pausada até 15:30"), wherever the panel is open.
+pub fn set_offset(ms: i64) {
+    OFFSET.set(ms);
+}
+
+/// How far the clock of the server is from UTC.
+pub fn offset() -> i64 {
+    OFFSET.get()
+}
+
+/// The hour and minute of `ms`, on the clock of the server.
 pub fn clock(ms: i64) -> String {
-    let minutes = ms.div_euclid(60_000);
+    let minutes = (ms + offset()).div_euclid(60_000);
     format!("{:02}:{:02}", minutes.div_euclid(60).rem_euclid(24), minutes.rem_euclid(60))
 }
 
@@ -136,6 +155,99 @@ pub fn plugin_state(state: &serde_json::Value) -> (String, Tone) {
     }
 }
 
+/// The load of a machine for each CPU, as the panel shows it (#1215).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Load {
+    /// 1 is every CPU taken.
+    pub value: f64,
+    /// What it means for a build: "ociosa", "sobrecarregada", "memória livre 8%".
+    pub words: String,
+}
+
+impl Load {
+    /// From what an agent says of its machine, with why it takes no build when it says so. One that
+    /// tells no load (an older agent) has none.
+    pub fn of(machine: &serde_json::Value, busy_reason: Option<&str>) -> Option<Self> {
+        let number = |key: &str| machine[key].as_f64();
+        let value = match (number("load1"), number("cpus")) {
+            (Some(load), Some(cpus)) if cpus > 0.0 => Some(load / cpus),
+            _ => number("cpu_free_pct").map(|free| (100.0 - free) / 100.0),
+        };
+        value.map(|value| {
+            let memory = busy_reason.filter(|reason| reason.starts_with("memory "));
+            let words = match memory.and_then(|reason| reason.split_whitespace().nth(1)) {
+                Some(free) => format!("memória livre {free}"),
+                None if value < 0.7 => "ociosa".to_owned(),
+                None if value <= 1.0 => "ocupada".to_owned(),
+                None => "sobrecarregada".to_owned(),
+            };
+            Self { value, words }
+        })
+    }
+
+    /// The load a cell of the grid holds.
+    pub fn from_cell(cell: &str) -> Option<Self> {
+        let (value, words) = cell.split_once(' ')?;
+        Some(Self { value: value.parse().ok()?, words: words.to_owned() })
+    }
+
+    /// Green under 0,7, where a machine is idle; yellow up to 1; red over it.
+    pub fn tone(&self) -> Tone {
+        match self.value {
+            v if v < 0.7 => Tone::Success,
+            v if v <= 1.0 => Tone::Warning,
+            _ => Tone::Danger,
+        }
+    }
+
+    /// "0,31", "4,6".
+    pub fn number(&self) -> String {
+        let text = if self.value < 1.0 { format!("{:.2}", self.value) } else { format!("{:.1}", self.value) };
+        text.replace('.', ",")
+    }
+}
+
+/// What a cell of the grid holds of a load: the number first, which is what it sorts by.
+pub fn load_cell(load: Option<&Load>) -> String {
+    load.map_or_else(String::new, |load| format!("{:07.3} {}", load.value, load.words))
+}
+
+/// How much of a machine its builds take, for the card of the queue (#1162).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Used {
+    /// The machine.
+    pub name: String,
+    /// `6 de 8 núcleos · 9,0 GB de 12,0 GB`, or why it takes none.
+    pub words: String,
+    /// The part taken, from 0 to 1: of the cores or of the memory, the larger.
+    pub part: f32,
+}
+
+impl Used {
+    /// What `machine`, of the answer of the occupancy, says.
+    pub fn of(machine: &serde_json::Value) -> Option<Self> {
+        let name = machine["name"].as_str()?.to_owned();
+        if let Some(stopped) = machine["stopped"].as_str() {
+            return Some(Self { name, words: stopped.to_owned(), part: 0.0 });
+        }
+        let (cores, used) = (machine["cpu"].as_u64()?, machine["cpu_used"].as_u64().unwrap_or(0));
+        let mut words = format!("{used} de {cores} {}", if cores == 1 { "núcleo" } else { "núcleos" });
+        let mut part = used as f32 / cores.max(1) as f32;
+        if let Some(most) = machine["memory_bytes"].as_u64().filter(|most| *most > 0) {
+            let held = machine["memory_used_bytes"].as_u64().unwrap_or(0);
+            words.push_str(&format!(" · {} de {}", bytes(held), bytes(most)));
+            part = part.max(held as f32 / most as f32);
+        }
+        // A build larger than the whole capacity runs alone, and takes it all.
+        Some(Self { name, words, part: part.min(1.0) })
+    }
+
+    /// Full is not a problem, only worth seeing.
+    pub fn tone(&self) -> Tone {
+        if self.part >= 1.0 { Tone::Warning } else { Tone::Accent }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,10 +265,40 @@ mod tests {
         assert_eq!(ago(0, 12 * 60_000), "há 12 min");
         assert_eq!(ago(0, 30 * 3_600_000), "ontem");
         assert_eq!(bytes(40_265_318), "38,4 MB");
+        assert_eq!(bytes(10_522_669_875), "9,8 GB");
         assert_eq!(clock(15 * 3_600_000 + 7 * 60_000), "15:07");
         assert_eq!(status_words("succeeded"), "Passou");
         assert_eq!(stage_words("pending"), "esperando");
         assert_eq!(status_words("interrupted"), "Interrompido");
         assert!(ended("interrupted") && !ended("running"));
+    }
+
+    #[test]
+    fn the_hours_are_those_of_the_server() {
+        set_offset(-3 * 3_600_000);
+        assert_eq!(clock(18 * 3_600_000 + 30 * 60_000), "15:30");
+        assert_eq!(clock(60_000), "21:01");
+        set_offset(0);
+    }
+
+    #[test]
+    fn the_load_of_a_machine_is_said_with_what_it_means() {
+        let load = |machine: serde_json::Value, reason| Load::of(&machine, reason).expect("a load");
+        let said = |load: &Load| (load.number(), load.tone(), load.words.clone());
+        let machine = |load1: f64| serde_json::json!({ "load1": load1, "cpus": 10 });
+        assert_eq!(said(&load(machine(3.1), None)), ("0,31".into(), Tone::Success, "ociosa".into()));
+        assert_eq!(said(&load(machine(9.2), None)), ("0,92".into(), Tone::Warning, "ocupada".into()));
+        let over = load(machine(46.0), Some("load 46 on 10 CPUs"));
+        assert_eq!(said(&over), ("4,6".into(), Tone::Danger, "sobrecarregada".into()));
+        let memory = load(machine(3.1), Some("memory 8% free"));
+        assert_eq!(said(&memory).2, "memória livre 8%");
+        // Windows has no load average.
+        assert_eq!(said(&load(serde_json::json!({ "cpu_free_pct": 7.0 }), None)).0, "0,93");
+        assert_eq!(Load::of(&serde_json::Value::Null, None), None);
+        // A cell sorts by its number and gives it back.
+        let cell = load_cell(Some(&over));
+        assert!(cell > load_cell(Some(&memory)));
+        assert_eq!(Load::from_cell(&cell).expect("a load").number(), "4,6");
+        assert_eq!(Load::from_cell(""), None);
     }
 }

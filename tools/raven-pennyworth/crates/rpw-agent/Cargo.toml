@@ -28,6 +28,8 @@ rpw-plugin-cargo = { path = "../rpw-plugin-cargo" }
 rpw-plugin-docker = { path = "../rpw-plugin-docker" }
 rpw-plugin-git = { path = "../rpw-plugin-git" }
 rpw-plugin-junit = { path = "../rpw-plugin-junit" }
+# What the steps of a build measured (#1157).
+rpw-plugin-metrics = { path = "../rpw-plugin-metrics" }
 rpw-plugin-kubernetes = { path = "../rpw-plugin-kubernetes" }
 rpw-plugin-lock = { path = "../rpw-plugin-lock" }
 rpw-plugin-shell = { path = "../rpw-plugin-shell" }
@@ -37,11 +39,13 @@ rpw-plugin-workspace = { path = "../rpw-plugin-workspace" }
 ravenrs-app-remote = { path = "../../../../crates/ravenrs-app-remote", default-features = false }
 ravenrs-flows.workspace = true
 ravenrs-flows-runtime.workspace = true
-ravenrs-metrics = { workspace = true, features = ["disk", "process"] }
+ravenrs-metrics = { workspace = true, features = ["disk", "machine", "process"] }
 ravenrs-process.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+# The agent as a service of the system (#1217), as the server's own.
+ravenrs-app-update.workspace = true
 # The first SIGTERM lets the builds running end (#1153).
 tokio = { workspace = true, features = ["signal"] }
 uuid.workspace = true

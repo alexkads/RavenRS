@@ -5,7 +5,7 @@
     "rpw"
   ],
   "package": "rpw",
-  "version": "0.1.20",
+  "version": "0.1.27",
   "summary": "A small CI/CD server whose core holds only the queue, the model of jobs and builds and the register of plugins; every function of a CI (pipeline formats, steps, git, providers, triggers, publishers, agents) is a plugin, compiled in or a program of any language over JSON-RPC.",
   "when_to_use": [
     "To see which plugins Raven Pennyworth has, whether each is on, and why one was refused.",
@@ -50,8 +50,12 @@
       "does": "Sobe o servidor: HTTP com login (GET /health aberto, /api/ci/jobs, /api/ci/build, /api/ci/log?after= e as rotas dos plugins), os executores e os gatilhos dos jobs. Diz o endereço na primeira linha e para com Ctrl+C ou SIGTERM."
     },
     {
-      "command": "echo SENHA | rpw usuario criar NOME [--papel Executores|Leitores|Administradores] [--servidor URL]",
-      "does": "Cria quem pode entrar no servidor; o primeiro é administrador. A senha vem na primeira linha da entrada; com --servidor, no servidor no ar."
+      "command": "echo SENHA | rpw usuario criar NOME [--papel Executores|Leitores|Administradores] [--senha-definitiva] [--servidor URL]",
+      "does": "Cria quem pode entrar no servidor; o primeiro é administrador. A senha vem na primeira linha da entrada; sem ela, sai uma provisória, dita uma vez. A pessoa escolhe outra ao entrar, salvo com --senha-definitiva. Com --servidor, no servidor no ar."
+    },
+    {
+      "command": "rpw usuario senha NOME [--servidor URL]",
+      "does": "Gera uma senha provisória para quem esqueceu a sua, trocada na próxima entrada. Só administradores."
     },
     {
       "command": "rpw agentes listar|token|remover|modelos|modelo|modelo-apagar [--servidor URL] [--format json]",
@@ -90,8 +94,8 @@
       "does": "Aplica a configuração como código (rpw.toml: jobs, pastas, plugins e a configuração deles, url) à pasta de dados ou, com --servidor, ao servidor no ar, que vigia de novo os gatilhos do que mudou; um job fora do arquivo só sai com --remover."
     },
     {
-      "command": "rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N] [--sistema]",
-      "does": "O servidor como serviço do sistema: systemd com MemoryMax, launchd no macOS ou tarefa do Agendador do Windows; estado sai com 0 só se roda."
+      "command": "rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N] [--sistema] [--painel PASTA] [--config ARQUIVO] [--manter-dias N]",
+      "does": "O servidor como serviço do sistema: systemd com MemoryMax, launchd no macOS ou tarefa do Agendador do Windows; estado sai com 0 só se roda. Instalar e estado dizem o endereço do painel e o código do primeiro acesso enquanto ninguém o fez."
     },
     {
       "command": "rpw <comando de plugin> ...",

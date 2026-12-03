@@ -41,6 +41,76 @@ pub trait LaunchedAgent: Send + Sync {
     }
 }
 
+/// A machine a launcher of several may bring an agent up on (#1215), as it last saw it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HostView {
+    /// What it is called, as the template names it.
+    pub name: String,
+    /// Whether it answered the last time it was asked.
+    pub online: bool,
+    /// Why no agent comes up on it now, in words: it did not answer, it is busy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// The load average of its last minute, when it answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load1: Option<f64>,
+    /// How many CPUs it has, when it answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
+    /// How long ago it was asked, in milliseconds; `None` before the first time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_ms_ago: Option<u64>,
+}
+
+/// What [`AgentLauncher::probe`] found on one machine: whether it is reached, whether the agent is
+/// there and whether the machine reaches the server back.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct HostCheck {
+    /// What the machine is called, as the template names it.
+    pub name: String,
+    /// Whether the machine was reached.
+    pub reached: bool,
+    /// The version of the agent there, when it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Whether the agent there reaches the server; `None` when it was not asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reaches_server: Option<bool>,
+    /// What went wrong first, in words; `None` when nothing did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+/// A machine a launcher knows of that may become one of the server: [`AgentLauncher::finds`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewHost {
+    /// What it is called.
+    pub name: String,
+    /// Its system, as people read it: `Linux`, `macOS`.
+    pub system: String,
+    /// Whether it is reached now.
+    pub online: bool,
+}
+
+/// Where a launcher brings the next agent up: [`AgentLauncher::place`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    /// It has one place only: the settings already say it.
+    Only,
+    /// On the machine `host`, with these settings.
+    On {
+        /// What the machine is called.
+        host: String,
+        /// The settings to launch with.
+        settings: Value,
+    },
+    /// On none now, and why: its machines are being asked, or none is idle.
+    Wait {
+        /// Why, in words.
+        why: String,
+    },
+}
+
 /// A way of bringing agents up: on this machine, on another, in a container, in a pod.
 ///
 /// **Its role.** An agent runs the steps of builds and connects to the server; the core does not
@@ -53,12 +123,59 @@ pub trait LaunchedAgent: Send + Sync {
 ///
 /// **How to write one.** Start the agent with the address and the token, and return at once; do
 /// not wait for it to connect. `stop` must work even when the start failed halfway.
+///
+/// **With several machines** (#1215), [`place`](Self::place) picks the one the next agent goes to
+/// and [`hosts`](Self::hosts) lists them. The core calls both every second while a build waits, so
+/// they answer from what the launcher already knows and ask the machines on a thread of their own.
 pub trait AgentLauncher: Send + Sync {
     /// What a job or a node names it by: `docker`.
     fn id(&self) -> &str;
 
     /// Brings up an agent for `request`.
     fn launch(&self, request: &LaunchRequest) -> Result<Box<dyn LaunchedAgent>, CiError>;
+
+    /// Whether `settings` can ever work, before a template is kept with them: what is missing or
+    /// makes no sense, said at once instead of at the first build.
+    fn check(&self, settings: &Value) -> Result<(), CiError> {
+        let _ = settings;
+        Ok(())
+    }
+
+    /// Where the next agent of a template with `settings` comes up. `taken` are the machines that
+    /// already have one of this launcher. It returns at once.
+    fn place(&self, settings: &Value, taken: &[String]) -> Place {
+        let _ = (settings, taken);
+        Place::Only
+    }
+
+    /// The machines a template with `settings` has, as the launcher last saw them; none for a
+    /// launcher of one place. It returns at once.
+    fn hosts(&self, settings: &Value) -> Vec<HostView> {
+        let _ = settings;
+        Vec::new()
+    }
+
+    /// Goes to each machine a template with `settings` has and tries what an agent there needs: the
+    /// way in, the agent's program, and the way back to `server`. Unlike [`hosts`](Self::hosts) it
+    /// waits for the answers, for seconds. None for a launcher that goes to no other machine.
+    fn probe(&self, settings: &Value, server: &str) -> Result<Vec<HostCheck>, CiError> {
+        let _ = (settings, server);
+        Ok(Vec::new())
+    }
+
+    /// The machines it knows of that were marked for the server (#1217), an agent on them or not. None
+    /// for a launcher that finds none by itself. It waits for the answer, for seconds.
+    fn finds(&self) -> Result<Vec<NewHost>, CiError> {
+        Ok(Vec::new())
+    }
+
+    /// Puts an agent to stay on `host`, one of [`finds`](Self::finds): its program when it is not there,
+    /// and its service. The agent is named `host` and gets in with the token of `request`. `say` hears
+    /// each thing that is done.
+    fn install(&self, host: &str, request: &LaunchRequest, say: &dyn Fn(String)) -> Result<(), CiError> {
+        let _ = (request, say);
+        Err(CiError::unavailable(format!("{} não instala agentes em {host}", self.id())))
+    }
 }
 
 /// The variable that carries the agent's token, so it is never on a command line.

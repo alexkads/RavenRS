@@ -17,6 +17,9 @@
 //! - With no agent connected that has the label, the core looks for an [`AgentTemplate`] with the
 //!   label and asks the [`AgentLauncher`] it names to bring one up, with a token used once. An
 //!   agent brought up that stays idle past the template's idle time is taken down.
+//! - Among the agents that may take a build, the idlest machine is offered it first (#1215): see
+//!   [`machines`](crate::machines). One whose machine is busy says so at its hello, with no
+//!   executor free, and takes nothing new.
 //! - `agent = { docker = {…} }` names a launcher itself: it brings up an agent for that build only,
 //!   with the label `build:<job>#<number>`, taken down when the build ends.
 //!
@@ -51,7 +54,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -60,21 +63,42 @@ use ravenrs_app::UserDirectory;
 use ravenrs_app_server::{ApiRequest, ApiResponse, Caller, LiveChannels};
 use ravenrs_flows::{Catalog, FlowDefinition, RunOutcome};
 use ravenrs_flows_runtime::{Held, Lease, RunStatus, Runtime, StepRecord, StoreError};
+use ravenrs_metrics::MachineSampler;
 use rpw_plugin_api::{
-    AgentArgs, AgentLauncher, Attachment, BuildStatus, CiError, LaunchRequest, LaunchedAgent, PLUGIN_KEY,
-    Permission, Use,
+    Activity, AgentArgs, AgentLauncher, Attachment, BuildStatus, CiError, HostCheck, HostView, LaunchRequest,
+    LaunchedAgent, PLUGIN_KEY, Permission, Place, Use,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::capabilities::Capabilities;
+use crate::capacity::{Capacity, Held as NoRoom, MemoryGroup, Reading, Room, Rules};
 use crate::host::Secrets;
 use crate::lifecycle::{BuildLogger, BuildOrder, Extras};
+use crate::machines::{Candidate, History, IdleRule, Machine, Offers, SAMPLE_MS, decimal};
 use crate::model::{self, BuildRow};
+use crate::placement::{Mode, Wants};
+use crate::update::SERVER;
 use crate::{Ci, runtime_error};
 
+pub use joining::{Install, InstallState, NewMachine, NewMachines};
+pub use pauses::{
+    Again, MOST_MS as MOST_PAUSE_MS, MachineHeld, MachineState, Pause, PauseOrder, clock, start_of_day,
+    time_of, utc_offset_ms,
+};
+pub use placing::{Went, has_path, home_path};
 pub use rpw_plugin_api::ROLE_AGENT;
+
+mod admission;
+mod joining;
+mod pauses;
+mod placing;
+
+/// The agent of a job that says only what it needs of a machine: any machine that has it, this
+/// server's included.
+pub const MACHINE: &str = "machine";
 
 /// How long a token used once lasts.
 pub const TOKEN_MS: i64 = 10 * 60 * 1000;
@@ -148,6 +172,38 @@ CREATE TABLE IF NOT EXISTS ci_agent_leftovers (
     since_ms INTEGER NOT NULL,
     PRIMARY KEY (template, name)
 );
+CREATE TABLE IF NOT EXISTS ci_build_machines (
+    run_id TEXT PRIMARY KEY,
+    worker TEXT NOT NULL,
+    host TEXT NOT NULL,
+    cpus INTEGER,
+    load_start REAL,
+    load_peak REAL
+);
+CREATE TABLE IF NOT EXISTS ci_machine_states (
+    machine TEXT PRIMARY KEY,
+    body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ci_placement (
+    run_id TEXT PRIMARY KEY,
+    body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ci_past_runs (
+    run_id TEXT PRIMARY KEY,
+    job TEXT NOT NULL,
+    machine TEXT NOT NULL,
+    passed INTEGER NOT NULL,
+    wait_ms INTEGER NOT NULL,
+    prep_ms INTEGER NOT NULL,
+    steps_ms INTEGER NOT NULL,
+    warm INTEGER NOT NULL,
+    rss_peak INTEGER,
+    cpu_pct REAL,
+    disk_bytes INTEGER,
+    forecast_ms INTEGER,
+    at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ci_past_runs_job ON ci_past_runs (job, at_ms);
 ";
 
 /// How long the name of an agent taken down waits for an agent of its template to remove its
@@ -213,9 +269,36 @@ pub struct Hello {
     /// The memory it holds with what it runs, in bytes, when it can tell.
     #[serde(default)]
     pub memory_bytes: Option<u64>,
+    /// How busy its machine is (#1215). An older agent says nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<Machine>,
+    /// What its machine is called, when it is not the agent's own name: agents a fleet brought up
+    /// on one machine share it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// What its machine can do (#1216): said when it comes in and once a minute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capabilities: Option<Capabilities>,
+    /// Which of the paths the server asked about its machine has.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paths: BTreeMap<String, bool>,
+    /// Why it takes no build now, with `free` at 0: its machine is over the load or under the
+    /// memory of its rule (`load 56 on 12 CPUs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub busy_reason: Option<String>,
+    /// What the steps of each build it runs are doing (#1209), by run and by step, as a step of the
+    /// server's own executors says it (#1208). A step that ended is no longer here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub activity: BTreeMap<String, BTreeMap<String, Activity>>,
     /// Its limits and how much of them it uses (cores, memory, disk), as it says them.
     #[serde(default)]
     pub limits: Value,
+    /// How much of its machine it gives to builds (#1162); `None` counts only its executors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<Capacity>,
+    /// The control group that leaves it the least memory, when one has a limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<MemoryGroup>,
     /// Its version.
     #[serde(default)]
     pub version: String,
@@ -264,6 +347,13 @@ pub struct HelloAnswer {
     /// agent, the same user on the same machine, removes each one that is not in use.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub leftovers: Vec<String>,
+    /// Paths that builds in the queue name: its next hello says which of them its machine has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    /// The server does not know what its machine can do (it started after the agent said it): the
+    /// next hello says it again.
+    #[serde(default)]
+    pub tell: bool,
 }
 
 /// A plugin a build needs, with what the server set for it.
@@ -341,6 +431,78 @@ pub struct AgentView {
     pub launched_by: Option<String>,
 }
 
+impl AgentView {
+    /// What its machine is called: the agent's own name, unless it says another.
+    pub fn machine_name(&self) -> &str {
+        self.hello.as_ref().map_or(self.name.as_str(), |hello| machine_name(&self.name, hello))
+    }
+}
+
+fn machine_name<'a>(agent: &'a str, hello: &'a Hello) -> &'a str {
+    hello.host.as_deref().filter(|host| !host.is_empty()).unwrap_or(agent)
+}
+
+/// Where a build runs, or ran, and how busy that machine was (#1215). The loads are for each CPU:
+/// 1 is every CPU taken.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BuildMachine {
+    /// Who runs it there: the agent, or the server's executor.
+    pub name: String,
+    /// The machine.
+    pub host: String,
+    /// How many CPUs it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
+    /// Its load when the build got there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_start: Option<f64>,
+    /// The highest load while the build ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_peak: Option<f64>,
+    /// Its load now, while the build runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_now: Option<f64>,
+}
+
+impl BuildMachine {
+    /// The machine in one line, as the panel, the command line and the Markdown of a build say it:
+    /// `fedora (12 CPUs), carga 0,20/CPU no início, 0,90 agora, 1,3 no pico`.
+    pub fn words(&self) -> String {
+        let mut out = self.place();
+        let loads = [(self.load_start, "no início"), (self.load_now, "agora"), (self.load_peak, "no pico")];
+        for (at, (load, when)) in loads.into_iter().filter_map(|(load, when)| Some((load?, when))).enumerate()
+        {
+            let load = decimal(load);
+            let each = if at == 0 { format!("carga {load}/CPU") } else { load };
+            out.push_str(&format!(", {each} {when}"));
+        }
+        out
+    }
+
+    /// Only which machine it is: `fedora, agente frota-fedora-ab12 (12 CPUs)`.
+    pub fn place(&self) -> String {
+        let mut out = self.host.clone();
+        if self.name != self.host {
+            out.push_str(&format!(", agente {}", self.name));
+        }
+        if let Some(cpus) = self.cpus {
+            out.push_str(&format!(" ({cpus} CPUs)"));
+        }
+        out
+    }
+}
+
+/// The machine of this server, as it last measured itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct OwnMachine {
+    pub(crate) name: String,
+    pub(crate) machine: Machine,
+    /// The control group that leaves it the least memory, and how much of the time programs wait for
+    /// memory (#1162).
+    pub(crate) group: Option<MemoryGroup>,
+    pub(crate) stall_pct: Option<f64>,
+}
+
 /// Why a build waits in the queue: [`Ci::waiting_for`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Waiting {
@@ -383,6 +545,12 @@ pub struct AgentTemplate {
     pub idle_ms: u64,
 }
 
+impl AgentTemplate {
+    /// The name of each of its fields, for who refuses the others.
+    pub(crate) const FIELDS: [&'static str; 7] =
+        ["name", "labels", "launcher", "settings", "executors", "max_agents", "idle_ms"];
+}
+
 fn one() -> u32 {
     1
 }
@@ -403,8 +571,19 @@ struct Seen {
     told: (String, usize),
 }
 
+impl Seen {
+    /// How many more builds it may take: the executors it said free, less the builds given since
+    /// that its hello does not count yet.
+    fn spare(&self) -> usize {
+        let given = self.assigned.iter().filter(|run| !self.hello.running.contains(run)).count();
+        (self.hello.free as usize).saturating_sub(given)
+    }
+}
+
 struct Launched {
     name: String,
+    /// The machine it was brought up on, when its launcher picks one of several.
+    host: Option<String>,
     template: Option<String>,
     /// The run of the one build it was brought up for.
     build: Option<String>,
@@ -437,6 +616,28 @@ struct State {
     backoff: HashMap<String, i64>,
     /// How many agents brought up for a build died before coming in, by its run (#934).
     failed_tries: HashMap<String, u32>,
+    /// Who each waiting build is offered to.
+    offers: Offers,
+    /// The last hour of each machine, by its name.
+    histories: HashMap<String, History>,
+    /// The builds the server's own executors run.
+    local: BTreeSet<String>,
+    /// The highest load of the machine of each build that runs, as kept in `ci_build_machines`.
+    peaks: HashMap<String, f64>,
+    /// Why the next agent of a template of several machines does not come up, by the template.
+    places: HashMap<String, (i64, String)>,
+    /// What the log was last told of each machine of a template that does not answer.
+    quiet_hosts: HashMap<(String, String), String>,
+    /// What was worked out for each build that waits, by run.
+    placed: HashMap<String, placing::Placed>,
+    /// The builds that run, by run.
+    began: HashMap<String, placing::Began>,
+    /// The paths the agents are asked about, and since when.
+    paths: BTreeMap<String, i64>,
+    /// When the queue was last looked at, and what that look depended on.
+    looked: (i64, u64),
+    /// The machines somebody stopped.
+    pauses: BTreeMap<String, pauses::Pause>,
 }
 
 /// How long a template that failed waits before the next try.
@@ -454,9 +655,35 @@ pub(crate) struct Agents {
     users: Option<PathBuf>,
     secrets: Arc<dyn Secrets>,
     grace_ms: AtomicU64,
+    /// The agents being put to stay on machines (#1217).
+    installs: joining::Installs,
     /// When the server came up: an agent not seen since then gets the grace from here.
     base_ms: i64,
+    own: Mutex<Own>,
+    /// What a look at the queue keeps for the next; held for the whole look, before `State`.
+    place: Mutex<placing::Cache>,
+    mode: Mutex<Mode>,
+    /// How many builds the server's own executors run at once.
+    executors: AtomicU32,
+    able: Mutex<placing::Able>,
+    /// What the server's own executors let in, besides their number.
+    rules: Mutex<Rules>,
+    /// Held from the look at the room to the claim, so two executors do not let in what only fits
+    /// alone.
+    admission: Mutex<()>,
 }
+
+/// What measures the machine of this server.
+struct Own {
+    sampler: MachineSampler,
+    at_ms: i64,
+    seen: OwnMachine,
+    /// What says how the machine is in the place of the system, for tests.
+    probe: Option<Probe>,
+}
+
+/// See [`Ci::set_machine_probe`].
+type Probe = Box<dyn Fn() -> Reading + Send>;
 
 /// A take of an agent under way ([`State::taking`]), until it is dropped.
 struct Taking<'a> {
@@ -487,16 +714,58 @@ impl Agents {
         Some(Taking { agents: self, name })
     }
 
-    pub(crate) fn new(users: Option<PathBuf>, secrets: Arc<dyn Secrets>, now_ms: i64) -> Self {
-        Self {
-            state: Mutex::default(),
+    pub(crate) fn new(
+        users: Option<PathBuf>,
+        secrets: Arc<dyn Secrets>,
+        now_ms: i64,
+        conn: &Connection,
+    ) -> Result<Self, CiError> {
+        Ok(Self {
+            state: Mutex::new(State { pauses: pauses::load(conn)?, ..State::default() }),
             live: Mutex::default(),
             server: Mutex::new("http://127.0.0.1:8080".to_owned()),
             users,
             secrets,
             grace_ms: AtomicU64::new(DEFAULT_GRACE_MS),
+            installs: joining::Installs::default(),
             base_ms: now_ms,
+            own: Mutex::new(Own {
+                sampler: MachineSampler::new(),
+                at_ms: i64::MIN,
+                seen: OwnMachine {
+                    name: MachineSampler::host_name().unwrap_or_else(|| "servidor".to_owned()),
+                    machine: Machine::default(),
+                    group: None,
+                    stall_pct: None,
+                },
+                probe: None,
+            }),
+            place: Mutex::default(),
+            mode: Mutex::default(),
+            executors: AtomicU32::new(0),
+            able: Mutex::default(),
+            rules: Mutex::default(),
+            admission: Mutex::default(),
+        })
+    }
+
+    /// The machine of this server, measured again when the last time was [`SAMPLE_MS`] ago.
+    fn own(&self, now: i64) -> OwnMachine {
+        let mut own = self.own.lock().unwrap_or_else(PoisonError::into_inner);
+        if now.saturating_sub(own.at_ms) >= SAMPLE_MS {
+            own.at_ms = now;
+            let reading = match &own.probe {
+                Some(probe) => probe(),
+                None => Reading::around(own.sampler.sample().into()),
+            };
+            own.seen = OwnMachine {
+                name: std::mem::take(&mut own.seen.name),
+                machine: reading.machine,
+                group: reading.group,
+                stall_pct: reading.stall_pct,
+            };
         }
+        own.seen.clone()
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -556,7 +825,7 @@ impl Ci {
     pub fn set_lease(&self, lease: Duration) {
         let ms = u64::try_from(lease.as_millis()).unwrap_or(u64::MAX);
         let mut runtime = self.runtime.write().unwrap_or_else(PoisonError::into_inner);
-        *runtime = Arc::new(runtime.with_catalog(self.registry.catalog()).lease_ms(ms));
+        *runtime = Arc::new(runtime.with_catalog(self.catalog()).lease_ms(ms));
     }
 
     /// How long the builds of an agent that went quiet wait for it before they end as
@@ -767,12 +1036,28 @@ impl Ci {
                 assigned: BTreeSet::new(),
                 told: (String::new(), 0),
             });
-            if seen.hello.session != hello.session {
+            let same = seen.hello.session == hello.session;
+            if !same {
                 seen.assigned.clear();
             }
             seen.assigned.extend(hello.running.iter().cloned());
             seen.at_ms = now;
-            seen.hello = hello.clone();
+            let before = std::mem::replace(&mut seen.hello, hello.clone());
+            if same {
+                // Said when it comes in and once a minute: in between it is still what it was.
+                if seen.hello.capabilities.is_none() {
+                    seen.hello.capabilities = before.capabilities;
+                }
+                for (path, has) in before.paths {
+                    seen.hello.paths.entry(path).or_insert(has);
+                }
+            }
+            if let Some(machine) = &hello.machine {
+                let builds = u32::try_from(hello.running.len()).unwrap_or(u32::MAX);
+                let history = state.histories.entry(machine_name(name, hello).to_owned()).or_default();
+                history.push(now, *machine, builds);
+            }
+            let Some(seen) = state.seen.get_mut(name) else { return Ok(HelloAnswer::default()) };
             let now_told = ("conectado".to_owned(), hello.running.len());
             if seen.told != now_told {
                 seen.told = now_told;
@@ -782,12 +1067,21 @@ impl Ci {
         if let Some(live) = self.agents.live.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
             live.open(topic_of(name));
         }
+        if let Some(load) = hello.machine.as_ref().and_then(Machine::load_per_cpu) {
+            self.note_load(hello.running.iter(), load)?;
+        }
         let runtime = self.runtime();
         let worker = worker_of(name);
         let mut answer = HelloAnswer::default();
         for run in &hello.running {
             match runtime.renew(run, &worker) {
                 Ok(Held { held: true, cancel }) => {
+                    if let Some(steps) = hello.activity.get(run).filter(|steps| !steps.is_empty()) {
+                        let (_, logger) = self.logger_of(run)?;
+                        for (step, activity) in steps {
+                            rpw_plugin_api::BuildLog::usage(&logger, step, activity);
+                        }
+                    }
                     if let Some(reason) = cancel {
                         answer.cancel.push(Cancel { run: run.clone(), reason });
                     }
@@ -807,6 +1101,11 @@ impl Ci {
             }
         }
         answer.leftovers = self.leftovers_for(name, &hello.removed)?;
+        {
+            let state = self.agents.state();
+            answer.paths = state.paths.keys().cloned().collect();
+            answer.tell = state.seen.get(name).is_some_and(|seen| seen.hello.capabilities.is_none());
+        }
         for run in &hello.left {
             let record = runtime.get(run).ok();
             let ours = record.as_ref().is_some_and(|r| {
@@ -849,13 +1148,18 @@ impl Ci {
             let Ok(record) = runtime.get(&run) else { continue };
             if record.status == RunStatus::Running && record.worker.as_deref() == Some(worker.as_str()) {
                 runtime.renew(&run, &worker).map_err(runtime_error)?;
-                return self.task_of(&runtime, name, &run).map(Some);
+                return self.task_of(&runtime, name, &run, None).map(Some);
             }
         }
-        // Draining (#1153): an agent finishes what it held, and takes nothing new.
-        if self.draining() {
+        // Draining (#1153): an agent finishes what it held, and takes nothing new. The same for one
+        // whose machine is busy (#1215), which it said at its last hello.
+        if self.draining() || self.agent_busy(name).is_some() {
             return Ok(None);
         }
+        let now = self.store.now_ms();
+        self.place(&self.waiting_rows(&runtime)?, now)?;
+        let _admission = self.agents.admission.lock().unwrap_or_else(PoisonError::into_inner);
+        let room = self.agent_rooms()?.remove(name).unwrap_or_default();
         for run in runtime.due().map_err(runtime_error)? {
             let Some(row) = model::build_by_run(&self.db(), &run)? else { continue };
             let record = runtime.get(&run).map_err(runtime_error)?;
@@ -865,26 +1169,285 @@ impl Ci {
             {
                 continue;
             }
-            if !may_take(&row, &labels) {
+            if !may_take(&row, &labels) || !self.agent_allowed(&row.run_id, name) {
                 continue;
             }
+            match room.why_not(&admission::weight(&row)) {
+                // It has waited its time for room: nothing smaller goes in before it (#1162).
+                Some(NoRoom::Full(_)) if self.out_of_patience(&row, now) => break,
+                Some(_) => continue,
+                None => {}
+            }
+            // An idler machine is offered it first: it hears of it now, and this one gets its turn
+            // when it does not take it.
+            let offered = self.offer(&row, Some(name), now);
+            if !offered.iter().any(|other| other == name) {
+                for other in offered {
+                    self.agents.ring(&other, "trabalho", json!({}));
+                }
+                continue;
+            }
+            let placed = self.placed(&run);
             if runtime.claim_id(&run, &worker).map_err(runtime_error)? {
-                return self.task_of(&runtime, name, &run).map(Some);
+                return self.task_of(&runtime, name, &run, placed).map(Some);
             }
         }
         Ok(None)
     }
 
-    fn task_of(&self, runtime: &Runtime, name: &str, run: &str) -> Result<Task, CiError> {
+    /// Why the agent `name` takes no build now, in words, when its machine is busy or stopped: what `pegar`
+    /// answers in the place of a build.
+    pub fn agent_busy(&self, name: &str) -> Option<String> {
+        let state = self.agents.state();
+        let hello = &state.seen.get(name)?.hello;
+        if let Some(pause) = state.agent_held(name, self.store.now_ms()) {
+            let words = pause.words(self.store.now_ms());
+            return Some(format!("a máquina {} está {words}", machine_name(name, hello)));
+        }
+        let reason = hello.busy_reason.as_deref()?;
+        let machine = hello.machine.unwrap_or_default();
+        Some(format!("{} {}", machine_name(name, hello), machine.busy_words(reason)))
+    }
+
+    /// Who `row` is offered to at `now`: the idlest of the connected agents that may take it and
+    /// have an executor free, and the next ones as it is not taken. `asking` asks for a build at
+    /// this moment, so it has room even when its last hello did not say so yet.
+    fn offer(&self, row: &BuildRow, asking: Option<&str>, now: i64) -> Vec<String> {
+        // One with no room for it is not offered it; the builds they run are read before the state
+        // is held (#1162).
+        let rooms = self.agent_rooms().unwrap_or_default();
+        let weight = admission::weight(row);
+        let mut state = self.agents.state();
+        let mut able = Vec::new();
+        for (name, seen) in &state.seen {
+            let asks = asking == Some(name.as_str());
+            let there = asks || now - seen.at_ms <= CONNECTED_MS;
+            if !there
+                || state.leaving.contains(name)
+                || state.agent_held(name, now).is_some()
+                || seen.hello.busy_reason.is_some()
+                || !may_take(row, &seen.hello.labels)
+                || !placing::allows(&state, &row.run_id, name, &seen.hello)
+                || rooms.get(name).is_some_and(|room| room.why_not(&weight).is_some())
+            {
+                continue;
+            }
+            if asks || seen.spare() > state.offers.held(name, &row.run_id) {
+                able.push(Candidate::new(name, seen.hello.machine.as_ref()));
+            }
+        }
+        state.offers.offer(&row.run_id, able, now)
+    }
+
+    /// Keeps that the build of `run` runs on `host`, taken by `worker`, with how busy it is now. A
+    /// build that goes on where it was keeps what it had.
+    fn note_machine(
+        &self,
+        run: &str,
+        worker: &str,
+        host: &str,
+        machine: Option<&Machine>,
+    ) -> Result<(), CiError> {
+        let load = machine.and_then(Machine::load_per_cpu);
+        self.db()
+            .execute(
+                "INSERT INTO ci_build_machines (run_id, worker, host, cpus, load_start, load_peak)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+                 ON CONFLICT (run_id) DO UPDATE SET
+                     worker = excluded.worker, host = excluded.host, cpus = excluded.cpus,
+                     load_start = excluded.load_start, load_peak = excluded.load_peak
+                 WHERE ci_build_machines.host <> excluded.host",
+                params![run, worker, host, machine.and_then(|m| m.cpus), load],
+            )
+            .map_err(db_error)?;
+        Ok(())
+    }
+
+    /// The machine of `runs` has now `load` for each CPU: kept when it is the highest of the build.
+    fn note_load<'r>(&self, runs: impl Iterator<Item = &'r String>, load: f64) -> Result<(), CiError> {
+        let higher: Vec<&String> = {
+            let mut state = self.agents.state();
+            runs.filter(|run| {
+                let peak = state.peaks.entry((*run).clone()).or_insert(f64::NEG_INFINITY);
+                let higher = load > *peak;
+                *peak = peak.max(load);
+                higher
+            })
+            .collect()
+        };
+        for run in higher {
+            self.db()
+                .execute(
+                    "UPDATE ci_build_machines SET load_peak = MAX(COALESCE(load_peak, ?2), ?2) WHERE run_id = ?1",
+                    params![run, load],
+                )
+                .map_err(db_error)?;
+        }
+        Ok(())
+    }
+
+    /// Where the build of `run` runs, or ran, and how busy that machine was; `running` adds how
+    /// busy it is now.
+    pub(crate) fn machine_of(&self, run: &str, running: bool) -> Result<Option<BuildMachine>, CiError> {
+        let found = self
+            .db()
+            .query_row(
+                "SELECT worker, host, cpus, load_start, load_peak FROM ci_build_machines WHERE run_id = ?1",
+                params![run],
+                |row| {
+                    Ok(BuildMachine {
+                        name: row.get(0)?,
+                        host: row.get(1)?,
+                        cpus: row.get(2)?,
+                        load_start: row.get(3)?,
+                        load_peak: row.get(4)?,
+                        load_now: None,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some(mut machine) = found else { return Ok(None) };
+        if let Some(agent) = machine.name.strip_prefix(WORKER_PREFIX).map(str::to_owned) {
+            if running {
+                let now = self.store.now_ms();
+                let state = self.agents.state();
+                let seen = state.seen.get(&agent).filter(|seen| now - seen.at_ms <= CONNECTED_MS);
+                machine.load_now =
+                    seen.and_then(|seen| seen.hello.machine.as_ref()).and_then(Machine::load_per_cpu);
+            }
+            machine.name = agent;
+        } else if running {
+            let own = self.agents.own.lock().unwrap_or_else(PoisonError::into_inner);
+            machine.load_now = own.seen.machine.load_per_cpu();
+        }
+        Ok(Some(machine))
+    }
+
+    /// The machine of this server, its last hour included, as its watch measures it.
+    pub(crate) fn own_machine(&self) -> OwnMachine {
+        self.agents.own.lock().unwrap_or_else(PoisonError::into_inner).seen.clone()
+    }
+
+    /// The last hour of the machine `name`, in slices of five minutes.
+    pub(crate) fn machine_slices(&self, name: &str) -> Vec<crate::machines::Slice> {
+        let now = self.store.now_ms();
+        self.agents.state().histories.get(name).map(|history| history.slices(now)).unwrap_or_default()
+    }
+
+    /// The runs the agent `name` holds, the oldest first.
+    pub(crate) fn runs_of(&self, name: &str) -> Result<Vec<String>, CiError> {
+        self.runtime().held_by(&worker_of(name)).map_err(runtime_error)
+    }
+
+    /// The runs the server's own executors run.
+    pub(crate) fn local_runs(&self) -> Vec<String> {
+        self.agents.state().local.iter().cloned().collect()
+    }
+
+    /// For how long the agent `name` has said nothing: since its last hello, or since this server
+    /// started.
+    pub(crate) fn quiet_ms(&self, name: &str) -> u64 {
+        let last = self.agents.state().seen.get(name).map_or(self.agents.base_ms, |seen| seen.at_ms);
+        u64::try_from(self.store.now_ms() - last).unwrap_or(0)
+    }
+
+    /// What the running steps of `run` do, by step: from its scope, when the server runs it, else
+    /// from the last hello of the agent that does.
+    pub(crate) fn activities_of(&self, run: &str) -> BTreeMap<String, Activity> {
+        if let Some(scope) = rpw_plugin_api::BuildScope::find(run) {
+            return scope.activities();
+        }
+        let now = self.store.now_ms();
+        let state = self.agents.state();
+        let mut connected = state.seen.values().filter(|seen| now - seen.at_ms <= CONNECTED_MS);
+        connected.find_map(|seen| seen.hello.activity.get(run).cloned()).unwrap_or_default()
+    }
+
+    /// The credential `name` (or `name:field`) of the vault.
+    pub(crate) fn credential(&self, name: &str) -> Option<String> {
+        self.agents.secrets.get(name)
+    }
+
+    /// How long the builds of an agent that went quiet wait for it.
+    pub(crate) fn agent_grace_ms(&self) -> u64 {
+        self.agents.grace_ms.load(Ordering::SeqCst)
+    }
+
+    /// The machines of every template whose launcher picks one of several, with the template.
+    pub(crate) fn template_hosts(&self) -> Result<Vec<(AgentTemplate, HostView)>, CiError> {
+        let mut hosts = Vec::new();
+        for template in self.agent_templates()? {
+            let Ok(launcher) = self.launcher(&template.launcher) else { continue };
+            for host in launcher.hosts(&template.settings) {
+                hosts.push((template.clone(), host));
+            }
+        }
+        Ok(hosts)
+    }
+
+    /// Every machine of every template, tried now by its launcher, with the template's name. It waits
+    /// for the machines. A template that cannot be tried gives what is wrong with it.
+    pub(crate) fn try_template_hosts(&self) -> Result<Vec<(String, HostCheck)>, CiError> {
+        let server = self.agents.server.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let templates = self.agent_templates()?;
+        let tried: Vec<_> = std::thread::scope(|threads| {
+            let tries: Vec<_> = templates
+                .iter()
+                .filter_map(|template| Some((template, self.launcher(&template.launcher).ok()?)))
+                .map(|(template, launcher)| {
+                    let server = server.as_str();
+                    threads.spawn(move || (template.name.clone(), launcher.probe(&template.settings, server)))
+                })
+                .collect();
+            tries.into_iter().filter_map(|thread| thread.join().ok()).collect()
+        });
+        let mut found = Vec::new();
+        for (template, hosts) in tried {
+            match hosts {
+                Ok(hosts) => found.extend(hosts.into_iter().map(|host| (template.clone(), host))),
+                Err(e) => {
+                    let why = Some(e.to_string());
+                    found.push((template.clone(), HostCheck { name: template, why, ..HostCheck::default() }));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// The order of the build of `run` for the agent `name`, which has it; `placed` is what was worked
+    /// out for it, when it takes it now.
+    fn task_of(
+        &self,
+        runtime: &Runtime,
+        name: &str,
+        run: &str,
+        placed: Option<placing::Placed>,
+    ) -> Result<Task, CiError> {
         let row = model::build_by_run(&self.db(), run)?
             .ok_or_else(|| CiError::unavailable(format!("o run {run} não é de um build")))?;
         let lease = runtime.lease(run, &worker_of(name)).map_err(runtime_error)?;
-        let order = self.order_of(&row);
+        let mut order = self.order_of(&row);
         let plugins = self.plugins_for(&order, &row.flow)?;
-        if let Some(seen) = self.agents.state().seen.get_mut(name) {
-            seen.assigned.insert(run.to_owned());
-        }
-        self.log.write(&format!("{} #{} vai para o agente {name}", row.job, row.number));
+        let (host, machine) = {
+            let mut state = self.agents.state();
+            state.offers.taken(run);
+            match state.seen.get_mut(name) {
+                Some(seen) => {
+                    seen.assigned.insert(run.to_owned());
+                    (machine_name(name, &seen.hello).to_owned(), seen.hello.machine)
+                }
+                None => (name.to_owned(), None),
+            }
+        };
+        self.note_machine(run, &worker_of(name), &host, machine.as_ref())?;
+        // Given back to the agent that had it: what went with it is what went before.
+        order.went = match self.went_of(run) {
+            Some(went) if placed.is_none() && went.machine.as_deref() == Some(host.as_str()) => went,
+            _ => self.went(&row, &host, machine.as_ref(), placed)?,
+        };
+        let load = machine.map(|machine| format!(" ({})", machine.load_words())).unwrap_or_default();
+        self.log.write(&format!("{} #{} vai para o agente {name}{load}", row.job, row.number));
         Ok(Task { order, plugins, lease })
     }
 
@@ -1115,6 +1678,7 @@ impl Ci {
         if template.labels.is_empty() {
             return Err(CiError::settings("rotulos", "um modelo de agente tem pelo menos um rótulo"));
         }
+        self.check_agent_template(template)?;
         let body = serde_json::to_string(template).map_err(|e| CiError::failed(e.to_string()))?;
         self.db()
             .execute(
@@ -1126,6 +1690,17 @@ impl Ci {
         Ok(())
     }
 
+    /// Whether `template` would bring an agent up: the rule of when a machine is idle, and what
+    /// its launcher needs, when the launcher is on. `rpw validar` and the saving of a template
+    /// ask it.
+    pub fn check_agent_template(&self, template: &AgentTemplate) -> Result<(), CiError> {
+        IdleRule::in_settings(&template.settings).map_err(|why| CiError::settings("max_load", why))?;
+        match self.launcher(&template.launcher) {
+            Ok(launcher) => launcher.check(&template.settings),
+            Err(_) => Ok(()),
+        }
+    }
+
     /// Every template of agents, by name.
     pub fn agent_templates(&self) -> Result<Vec<AgentTemplate>, CiError> {
         let db = self.db();
@@ -1135,13 +1710,32 @@ impl Ci {
         Ok(bodies.iter().filter_map(|body| serde_json::from_str(body).ok()).collect())
     }
 
+    /// Why `build` waits, when it is in the queue: [`Self::waiting_for`] for the answers that carry
+    /// builds of every status.
+    pub fn why_waits(&self, build: &crate::Build) -> Option<Waiting> {
+        if build.status != rpw_plugin_api::BuildStatus::Queued {
+            return None;
+        }
+        self.waiting_for(&build.job, build.number).ok()
+    }
+
     /// Why a build of the queue still waits, in words for the panel, and the plugin that would let
     /// it go when one is switched off: a label no agent connected has, a template whose launcher is
     /// off, or only a free executor (#919).
     pub fn waiting_for(&self, job: &str, number: u64) -> Result<Waiting, CiError> {
         let row = model::build(&self.db(), job, number)?;
-        let Some(wanted) = Extras::from_value(&row.extras).agent else {
-            return Ok(Waiting::new("espera um executor livre"));
+        if let Some(why) = self.drain_words() {
+            return Ok(Waiting::new(why));
+        }
+        if for_server(&row) {
+            return Ok(Waiting::new("espera um executor livre do servidor"));
+        }
+        let machines = self.why_none_idle(&row);
+        if let Some(why) = self.why_nowhere(&row.run_id) {
+            return Ok(Waiting::new(why));
+        }
+        let Some(wanted) = Extras::from_value(&row.extras).agent.filter(|wanted| wanted.id != MACHINE) else {
+            return Ok(Waiting::new(machines.unwrap_or_else(|| "espera um executor livre".to_owned())));
         };
         let plugin_off = |name: &str| -> Result<bool, CiError> {
             let known = self.registry.list()?.into_iter().any(|p| p.name == name);
@@ -1158,12 +1752,8 @@ impl Ci {
             return Ok(Waiting::new(format!("espera o agente {launcher} que sobe só para ele")));
         }
         let label = wanted.settings.get("label").and_then(Value::as_str).unwrap_or_default().to_owned();
-        let agents = self.agents()?;
-        let with_label = |connected: bool| {
-            agents.iter().filter(|a| a.connected == connected).any(|a| a.labels.contains(&label))
-        };
-        if with_label(true) {
-            return Ok(Waiting::new(format!("espera um agente com o rótulo {label} ficar livre")));
+        if let Some(machines) = machines {
+            return Ok(Waiting::new(machines));
         }
         match self.agent_templates()?.into_iter().find(|t| t.labels.contains(&label)) {
             Some(template) if plugin_off(&template.launcher)? => Ok(Waiting::off(
@@ -1175,6 +1765,78 @@ impl Ci {
             }
             None => Ok(Waiting::new(format!("pede o rótulo {label}, e nenhum agente conectado o tem"))),
         }
+    }
+
+    /// Why no machine takes `row` now, each with its reason: `esperando máquina ociosa: mac carga
+    /// 4,6/CPU, fedora sem executor livre`. `None` when no agent that may take it is connected and
+    /// no template of several machines looks for one.
+    fn why_none_idle(&self, row: &BuildRow) -> Option<String> {
+        let now = self.store.now_ms();
+        let label = wanted_label(row);
+        let templates = self.agent_templates().unwrap_or_default();
+        let rooms = self.agent_rooms().unwrap_or_default();
+        let weight = admission::weight(row);
+        // Why the server's own executors leave it there (#1162).
+        let no_room = if needs_agent(row) { None } else { self.why_not_here(row) };
+        let state = self.agents.state();
+        let mut busy: BTreeMap<String, String> = BTreeMap::new();
+        let mut idle: BTreeSet<String> = BTreeSet::new();
+        let mut held: BTreeMap<String, String> = BTreeMap::new();
+        for (name, seen) in &state.seen {
+            if now - seen.at_ms > CONNECTED_MS
+                || !may_take(row, &seen.hello.labels)
+                || !placing::allows(&state, &row.run_id, name, &seen.hello)
+            {
+                continue;
+            }
+            let machine = machine_name(name, &seen.hello).to_owned();
+            if let Some(pause) = state.held(&machine, now) {
+                held.insert(machine, format!("está {}", pause.words(now)));
+            } else if let Some(reason) = &seen.hello.busy_reason {
+                busy.insert(machine, seen.hello.machine.unwrap_or_default().busy_words(reason));
+            } else if let Some(why) = rooms.get(name).and_then(|room| room.why_not(&weight)) {
+                busy.insert(machine, why.words());
+            } else if seen.spare() <= state.offers.held(name, &row.run_id) {
+                busy.entry(machine).or_insert_with(|| "sem executor livre".to_owned());
+            } else {
+                idle.insert(machine);
+            }
+        }
+        if !idle.is_empty() {
+            return Some(format!("indo para {}", Vec::from_iter(idle).join(" ou ")));
+        }
+        // The server's own executors count too, beside the agents.
+        let own = self.agents.own.lock().unwrap_or_else(PoisonError::into_inner).seen.name.clone();
+        let local = !needs_agent(row) && self.agents.executors.load(Ordering::SeqCst) > 0;
+        match state.held(&own, now).filter(|_| local) {
+            // Stopped by somebody, the server's own machine takes none either (#1217).
+            Some(pause) => {
+                held.entry(own).or_insert_with(|| format!("está {}", pause.words(now)));
+            }
+            None if local && no_room.is_some() => {
+                // Nobody else could take it: the reason is the whole of it, with no machine's name.
+                let why = no_room.unwrap_or_default();
+                if busy.is_empty() && held.is_empty() {
+                    return Some(why);
+                }
+                busy.insert(own, why);
+            }
+            None if !busy.is_empty() && !needs_agent(row) && !state.local.is_empty() => {
+                busy.entry(own).or_insert_with(|| "sem executor livre".to_owned());
+            }
+            None => {}
+        }
+        let mut whys: Vec<String> = busy.iter().map(|(machine, why)| format!("{machine} {why}")).collect();
+        if whys.is_empty() && !held.is_empty() {
+            return Some(placing::stopped(held.iter()));
+        }
+        whys.extend(held.iter().map(|(machine, why)| format!("{machine} {why}")));
+        // What the launcher says of the machines that have no agent up.
+        let template = label.and_then(|label| templates.iter().find(|t| t.labels.contains(&label)));
+        whys.extend(
+            template.and_then(|template| state.places.get(&template.name)).map(|(_, why)| why.clone()),
+        );
+        (!whys.is_empty()).then(|| format!("esperando máquina ociosa: {}", whys.join(", ")))
     }
 
     /// Forgets the template `name`; the agents it brought up stay until they are idle.
@@ -1196,11 +1858,22 @@ impl Ci {
 
     /// Takes the build due first that the server's own executors may run, for `worker`: one that
     /// names no agent, and is not held by an agent that went quiet. What [`Ci::work_once`] does.
-    pub(crate) fn claim_local(&self, runtime: &Runtime, worker: &str) -> Result<Option<String>, CiError> {
-        // Draining (#1153): nothing new starts here.
-        if self.draining() {
+    pub(crate) fn claim_local(
+        &self,
+        runtime: &Runtime,
+        worker: &str,
+        only_update: bool,
+    ) -> Result<Option<String>, CiError> {
+        // Draining (#1153): nothing new starts here. The same when somebody stopped this machine (#1217).
+        let now = self.store.now_ms();
+        if self.draining() || self.agents.state().held(&self.agents.own(now).name, now).is_some() {
             return Ok(None);
         }
+        if self.agents.executors.load(Ordering::SeqCst) > 0 {
+            self.place(&self.waiting_rows(runtime)?, self.store.now_ms())?;
+        }
+        let _admission = self.agents.admission.lock().unwrap_or_else(PoisonError::into_inner);
+        let room = self.own_room()?;
         for run in runtime.due().map_err(runtime_error)? {
             let record = runtime.get(&run).map_err(runtime_error)?;
             if record.status == RunStatus::Running
@@ -1216,10 +1889,32 @@ impl Ci {
                 drop(self.requests.lock().unwrap_or_else(PoisonError::into_inner));
                 row = model::build_by_run(&self.db(), &run)?;
             }
-            if row.as_ref().is_some_and(needs_agent) {
+            if row.as_ref().is_some_and(|row| needs_agent(row) || !self.own_allows(row)) {
                 continue;
             }
+            if only_update && !row.as_ref().is_some_and(for_server) {
+                continue;
+            }
+            // The update of the server itself goes by its own rules (#1168).
+            if let Some(row) = row.as_ref().filter(|row| !for_server(row)) {
+                match room.why_not(&admission::weight(row)) {
+                    Some(NoRoom::Full(_)) if self.out_of_patience(row, now) => break,
+                    Some(_) => continue,
+                    None => {}
+                }
+            }
+            let placed = self.placed(&run);
             if runtime.claim_id(&run, worker).map_err(runtime_error)? {
+                {
+                    let mut state = self.agents.state();
+                    state.offers.taken(&run);
+                    state.local.insert(run.clone());
+                }
+                let own = self.agents.own(self.store.now_ms());
+                if let Some(row) = &row {
+                    self.note_machine(&run, worker, &own.name, Some(&own.machine))?;
+                    self.went(row, &own.name, Some(&own.machine), placed)?;
+                }
                 return Ok(Some(run));
             }
         }
@@ -1232,6 +1927,9 @@ impl Ci {
     pub fn tick_agents(&self) {
         if let Err(e) = self.tick() {
             self.log.write(&format!("os agentes: {e}"));
+        }
+        if let Err(e) = self.ask_remote_servers() {
+            self.log.write(&format!("os outros servidores: {e}"));
         }
     }
 
@@ -1255,6 +1953,27 @@ impl Ci {
                 }
             }
         }
+        self.watch_own(&runtime, now)?;
+        self.end_pauses(now)?;
+        let waiting = self.waiting_rows(&runtime)?;
+        // Who went quiet: the topic of agents hears it once.
+        {
+            let mut state = self.agents.state();
+            for (name, seen) in &mut state.seen {
+                if now - seen.at_ms > CONNECTED_MS && seen.told.0 != "sumido" {
+                    seen.told = ("sumido".to_owned(), seen.told.1);
+                    self.agents.tell(name, "sumido", &seen.hello.labels, seen.told.1);
+                }
+            }
+        }
+        self.place(&waiting, now)?;
+        self.dispatch(&waiting, now)?;
+        self.tidy_launched(now);
+        Ok(())
+    }
+
+    /// The builds that wait, in the order of the queue.
+    fn waiting_rows(&self, runtime: &Runtime) -> Result<Vec<BuildRow>, CiError> {
         let mut waiting: Vec<BuildRow> = Vec::new();
         for run in runtime.due().map_err(runtime_error)? {
             let record = runtime.get(&run).map_err(runtime_error)?;
@@ -1266,19 +1985,13 @@ impl Ci {
                 waiting.push(row);
             }
         }
-        // Who went quiet: the topic of agents hears it once.
-        {
-            let mut state = self.agents.state();
-            for (name, seen) in &mut state.seen {
-                if now - seen.at_ms > CONNECTED_MS && seen.told.0 != "sumido" {
-                    seen.told = ("sumido".to_owned(), seen.told.1);
-                    self.agents.tell(name, "sumido", &seen.hello.labels, seen.told.1);
-                }
-            }
-        }
-        self.dispatch(&waiting, now)?;
-        self.tidy_launched(now);
-        Ok(())
+        Ok(waiting)
+    }
+
+    /// Whether the agent `name` may take the build of `run`, as it was last worked out.
+    fn agent_allowed(&self, run: &str, name: &str) -> bool {
+        let state = self.agents.state();
+        state.seen.get(name).is_none_or(|seen| placing::allows(&state, run, name, &seen.hello))
     }
 
     /// The folders of agents taken down that `name` is told to remove (#938, #962): those of its
@@ -1407,44 +2120,122 @@ impl Ci {
         Ok(())
     }
 
-    /// Rings the agents that may take a waiting build, and brings one up for a build none may.
+    /// Keeps how busy the machine of this server is, with the builds its own executors run, and
+    /// forgets the machines not seen for an hour and the builds that ended.
+    fn watch_own(&self, runtime: &Runtime, now: i64) -> Result<(), CiError> {
+        let own = self.agents.own(now);
+        let local: Vec<String> = self.agents.state().local.iter().cloned().collect();
+        let mut running = Vec::new();
+        for run in local {
+            if runtime.get(&run).is_ok_and(|record| record.status == RunStatus::Running) {
+                running.push(run);
+            }
+        }
+        {
+            let mut state = self.agents.state();
+            let builds = u32::try_from(running.len()).unwrap_or(u32::MAX);
+            state.histories.entry(own.name.clone()).or_default().push(now, own.machine, builds);
+            state.histories.retain(|_, history| history.forget(now));
+            state.local.retain(|run| running.contains(run));
+            let held: BTreeSet<String> =
+                state.seen.values().flat_map(|seen| seen.hello.running.iter().cloned()).collect();
+            state.peaks.retain(|run, _| running.contains(run) || held.contains(run));
+        }
+        match own.machine.load_per_cpu() {
+            Some(load) => self.note_load(running.iter(), load),
+            None => Ok(()),
+        }
+    }
+
+    /// Offers each waiting build to the idlest agent that may take it, and brings one up for a
+    /// build none may.
     fn dispatch(&self, waiting: &[BuildRow], now: i64) -> Result<(), CiError> {
-        let agents = self.agents()?;
         let mut rung: BTreeSet<String> = BTreeSet::new();
+        self.agents.state().offers.keep(|run| waiting.iter().any(|row| row.run_id == run));
         for row in waiting {
-            let free: Vec<&AgentView> = agents
-                .iter()
-                .filter(|agent| agent.connected)
-                .filter(|agent| {
-                    agent.hello.as_ref().is_some_and(|hello| hello.free > 0 && may_take(row, &hello.labels))
-                })
-                .collect();
-            if !free.is_empty() {
-                for agent in free {
-                    if rung.insert(agent.name.clone()) {
-                        self.agents.ring(&agent.name, "trabalho", json!({}));
+            let offered = self.offer(row, None, now);
+            if !offered.is_empty() {
+                for agent in offered {
+                    if rung.insert(agent.clone()) {
+                        self.agents.ring(&agent, "trabalho", json!({}));
                     }
                 }
                 continue;
             }
-            let Some(wanted) = Extras::from_value(&row.extras).agent else { continue };
-            // A connected agent with the label that is only busy takes it when it is free.
-            let any_with_label = agents
-                .iter()
-                .filter(|a| a.connected)
-                .any(|a| a.hello.as_ref().is_some_and(|hello| may_take(row, &hello.labels)));
-            if any_with_label {
+            let Some(wanted) = Extras::from_value(&row.extras).agent.filter(|wanted| wanted.id != SERVER)
+            else {
                 continue;
-            }
+            };
+            let Some(wanted) = self.launchable(row, wanted)? else { continue };
+            // A connected agent with the label that is only busy takes it when it is free; a
+            // template of several machines may bring one up on another meanwhile.
+            let busy = {
+                let state = self.agents.state();
+                state.seen.iter().any(|(name, seen)| {
+                    now - seen.at_ms <= CONNECTED_MS
+                        && may_take(row, &seen.hello.labels)
+                        && placing::meets(&state, &row.run_id, name, &seen.hello)
+                })
+            };
             let key = launch_key(row, &wanted, &self.agent_templates()?);
             if self.agents.state().backoff.get(&key).is_some_and(|until| now < *until) {
                 continue;
             }
-            if let Err(e) = self.launch_for(row, &wanted, now) {
+            if let Err(e) = self.launch_for(row, &wanted, busy, now) {
                 let said = format!("{} #{}: subir um agente: {e}", row.job, row.number);
                 self.log.write(&said);
                 self.agents.state().backoff.insert(key, now + BACKOFF_MS);
             }
+        }
+        self.agents.state().places.retain(|_, (said_ms, _)| *said_ms == now);
+        self.tell_quiet_hosts()
+    }
+
+    /// The agent to bring up for `row`. A job that only says what it needs of a machine asks for none
+    /// while one connected has it; else it is the first template whose labels are what it needs.
+    fn launchable(&self, row: &BuildRow, wanted: Use) -> Result<Option<Use>, CiError> {
+        if wanted.id != MACHINE {
+            return Ok(Some(wanted));
+        }
+        let needs = Wants::of(&wanted.settings).ok().and_then(|wants| wants.requires).unwrap_or_default();
+        if needs.is_empty() || self.goes_somewhere(&row.run_id) {
+            return Ok(None);
+        }
+        let templates = self.agent_templates()?;
+        let of = templates.iter().find(|of| needs.iter().all(|need| of.labels.contains(need)));
+        Ok(of.and_then(|of| of.labels.first()).map(|label| Use {
+            id: "label".to_owned(),
+            settings: json!({ "label": label }),
+            ..wanted
+        }))
+    }
+
+    /// Writes to the log each machine of a template that stopped answering, once, and that it
+    /// answers again.
+    fn tell_quiet_hosts(&self) -> Result<(), CiError> {
+        let hosts = self.template_hosts()?;
+        // One that left its template, or the tailnet, is news again when it comes back.
+        self.agents.state().quiet_hosts.retain(|(template, name), _| {
+            hosts.iter().any(|(of, host)| of.name == *template && host.name == *name)
+        });
+        for (template, host) in hosts {
+            let key = (template.name.clone(), host.name.clone());
+            let quiet = host.why.filter(|_| !host.online && host.checked_ms_ago.is_some());
+            let mut state = self.agents.state();
+            let line = match (quiet, state.quiet_hosts.contains_key(&key)) {
+                (Some(why), false) => {
+                    let line = format!("modelo {}: a máquina {} foi pulada: {why}", template.name, host.name);
+                    state.quiet_hosts.insert(key, why);
+                    line
+                }
+                (None, true) if host.online => {
+                    state.quiet_hosts.remove(&key);
+                    format!("modelo {}: a máquina {} voltou a responder", template.name, host.name)
+                }
+                _ => continue,
+            };
+            drop(state);
+            self.log.write(&line);
         }
         Ok(())
     }
@@ -1458,19 +2249,25 @@ impl Ci {
             .ok_or_else(|| CiError::unavailable(format!("falta o plugin que sobe agentes com {id}")))
     }
 
-    /// Brings an agent up for `row`, which wants `wanted`, unless one is on its way.
-    fn launch_for(&self, row: &BuildRow, wanted: &Use, now: i64) -> Result<(), CiError> {
+    /// Brings an agent up for `row`, which wants `wanted`, unless one is on its way. With `busy`,
+    /// an agent that may take it is connected and only a template of several machines brings
+    /// another up, on an idle one.
+    fn launch_for(&self, row: &BuildRow, wanted: &Use, busy: bool, now: i64) -> Result<(), CiError> {
         if wanted.id == "label" {
             let label = wanted.settings.get("label").and_then(Value::as_str).unwrap_or_default();
-            let template = self
+            let found = self
                 .agent_templates()?
                 .into_iter()
-                .find(|template| template.labels.iter().any(|l| l == label))
-                .ok_or_else(|| {
-                    CiError::unavailable(format!(
+                .find(|template| template.labels.iter().any(|l| l == label));
+            let template = match found {
+                Some(template) => template,
+                None if busy => return Ok(()),
+                None => {
+                    return Err(CiError::unavailable(format!(
                         "nenhum agente conectado tem o rótulo {label}, e nenhum modelo o sobe"
-                    ))
-                })?;
+                    )));
+                }
+            };
             let (up, coming) = {
                 let state = self.agents.state();
                 let mine: Vec<&Launched> = state
@@ -1484,21 +2281,47 @@ impl Ci {
             if coming || up >= template.max_agents as usize {
                 return Ok(());
             }
-            let name = format!("{}-{}", template.name, &uuid::Uuid::new_v4().simple().to_string()[..8]);
+            let launcher = match self.launcher(&template.launcher) {
+                Ok(launcher) => launcher,
+                Err(_) if busy => return Ok(()),
+                Err(e) => return Err(e),
+            };
+            // No agent comes up on a machine somebody stopped.
+            let taken: Vec<String> = {
+                let state = self.agents.state();
+                let stopped = state.pauses.keys().filter(|machine| state.held(machine, now).is_some());
+                state.launched.iter().filter_map(|l| l.host.clone()).chain(stopped.cloned()).collect()
+            };
+            let (host, settings) = match launcher.place(&template.settings, &taken) {
+                Place::Only if busy => return Ok(()),
+                Place::Only => (None, template.settings.clone()),
+                Place::On { host, settings } => (Some(host), settings),
+                Place::Wait { why } => {
+                    self.agents.state().places.insert(template.name, (now, why));
+                    return Ok(());
+                }
+            };
+            let random = uuid::Uuid::new_v4().simple().to_string();
+            let name = match &host {
+                Some(host) => format!("{}-{host}-{}", template.name, &random[..4]),
+                None => format!("{}-{}", template.name, &random[..8]),
+            };
             let request = LaunchRequest {
                 build: None,
                 labels: template.labels.clone(),
-                settings: with_agent(&template.settings, &name, template.executors),
+                settings: with_agent(&settings, &name, template.executors),
                 server: self.agents.server.lock().unwrap_or_else(PoisonError::into_inner).clone(),
                 token: self.token_for(&name, &template.labels, template.executors, Some(&template.name))?,
             };
-            let agent = self.launcher(&template.launcher)?.launch(&request)?;
+            let agent = launcher.launch(&request)?;
+            let on = host.as_ref().map(|host| format!(", na máquina {host}")).unwrap_or_default();
             self.log.write(&format!(
-                "agente {name} subindo pelo modelo {} ({})",
+                "agente {name} subindo pelo modelo {} ({}){on}",
                 template.name, template.launcher
             ));
             self.agents.state().launched.push(Launched {
                 name,
+                host,
                 template: Some(template.name),
                 build: None,
                 tries: LAUNCH_TRIES,
@@ -1508,7 +2331,9 @@ impl Ci {
             });
             return Ok(());
         }
-        if self.agents.state().launched.iter().any(|l| l.build.as_deref() == Some(row.run_id.as_str())) {
+        if busy
+            || self.agents.state().launched.iter().any(|l| l.build.as_deref() == Some(row.run_id.as_str()))
+        {
             return Ok(());
         }
         let label = build_label(&row.job, row.number);
@@ -1541,6 +2366,7 @@ impl Ci {
         self.log.write(&format!("agente {name} subindo para {} #{} ({})", row.job, row.number, wanted.id));
         self.agents.state().launched.push(Launched {
             name,
+            host: None,
             template: None,
             build: Some(row.run_id.clone()),
             tries,
@@ -1568,7 +2394,10 @@ impl Ci {
                 .seen
                 .iter()
                 .map(|(name, seen)| {
-                    let idle = seen.assigned.is_empty() && !state.taking.contains_key(name);
+                    // One of a machine somebody stopped is not idle: it waits to take builds again.
+                    let idle = seen.assigned.is_empty()
+                        && !state.taking.contains_key(name)
+                        && state.agent_held(name, now).is_none();
                     (name.clone(), (idle, now - seen.at_ms <= CONNECTED_MS))
                 })
                 .collect();
@@ -1697,6 +2526,7 @@ impl Ci {
             .spawn(move || {
                 while !stopping.load(Ordering::SeqCst) {
                     ci.tick_agents();
+                    ci.look_at_own(ci.store.now_ms());
                     let mut slept = Duration::ZERO;
                     while slept < every && !stopping.load(Ordering::SeqCst) {
                         std::thread::sleep(Duration::from_millis(50));
@@ -1727,11 +2557,19 @@ pub fn launch_args(request: &LaunchRequest, dir: &str) -> AgentArgs {
     AgentArgs::from_request(request, &launch_name(request), executors, dir)
 }
 
-/// The words of the limits a template gives its agents (`nucleos`, `memoria`, `disco`), which
-/// `rpw-agent` takes after the words of its contract.
+/// The words of the limits a template gives its agents (`nucleos`, `memoria`, `disco`) and of when
+/// their machine is idle (`max_load`, `min_free_memory`, #1215), which `rpw-agent` takes after the
+/// words of its contract.
 pub fn limit_arguments(request: &LaunchRequest) -> Vec<String> {
     let mut args = Vec::new();
-    for (key, flag) in [("nucleos", "--nucleos"), ("memoria", "--memoria"), ("disco", "--disco")] {
+    for (key, flag) in [
+        ("nucleos", "--nucleos"),
+        ("memoria", "--memoria"),
+        ("disco", "--disco"),
+        ("max_load", "--max-load"),
+        ("min_free_memory", "--min-free-memory"),
+        ("machine", "--machine"),
+    ] {
         let value = match request.settings.get(key) {
             Some(Value::String(text)) if !text.is_empty() => Some(text.clone()),
             Some(Value::Number(n)) => Some(n.to_string()),
@@ -1741,6 +2579,11 @@ pub fn limit_arguments(request: &LaunchRequest) -> Vec<String> {
             args.push(flag.to_owned());
             args.push(value);
         }
+    }
+    // The folders whose age says the machine has the last build at hand (#1216).
+    let warm = request.settings.get("warm").and_then(Value::as_array);
+    for path in warm.into_iter().flatten().filter_map(Value::as_str) {
+        args.extend(["--warm".to_owned(), path.to_owned()]);
     }
     // The settings of plugins that are the agent's own (#930): `plugins = { lock = { dir = … } }` in
     // the template goes over what the server has, on that agent only.
@@ -1888,7 +2731,18 @@ fn launch_key(row: &BuildRow, wanted: &Use, templates: &[AgentTemplate]) -> Stri
 
 /// Whether a build names an agent, so the server's own executors leave it.
 fn needs_agent(row: &BuildRow) -> bool {
-    Extras::from_value(&row.extras).agent.is_some()
+    Extras::from_value(&row.extras).agent.is_some_and(|wanted| wanted.id != MACHINE && wanted.id != SERVER)
+}
+
+/// Whether only the server's own process runs the build (#1168).
+fn for_server(row: &BuildRow) -> bool {
+    Extras::from_value(&row.extras).agent.is_some_and(|wanted| wanted.id == SERVER)
+}
+
+/// The label a build asks its agent for, when it asks for one.
+fn wanted_label(row: &BuildRow) -> Option<String> {
+    let wanted = Extras::from_value(&row.extras).agent.filter(|wanted| wanted.id == "label")?;
+    wanted.settings.get("label").and_then(Value::as_str).map(str::to_owned)
 }
 
 /// Whether an agent with `labels` may take the build of `row`.
@@ -1899,6 +2753,8 @@ fn may_take(row: &BuildRow, labels: &[String]) -> bool {
             let label = wanted.settings.get("label").and_then(Value::as_str).unwrap_or_default();
             labels.iter().any(|l| l == label)
         }
+        Some(wanted) if wanted.id == MACHINE => true,
+        Some(wanted) if wanted.id == SERVER => false,
         Some(_) => labels.iter().any(|l| *l == build_label(&row.job, row.number)),
     }
 }
@@ -2029,7 +2885,12 @@ pub(crate) fn answer(
     }
     Some(match *what {
         "oi" => answered(parsed::<Hello>(request).and_then(|hello| ci.agent_hello(&name, &hello))),
-        "pegar" => answered(ci.agent_take(&name)),
+        // With its machine busy there is no build, and it hears why (#1215). An older agent says
+        // nothing of its machine, so it never gets this answer.
+        "pegar" => answered(ci.agent_take(&name).map(|task| match (task, ci.agent_busy(&name)) {
+            (None, Some(why)) => json!({ "why": why }),
+            (task, _) => serde_json::to_value(task).unwrap_or(Value::Null),
+        })),
         "passos" => {
             answered(parsed::<StepsBody>(request).and_then(|b| ci.agent_steps(&name, &b.run, &b.records)))
         }
@@ -2100,7 +2961,8 @@ mod tests {
         let run_id =
             ci.runtime().enqueue(Request::new(flow.clone()).starting("start", Vec::new())).expect("queued");
         let looking = ci.clone();
-        let executor = std::thread::spawn(move || looking.claim_local(&looking.runtime(), "executor-1"));
+        let executor =
+            std::thread::spawn(move || looking.claim_local(&looking.runtime(), "executor-1", false));
         std::thread::sleep(Duration::from_millis(200));
         let agent = Some(Use { id: "label".into(), plugin: None, settings: json!({ "label": "linux" }) });
         model::insert_build(

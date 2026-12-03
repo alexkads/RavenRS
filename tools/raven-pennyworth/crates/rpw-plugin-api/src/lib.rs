@@ -115,18 +115,22 @@ mod agent;
 mod build;
 mod cli;
 mod command;
+mod condition;
 mod credential;
 mod error;
 mod hook;
 mod host;
 mod http;
 pub mod legado;
+mod metric;
 mod permission;
 mod pipeline;
 mod plugin;
 pub mod protocol;
 mod publish;
+mod resources;
 mod scm;
+pub mod screen;
 #[cfg(feature = "serve")]
 mod serve;
 mod settings;
@@ -137,18 +141,25 @@ mod trigger;
 pub mod testing;
 
 pub use activity::{Activity, IDLE_CPU_PCT, STALLED_AFTER_S, TopCommand, memory_words};
-pub use agent::{AgentArgs, AgentLauncher, LaunchRequest, LaunchedAgent, TOKEN_VARIABLE};
+pub use agent::{
+    AgentArgs, AgentLauncher, HostCheck, HostView, LaunchRequest, LaunchedAgent, NewHost, Place,
+    TOKEN_VARIABLE,
+};
 pub use build::{
     BuildContext, BuildLog, BuildScope, FILL_DEPTH, MemoryLog, ScopeGuard, StepScope, enter, fill_variables,
     variable_name,
 };
 pub use cli::CliCommand;
 pub use command::LogCommand;
+pub use condition::{BY_MACHINE_KEY, Condition, WHEN, When};
 pub use credential::CredentialKind;
 pub use error::CiError;
 pub use hook::BuildHook;
 pub use host::Host;
 pub use http::{HttpRequest, HttpResponse, ROLE_ADMIN, ROLE_AGENT, ROLE_READ, ROLE_RUN, Route};
+pub use metric::{
+    BuildMetric, METRICS_KIND, METRICS_VARIABLE, metrics_file, prepare_metrics, read_metrics, take_metric,
+};
 pub use permission::Permission;
 pub use pipeline::{
     DIR_KEY, ENV_KEY, EXPAND_KEY, FormatContext, FormatError, PLUGIN_KEY, Pipeline, PipelineFormat,
@@ -160,6 +171,7 @@ pub use publish::{
     Attachment, BuildEvent, BuildInfo, BuildStatus, CommitState, CommitStatus, NoticeWhen, Notifier,
     Publisher, StatusReporter,
 };
+pub use resources::{CORES_VARIABLES, Resources, SHARE_KEY, Weight, parse_size};
 pub use scm::{
     BranchSource, Checkout, CheckoutRequest, Head, HeadKind, Reference, Scm, branch_chosen, wanted_branches,
 };

@@ -4,7 +4,7 @@ use ravenrs_app::ModuleManifest;
 use serde::{Deserialize, Serialize};
 
 /// Something a plugin may ask the host for. A plugin declares the ones it needs in its manifest,
-/// as [`ModuleManifest::capabilities`] (`ci.network`, `ci.process`, `ci.secrets`, `ci.disk`), so
+/// as [`ModuleManifest::capabilities`] (`ci.network`, `ci.process`, `ci.secrets`, `ci.disk`, `ci.machines`), so
 /// there is one place that says it. The host grants what was declared and the administrator did
 /// not take away; each service of the [`Host`](crate::Host) checks its permission, and the
 /// answer goes to the audit.
@@ -24,11 +24,13 @@ pub enum Permission {
     Secrets,
     /// Its own folder and database on disk.
     Disk,
+    /// Stopping machines of the fleet for a while.
+    Machines,
 }
 
 impl Permission {
     /// Every permission, in the order they are listed.
-    pub const ALL: [Self; 4] = [Self::Network, Self::Process, Self::Secrets, Self::Disk];
+    pub const ALL: [Self; 5] = [Self::Network, Self::Process, Self::Secrets, Self::Disk, Self::Machines];
 
     /// As a manifest declares it: `ci.network`.
     pub fn capability(self) -> &'static str {
@@ -37,6 +39,7 @@ impl Permission {
             Self::Process => "ci.process",
             Self::Secrets => "ci.secrets",
             Self::Disk => "ci.disk",
+            Self::Machines => "ci.machines",
         }
     }
 
@@ -47,6 +50,7 @@ impl Permission {
             Self::Process => "process",
             Self::Secrets => "secrets",
             Self::Disk => "disk",
+            Self::Machines => "machines",
         }
     }
 
@@ -57,6 +61,7 @@ impl Permission {
             Self::Process => "rodar programas",
             Self::Secrets => "ler segredos",
             Self::Disk => "pasta e banco próprios",
+            Self::Machines => "parar máquinas por um tempo",
         }
     }
 

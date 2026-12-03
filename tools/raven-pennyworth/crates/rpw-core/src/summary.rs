@@ -33,11 +33,12 @@
 //! [`to_markdown`] writes the same as a `resumo.md` for a pull request, a person or a session
 //! that prefers text.
 
-use rpw_plugin_api::{Activity, BuildStatus, CiError, memory_words};
+use rpw_plugin_api::{Activity, BuildMetric, BuildStatus, CiError, METRICS_KIND, memory_words};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::Ci;
+use crate::agents::BuildMachine;
 
 /// How many of the last lines of the step that failed the summary keeps.
 pub const TAIL_LINES: usize = 30;
@@ -71,6 +72,12 @@ pub struct BuildSummary {
     pub duration_ms: Option<i64>,
     /// Why it did not pass, as the core says it.
     pub reason: Option<String>,
+    /// Why it waits, while it is in the queue (#1215): "esperando máquina ociosa: mac carga 4,6/CPU".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
+    /// Where it runs, or ran, and how busy that machine was when it got there and at the most (#1215).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<BuildMachine>,
     /// Each stage, with its status.
     pub stages: Vec<StageLine>,
     /// The steps running now, with what each is doing (#1208).
@@ -85,6 +92,9 @@ pub struct BuildSummary {
     pub tests: Option<Tests>,
     /// The diagnostics of `cargo`, when the build kept them.
     pub diagnostics: Option<Diagnostics>,
+    /// What the steps measured, when the pipeline keeps it (#1157).
+    #[serde(rename = "metricas", skip_serializing_if = "Vec::is_empty")]
+    pub metrics: Vec<BuildMetric>,
     /// What else the build kept, to download by id.
     pub attachments: Vec<AttachmentLine>,
     /// Some list was cut to keep the summary small.
@@ -381,6 +391,10 @@ impl BuildSummary {
                 diagnostics.first.truncate(most);
                 cut_any = true;
             }
+            if self.metrics.len() > most {
+                self.metrics.truncate(most);
+                cut_any = true;
+            }
             if self.attachments.len() > most {
                 self.attachments.truncate(most);
                 cut_any = true;
@@ -468,6 +482,8 @@ impl Ci {
             commit: build.commit.clone(),
             duration_ms,
             reason: build.reason.as_deref().map(cut),
+            waiting: self.why_waits(&build).map(|waiting| cut(&waiting.why)),
+            machine: build.machine.clone(),
             stages: stages
                 .iter()
                 .map(|s| StageLine { name: s.name.clone(), status: s.status.clone() })
@@ -504,6 +520,7 @@ impl Ci {
             failed,
             tests: None,
             diagnostics: None,
+            metrics: Vec::new(),
             attachments: Vec::new(),
             truncated: false,
         };
@@ -516,6 +533,11 @@ impl Ci {
             match attachment.kind.as_str() {
                 "junit" => summary.tests = read().map(|value| tests_of(&value)),
                 "cargo" => summary.diagnostics = read().map(|value| diagnostics_of(&value)),
+                METRICS_KIND => {
+                    summary.metrics = read()
+                        .and_then(|value| serde_json::from_value(value["metricas"].clone()).ok())
+                        .unwrap_or_default();
+                }
                 _ => {}
             }
             summary.attachments.push(AttachmentLine {
@@ -546,6 +568,12 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
     }
     if let Some(reason) = &summary.reason {
         facts.push(format!("- **Motivo:** {reason}"));
+    }
+    if let Some(waiting) = &summary.waiting {
+        facts.push(format!("- **Espera:** {waiting}"));
+    }
+    if let Some(machine) = &summary.machine {
+        facts.push(format!("- **Máquina:** {}", machine.words()));
     }
     out.push_str(&facts.join("\n"));
     out.push_str("\n\n## Estágios\n\n");
@@ -604,6 +632,12 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
                 out.push('\n');
             }
             out.push_str("```\n");
+        }
+    }
+    if !summary.metrics.is_empty() {
+        out.push_str("\n## Métricas\n\n");
+        for metric in &summary.metrics {
+            out.push_str(&format!("- {}\n", metric.words()));
         }
     }
     if let Some(tests) = &summary.tests {

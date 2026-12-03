@@ -598,7 +598,14 @@ pub(super) fn users(s: &Rc<S>) -> AnyView {
                 if status == 200 {
                     s.new_user.set(String::new());
                     s.new_password.set(String::new());
-                    s.message.set(format!("Usuário {} criado.", body["name"].as_str().unwrap_or_default()));
+                    let name = body["name"].as_str().unwrap_or_default();
+                    // The provisional one shows only here, once (#1173).
+                    s.message.set(match body["password"].as_str() {
+                        Some(password) => format!(
+                            "Usuário {name} criado. Senha provisória: {password}. Entregue agora: ela não aparece de novo."
+                        ),
+                        None => format!("Usuário {name} criado. Ele escolhe outra senha ao entrar."),
+                    });
                     s.go(Pagina::Usuarios);
                 } else {
                     s.message.set(body["message"].as_str().unwrap_or("não criou").to_owned());
@@ -616,7 +623,9 @@ pub(super) fn users(s: &Rc<S>) -> AnyView {
         VStack::new((
             Text::new("Novo usuário").style(TextStyle::Headline),
             TextField::new(s.new_user.binding()).placeholder("Nome"),
-            TextField::new(s.new_password.binding()).placeholder("Senha").secure(),
+            TextField::new(s.new_password.binding())
+                .placeholder("Senha (vazia: sai uma provisória)")
+                .secure(),
             Select::new(s.new_role.binding(), ROLES).label("Papel"),
             Button::new("Criar usuário").icon(IconName::Plus).on_click(create),
         ))

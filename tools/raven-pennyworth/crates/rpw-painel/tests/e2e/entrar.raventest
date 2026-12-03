@@ -1,11 +1,11 @@
 scenario: Raven Pennyworth: entrar e ver os jobs
 // Senha errada não entra; com a certa, o painel abre em Jobs com os jobs do servidor de teste.
 open Raven Pennyworth                                          | Abrir o painel do Raven Pennyworth
-fill Usuário = caio                                    | Escrever o usuário
-fill Senha = errada-de-proposito                       | Escrever uma senha errada
+fill #door:user = caio                                    | Escrever o usuário
+fill #door:password = errada-de-proposito                       | Escrever uma senha errada
 click Entrar                                           | Tentar entrar
-mention O nome ou a senha não conferem. = não conferem | O painel diz que não confere
-fill Senha = senha-do-teste-e2e                        | Escrever a senha certa
+wait O nome ou a senha não conferem, ou a conta está aguardando depois de muitas tentativas. | O painel diz que não confere
+fill #door:password = senha-do-teste-e2e                        | Escrever a senha certa
 click Entrar                                           | Entrar
 wait Pipelines deste servidor, com o último build de cada um. | O painel abre em Jobs
 mention api-pedidos = api-pedidos | O job de pedidos está na grade; sem objetivo escrito, só o nome

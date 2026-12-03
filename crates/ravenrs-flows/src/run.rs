@@ -1,4 +1,5 @@
-//! Running a plan in memory, one node after another in the plan's order: the whole flow, from a
+//! Running a plan in memory, one node after another in the plan's order (the branches of a
+//! [`Together`] at the same time, each on a thread of its own): the whole flow, from a
 //! node with what an earlier run left upstream, or one node alone. A loop goes round its body
 //! while it sends items into it. A node is tried again when it fails in a way worth it, a run
 //! can be cancelled from any thread, and time limits stop a node that takes too long. Same
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::catalog::{
     Catalog, ERROR_PORT, Failure, Mode, NodeContext, NodeError, NodeKind, Reconciled, Wake,
 };
-use crate::definition::{ErrorPolicy, NodeDef, Retry};
+use crate::definition::{ErrorPolicy, NodeDef, Retry, Together};
 use crate::item::{Item, Ports};
 use crate::plan::Plan;
 use crate::time::{CancelToken, Clock, SystemClock};
@@ -163,6 +164,14 @@ impl Run {
         self.outcome == RunOutcome::Finished
     }
 
+    /// Records `part` of `node`, as a branch counted it.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn keep(&mut self, node: &str, part: NodeRun) {
+        if self.nodes.insert(node.to_owned(), part).is_none() {
+            self.order.push(node.to_owned());
+        }
+    }
+
     /// Records `part` of `node`, counting one more time it ran.
     fn record(&mut self, node: &str, mut part: NodeRun) {
         match self.nodes.get(node) {
@@ -217,6 +226,9 @@ pub struct Executor<'a> {
     on_step: Option<Listener<'a>>,
     events: Arc<BTreeMap<String, Vec<Item>>>,
     woken: BTreeMap<String, Wake>,
+    /// In a branch that runs beside others, the token of the whole run: `token` is then the
+    /// branch's own, cancelled when another branch fails.
+    whole: Option<CancelToken>,
     /// The first item each node that already ran gave, for expressions that read `nodes.<id>`.
     seen: std::cell::RefCell<Arc<BTreeMap<String, serde_json::Value>>>,
     run: Option<Arc<str>>,
@@ -254,6 +266,7 @@ impl<'a> Executor<'a> {
             on_step: None,
             events: Arc::default(),
             woken: BTreeMap::new(),
+            whole: None,
             seen: std::cell::RefCell::default(),
             run: None,
         }
@@ -354,7 +367,7 @@ impl<'a> Executor<'a> {
     /// going round its body.
     pub fn run(&self) -> Run {
         let all: BTreeSet<String> = self.plan.order().iter().cloned().collect();
-        self.go(&all, &Run::default(), None)
+        self.go(&all, &Run::default(), None, None)
     }
 
     /// Goes on with a run that stopped: the nodes whose part is in `checkpoint` keep it and do
@@ -363,7 +376,7 @@ impl<'a> Executor<'a> {
     /// ([`NodeKind::reconcile`]), and the rest run. The run keeps the time it first started.
     pub fn resume(&self, checkpoint: &Run, in_progress: &BTreeSet<String>) -> Run {
         let all: BTreeSet<String> = self.plan.order().iter().cloned().collect();
-        self.go(&all, &Run::default(), Some((checkpoint, in_progress)))
+        self.go(&all, &Run::default(), Some((checkpoint, in_progress)), None)
     }
 
     /// Runs `node` and every node it leads to; the nodes upstream do not run again, and what
@@ -372,7 +385,7 @@ impl<'a> Executor<'a> {
         self.known(node)?;
         let ahead: BTreeSet<String> = self.plan.downstream(node).into_iter().collect();
         self.needs(&ahead, previous)?;
-        Ok(self.go(&ahead, previous, None))
+        Ok(self.go(&ahead, previous, None, None))
     }
 
     /// Runs `node` alone, with what reached it in `previous`; nothing after it runs, and a loop
@@ -381,7 +394,7 @@ impl<'a> Executor<'a> {
         self.known(node)?;
         let only = BTreeSet::from([node.to_owned()]);
         self.needs(&only, previous)?;
-        Ok(self.go(&only, previous, None))
+        Ok(self.go(&only, previous, None, None))
     }
 
     fn known(&self, node: &str) -> Result<(), RunError> {
@@ -418,13 +431,20 @@ impl<'a> Executor<'a> {
         }
     }
 
+    /// Whether this is a branch told to stop because another failed, in a run that goes on.
+    fn left(&self) -> bool {
+        self.token.is_cancelled() && self.whole.as_ref().is_some_and(|whole| !whole.is_cancelled())
+    }
+
     /// Runs the nodes in `running`, in the plan's order, reusing from `previous` the parts of
-    /// the nodes upstream that feed them.
+    /// the nodes upstream that feed them. A branch goes on from `so_far`, what its run had when
+    /// the branches began.
     fn go(
         &self,
         running: &BTreeSet<String>,
         previous: &Run,
         resumed: Option<(&Run, &BTreeSet<String>)>,
+        so_far: Option<&Run>,
     ) -> Run {
         let started = resumed.map_or_else(|| self.clock.now_ms(), |(checkpoint, _)| checkpoint.started_ms);
         let mut run = Run {
@@ -432,12 +452,21 @@ impl<'a> Executor<'a> {
             deadline_ms: self.time_limit_ms.map(|l| started.saturating_add(l as i64)),
             ..Run::default()
         };
+        if let Some(so_far) = so_far {
+            run = Run { outcome: RunOutcome::default(), ..so_far.clone() };
+        }
         let upstream: BTreeSet<&str> = running
             .iter()
             .flat_map(|id| self.plan.feeds(id))
             .map(|c| c.from.node.as_str())
-            .filter(|n| !running.contains(*n))
+            .filter(|n| so_far.is_none() && !running.contains(*n))
             .collect();
+        // Whether a failure goes on to other nodes rather than ending the run there.
+        let routes = || {
+            running.iter().any(|id| {
+                self.plan.definition().find(id).is_some_and(|node| node.on_error == ErrorPolicy::Route)
+            })
+        };
         let mut gone_round: BTreeSet<&str> = BTreeSet::new();
         for id in self.plan.order() {
             if gone_round.contains(id.as_str()) {
@@ -450,6 +479,28 @@ impl<'a> Executor<'a> {
                 continue;
             }
             if !running.contains(id) {
+                continue;
+            }
+            if self.left() {
+                if !routes() {
+                    run.outcome = RunOutcome::Stopped { node: id.clone(), reason: self.why_left() };
+                    break;
+                }
+                if self.pass_over(id, &mut run) == Next::Stop {
+                    break;
+                }
+                continue;
+            }
+            if so_far.is_none()
+                && let Some((together, branches)) = self.branches_at(id, running, &run)
+            {
+                let next = self.side_by_side(together, &branches, resumed, &mut run);
+                gone_round.extend(
+                    together.branches.iter().flatten().filter(|n| running.contains(*n)).map(String::as_str),
+                );
+                if next == Next::Stop {
+                    break;
+                }
                 continue;
             }
             if let Some(outcome) = self.halted(&run) {
@@ -489,6 +540,206 @@ impl<'a> Executor<'a> {
         run
     }
 
+    /// Why a branch was told to stop.
+    fn why_left(&self) -> String {
+        self.token.reason().unwrap_or_else(|| "another branch failed".to_owned())
+    }
+
+    /// The part of `node` in a branch told to stop, in a flow where failures go on: a node that
+    /// something reached fails without running, so what follows it knows; one that nothing
+    /// reached is skipped; and one that only says where items go does it.
+    fn pass_over(&self, node: &str, run: &mut Run) -> Next {
+        let Some(def) = self.plan.definition().find(node) else { return Next::Go };
+        let inputs = self.inputs_of(node, run);
+        if def.on_error != ErrorPolicy::Route || inputs.values().all(Vec::is_empty) {
+            return self.once(node, 0, run);
+        }
+        self.tell(Step::Started { node });
+        let part = self.failure(def, inputs, NodeError::new(self.why_left()), 0, NodeStatus::Failed);
+        self.settle(def, part, run)
+    }
+
+    /// The branches that begin at `node` and can run at the same time now: at least two, with
+    /// all that feeds them from outside settled and none feeding another.
+    fn branches_at(
+        &self,
+        node: &str,
+        running: &BTreeSet<String>,
+        run: &Run,
+    ) -> Option<(&'a Together, Vec<BTreeSet<String>>)> {
+        if cfg!(target_arch = "wasm32") {
+            return None;
+        }
+        let plan: &'a Plan = self.plan;
+        let together = plan
+            .definition()
+            .together
+            .iter()
+            .find(|together| together.branches.iter().flatten().any(|id| id == node))?;
+        let branches: Vec<BTreeSet<String>> = together
+            .branches
+            .iter()
+            .map(|branch| branch.iter().filter(|id| running.contains(*id)).cloned().collect())
+            .filter(|branch: &BTreeSet<String>| !branch.is_empty())
+            .collect();
+        let ready = branches.iter().all(|branch| {
+            branch.iter().all(|id| {
+                !run.nodes.contains_key(id)
+                    && self
+                        .plan
+                        .feeds(id)
+                        .iter()
+                        .all(|c| branch.contains(&c.from.node) || run.nodes.contains_key(&c.from.node))
+            })
+        });
+        let apart = branches.iter().map(BTreeSet::len).sum::<usize>()
+            == branches.iter().flatten().collect::<BTreeSet<_>>().len();
+        (branches.len() > 1 && ready && apart).then_some((together, branches))
+    }
+
+    /// Runs `branches` at the same time, each on a thread of its own with what `run` has so far,
+    /// and puts their parts in `run`. The steps of all of them are told from this thread, as they
+    /// come. The run goes on when every branch did; else it ends as it was cancelled, or at the
+    /// first failure, or waits for the first branch that waits.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn side_by_side(
+        &self,
+        together: &Together,
+        branches: &[BTreeSet<String>],
+        resumed: Option<(&Run, &BTreeSet<String>)>,
+        run: &mut Run,
+    ) -> Next {
+        /// What a branch says as it goes: a [`Step`] without the borrow.
+        enum Told {
+            Started(String),
+            Settled(String, NodeRun),
+            LoopDone(String),
+        }
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, Told)>();
+        let tokens: Vec<CancelToken> = branches.iter().map(|_| self.token.child()).collect();
+        let so_far = &*run;
+        let mut told: Vec<String> = Vec::new();
+        let mut first_failed = None;
+        let ended: Vec<Run> = std::thread::scope(|scope| {
+            let threads: Vec<_> = branches
+                .iter()
+                .zip(&tokens)
+                .enumerate()
+                .map(|(index, (branch, token))| {
+                    let (plan, catalog, mode, clock) =
+                        (self.plan, self.catalog, self.mode, self.clock.clone());
+                    let (loop_limit, watched, time_limit_ms) =
+                        (self.loop_limit, self.watched, self.time_limit_ms);
+                    let (events, woken, id) = (self.events.clone(), self.woken.clone(), self.run.clone());
+                    let (starts, token, whole) = (self.starts.clone(), token.clone(), self.token.clone());
+                    let tx = tx.clone();
+                    scope.spawn(move || {
+                        let say = move |step: Step<'_>| {
+                            let told = match step {
+                                Step::Started { node } => Told::Started(node.to_owned()),
+                                Step::Settled { node, part } => Told::Settled(node.to_owned(), part.clone()),
+                                Step::LoopDone { head } => Told::LoopDone(head.to_owned()),
+                            };
+                            let _ = tx.send((index, told));
+                        };
+                        let executor = Executor {
+                            plan,
+                            catalog,
+                            mode,
+                            clock,
+                            loop_limit,
+                            token,
+                            watched,
+                            time_limit_ms,
+                            starts,
+                            on_step: Some(Box::new(say)),
+                            events,
+                            woken,
+                            whole: Some(whole),
+                            seen: std::cell::RefCell::default(),
+                            run: id,
+                        };
+                        executor.go(branch, &Run::default(), resumed, Some(so_far))
+                    })
+                })
+                .collect();
+            drop(tx);
+            while let Ok((index, step)) = rx.recv() {
+                match &step {
+                    Told::Started(node) => self.tell(Step::Started { node }),
+                    Told::LoopDone(head) => self.tell(Step::LoopDone { head }),
+                    Told::Settled(node, part) => {
+                        self.tell(Step::Settled { node, part });
+                        if !told.contains(node) {
+                            told.push(node.clone());
+                        }
+                        let broke = matches!(
+                            part.status,
+                            NodeStatus::Failed | NodeStatus::TimedOut | NodeStatus::Uncertain
+                        );
+                        if broke && first_failed.is_none() {
+                            first_failed = Some(index);
+                            if let Some(reason) = &together.stop_others {
+                                for (_, other) in tokens.iter().enumerate().filter(|(i, _)| *i != index) {
+                                    other.cancel(reason.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            threads
+                .into_iter()
+                .map(|thread| thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+                .collect()
+        });
+        // What an earlier run settled comes first, then the parts in the order they were told.
+        for (branch, ended) in branches.iter().zip(&ended) {
+            for id in ended.order.iter().filter(|id| branch.contains(*id) && !told.contains(id)) {
+                if let Some(part) = ended.nodes.get(id) {
+                    run.keep(id, part.clone());
+                }
+            }
+        }
+        for id in &told {
+            if let Some(part) = ended.iter().find_map(|ended| ended.nodes.get(id)) {
+                run.keep(id, part.clone());
+            }
+        }
+        if let Some(outcome) = self.halted(run) {
+            run.outcome = outcome;
+            return Next::Stop;
+        }
+        let rank = |outcome: &RunOutcome| match outcome {
+            RunOutcome::Finished => 3,
+            RunOutcome::Waiting { .. } => 2,
+            RunOutcome::Stopped { .. } => 1,
+            _ => 0,
+        };
+        // The branch that failed first says why the run stopped, not the ones it stopped.
+        let order = first_failed.into_iter().chain((0..ended.len()).filter(|i| Some(*i) != first_failed));
+        let worst = order.filter_map(|i| ended.get(i)).min_by_key(|ended| rank(&ended.outcome));
+        match worst {
+            Some(worst) if worst.outcome != RunOutcome::Finished => {
+                run.outcome = worst.outcome.clone();
+                run.stopped_at.clone_from(&worst.stopped_at);
+                Next::Stop
+            }
+            _ => Next::Go,
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn side_by_side(
+        &self,
+        _: &Together,
+        _: &[BTreeSet<String>],
+        _: Option<(&Run, &BTreeSet<String>)>,
+        _: &mut Run,
+    ) -> Next {
+        unreachable!("a browser runs the branches one at a time")
+    }
+
     /// A node that was running when its run stopped, asked whether its call happened: its part
     /// when the kind knows, `None` when it did not happen and the node is to run.
     fn reconciled(&self, node: &str, run: &mut Run) -> Option<Next> {
@@ -520,7 +771,18 @@ impl<'a> Executor<'a> {
     }
 
     /// Records `part` and says whether the run stops there, and how it ended if it does.
-    fn settle(&self, def: &NodeDef, part: NodeRun, run: &mut Run) -> Next {
+    fn settle(&self, def: &NodeDef, mut part: NodeRun, run: &mut Run) -> Next {
+        // Stopped because another branch failed: the run was not cancelled, and goes on as it does
+        // after any failure.
+        if part.status == NodeStatus::Cancelled && self.left() {
+            part = self.failure(
+                def,
+                part.inputs,
+                NodeError::new(self.why_left()),
+                part.attempts,
+                NodeStatus::Failed,
+            );
+        }
         let reason = part.error.clone().unwrap_or_default();
         let outcome = match part.status {
             NodeStatus::Waiting => Some(RunOutcome::Waiting {

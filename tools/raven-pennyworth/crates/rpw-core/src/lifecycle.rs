@@ -42,8 +42,8 @@ use std::time::Duration;
 use ravenrs_flows::{Catalog, Executor, FlowDefinition, Item, NodeStatus, Plan};
 use ravenrs_flows_runtime::Runtime;
 use rpw_plugin_api::{
-    Attachment, BuildContext, BuildEvent, BuildInfo, BuildLog, BuildScope, BuildStatus, CheckoutRequest,
-    CiError, CommitState, CommitStatus, PostSteps, PostWhen, Reference, Use,
+    Attachment, BuildContext, BuildEvent, BuildInfo, BuildLog, BuildScope, BuildStatus, CORES_VARIABLES,
+    CheckoutRequest, CiError, CommitState, CommitStatus, PostSteps, PostWhen, Reference, Use, Weight,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -55,6 +55,9 @@ use crate::{Ci, runtime_error};
 
 /// The folder, in the folder of data, where each build gets the folder it runs in.
 pub const WORKSPACES_DIR: &str = "espacos";
+
+/// The editor of a parameter that is a folder with a git checkout (`type = "checkout"`).
+pub const CHECKOUT: &str = "checkout";
 
 /// What a pipeline said besides its flow, kept with each build so a rerun does the same.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -73,6 +76,25 @@ pub(crate) struct Extras {
     /// The file of the repository the pipeline was read from, when it was (`pipeline_from`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline_from: Option<crate::multibranch::PipelineFrom>,
+    /// The parameters that are a git checkout, so another machine may bring it (#1216).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkouts: Vec<String>,
+    /// Where whoever asked for the build wants it.
+    #[serde(default)]
+    pub asked: crate::placement::Asked,
+    /// How much of a machine it takes, when its pipeline says (#1162).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<Weight>,
+}
+
+/// What a build of `pipeline` asked with `parameters` takes of a machine: the ones not given have
+/// their defaults.
+pub(crate) fn weight_of(
+    pipeline: &rpw_plugin_api::Pipeline,
+    parameters: &Map<String, Value>,
+) -> Option<Weight> {
+    let given = crate::parameters::complete(&pipeline.parameters, parameters);
+    Weight::of(&pipeline.resources, &Value::Object(given))
 }
 
 /// Post steps as kept: the flow in its JSON.
@@ -96,6 +118,14 @@ impl Extras {
             timeout_ms: pipeline.timeout_ms,
             agent: pipeline.agent.clone(),
             pipeline_from: None,
+            checkouts: pipeline
+                .parameters
+                .iter()
+                .filter(|field| field.editor.as_deref() == Some(CHECKOUT))
+                .map(|field| field.name.clone())
+                .collect(),
+            asked: crate::placement::Asked::default(),
+            weight: None,
         }
     }
 
@@ -254,7 +284,8 @@ impl Ci {
         row: &BuildRow,
         worker: &str,
     ) -> Result<(), CiError> {
-        let order = self.order_of(row);
+        let mut order = self.order_of(row);
+        order.went = self.went_of(&row.run_id).unwrap_or_default();
         let logger = Arc::new(BuildLogger::new(self.store.clone(), &row.job, row.number, self.log.clone())?);
         let site = LocalSite {
             ci: self,
@@ -290,6 +321,7 @@ impl Ci {
             parameters: row.parameters.clone(),
             settings: self.job(&row.job).map(|job| job.settings).unwrap_or(Value::Null),
             extras: row.extras.clone(),
+            went: crate::agents::Went::default(),
         }
     }
 
@@ -393,14 +425,28 @@ impl Ci {
         if let Some(commit) = &commit {
             environment.insert("GIT_COMMIT".to_owned(), commit.clone());
         }
+        environment.extend(machine_environment(&order.went));
         for (name, value) in &order.parameters {
             environment.insert(name.clone(), as_variable(value));
         }
         environment.extend(site.environment());
+        // The cores of a build that says how many it takes (#1162): two together share the machine
+        // in the place of each thinking it is all theirs. What the pipeline sets wins.
+        let shared: Vec<String> = match extras.weight {
+            Some(weight) => {
+                for (name, cores) in self.cores_of(&weight, order.went.cpus, &environment) {
+                    environment.insert(name, cores);
+                }
+                let free = CORES_VARIABLES.iter().filter(|name| !extras.environment.contains_key(**name));
+                free.map(|name| (*name).to_owned()).collect()
+            }
+            None => Vec::new(),
+        };
         environment.extend(extras.environment.clone());
-        let guard = rpw_plugin_api::enter(BuildScope::new(context.clone(), log.clone(), environment));
+        let scope = BuildScope::new(context.clone(), log.clone(), environment).sharing(shared);
+        let guard = rpw_plugin_api::enter(scope);
 
-        let catalog = self.registry.catalog();
+        let catalog = self.catalog();
         let (stop_watch, watched) = channel::<()>();
         let status = std::thread::scope(|scope| {
             if let Some(ms) = extras.timeout_ms {
@@ -496,6 +542,9 @@ impl Ci {
             && let Err(e) = crate::model::count_end(&self.db(), &order.job, order.number, &label, seconds)
         {
             log.line("", &format!("o build não entrou nos totais das métricas: {e}"));
+        }
+        if let Err(e) = self.note_past(&order.run, status == BuildStatus::Succeeded, None) {
+            log.line("", &format!("a previsão não aprendeu com este build: {e}"));
         }
         let info = BuildInfo {
             job: order.job.clone(),
@@ -632,7 +681,7 @@ impl Ci {
 
     /// Runs the post steps due after steps that `passed` (or not), in the build's scope.
     fn post(&self, extras: &Extras, order: &BuildOrder, passed: bool, log: &dyn BuildLog) {
-        let catalog = self.registry.catalog();
+        let catalog = self.catalog();
         let item = start_item(&order.job, &order.parameters);
         for post in extras.post() {
             if !post.when.runs_after(passed) {
@@ -665,6 +714,26 @@ impl Ci {
                 }
             }
         }
+    }
+
+    /// The variables with the cores of a build that takes `weight`, on a machine with `cpus`: no more
+    /// than the machine, its capacity and the limit of its agent have.
+    fn cores_of(
+        &self,
+        weight: &Weight,
+        cpus: Option<u32>,
+        environment: &BTreeMap<String, String>,
+    ) -> Vec<(String, String)> {
+        let limit = environment.get(CORES_VARIABLES[0]).and_then(|cores| cores.parse::<u32>().ok());
+        let most = [cpus, self.rules().capacity.map(|capacity| capacity.cpu), limit];
+        let cores = most.into_iter().flatten().fold(weight.cpu, u32::min).max(1);
+        let mut said: Vec<(String, String)> =
+            CORES_VARIABLES.iter().map(|name| ((*name).to_owned(), cores.to_string())).collect();
+        // Only where the limits of the agent say it: a make that was told nothing goes on so.
+        if environment.contains_key("MAKEFLAGS") && limit.is_some() {
+            said.push(("MAKEFLAGS".to_owned(), format!("-j{cores}")));
+        }
+        said
     }
 
     /// Takes from the folder what each publisher of the pipeline finds, and keeps it.
@@ -790,6 +859,28 @@ pub struct BuildOrder {
     /// What its pipeline said besides the flow: environment, post steps, publishers, time limit,
     /// agent.
     pub extras: Value,
+    /// The machine it runs on, and what goes with it there (#1216).
+    #[serde(default)]
+    pub went: crate::agents::Went,
+}
+
+/// What the steps know of the machine they run on (#1216), so one script serves them all.
+fn machine_environment(went: &crate::agents::Went) -> BTreeMap<String, String> {
+    let mut said = BTreeMap::from([
+        ("RPW_OS".to_owned(), std::env::consts::OS.to_owned()),
+        ("RPW_ARCH".to_owned(), crate::capabilities::this_arch().to_owned()),
+    ]);
+    // The first seconds of a server, its machine was not looked at yet: what the system says is the same.
+    let here = || std::thread::available_parallelism().map_or(1, |cpus| cpus.get());
+    let cpus = went.cpus.map_or_else(here, |cpus| cpus as usize);
+    let known = [
+        ("RPW_MACHINE", went.machine.clone()),
+        ("RPW_CPUS", Some(cpus.to_string())),
+        ("RPW_MEM_FREE", went.mem_free_bytes.map(|bytes| bytes.to_string())),
+        ("RPW_MOVED_FROM", went.moved_from.clone()),
+    ];
+    said.extend(known.into_iter().filter_map(|(name, value)| Some((name.to_owned(), value?))));
+    said
 }
 
 /// Where the steps of a build run and where what it leaves goes, for [`Ci::run_order`].

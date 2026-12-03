@@ -6,9 +6,11 @@
 //! screens they cannot do here, and every read leaves as that person can see it.
 //!
 //! Tokens live in memory, shared by the threads that answer ([`ApiOptions::workers`]): restarting
-//! the service asks everyone to sign in again. It speaks plain
+//! the service asks everyone to sign in again, except on the devices where they asked to stay signed in
+//! ([`remember_days`](ApiService::remember_days)). It speaks plain
 //! HTTP, so anything beyond the machine it runs on belongs behind something that does TLS.
 
+mod devices;
 mod hooks;
 mod http;
 mod json;
@@ -16,6 +18,7 @@ mod keys;
 mod live;
 mod openapi;
 mod pattern;
+mod setup;
 mod shared;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -23,6 +26,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use devices::{REMEMBERED_DEVICE, remembered_device_entity};
 pub use hooks::{
     ORGANIZATION_HEADER, SIGNATURE_HEADER, WEBHOOK_EVENT, Webhook, WebhookContext, WebhookHandler, sign,
     verify, webhook_event_entity,
@@ -38,6 +42,7 @@ use ravenrs_app::{
     security_entities, validate,
 };
 use serde_json::{Map, Value as Json, json};
+pub use setup::FirstAccess;
 
 use crate::json::{apply, exposed, from_json, key_from_path, object_to_json};
 use crate::shared::{Shared, Signed};
@@ -54,6 +59,12 @@ const MOST_TOP_EXPANDED: usize = 100;
 /// How many records and operations a body can hold. Each write checks rules that may read others.
 const MOST_RECORDS: usize = 2000;
 const SESSION_HOURS: u64 = 8;
+/// How long a session lasts when the app renews it by itself, in minutes.
+const ACCESS_MINUTES: u64 = 60;
+/// For how many days without use someone stays signed in, when they ask to.
+const REMEMBER_DAYS: u32 = 30;
+/// How many seconds a token just traded is refused with nothing ended.
+const LEEWAY_SECONDS: u64 = 10;
 /// How many tries to sign in a minute from one address. Each costs the hash of a password, and the
 /// thread that does it is the one that answers everybody.
 const SIGN_INS_A_MINUTE: u32 = 20;
@@ -80,6 +91,8 @@ pub struct ApiRequest {
     pub client: Option<String>,
     /// The `X-RavenRS-*` headers, with lowercase names, such as a webhook's signature.
     pub headers: BTreeMap<String, String>,
+    /// The `Cookie` header, as it came. Only the routes of signing in read it.
+    pub cookie: Option<String>,
     /// The body.
     pub body: Vec<u8>,
 }
@@ -97,6 +110,12 @@ impl ApiRequest {
     /// With this token.
     pub fn bearer(mut self, token: impl Into<String>) -> Self {
         self.bearer = Some(token.into());
+        self
+    }
+
+    /// With this `Cookie` header.
+    pub fn cookie(mut self, cookie: impl Into<String>) -> Self {
+        self.cookie = Some(cookie.into());
         self
     }
 
@@ -142,17 +161,19 @@ pub struct ApiResponse {
     /// A body that is not JSON, with its `Content-Type`: what a [`fallback`](ApiService::fallback)
     /// answers for the text of metrics, say. When it is there, it is what is sent, and `body` is not.
     pub raw: Option<(String, Vec<u8>)>,
+    /// A `Set-Cookie` to send with it.
+    pub set_cookie: Option<String>,
 }
 
 impl ApiResponse {
     /// `body` as JSON, with `status`.
     pub fn json(status: u16, body: Json) -> Self {
-        Self { status, body, raw: None }
+        Self { status, body, raw: None, set_cookie: None }
     }
 
     /// `bytes` of the type `content_type`, with `status`.
     pub fn raw(status: u16, content_type: impl Into<String>, bytes: Vec<u8>) -> Self {
-        Self { status, body: Json::Null, raw: Some((content_type.into(), bytes)) }
+        Self { status, body: Json::Null, raw: Some((content_type.into(), bytes)), set_cookie: None }
     }
 }
 
@@ -315,6 +336,12 @@ pub struct ApiService {
     sessions: HashMap<String, Session>,
     shared: Arc<Shared>,
     lifetime: Duration,
+    access_lifetime: Duration,
+    remember_days: u32,
+    refresh_leeway: Duration,
+    /// What the answer going out puts in the browser's cookies.
+    set_cookie: Option<String>,
+    setup: Option<Rc<dyn FirstAccess>>,
     sign_ins_a_minute: u32,
     settings: Option<Rc<dyn SettingsStore>>,
     declared: BTreeMap<String, SettingAccess>,
@@ -328,7 +355,15 @@ impl std::fmt::Debug for ApiService {
     }
 }
 
-fn token() -> String {
+fn password_change_required() -> Failure {
+    Failure::new(
+        403,
+        "password_change_required",
+        "This person has to choose a new password first, at /api/auth/password.",
+    )
+}
+
+pub(crate) fn token() -> String {
     format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
 }
 
@@ -373,7 +408,7 @@ impl ApiService {
         // Who can sign in and what they did are not records for a client to go through.
         let hidden = security_entities()
             .into_iter()
-            .chain([audit_entity(), ravenrs_app::settings_entity()])
+            .chain([audit_entity(), ravenrs_app::settings_entity(), remembered_device_entity()])
             .map(|entity| entity.name)
             .collect();
         Ok(Self {
@@ -390,6 +425,11 @@ impl ApiService {
             sessions: HashMap::new(),
             shared: Arc::default(),
             lifetime: Duration::from_secs(SESSION_HOURS * 3600),
+            access_lifetime: Duration::from_secs(ACCESS_MINUTES * 60),
+            remember_days: REMEMBER_DAYS,
+            refresh_leeway: Duration::from_secs(LEEWAY_SECONDS),
+            set_cookie: None,
+            setup: None,
             sign_ins_a_minute: SIGN_INS_A_MINUTE,
             settings,
             declared: BTreeMap::new(),
@@ -477,10 +517,15 @@ impl ApiService {
         self
     }
 
-    /// Who sent `request`, by its token or key; `None` for no one or a token that is not good.
-    fn caller_of(&mut self, request: &ApiRequest) -> Option<Caller> {
+    /// Who sent `request`, by its token or key; `None` for no one or a token that is not good. Someone who has
+    /// to choose a new password first is no one yet, and `must_change` says so.
+    fn caller_of(&mut self, request: &ApiRequest, must_change: &mut bool) -> Option<Caller> {
         let (context, _) = self.session_of(request).ok()?;
         let identity = context.identity();
+        if identity.must_change_password {
+            *must_change = true;
+            return None;
+        }
         Some(Caller {
             name: identity.name.clone(),
             roles: identity.roles.iter().map(|role| role.name().to_owned()).collect(),
@@ -501,15 +546,19 @@ impl ApiService {
     /// Answers a request.
     pub fn handle(&mut self, request: ApiRequest) -> ApiResponse {
         if let Some(fallback) = self.fallback.clone() {
-            let mut who = || self.caller_of(&request);
+            let mut must_change = false;
+            let mut who = || self.caller_of(&request, &mut must_change);
             if let Some(answer) = fallback(&request, &mut who) {
-                return answer;
+                return if must_change { password_change_required().into_response() } else { answer };
             }
         }
-        match self.route(&request) {
+        self.set_cookie = None;
+        let mut response = match self.route(&request) {
             Ok((status, body)) => ApiResponse::json(status, body),
             Err(failure) => failure.into_response(),
-        }
+        };
+        response.set_cookie = self.set_cookie.take();
+        response
     }
 
     fn route(&mut self, request: &ApiRequest) -> Result<(u16, Json), Failure> {
@@ -521,13 +570,10 @@ impl ApiService {
                 let hook = self.hooks.get(*source).ok_or_else(Failure::not_found)?;
                 return hooks::receive(hook, source, request, (self.space)());
             }
-            ("POST", ["api", "auth", "revoke"]) => {
-                if let Some(token) = &request.bearer {
-                    self.shared.close(token);
-                    self.sessions.remove(token);
-                }
-                return Ok((200, json!({})));
-            }
+            ("POST", ["api", "auth", "refresh"]) => return self.refresh(request),
+            ("GET", ["api", "auth", "setup"]) => return self.door(),
+            ("POST", ["api", "auth", "setup"]) => return self.set_up(request),
+            ("POST", ["api", "auth", "revoke"]) => return self.sign_out(request),
             _ => {}
         }
         let session = self.session_of(request)?;
@@ -540,11 +586,7 @@ impl ApiService {
             return self.change_password(request, &session);
         }
         if session.0.identity().must_change_password {
-            return Err(Failure::new(
-                403,
-                "password_change_required",
-                "This person has to choose a new password first, at /api/auth/password.",
-            ));
+            return Err(password_change_required());
         }
         let mut space = self.space_for(&session);
         match (method, path.as_slice()) {
@@ -554,6 +596,8 @@ impl ApiService {
                 let roles: Vec<&str> = identity.roles.iter().map(Role::name).collect();
                 Ok((200, json!({ "name": identity.name, "roles": roles })))
             }
+            ("GET", ["api", "auth", "sessions"]) => self.list_devices(request, &session),
+            ("DELETE", ["api", "auth", "sessions", id]) => self.end_device(id, &session),
             ("POST", ["api", "auth", "keys"]) => self.make_key(request, &session),
             ("GET", ["api", "auth", "keys"]) => self.list_keys(&session),
             ("POST", ["api", "auth", "keys", id, "rotate"]) => self.rotate_key(id, &session),
@@ -642,24 +686,7 @@ impl ApiService {
                     Failure::new(500, "internal", "Something went wrong on the server.")
                 }
             })?;
-        let must_change_password = identity.must_change_password;
-        let signed = Signed {
-            user: identity.key.clone(),
-            author: identity.name.clone(),
-            expires: now + self.lifetime,
-        };
-        let session = self.session_for(identity, &signed);
-        let token = token();
-        self.shared.open(token.clone(), signed);
-        self.sessions.insert(token.clone(), session);
-        Ok((
-            200,
-            json!({
-                "token": token,
-                "expires_in": self.lifetime.as_secs(),
-                "must_change_password": must_change_password,
-            }),
-        ))
+        Ok((200, self.grant(identity, &body, request)?))
     }
 
     fn session_of(
@@ -683,6 +710,7 @@ impl ApiService {
         let Some(identity) = self.directory.identity_by_key(&signed.user).map_err(Failure::from)? else {
             self.shared.close(token);
             self.sessions.remove(token);
+            self.forget_all_of(&signed.user)?;
             return Err(Failure::unauthorized());
         };
         if !self.sessions.contains_key(token) {
@@ -722,7 +750,7 @@ impl ApiService {
         let kept = request.bearer.clone().unwrap_or_default();
         self.shared.close_others(&key, &kept);
         self.sessions.retain(|token, other| *token == kept || other.context.identity().key != key);
-        Ok((200, json!({})))
+        Ok((200, self.remember_again(&key, &body, request)?))
     }
 
     /// What this thread needs for a session: the security context and the audit trail, which hold

@@ -28,7 +28,8 @@ shows at once (#952):
 | Path | What it holds | Kept? |
 |---|---|---|
 | `rpw.sqlite` | jobs, builds, logs, the queue, the bytes of the attachments, the audit | yes |
-| `usuarios.sqlite` | people, their roles, their keys | yes |
+| `usuarios.sqlite` | people, their roles, their keys, the devices they stay signed in on | yes |
+| `primeiro-acesso` | the code of the first access, while nobody did it | no |
 | `cofre/`, `cofre.chave` | the sealed credentials and the key that opens them | yes, the key apart (see below) |
 | `dados-dos-plugins/<plugin>/` | each plugin's own files and its `plugin.sqlite` | yes, except `cargo/targets`, which compiles again |
 | `plugins/` | the external plugins installed | yes |
@@ -69,9 +70,23 @@ sudo systemctl start rpw
 | `Leitores` | read jobs, builds, logs, tests, artifacts and metrics |
 | `Agentes` | only the routes of agents; given to the keys of agents, never to people |
 
-- The first person made is an administrator, whatever role is asked:
-  `echo 'senha' | rpw --dados PASTA usuario criar NOME [--papel Executores]`.
-- A person signs in with `POST /api/auth/token` and gets a token for a time. A program (a script,
+- **The first administrator** comes from the panel (#1173). A server with nobody in it writes a code to its log, and
+  to `primeiro-acesso` in the folder of data, which only its user reads; `rpw servico instalar` and `rpw servico
+  estado` say it too, with the address of the panel. The panel opens in "Primeiro acesso" and asks for the code, a
+  name and a password. The code is asked for from this machine too, as behind a proxy everyone comes from it; it
+  changes after five wrong ones, and goes away with the first administrator.
+- For a script, the first person made is an administrator, whatever role is asked:
+  `echo 'senha' | rpw --dados PASTA usuario criar NOME --senha-definitiva`.
+- **Other people** are made by an administrator, in the panel or with `rpw usuario criar NOME --papel Executores`.
+  With no password given, the server makes a provisional one, said once. The password somebody else gave is changed
+  on the first entry: until then every other route answers 403 `password_change_required`. `--senha-definitiva`
+  keeps the one given. `rpw usuario senha NOME` makes a provisional one for who forgot theirs, and signs them out
+  of their devices.
+- A person signs in with `POST /api/auth/token` and gets a token for a time. With "Manter conectado", the device
+  stays signed in for 30 days without use (`servir --manter-dias N`, 0 for nobody), through restarts of the server:
+  the panel as an app keeps it in the system's store of secrets, and the browser in a cookie the page cannot read,
+  which needs HTTPS or `localhost`. Meus aparelhos, in the menu of the person, lists them and signs any out; an
+  administrator sees everyone's. A program (a script,
   `rpw rodar` in another machine) uses a key made with `POST /api/auth/keys`, kept in
   `RPW_TOKEN`.
 - An agent has a key of its own, made by `rpw agentes token NOME --rotulos …`, and nothing
@@ -139,8 +154,11 @@ data on this machine (#929):
 | `rpw agentes token NOME [--rotulos a,b] [--executores N]` | a token used once for a new agent |
 | `rpw agentes remover NOME` | the agent's key stops working |
 | `rpw agentes modelos`, `modelo NOME --lancador ID …`, `modelo-apagar NOME` | the templates that bring agents up |
+| `rpw machines [--json]` | the machines of the fleet: idle or not and why, load, memory and what runs on each; a key of any role |
+| `rpw machines check` | tries each machine of the templates, from the server: SSH, version of `rpw-agent`, the way back. Ends with 1 when one would not take a build |
 | `rpw plugins listar`, `ligar NOME`, `desligar NOME` | switched at once, with no restart |
-| `echo SENHA \| rpw usuario criar NOME [--papel P]` | a person, the password from the input |
+| `[echo SENHA \|] rpw usuario criar NOME [--papel P] [--senha-definitiva]` | a person, the password from the input, or a provisional one the server says once |
+| `rpw usuario senha NOME` | a provisional password, for who forgot theirs |
 | `rpw credencial criar\|listar\|apagar` | the vault ([Secrets](#secrets)) |
 
 Without a server named, `agentes` reads the folder of data, and says that only the server running
@@ -171,6 +189,12 @@ the status of a commit on GitHub or Azure DevOps link to the page of the build o
 signing in when no one is; a build the retention took lands on the jobs, saying how many builds the
 job keeps. On the desktop, `rpw-painel --abrir build/apps%2Fsite/42` or the whole address
 pasted as an argument does the same (#969). Without `url`, there is no link.
+
+The machines that run the builds live there too, as `[[agent_templates]]` (how agents are brought up)
+and `[[remote_servers]]` (the other servers this one reads): [A fleet through
+Tailscale](agents.md#a-fleet-through-tailscale). With `--remover`, a template the file no longer has
+is removed, and only when the file says at least one: a server whose templates were all made by
+command keeps them. `rpw validar rpw.toml` checks the templates as well as the jobs.
 
 ## Agents in containers
 
@@ -207,7 +231,8 @@ drop-in `/usr/share/rpw/agentes-de-outro-usuario.conf` (`NoNewPrivileges=false`,
   go; for how many builds ran in a day use the counters, which never go down, not even after a
   restart: `increase(rpw_builds_total{status="failed"}[1d])`, or the mean time of a job's
   builds with `rate(rpw_build_seconds_total[1h]) / rate(rpw_builds_total[1h])`. They
-  count from `rpw_totals_since_seconds`, the first start of a server with them (#970).
+  count from `rpw_totals_since_seconds`, the first start of a server with them (#970). What a build measures is
+  kept with it, not here ([the pipeline](pipeline.md#what-a-step-measures)).
 - **Notices**: the plugins `email` and `webhook-out` tell of a build that failed, of one that passed
   again, or of every build, by what each job says in `notify`.
 - **The panel**: Jobs says what waits and why, Fila e agentes shows the last two hours of each
@@ -220,7 +245,80 @@ drop-in `/usr/share/rpw/agentes-de-outro-usuario.conf` (`NoNewPrivileges=false`,
 - **Memory**: about 14 MiB idle, 36 MiB with an agent and a build (see "Feito com RavenRS" in the
   README); `tools/raven-pennyworth/scripts/medir-memoria.sh` measures it again on any machine.
 
+## How much runs at once
+
+With nothing said, a server runs as many builds as its `--executores`, whatever they weigh. With `--capacidade`, it
+runs the ones that fit on the machine (#1162):
+
+```bash
+rpw servir --capacidade cpu=8,memoria=12G --pressao-maxima 85% --espera-maxima 10m
+```
+
+| Option | Unless said | What it does |
+|---|---|---|
+| `--capacidade cpu=N,memoria=TAMANHO` or `auto` | off | how much of the machine the builds take together. What is left out is all the cores and 75% of the memory. Each build takes what its pipeline says ([`resources`](pipeline.md#weight-and-resources-how-much-of-the-machine-it-takes)), one core when it says nothing |
+| `--pressao-maxima 85%` | off | nothing new starts with more than this of the memory in use, whoever uses it. `memoria=85%,carga=1.5,espera=20%` also looks at the load for each CPU and, on Linux, at how long the programs wait for memory (PSI) |
+| `--espera-maxima 10m` | `10m` | how long a build that does not fit lets smaller ones go first. Past it, nothing goes in before it |
+
+- The first of the queue that fits goes in. A build larger than the whole capacity runs alone, when nothing else does.
+- **A build that waits says why**: `não cabe: pede 8 núcleos, sobram 2`, or `máquina ocupada (memória 82%)`, on the
+  queue of the panel, in `rpw status`, `rpw resumo` and the tools of the MCP. The queue of the panel shows how much of
+  each machine is in use.
+- **The control groups** (Linux). When the server or the agent runs in a slice with a limit of memory of its own,
+  such as `user-1000.slice`, a build that says its memory waits for the slice to have it, even with memory left on
+  the machine. A step the kernel slows down for that limit says so on its line of activity: *freado pela memória*.
+- **Changing it with the server up**: `capacity = { size = "cpu=8,memoria=12G", max_pressure = "85%",
+  max_wait = "10m" }` in the file of `rpw aplicar`, or `POST /api/ci/capacity` with the same fields. Only an
+  administrator may. What was chosen this way is kept, and wins over the options of the service.
+- `rpw servico instalar` takes the three options too. The forecast of the redistribution does not count the capacity.
+- Windows gives the cores and the memory, and neither the wait for memory nor the groups.
+
 ## Updating
+
+### By itself, through its queue
+
+A server put there by the installer looks for a new version when it starts and every six hours, and updates
+itself when an administrator asks (#1168):
+
+```bash
+rpw atualizar --servidor http://ci.local:8090 --esperar   # RPW_TOKEN of an administrator
+rpw atualizar --ver                                       # only whether there is one, and what it brings
+```
+
+1. The build `rpw/atualizar` goes to the queue, behind the others. The server's own process runs it, never an
+   agent, also with `--executores 0`.
+2. It runs the installer, whose stages are the log of the build. The version running is left alone until the new
+   one opens. When it fails, the build fails, the server stays up as it was, and `rpw atualizar --ver` (and
+   `GET /api/ci/update`) shows the end of the installer's log. Cancelling the build stops the installer.
+3. With the new version in place, the server drains: no build starts, and what waits says *drenando: atualizando o
+   servidor*. When nothing runs any more it restarts. The builds that run have an hour for that
+   (`servir --prazo-atualizacao 2h`); past it the queue goes on, and the server restarts at the first moment when
+   nothing runs. **No build is killed for an update**, and `rpw drenar --cancelar` sends the queue on before.
+
+**On the panel**, an administrator sees the new version on the status bar, with its news and the button that puts
+the update in the queue. "Fila e agentes" shows a card with each part of it. When the builds that run take longer
+than the hour, the card says which ones, and offers to wait more or to restart now. Restarting now is the only
+thing here that stops a build, and the window says which. While the server restarts, the panel keeps its screen, asks
+whether it is back and comes back by itself. With the RPM, the window gives the command of the `dnf` to copy.
+
+The restart is the server ending with the code 75, and its service (`rpw servico instalar`) starting it again. The
+file of the service is not touched, so `--painel`, `--config` and the rest stay. A server started by hand, or by the
+Task Scheduler of Windows, does not restart itself: it says that the new version waits for it.
+
+| The server was put there by | What it does |
+|---|---|
+| the installer | all of the above |
+| the RPM | says there is a version, and to use the `dnf` |
+| `cargo run` or a build of your own | says there is a version; it is updated as it was made |
+
+`servir --sem-atualizacao` looks for nothing. `RPW_NEWS_URL` and `RPW_INSTALLER_URL` point to a mirror of
+`novidades.json` and `install.cmd` in your network. A job `rpw/atualizar` you had made by hand to do this is no longer
+needed: the server takes the name at the first update and keeps yours as `rpw/atualizar-de-antes`, with no triggers.
+
+The agents are updated apart. `rpw machines` shows the ones older than the server: they work, and are brought to its
+version by installing it there again.
+
+### By hand, or with the RPM
 
 Drain first (#1153): `rpw drenar` stops handing out builds, to the server's executors and to its
 agents, and waits for the ones running to end, saying what is left (`drenando: 1 build(s) rodando
@@ -281,6 +379,8 @@ version after that is not guaranteed: `rpw backup criar` before updating.
 | a build refused with `falta o plugin X` | the pipeline names a step, a scm or a publisher of a plugin switched off or missing | `rpw plugins listar`; switch it on (`plugins ligar X`), or install the external one in `plugins/` |
 | a plugin `recusado: …` in `plugins listar` | it does not fit: a version it does not accept, a dependency missing or switched off | the reason is in the state; `rpw plugins info X` shows its dependencies and permissions |
 | a build waits in the queue for ever | it asks for `agent = { label = … }` and no agent with that label is connected, nor a template that brings one | `rpw agentes listar` lists the agents and their labels; start one, or add a template ([Build agents](agents.md)) |
+| a build waits with `esperando máquina ociosa: …` | every machine that may take it is over the load or under the memory of its rule, or has no free executor | wait: it leaves by itself when one is idle. `rpw machines` says what each is doing. To change the rule, `--max-load` and `--min-free-memory` ([Where a build goes](agents.md#where-a-build-goes)) |
+| `o tailscale … não está no PATH deste servidor` | a template takes its machines from the tailnet, and the server does not find the program | install it, or say where it is with `program` beside `tag` |
 | a build refused for room on the disk | `workspace-cleanup` found less free space than `min_free_gb` | free the disk, or lower `min_free_gb` |
 | `o job X não aceita pedidos pela API` | the job has no `{"id": "api"}` in its `triggers` | add it to the job |
 | the GitHub webhook answers 401 | the signature does not match the secret of any job watching it | the secret of the webhook at GitHub and the credential the job names must be the same text |

@@ -130,6 +130,28 @@ fn a_job_that_does_not_take_requests_and_a_body_that_does_not_fit_are_said() {
     assert_eq!(setup.run(Some(&bia), &json!({ "job": "fechado", "parameters": [1] })).0, 400);
 }
 
+/// A build asked for with where it runs goes with it, and what cannot be is refused with no build made
+/// (#1216).
+#[test]
+fn where_a_build_runs_is_said_with_it_and_a_machine_that_is_not_there_is_refused() {
+    let mut setup = setup("maquina");
+    setup.job("apps/site", true);
+    setup.ci.watch_triggers();
+    let bia = setup.token("bia");
+    for (field, value, says) in [
+        ("on", json!("nao-existe"), "nao-existe"),
+        ("placement", json!("qualquer"), "qualquer"),
+        ("on", json!(7), "on é um texto"),
+    ] {
+        let (status, said) = setup.run(Some(&bia), &json!({ "job": "apps/site", field: value }));
+        assert_eq!(status, 400, "{said}");
+        assert!(said["message"].as_str().unwrap_or_default().contains(says), "{said}");
+    }
+    assert!(setup.ci.builds("apps/site").expect("builds").is_empty());
+    let (status, said) = setup.run(Some(&bia), &json!({ "job": "apps/site", "placement": "local-first" }));
+    assert_eq!(status, 201, "{said}");
+}
+
 /// The objective asked is kept apart from the cause, and the job's description stands in when
 /// none is asked (#1214).
 #[test]

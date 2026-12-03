@@ -196,6 +196,11 @@ impl Agent {
             .arg(dir.as_os_str())
             .args(["--rotulos", labels])
             .args(extra.iter().copied());
+        // The machine of the tests is as loaded as the tests make it: only the ones of the load look
+        // at it.
+        if !extra.contains(&"--max-load") {
+            spec = spec.args(["--max-load", "off", "--min-free-memory", "off"]);
+        }
         if let Some(token) = token {
             spec = spec.env(rpw_agent::TOKEN_VARIABLE, token);
         }

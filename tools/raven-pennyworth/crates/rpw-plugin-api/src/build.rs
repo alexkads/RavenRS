@@ -137,6 +137,8 @@ pub struct BuildScope {
     context: BuildContext,
     log: Arc<dyn BuildLog>,
     environment: BTreeMap<String, String>,
+    /// The variables of the environment with the cores of the build, which branches share.
+    shared: Vec<String>,
     variables: Mutex<Vec<StepVariable>>,
     at_end: Mutex<Vec<(String, AtEnd)>>,
     activity: Mutex<BTreeMap<String, Activity>>,
@@ -166,12 +168,20 @@ impl BuildScope {
             context,
             log,
             environment,
+            shared: Vec::new(),
             variables: Mutex::default(),
             at_end: Mutex::default(),
             activity: Mutex::default(),
         };
         drop(scope.variables());
         scope
+    }
+
+    /// With `names` of the environment having how many cores the build may use: a step in a branch
+    /// that runs beside others ([`SHARE_KEY`](crate::SHARE_KEY)) gets its part of them.
+    pub fn sharing(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        self.shared = names.into_iter().collect();
+        self
     }
 
     /// Keeps `value` as the variable `name` for the steps of `stage` from now on, over one of the
@@ -202,10 +212,15 @@ impl BuildScope {
     /// Writes to the log `line`, which the program of the step of `cx` wrote, or does what it
     /// asks for: `##vso[task.setvariable …]` keeps a variable for the next steps of the stage
     /// ([`set_variable`](Self::set_variable)), `##vso[task.setsecret]` hides its value from then
-    /// on and `##vso[task.logissue type=…]` is written as the warning or error it says. Any other
-    /// line is written as it came.
+    /// on and `##vso[task.logissue type=…]` is written as the warning or error it says.
+    /// `::metrica nome=valor [unidade]` keeps a metric of the build (#1157). Any other line is
+    /// written as it came.
     pub fn program_line(&self, cx: &NodeContext<'_>, line: &str) {
         let step = cx.node().id.as_str();
+        // A metric is kept, and the log says it in the place of the line (#1157).
+        if let Some(said) = crate::take_metric(&self.context.workspace, step, line) {
+            return self.log(step, &said);
+        }
         let Some(command) = LogCommand::parse(line) else { return self.log(step, line) };
         match command.name.as_str() {
             "task.setvariable" => {
@@ -245,6 +260,12 @@ impl BuildScope {
         let expand = cx.parameter(EXPAND_KEY).and_then(Value::as_bool) == Some(true);
         let mut environment: BTreeMap<String, Given> =
             self.environment.iter().map(|(name, value)| (name.clone(), Given::written(value))).collect();
+        let branches = cx.parameter(crate::SHARE_KEY).and_then(Value::as_u64).unwrap_or(1);
+        for name in self.shared.iter().filter(|_| branches > 1) {
+            if let Some(cores) = self.environment.get(name).and_then(|value| value.parse::<u64>().ok()) {
+                environment.insert(name.clone(), Given::taken(&(cores / branches).max(1).to_string()));
+            }
+        }
         for (name, value) in object_of_texts(cx.parameter(STAGE_ENV_KEY)) {
             environment.insert(name, Given::written(&value));
         }
@@ -268,6 +289,10 @@ impl BuildScope {
                 (name, value)
             })
             .collect();
+        // Where the step may write what it measured (#1157).
+        environment.entry(crate::METRICS_VARIABLE.to_owned()).or_insert_with(|| {
+            crate::metrics_file(&self.context.workspace, &cx.node().id).display().to_string()
+        });
         for (name, value) in object_of_texts(cx.parameter(ENV_KEY)) {
             let value = if expand { seen.fill(&value) } else { value };
             environment.insert(name, value);

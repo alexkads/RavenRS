@@ -381,6 +381,9 @@ pub struct Build {
     pub commit: Option<String>,
     /// Who took it from the queue: `executor-1` of the server, or `agente/<name>`.
     pub worker: Option<String>,
+    /// The machine it runs on, or ran, and how busy it was (#1215).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<crate::agents::BuildMachine>,
 }
 
 /// A step of a build.
@@ -399,8 +402,8 @@ pub struct StepView {
     /// How many tries it took.
     pub attempts: u32,
     /// What it is doing, while it runs (#1208): its processes, CPU, memory, the time since its
-    /// last line and the files it writes. Absent once it ended, and for a step that runs on an
-    /// agent or in an external plugin.
+    /// last line and the files it writes. Absent once it ended, and for a step that runs in an
+    /// external plugin or on an agent older than the server (#1209).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activity: Option<Activity>,
 }
@@ -647,6 +650,16 @@ pub(crate) fn delete_build(conn: &Connection, job: &str, number: u64) -> Result<
         .map_err(db)?;
     conn.execute("DELETE FROM ci_log WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
     conn.execute("DELETE FROM ci_usage WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
+    for table in ["ci_build_machines", "ci_placement"] {
+        conn.execute(
+            &format!(
+                "DELETE FROM {table} WHERE run_id IN
+                     (SELECT run_id FROM ci_builds WHERE job = ?1 AND number = ?2)"
+            ),
+            params![job, number],
+        )
+        .map_err(db)?;
+    }
     conn.execute("DELETE FROM ci_builds WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
     Ok(())
 }
@@ -816,8 +829,10 @@ pub(crate) fn stages_of(
     for node in &flow.nodes {
         let Some(stage) = node.parameters.get(STAGE_KEY).and_then(Value::as_str) else { continue };
         let part = parts.get(&node.id);
-        let activity = activities.get(&node.id).cloned();
         let mut status = part.map_or_else(|| "pending".to_owned(), |part| status_name(part.status));
+        // What an agent last said of a step that has ended since says nothing of it now.
+        let activity =
+            activities.get(&node.id).filter(|_| matches!(&*status, "pending" | "running")).cloned();
         // A step with a sample now is running, though its run says nothing of it yet.
         if activity.is_some() && status == "pending" {
             "running".clone_into(&mut status);

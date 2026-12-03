@@ -12,11 +12,18 @@
 //! # Keys of the top come before the first table, or TOML puts them inside it.
 //! artifacts = ["target/*.tar.gz"]   # plugin artifacts
 //! junit = ["**/junit.xml"]          # plugin junit
+//! metrics = true                    # plugin metrics: what the steps measured
 //!
 //! [pipeline]
 //! timeout = "30m"         # the whole build; the build is cancelled when it passes
 //! keep = 10                # how many builds the job keeps
-//! agent = "any"            # or { label = "linux" }, { docker = { image = "rust:1" } }, { kubernetes = { … } }
+//! # "any", { label = "linux" }, { docker = { image = "rust:1" } }, { kubernetes = { … } }, or what the
+//! # machine has to have and what is better if it has
+//! agent = { requires = ["os:linux", "tool:cargo"], prefers = ["host:oficina"] }
+//!
+//! [placement]              # how to choose among the machines that serve
+//! strategy = "local-first" # fastest, local-first, spread or stay
+//! max_wait = "5m"
 //!
 //! [environment]
 //! CARGO_TERM_COLOR = "always"
@@ -26,6 +33,10 @@
 //! type = "bool"            # bool, text or choice (with choices = ["a", "b"])
 //! default = false
 //! description = "Roda os testes de ponta a ponta"
+//!
+//! [[parameters]]
+//! name = "PASTA"
+//! type = "checkout"        # a folder of a checkout, which another machine can bring
 //!
 //! [[stages]]
 //! name = "Teste"
@@ -41,6 +52,7 @@
 //!   { sh = "./e2e.sh", timeout = "5m", name = "Ponta a ponta" },
 //!   { sh = "npm ci", dir = "site", env = { CI = "true" }, shell = "bash" },
 //!   { cargo = "clippy" },                        # plugin cargo
+//!   { sh = "./so-no-linux.sh", when = "os == 'linux'" },
 //!   { uses = "kubernetes/kubectl", with = { args = "apply -f k8s/" } },
 //! ]
 //!
@@ -75,7 +87,12 @@
 //!   head of a job of many branches (`main`, `PR-12`): a stage that does not run has its steps
 //!   switched off, and they pass the build on. **`when.parameter`** is decided as the build runs,
 //!   by an `if` of `ravenrs-flows` before the stage and a `merge` after it.
-//! - **`parallel`** branches leave the step before and meet in `merge` nodes after.
+//! - **`when` of text**, in a stage or a step, is a [`Condition`](rpw_plugin_api::Condition) on the
+//!   machine and the parameters, worked out on the machine the build runs on by the node `when`.
+//! - **`agent` and `[placement]`** say where the build runs (the module `placing`); the core
+//!   chooses, and moves a build that waits.
+//! - **`parallel`** branches leave the step before, run at the same time (`FlowDefinition::together`)
+//!   and meet in `merge` nodes after.
 //! - **`needs` and `when.result`** change what a failure does. A file that says neither stops at the
 //!   first step that fails, as ever. In one that says any, the stages that do not need what failed
 //!   go on, each step gives its failure on an output of its own, and two nodes of this plugin
@@ -89,7 +106,9 @@
 mod build;
 pub mod convert;
 mod gate;
+mod placing;
 mod read;
+mod resources;
 pub mod schema;
 
 pub use read::SHELLS;

@@ -33,11 +33,18 @@ On Fedora, from the RPM (other systems: "Install it" below):
 
 ```bash
 sudo dnf install https://github.com/alexkads/RavenRS/releases/download/rpw-v0.1.3/rpw-0.1.3-1.fc45.x86_64.rpm
-echo 'uma senha longa' | sudo -u rpw rpw --dados /var/lib/rpw usuario criar ana
+sudo rpw --dados /var/lib/rpw servico estado --sistema
 ```
 
-The first person made is an administrator. Open `http://127.0.0.1:8090/painel/`, sign in, and
-give the server a job. A job is a pipeline and its settings; here, one that a person or a program
+The last command says where the panel is and the code of the first access:
+
+```
+Primeiro acesso: abra http://127.0.0.1:8090/painel/#codigo=7KQX-M2PD ou use o código 7KQX-M2PD
+```
+
+Open it, choose a name and a password, and you are in as the administrator. The code is also in the log
+(`journalctl -u rpw`), works once, and is asked for so that nobody else on the network takes a new server. Then
+give it a job. A job is a pipeline and its settings; here, one that a person or a program
 starts, in a `rpw.toml` applied by an administrator's key:
 
 ```toml
@@ -112,7 +119,8 @@ cargo run --manifest-path tools/raven-pennyworth/Cargo.toml -p rpw -- --plugins 
 | `rpw azure converter ARQ [--branch NOME] [--ajustes ARQ] [--saida ARQ] [--substituir]` | the `.rpw.toml` of the same file, with the notes in comments at its start |
 | `rpw <comando>` | a command a plugin brings, such as `rpw hello Ana` |
 | `rpw servir [--endereco HOST:PORTA] [--executores N]` | the server: HTTP with sign-in (`/health` open; `/api/ci/jobs`, `build`, `log?after=`, `queue` and the routes of the plugins behind a token), the executors and the triggers of the jobs; it stops on Ctrl+C or `SIGTERM` |
-| `echo SENHA \| rpw usuario criar NOME [--papel P]` | someone who may sign in; the first is an administrator, then `Executores` (asks for builds) or `Leitores` (reads) |
+| `[echo SENHA \|] rpw usuario criar NOME [--papel P] [--senha-definitiva]` | someone who may sign in, as `Executores` (asks for builds) or `Leitores` (reads). With no password in the input, the server makes a provisional one and says it once. Either way they choose their own on the first entry, but with `--senha-definitiva`, for automation. On a server with nobody, the first is an administrator and the password is needed |
+| `rpw usuario senha NOME` | a new provisional password, for who forgot theirs |
 | `rpw --self-test` | a core in memory with a fake plugin for every point, and builds through them |
 | `rpw rodar JOB [--param NOME=VALOR]... [--esperar]` | asks a server for a build (`POST /api/ci/run`); `--esperar` follows its log and ends with 0 only when it passed |
 | `rpw status JOB [NUMERO]` / `log JOB NUMERO [--seguir]` / `resumo` | the build (the last one with no number), its log (followed to its end) and every job with its last build and the queue |
@@ -158,7 +166,8 @@ server with it, with the data of `--dados` and the binary the installer put in p
 
 `RCI_SERVICO=1 sh install.cmd` (or `set RCI_SERVICO=1` before the `.cmd` on Windows) installs or
 restarts the service at the end of the installation, so an update runs the new binary.
-`rpw servico estado` ends with 0 only while it runs.
+`rpw servico estado` ends with 0 only while it runs. `--painel PASTA` and `--config ARQUIVO` go to the service too,
+with their whole paths; a folder or a file that is not there is refused, with 2.
 
 ### The configuration as code
 
@@ -245,6 +254,13 @@ grace time. Each agent may have limits of cores, memory (a cgroup of its own on 
 of its processes everywhere) and disk: `--nucleos 4 --memoria 8G --disco 50G`. See
 [Build agents](docs/agents.md).
 
+With more than one machine, a build goes to the one that is **idle**: the agents say the load and the
+memory of their machines every 5 s, the least loaded one is offered each build, and a machine that is
+busy with something else takes none. A build that waits says for what (`esperando máquina ociosa: mac
+carga 4,6/CPU, fedora sem executor livre`). The machines may be a list, or those of a tailnet that
+carry a tag ([A fleet through Tailscale](docs/agents.md#a-fleet-through-tailscale)), and `rpw machines`
+shows them all.
+
 ```text
 rpw agentes token linux-1 --rotulos linux
 RPW_AGENT_TOKEN=rva_… rpw-agent --servidor http://ci.local:8080 --nome linux-1 --rotulos linux
@@ -275,9 +291,10 @@ RPW_AGENT_TOKEN=rva_… rpw-agent --servidor http://ci.local:8080 --nome linux-1
 | `email` | notifier | `{"notify": [{"id": "email", "to": ["ana@example.com"], "when": "falha"}]}` on a job: a message through `ravenrs-mail` with the job, the number, how it ended, how long it took, why, the commit and the panel; `when` is `falha` (the default), `mudanca` or `sempre`. The SMTP server and the credential `user-password` are in the plugin's settings |
 | `webhook-out` | notifier | `{"id": "webhook", "url": "https://…", "secret": "NOME"}`: the end of a build posted as JSON, signed with `X-Rpw-Signature: sha256=…` when there is a secret, tried again after 1 s, 4 s and 16 s on a 5xx, a 429 or no answer, on a thread of its own |
 | `explain` | routes | off from the start: why a build failed, in two or three sentences by a model of `ravenrs-ai` that runs out of the server's process (the socket of systemd of the subpackage `rpw-explicador`, or the program as a child), kept with the build; `rpw explicar JOB`, the tool `explicar` of the MCP |
-| `metrics` | routes | `GET /api/ci/metrics` for someone signed in, and `GET /hooks/metrics` with no sign-in when its settings say `open = true`: the queue, the builds kept by status, the last build of each job, the agents, the plugins, the memory of each external plugin and of the server, in the Prometheus format, from `Host::snapshot` |
+| `fleet` | routes | the times a machine takes no build, every night or on some days (`schedule`), through `Host::hold_machine`; `GET /api/ci/fleet/schedule` says what comes next |
+| `metrics` | routes, publisher | `metrics = true` keeps with the build what its steps measured (`::metrica nome=valor [unidade]` on their output, or lines in `$RPW_METRICAS`), and the summary shows it ([the pipeline](docs/pipeline.md#what-a-step-measures)). `GET /api/ci/metrics` for someone signed in, and `GET /hooks/metrics` with no sign-in when its settings say `open = true`: the queue, the builds kept by status, the last build of each job, the agents, the plugins, the memory of each external plugin and of the server, in the Prometheus format, from `Host::snapshot` |
 | `agent-local` | agent launcher | brings `rpw-agent` up on the server's machine for a template of agents, as another user when it says one (`sudo -n`, or switched by root), so the server runs with `--executores 0` |
-| `agent-remote` | agent launcher | brings `rpw-agent` up on another machine through `ssh` (the token on its input, a key of the vault when the template names one); the agent connects back |
+| `agent-remote` | agent launcher | brings `rpw-agent` up on another machine through `ssh` (the token on its input, a key of the vault when the template names one); the agent connects back. With `hosts`, a list or the machines of a tailnet with a tag, it picks the least loaded one that is idle |
 
 ```toml
 [[parameters]]
@@ -386,6 +403,7 @@ sistema" of that page explains it, and [plugins/exemplo-rust](plugins/exemplo-ru
 | Limits of an agent | cores, memory (a cgroup v2 of its own) and disk | cores and disk; memory by watching its processes | cores and disk; memory by watching its processes |
 | An agent as another user | `sudo -n` or as root | `sudo -n` or as root | no |
 | An agent on another machine (`agent-remote`) | yes | yes | being done in #906: the command line of `cmd` |
+| Capacity (`--capacidade`, `--pressao-maxima`) | cores, memory, load, the wait for memory (PSI) and the limits of the control groups | cores, memory and load | cores and memory |
 | Docker and Kubernetes steps | through `docker`/`podman` and `kubectl`, where they are installed | the same | the same |
 
 The panel for the browser needs WebGPU or WebGL2; the panel on the desktop runs where RavenRS
@@ -446,7 +464,7 @@ Each version of Raven Pennyworth has its RPM in the releases of the repository, 
 
 ```bash
 sudo dnf install https://github.com/alexkads/RavenRS/releases/download/rpw-v0.1.3/rpw-0.1.3-1.fc45.x86_64.rpm
-echo 'uma senha longa' | sudo -u rpw rpw --dados /var/lib/rpw usuario criar ana --papel Administradores
+sudo rpw --dados /var/lib/rpw servico estado --sistema   # the address and the code of the first access
 ```
 
 The package brings `rpw`, `rpw-agent` and the panel for the browser, and starts the
@@ -460,6 +478,11 @@ service and keeps the data. The RPM is made by `tools/raven-pennyworth/pacote/ge
 ```bash
 curl -fsSL https://raw.githubusercontent.com/alexkads/RavenRS/master/tools/raven-pennyworth/install.cmd -o /tmp/install.cmd && sh /tmp/install.cmd
 ```
+
+### Updating
+
+`rpw atualizar`, as an administrator, brings the server to the newest version through its own queue: it compiles as a
+build, waits for the others to end and restarts ([how](docs/operations.md#updating)). With the RPM, it is the `dnf`.
 
 ## Tests
 

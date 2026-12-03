@@ -1,0 +1,10 @@
+scenario: Raven Pennyworth: primeiro acesso
+// Servidor novo, sem ninguém: o painel abre em "Primeiro acesso" e cria o administrador.
+open Raven Pennyworth                                          | Abrir o painel de um servidor novo
+wait Primeiro acesso                                           | Não há ninguém, então não pede para entrar
+fill #door:code = 7kqx m2pd                                    | Copiar o código do log do servidor
+fill #door:user = ana                                          | Escrever o nome
+fill #door:password = senha da ana 2026                        | Escolher a senha
+fill #door:repeat = senha da ana 2026                          | Repetir a senha
+click #door:create                                             | Criar o administrador
+wait Pipelines deste servidor, com o último build de cada um.  | Entra direto, em Jobs

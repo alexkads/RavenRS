@@ -77,6 +77,12 @@ pub mod ids {
     pub const DISPARAR_NO_PAINEL: &str = "open:rpw:disparar:";
     /// Runs a task again: `rpw:repetir:<número>:<job>`.
     pub const REPETIR: &str = "rpw:repetir:";
+    /// The page of the machines (#1217).
+    pub const MAQUINAS: &str = "open:rpw:maquinas";
+    /// Pauses a machine for half an hour: `rpw:pausar:<máquina>`.
+    pub const PAUSAR: &str = "rpw:pausar:";
+    /// The news of the newer version, with its button (#1168).
+    pub const ATUALIZAR: &str = "open:rpw:atualizar";
     /// Switches the notices on and off.
     pub const AVISAR: &str = "rpw:avisar";
 }
@@ -88,12 +94,18 @@ pub enum Pedido {
     Build(String, u64),
     /// Open the queue.
     Fila,
+    /// Open the machines.
+    Maquinas,
+    /// Pause this machine for half an hour.
+    Pausar(String),
     /// Run this job at once.
     Disparar(String),
     /// Open Disparar of the panel on this job.
     DispararNoPainel(String),
     /// Run this task again.
     Repetir(String, u64),
+    /// Open the news of the newer version.
+    Atualizar,
     /// Switch the notices.
     Avisar,
 }
@@ -118,8 +130,13 @@ pub fn pedido(id: &str) -> Option<Pedido> {
     if let Some(job) = id.strip_prefix(ids::DISPARAR) {
         return Some(Pedido::Disparar(job.to_owned()));
     }
+    if let Some(maquina) = id.strip_prefix(ids::PAUSAR) {
+        return Some(Pedido::Pausar(maquina.to_owned()));
+    }
     match id {
         ids::FILA => Some(Pedido::Fila),
+        ids::MAQUINAS => Some(Pedido::Maquinas),
+        ids::ATUALIZAR => Some(Pedido::Atualizar),
         ids::AVISAR => Some(Pedido::Avisar),
         _ => None,
     }
@@ -141,6 +158,12 @@ pub struct Leitura<'a> {
     pub visao: &'a Json,
     /// `GET /api/ci/queue`.
     pub fila: &'a Json,
+    /// `GET /api/ci/machines`, when there is the page of the machines; null when not.
+    pub maquinas: &'a Json,
+    /// The machine this panel runs on may be paused from here: an administrator, beside the server.
+    pub pausa_esta: bool,
+    /// The newer version there is for this server, when who signed in may get it.
+    pub atualizar: Option<&'a str>,
     /// The failed or unstable tasks already opened, by [`chave`].
     pub vistos: &'a BTreeSet<String>,
     /// The key signed in only reads (Leitores): nothing to run.
@@ -276,6 +299,32 @@ pub fn quadro(leitura: &Leitura<'_>) -> Quadro {
         fila.push(TrayEntry::Separator);
         fila.push(TrayEntry::item(ids::FILA, "Abrir a fila no painel"));
         entradas.push(TrayEntry::submenu(format!("Na fila: {na_fila}"), fila));
+    }
+
+    // The machines (#1217): how many, how many stopped, and the pause of this one.
+    let maquinas = leitura.maquinas.as_array().unwrap_or(&vazio);
+    if !maquinas.is_empty() && leitura.fora_do_ar.is_none() {
+        let parada = |m: &&Json| matches!(texto(m, "state"), "paused" | "off" | "maintenance");
+        let paradas = maquinas.iter().filter(parada).count();
+        let mut titulo = match maquinas.len() {
+            1 => "1 máquina".to_owned(),
+            n => format!("{n} máquinas"),
+        };
+        match paradas {
+            0 => {}
+            1 => titulo.push_str(" · 1 pausada"),
+            n => titulo.push_str(&format!(" · {n} pausadas")),
+        }
+        entradas.push(TrayEntry::item(ids::MAQUINAS, titulo));
+        let esta = maquinas.iter().find(|m| texto(m, "kind") == "server").filter(|_| leitura.pausa_esta);
+        if let Some(esta) = esta.filter(|m| !parada(m)) {
+            let id = format!("{}{}", ids::PAUSAR, texto(esta, "name"));
+            entradas.push(TrayEntry::item(id, "Pausar esta máquina 30 min"));
+        }
+    }
+
+    if let Some(versao) = leitura.atualizar.filter(|_| leitura.fora_do_ar.is_none()) {
+        entradas.push(TrayEntry::item(ids::ATUALIZAR, format!("Atualizar para {versao}…")));
     }
 
     // The last ones, the newest first.
@@ -502,7 +551,17 @@ mod testes {
     }
 
     fn ler<'a>(visao: &'a Json, fila: &'a Json, vistos: &'a BTreeSet<String>) -> Leitura<'a> {
-        Leitura { visao, fila, vistos, so_le: false, avisar: true, fora_do_ar: None }
+        Leitura {
+            visao,
+            fila,
+            vistos,
+            maquinas: &Json::Null,
+            pausa_esta: false,
+            atualizar: None,
+            so_le: false,
+            avisar: true,
+            fora_do_ar: None,
+        }
     }
 
     #[test]
@@ -624,6 +683,35 @@ mod testes {
             q.entradas.last(),
             Some(&TrayEntry::check("rpw:avisar", "Avisar quando uma tarefa terminar", true))
         );
+    }
+
+    #[test]
+    fn as_maquinas_dizem_quantas_estao_pausadas_e_a_daqui_se_pausa() {
+        let v = visao(json!([job("ravenrs/pr", 4, "succeeded", json!([]))]), json!([]), 0);
+        let (fila, vistos) = (json!([]), BTreeSet::new());
+        let maquinas = json!([
+            { "name": "casa", "kind": "server", "state": "active" },
+            { "name": "mesa", "kind": "agent", "state": "paused" },
+        ]);
+        let pausar = TrayEntry::item("rpw:pausar:casa", "Pausar esta máquina 30 min");
+        let q = quadro(&Leitura { maquinas: &maquinas, pausa_esta: true, ..ler(&v, &fila, &vistos) });
+        assert!(q.entradas.contains(&TrayEntry::item("open:rpw:maquinas", "2 máquinas · 1 pausada")));
+        assert!(q.entradas.contains(&pausar));
+        assert_eq!(pedido("rpw:pausar:casa"), Some(Pedido::Pausar("casa".to_owned())));
+        // From another computer, or for who does not administer, it is not there.
+        let q = quadro(&Leitura { maquinas: &maquinas, ..ler(&v, &fila, &vistos) });
+        assert!(!q.entradas.contains(&pausar));
+    }
+
+    #[test]
+    fn uma_versao_nova_se_abre_pelo_menu() {
+        let v = visao(json!([]), json!([]), 0);
+        let (fila, vistos) = (json!([]), BTreeSet::new());
+        let item = TrayEntry::item("open:rpw:atualizar", "Atualizar para 0.2.0…");
+        assert!(!quadro(&ler(&v, &fila, &vistos)).entradas.contains(&item));
+        let q = quadro(&Leitura { atualizar: Some("0.2.0"), ..ler(&v, &fila, &vistos) });
+        assert!(q.entradas.contains(&item));
+        assert_eq!(pedido("open:rpw:atualizar"), Some(Pedido::Atualizar));
     }
 
     #[test]

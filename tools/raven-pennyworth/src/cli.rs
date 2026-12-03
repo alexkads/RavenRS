@@ -43,17 +43,31 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   servir [--endereco HOST:PORTA] [--executores N]
                           o servidor: HTTP com login, executores e gatilhos
   servir ... --painel PASTA   serve o painel do navegador em /painel/
-  usuario criar NOME [--papel Executores|Leitores|Administradores]
-                          cria quem pode entrar; a senha vem na entrada
+  servir ... --redistribute off|suggest|act
+                          a máquina de cada build da fila: não olha, diz onde terminaria antes
+                          (o padrão) ou leva o build para lá
+  servir ... --capacidade cpu=8,memoria=12G [--pressao-maxima 85%] [--espera-maxima 10m]
+                          roda juntos os builds que cabem, pelo que cada pipeline diz usar; acima
+                          da pressão nada novo começa, e quem espera demais passa na frente
+  usuario criar NOME [--papel Executores|Leitores|Administradores] [--senha-definitiva]
+                          cria quem pode entrar; a senha vem na entrada ou, sem ela, sai uma
+                          provisória; nos dois casos a pessoa escolhe outra ao entrar, salvo com
+                          --senha-definitiva, para automação
+  usuario senha NOME      uma senha provisória nova, para quem esqueceu a sua
+                          (os dois vão ao servidor com --servidor URL ou RPW_SERVIDOR)
   credencial criar NOME --tipo token|user-password|ssh-key|arquivo [--descricao TEXTO]
                           guarda no cofre (ou gira); os campos vêm em JSON na entrada
   credencial listar       as credenciais, sem os valores, e quem as usa
   credencial apagar NOME  revoga e apaga
                           (os três vão ao servidor com --servidor URL ou RPW_SERVIDOR)
-  rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--esperar]
+  rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--on MAQUINA]
+            [--placement fastest|local-first|spread|stay] [--esperar]
                           pede um build ao servidor; --objetivo diz para que serve (até 200
-                          caracteres; sem ele, vale o do job); --esperar segue o log até o fim
-  status JOB [NUMERO]     o build (o último, sem número): estado, objetivo, etapas e anexos
+                          caracteres; sem ele, vale o do job); --on, a única máquina onde ele
+                          roda, e --placement, como escolher a máquina; --esperar segue o log
+                          até o fim
+  status JOB [NUMERO]     o build (o último, sem número): estado, objetivo, a máquina e quando
+                          terminaria em cada uma, etapas e anexos
   log JOB NUMERO [--seguir]
                           o log do build; --seguir até ele acabar
   drenar [--prazo 30m] [--local] [--cancelar]
@@ -78,13 +92,35 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   mcp                     o servidor MCP para sessões de IA (Claude Code, Codex), por stdio
   ia [instalar [--servidor URL] [--chave -] [--so-mostrar]]
                           o que uma sessão de IA precisa saber; instalar registra o MCP
+  atualizar [--ver] [--esperar]
+                          leva o servidor à versão mais nova, pela fila dele; ele reinicia quando
+                          nada mais rodar. --ver só diz se há versão nova
+  servir ... --sem-atualizacao
+                          não procura versão nova; --prazo-atualizacao 1h é quanto os builds que
+                          rodam têm para terminar antes de ela esperar uma hora sem nada rodando
+  servir ... --manter-dias 30
+                          por quantos dias sem uso uma pessoa continua conectada num aparelho (até
+                          365); 0 não mantém ninguém
   aplicar ARQUIVO [--remover] [--servidor URL]
                           a configuração como código: jobs, pastas e plugins do arquivo
   servir --config ARQUIVO aplica o arquivo ao subir
   servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N] [--sistema]
+          [--painel PASTA] [--config ARQUIVO] [--manter-dias N]
                           o servidor como serviço do sistema (systemd, launchd ou Windows)
   agentes listar|token|remover|modelos|modelo
                           os agentes que rodam os builds fora do servidor
+  machines [--format json]
+                          as máquinas da frota: carga, memória, executores livres, versão, o que
+                          cada uma roda e por que não pega outro build
+  machines check          experimenta cada máquina dos modelos de agente: a SSH, o rpw-agent de lá
+                          e a volta dele até este servidor; saída 1 se alguma não estiver pronta
+  machines pause NOME --for 30m | --until 18:00 [--reason TEXTO] [--cancel-running]
+                          a máquina não pega build novo e volta sozinha no fim do prazo (até 7
+                          dias); o que roda nela continua, a não ser com --cancel-running, que o
+                          cancela e pede de novo, para outra máquina
+  machines off|maintenance NOME [--reason TEXTO] [--cancel-running]
+                          o mesmo, sem prazo: até machines resume
+  machines resume NOME    a máquina volta a pegar builds
   <comando> ...           um comando que um plugin ligado traz
   --self-test             confere o núcleo com um plugin falso de cada ponto
   --versao                a versão";
@@ -152,6 +188,10 @@ impl Invocation {
         }
         // Nor what is administered on a server that is running: agents, plugins, people (#929).
         if let Some(said) = crate::no_servidor::run(&self.words, self.json, out) {
+            return said;
+        }
+        // The machines of the fleet, as the server sees them (#1215).
+        if let Some(said) = crate::machines::run(&self.words, self.json, out) {
             return said;
         }
         if let Some(said) = crate::ia::run(&self.words, self.json, out) {
@@ -256,8 +296,11 @@ impl Invocation {
             ["aplicar", args @ ..] => crate::apply::local(&ci, args, self.json, out),
             ["usuario", "criar", name, args @ ..] => {
                 let stdin = std::io::stdin();
-                crate::server::create_user(&self.data, name, args, &mut stdin.lock(), out)
+                let mut piped = (!std::io::IsTerminal::is_terminal(&stdin)).then(|| stdin.lock());
+                let input = piped.as_mut().map(|input| input as &mut dyn std::io::BufRead);
+                crate::server::create_user(&self.data, name, args, input, out)
             }
+            ["usuario", "senha", name] => crate::server::reset_password(&self.data, name, out),
             ["credencial", "criar", name, args @ ..] => {
                 let flag = |name: &str| args.iter().position(|a| *a == name).and_then(|at| args.get(at + 1));
                 let Some(kind) = flag("--tipo") else {

@@ -14,8 +14,9 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::placing::{AGENT, PLACEMENT, STRATEGIES, WEIGHTS};
 use crate::read::{
-    AGENT, BRANCH, CONTAINER, CREDENTIAL_FILE, LOCK, PARAMETER, PIPELINE, POST, SHELLS, STAGE, STEP,
+    BRANCH, CONTAINER, CREDENTIAL_FILE, LOCK, PARAMETER, PIPELINE, POST, RESOURCES, SHELLS, STAGE, STEP,
     STEP_WHEN, TOP, WHEN,
 };
 
@@ -95,7 +96,7 @@ fn env(description: &str) -> Value {
 
 /// A `when` with `fields`.
 fn when(fields: &[&str], description: &str) -> Value {
-    table(fields, &[], description, |field| match field {
+    let said = table(fields, &[], description, |field| match field {
         "branch" => texts("A branch, ou a lista; um padrão que acaba em * pega o começo"),
         "pull_request" => boolean("Só num pull request (true) ou só numa branch (false)"),
         "parameter" => text("Um parâmetro bool que tem de ser verdadeiro"),
@@ -105,6 +106,43 @@ fn when(fields: &[&str], description: &str) -> Value {
         }),
         "only_needs" => boolean(
             "Só conta o que fizeram os estágios de needs, e um deles tem de ter rodado; o que falhou antes deles não conta",
+        ),
+        _ => json!({}),
+    });
+    json!({ "oneOf": [condition(), said] })
+}
+
+fn condition() -> Value {
+    text(
+        "Uma condição sobre a máquina e os parâmetros, decidida na máquina do build: os == 'linux', cpus >= 8, machine == 'nome', params.E2E; junte com && e ||",
+    )
+}
+
+/// `[placement]`: how the machine is chosen (#1216).
+fn placement() -> Value {
+    table(PLACEMENT, &[], "Como escolher entre as máquinas que servem", |field| match field {
+        "strategy" => {
+            json!({ "enum": STRATEGIES, "description": "fastest (o padrão): a que termina antes; local-first: a do pedido, até max_wait; spread: a menos ocupada; stay: nunca sai" })
+        }
+        "min_gain" => {
+            json!({ "type": "string", "pattern": "^[0-9]{1,2}%$", "description": "Quanto antes tem de terminar para mudar de máquina: \"20%\" quando não dito" })
+        }
+        "min_gain_secs" => integer("E quantos segundos antes, no mínimo: 60 quando não dito"),
+        "max_moves" => integer("Quantas vezes um build na fila muda de máquina: 2 quando não dito"),
+        "max_wait" => duration("Quanto espera na fila antes de aceitar qualquer máquina que comece antes"),
+        "avoid" => texts("Máquinas ou etiquetas que só servem se não houver outra"),
+        "weights" => {
+            table(WEIGHTS, &[], "Quanto cada coisa pesa na previsão, de 0 a 10; 1 é o normal", |field| {
+                let what = match field {
+                    "memory" => "A falta de memória livre",
+                    "cpu" => "A CPU ocupada",
+                    _ => "O cache de compilação ainda quente",
+                };
+                json!({ "type": "number", "minimum": 0, "maximum": 10, "description": what })
+            })
+        }
+        "decide" => text(
+            "Um comando que recebe as candidatas em JSON na entrada e escreve o nome da escolhida; sem rede, até 2 s",
         ),
         _ => json!({}),
     })
@@ -140,10 +178,29 @@ fn steps() -> Value {
     json!({ "type": "array", "items": step(), "description": "Os passos, em ordem" })
 }
 
+fn cores(description: &str) -> Value {
+    json!({ "type": "integer", "minimum": 1, "maximum": 1024, "description": description })
+}
+
+fn resources() -> Value {
+    table(RESOURCES, &[], "cpu, memory ou os dois", |field| match field {
+        "cpu" => cores(
+            "Quantos núcleos: 1 quando não dito. Os passos recebem CARGO_BUILD_JOBS, NEXTEST_TEST_THREADS e RPW_NUCLEOS com eles",
+        ),
+        "memory" => text("Quanta memória: 6G, 512M"),
+        "when" => json!({ "oneOf": [
+            { "type": "string", "description": "Uma condição sobre os parâmetros: params.MODO == 'lint'" },
+            table(&["parameter"], &["parameter"], "Um parâmetro bool que tem de ser verdadeiro", |_| text("O parâmetro")),
+        ]}),
+        _ => json!({}),
+    })
+}
+
 fn stage() -> Value {
     table(STAGE, &["name"], "Um estágio: steps ou parallel", |field| match field {
         "name" => text("O nome, um por estágio"),
         "steps" => steps(),
+        "fail_fast" => boolean("Com parallel: false deixa os outros ramos terminarem quando um falha"),
         "parallel" => json!({ "type": "array", "description": "Ramos no lugar de steps", "items":
         table(BRANCH, &["name", "steps"], "Um ramo", |field| match field {
             "name" => text("O nome do ramo"),
@@ -192,15 +249,25 @@ pub fn schema() -> Value {
                 "keep" => integer("Quantos builds o job guarda"),
                 "agent" => json!({ "description": "Onde o build roda", "oneOf": [
                     { "const": "any" },
-                    table(AGENT, &[], "Um, e só um, de label, docker ou kubernetes", |field| match field {
+                    table(AGENT, &[], "No máximo um de label, docker ou kubernetes; ou o que a máquina precisa ter", |field| match field {
                         "label" => text("Um agente com este rótulo"),
+                        "requires" => texts("O que a máquina tem de ter: os:linux, arch:arm64, tool:cargo, plugin:docker ou um rótulo. Dito, nada é deduzido dos passos"),
+                        "prefers" => texts("O que é melhor que tenha, como host:nome ou qualquer etiqueta"),
+                        "pin" => boolean("O build não muda de máquina depois de entrar na fila"),
+                        "redistribute" => boolean("false deixa o job fora da redistribuição"),
                         "docker" => json!({ "type": "object", "description": "Um agente num contêiner: image, network, args, tentativas…" }),
                         "kubernetes" => json!({ "type": "object", "description": "Um agente num pod" }),
                         _ => json!({}),
                     }),
                 ]}),
+                "weight" => cores("Quantos núcleos o build usa; o mesmo que resources = { cpu = N }"),
+                "resources" => json!({
+                    "description": "Quanto da máquina o build usa, para o servidor rodar juntos os que cabem: uma tabela, ou uma lista em que vale a primeira cujo when vale",
+                    "oneOf": [resources(), { "type": "array", "items": resources(), "minItems": 1 }],
+                }),
                 _ => json!({}),
             }),
+            "placement" => placement(),
             "environment" => {
                 json!({ "type": "object", "additionalProperties": { "type": "string" }, "description": "Variáveis de todo passo" })
             }
@@ -208,7 +275,7 @@ pub fn schema() -> Value {
                 json!({ "type": "array", "description": "O que quem pede o build informa", "items":
                 table(PARAMETER, &["name"], "Um parâmetro", |field| match field {
                     "name" => text("O nome, que vira variável do build"),
-                    "type" => json!({ "enum": ["bool", "text", "choice", "choices"], "description": "text quando não dito; choices guarda várias das choices, como lista" }),
+                    "type" => json!({ "enum": ["bool", "text", "choice", "choices", "checkout"], "description": "text quando não dito; choices guarda várias das choices, como lista; checkout é a pasta de um repositório, que outra máquina consegue trazer" }),
                     "default" => json!({ "description": "O valor quando não informado" }),
                     "description" => text("O que o painel mostra"),
                     "choices" => json!({ "type": "array", "items": { "type": "string" }, "description": "As opções de um choice" }),
@@ -228,6 +295,9 @@ pub fn schema() -> Value {
             }
             "artifacts" => texts("O que o build guarda, por padrão de caminho (plugin artifacts)"),
             "junit" => texts("Os relatórios de teste JUnit (plugin junit)"),
+            "metrics" => boolean(
+                "Guarda com o build o que os passos medem: ::metrica nome=valor [unidade] e $RPW_METRICAS (plugin metrics)",
+            ),
             _ => json!({}),
         }
     });
@@ -248,13 +318,17 @@ mod tests {
         let root = schema();
         let stage = &root["properties"]["stages"]["items"];
         let step = &stage["properties"]["steps"]["items"]["oneOf"][1];
-        let tables: [(&str, &Value, &[&str]); 10] = [
+        let tables: [(&str, &Value, &[&str]); 14] = [
             ("o arquivo", &root, TOP),
             ("pipeline", &root["properties"]["pipeline"], PIPELINE),
+            ("resources", &root["properties"]["pipeline"]["properties"]["resources"]["oneOf"][0], RESOURCES),
             ("stage", stage, STAGE),
-            ("when", &stage["properties"]["when"], WHEN),
+            ("agent", &root["properties"]["pipeline"]["properties"]["agent"]["oneOf"][1], AGENT),
+            ("placement", &root["properties"]["placement"], PLACEMENT),
+            ("weights", &root["properties"]["placement"]["properties"]["weights"], WEIGHTS),
+            ("when", &stage["properties"]["when"]["oneOf"][1], WHEN),
             ("step", step, STEP),
-            ("when do passo", &step["properties"]["when"], STEP_WHEN),
+            ("when do passo", &step["properties"]["when"]["oneOf"][1], STEP_WHEN),
             ("parameter", &root["properties"]["parameters"]["items"], PARAMETER),
             ("branch", &stage["properties"]["parallel"]["items"], BRANCH),
             ("container", &stage["properties"]["container"], CONTAINER),

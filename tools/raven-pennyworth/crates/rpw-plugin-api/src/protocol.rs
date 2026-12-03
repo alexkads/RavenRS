@@ -769,6 +769,9 @@ pub struct PipelineWire {
     /// What the job is for.
     #[serde(default)]
     pub description: Option<String>,
+    /// How much of a machine a build takes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<crate::Resources>,
 }
 
 impl PipelineWire {
@@ -795,6 +798,7 @@ impl PipelineWire {
             keep_builds: pipeline.keep_builds,
             agent: pipeline.agent,
             description: pipeline.description,
+            resources: pipeline.resources,
         })
     }
 
@@ -816,6 +820,7 @@ impl PipelineWire {
             keep_builds: self.keep_builds,
             agent: self.agent,
             description: self.description,
+            resources: self.resources,
         })
     }
 }

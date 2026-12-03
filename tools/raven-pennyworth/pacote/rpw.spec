@@ -36,8 +36,9 @@ credentials, the publishers, the notices and the agents are all plugins. It come
 for the browser at /painel/ and the agent rpw-agent.
 
 The service rpw runs as the user rpw, with its data in /var/lib/rpw, listening on
-127.0.0.1:8090, with MemoryMax=256M. The first person made with
-`rpw --dados /var/lib/rpw usuario criar NOME` is an administrator.
+127.0.0.1:8090, with MemoryMax=256M. A new server has nobody: its log, and
+`rpw --dados /var/lib/rpw servico estado --sistema`, say the address of the panel and the code that
+makes the first administrator there.
 
 %package explicador
 Summary:        Explains why a build of Raven Pennyworth failed, with a model of AI that runs on the machine
@@ -144,6 +145,28 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.27-1
+- The builds that fit on a machine run together, and so do the branches of a parallel
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.26-1
+- A build keeps what its steps measured, and its summary shows it
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.25-1
+- The first administrator is made from the panel, with the code in the log of the server
+- People stay signed in on their devices, and each device can be signed out
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.24-1
+- The server says when a new version is out and updates itself through its queue
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.23-1
+- A machine can be paused, switched off or put in maintenance, and a pause can repeat
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.22-1
+- A build that waits goes to the machine where it ends first, and says why
+
+* Wed Dec 02 2026 Alex <alexkads@users.noreply.github.com> - 0.1.21-1
+- A build goes to the machine that is idle, and one command shows the whole fleet
+
 * Wed Dec 02 2026 Alex <alexkads@users.noreply.github.com> - 0.1.20-1
 - An azure-pipelines.yml runs as it is, without publishing, or becomes a .rpw.toml
 

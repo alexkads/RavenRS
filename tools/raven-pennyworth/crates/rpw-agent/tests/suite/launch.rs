@@ -36,7 +36,12 @@ fn template(settings: serde_json::Value) -> AgentTemplate {
 #[test]
 fn a_template_brings_an_agent_up_here_for_a_build_and_takes_it_down_when_idle() {
     let server = Server::with("local", 0, Duration::from_secs(60), vec![Arc::new(AgentLocalPlugin::new())]);
-    server.ci.save_agent_template(&template(json!({ "programa": program() }))).expect("the template");
+    server
+        .ci
+        .save_agent_template(&template(
+            json!({ "programa": program(), "max_load": "off", "min_free_memory": "off" }),
+        ))
+        .expect("the template");
     server.job("apps/site", PIPELINE);
     let number = server.request("apps/site");
     let status = server.wait_end("apps/site", number, Duration::from_secs(60));
@@ -66,7 +71,9 @@ fn a_template_brings_an_agent_up_here_for_a_build_and_takes_it_down_when_idle() 
 #[test]
 fn a_template_whose_user_cannot_be_reached_leaves_the_build_waiting_and_says_why() {
     let server = Server::with("usuario", 0, Duration::from_secs(60), vec![Arc::new(AgentLocalPlugin::new())]);
-    let settings = json!({ "programa": program(), "usuario": "rpw-ninguem-assim" });
+    let settings = json!({
+        "programa": program(), "usuario": "rpw-ninguem-assim", "max_load": "off", "min_free_memory": "off"
+    });
     server.ci.save_agent_template(&template(settings)).expect("the template");
     server.job("apps/site", PIPELINE);
     let number = server.request("apps/site");

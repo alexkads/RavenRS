@@ -1,7 +1,8 @@
 //! `rpw servico instalar|remover|estado` (#883): the server as a service of the system, with
 //! the services of `ravenrs-app-update` (systemd with `MemoryMax`, launchd, the Task Scheduler).
 //!
-//! What runs is `rpw --dados PASTA servir --endereco … --executores …`, with the binary the
+//! What runs is `rpw --dados PASTA servir --endereco … --executores …`, with `--painel` and `--config`
+//! when they are given (their paths made absolute, and refused when there is nothing there), and the binary the
 //! installer put in place (`APP.installed_binary()`) when there is one, else this one. Installing
 //! again restarts it, so a new version is the one that runs. The installer does it at the end with
 //! `RCI_SERVICO=1 sh install.cmd`.
@@ -10,6 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use ravenrs_app_update::{ServiceManager, ServiceSpec};
+use rpw_core::first_access::{self, Waiting};
 use rpw_plugin_api::CiError;
 use serde_json::json;
 
@@ -17,6 +19,11 @@ use crate::versao::APP;
 
 fn failed(e: impl std::fmt::Display) -> CiError {
     CiError::failed(e.to_string())
+}
+
+/// Whether `text` says a capacity, on a machine of any size.
+fn check_capacity(text: &str) -> Result<(), String> {
+    rpw_core::capacity::Capacity::parse(text, &rpw_core::machines::Machine::default()).map(drop)
 }
 
 /// The value after `flag` in `args`.
@@ -38,19 +45,52 @@ fn program() -> Result<PathBuf, CiError> {
 /// The service, from the words after `servico <verbo>`.
 fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
     let address = flag(args, "--endereco")?.unwrap_or(crate::server::DEFAULT_ADDRESS);
-    let executors = flag(args, "--executores")?.unwrap_or("1");
-    executors.parse::<usize>().map_err(|_| "--executores tem que ser um número".to_owned())?;
+    let executors = flag(args, "--executores")?;
+    if executors.is_some_and(|executors| executors.parse::<usize>().is_err()) {
+        return Err("--executores tem que ser um número".to_owned());
+    }
     let program = program().map_err(|e| e.to_string())?;
+    let mut words = vec![
+        "--dados".to_owned(),
+        data.display().to_string(),
+        "servir".to_owned(),
+        "--endereco".to_owned(),
+        address.to_owned(),
+    ];
+    // With a capacity and no number, there are as many as its cores: the server says (#1162).
+    if executors.is_some() || flag(args, "--capacidade")?.is_none() {
+        words.extend(["--executores".to_owned(), executors.unwrap_or("1").to_owned()]);
+    }
+    for name in ["--painel", "--config"] {
+        if let Some(given) = flag(args, name)? {
+            // The service does not start in the folder of whoever installs it.
+            let path = std::path::absolute(given).map_err(|e| format!("{name} {given}: {e}"))?;
+            let there = if name == "--painel" { path.is_dir() } else { path.is_file() };
+            if !there {
+                return Err(format!("{name}: não existe {}", path.display()));
+            }
+            words.extend([name.to_owned(), path.display().to_string()]);
+        }
+    }
+    if let Some(days) = flag(args, "--manter-dias")? {
+        crate::server::keep_days(days).map_err(|why| why.to_string())?;
+        words.extend(["--manter-dias".to_owned(), days.to_owned()]);
+    }
+    // As they are, for the server to read: it knows the cores and the memory of where it starts (#1162).
+    for (name, check) in [
+        ("--capacidade", check_capacity as fn(&str) -> Result<(), String>),
+        ("--pressao-maxima", |text| rpw_core::capacity::Pressure::parse(text).map(drop)),
+        ("--espera-maxima", |text| {
+            crate::drenar::limit(text).map(drop).ok_or(format!("{text} não é um prazo"))
+        }),
+    ] {
+        if let Some(text) = flag(args, name)? {
+            check(text).map_err(|why| format!("{name}: {why}"))?;
+            words.extend([name.to_owned(), text.to_owned()]);
+        }
+    }
     let mut spec = ServiceSpec::for_app(&APP, program)
-        .args([
-            "--dados".to_owned(),
-            data.display().to_string(),
-            "servir".to_owned(),
-            "--endereco".to_owned(),
-            address.to_owned(),
-            "--executores".to_owned(),
-            executors.to_owned(),
-        ])
+        .args(words)
         .logs(data.join("logs"))
         .system(args.contains(&"--sistema"));
     if let Some(name) = flag(args, "--nome")? {
@@ -64,8 +104,29 @@ fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
     Ok(spec)
 }
 
+/// How long installing waits for the server just started to leave the code of its first access.
+const FIRST_ACCESS_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The first access of the server just installed, once it wrote it; nothing when somebody is there. `fresh` says
+/// the folder had no people before.
+fn first_access_of_new(data: &Path, fresh: bool) -> Option<Waiting> {
+    let until = std::time::Instant::now() + FIRST_ACCESS_WAIT;
+    loop {
+        let waiting = first_access::waiting(data);
+        if waiting.is_some() || !fresh || std::time::Instant::now() >= until {
+            return waiting;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+fn first_access_json(waiting: Option<&Waiting>) -> serde_json::Value {
+    waiting.map_or(serde_json::Value::Null, |first| json!({ "code": first.code, "panel": first.panel }))
+}
+
 /// `rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N]
-/// [--sistema] [--nome NOME]`.
+/// [--sistema] [--nome NOME] [--painel PASTA] [--config ARQUIVO] [--manter-dias N]`. Installing and asking how it
+/// is also say the address and the code of the first access, while nobody did it (#1173).
 pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Result<i32, CiError> {
     let Some(manager) = ServiceManager::current() else {
         writeln!(out, "este sistema não tem gerenciador de serviços que o Raven Pennyworth conheça")
@@ -85,11 +146,19 @@ pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Resu
         }
     };
     let system = manager.system().words();
+    let fresh = !rpw_core::api::users_file(data).exists();
     match verb {
         "instalar" => match manager.install(&spec) {
             Ok(done) => {
+                let first = first_access_of_new(data, fresh);
                 if json_too {
-                    let value = json!({ "file": done.file, "commands": done.commands, "notes": done.notes, "system": system });
+                    let value = json!({
+                        "file": done.file,
+                        "commands": done.commands,
+                        "notes": done.notes,
+                        "system": system,
+                        "first_access": first_access_json(first.as_ref()),
+                    });
                     writeln!(out, "{value:#}").map_err(failed)?;
                 } else {
                     writeln!(
@@ -102,6 +171,9 @@ pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Resu
                         .map_err(failed)?;
                     for note in &done.notes {
                         writeln!(out, "aviso: {note}").map_err(failed)?;
+                    }
+                    if let Some(first) = first {
+                        writeln!(out, "{}", first.line()).map_err(failed)?;
                     }
                 }
                 Ok(0)
@@ -123,8 +195,15 @@ pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Resu
         },
         "estado" => match manager.status(&spec) {
             Ok(status) => {
+                let first = first_access::waiting(data);
                 if json_too {
-                    let value = json!({ "installed": status.installed, "running": status.running, "file": status.file, "system": system });
+                    let value = json!({
+                        "installed": status.installed,
+                        "running": status.running,
+                        "file": status.file,
+                        "system": system,
+                        "first_access": first_access_json(first.as_ref()),
+                    });
                     writeln!(out, "{value:#}").map_err(failed)?;
                 } else {
                     let state = match (status.installed, status.running) {
@@ -135,6 +214,9 @@ pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Resu
                     };
                     writeln!(out, "serviço {} ({system}): {state}", spec.name).map_err(failed)?;
                     writeln!(out, "arquivo: {}", status.file.display()).map_err(failed)?;
+                    if let Some(first) = first {
+                        writeln!(out, "{}", first.line()).map_err(failed)?;
+                    }
                 }
                 Ok(if status.running { 0 } else { 3 })
             }
@@ -170,5 +252,22 @@ mod tests {
         assert!(made.systemd_unit().contains("MemoryMax=1G"));
         assert!(spec(Path::new("/d"), &["--executores", "muitos"]).is_err());
         assert!(spec(Path::new("/d"), &["--memoria", "um-tanto"]).is_err());
+    }
+
+    #[test]
+    fn the_panel_and_the_configuration_go_to_the_service_with_whole_paths() {
+        let dir = std::env::temp_dir().join(format!("rpw-servico-{}", std::process::id()));
+        let (panel, config) = (dir.join("painel"), dir.join("rpw.toml"));
+        std::fs::create_dir_all(&panel).expect("a folder");
+        std::fs::write(&config, "").expect("a file");
+        let (panel, config) = (panel.display().to_string(), config.display().to_string());
+        let made = spec(Path::new("/srv/ci"), &["--painel", &panel, "--config", &config]).expect("a spec");
+        assert!(made.args.ends_with(&["--painel".into(), panel.clone(), "--config".into(), config.clone()]));
+        for text in [made.systemd_unit(), made.launchd_plist(), made.windows_task_xml()] {
+            assert!(text.contains(&panel) && text.contains(&config), "{text}");
+        }
+        let refused = spec(Path::new("/srv/ci"), &["--painel", "/nao/existe"]).expect_err("nothing there");
+        assert_eq!(refused, "--painel: não existe /nao/existe");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

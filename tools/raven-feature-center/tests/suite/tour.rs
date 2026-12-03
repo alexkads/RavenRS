@@ -2029,6 +2029,19 @@ fn the_page_of_the_api_service_asks_each_feature_through_handle() {
     c.activate("Ligar a rota /api/hora");
     c.press("Pedir /api/hora");
     assert!(c.says("Hora: 200 text/plain: 12:00 para ana"), "{:?}", c.texts());
+    // remember_days, access_lifetime and refresh_leeway: a device stays signed in, its cookie turns, and the one
+    // that turned signs it out. ApiRequest::client, cookie and query say where, with what and of whom.
+    c.press("Ficar conectado");
+    assert!(c.says("Aparelho: 200: sessão de 600 s, renovada por 30 dias"), "{:?}", c.texts());
+    c.press("Renovar sem a senha");
+    assert!(c.says("Renovar: 200: o cookie girou"), "{:?}", c.texts());
+    c.press("Ver os aparelhos");
+    assert!(c.says("Aparelhos: 200: Notebook da ana em 192.168.0.20"), "{:?}", c.texts());
+    c.press("Usar o cookie antigo");
+    assert!(c.says("Cookie antigo: 401: session_reused"), "{:?}", c.texts());
+    // first_access: the first administrator of a new server, with its code, once.
+    c.press("Abrir um servidor novo");
+    assert!(c.says("código errado: 403; código certo: 201; de novo: 409"), "{:?}", c.texts());
     // authenticator: a guest comes in by an invitation.
     c.press("Entrar com convite");
     assert!(c.says("Convite: 200: visitante entrou por convite"), "{:?}", c.texts());

@@ -36,20 +36,29 @@
 pub mod agents;
 pub mod api;
 pub mod backup;
+pub mod capabilities;
+pub mod capacity;
+mod cards;
+pub mod checkout;
 pub mod config;
 pub mod credentials;
 pub mod external;
+pub mod first_access;
+pub mod fleet;
 mod host;
 mod lifecycle;
+pub mod machines;
 mod model;
 pub mod multibranch;
 pub mod panel;
 mod parameters;
 pub mod people;
+pub mod placement;
 mod registry;
 mod snapshot;
 mod store;
 pub mod summary;
+pub mod update;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -94,6 +103,9 @@ pub struct DrainReport {
     pub running: Vec<DrainRunning>,
     /// How many builds wait in the queue.
     pub queued: usize,
+    /// Why, when the server itself drains: "atualizando o servidor" (#1168).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     /// The core's clock when it was read, so whoever shows it says how long each one runs.
     pub now_ms: i64,
 }
@@ -172,12 +184,18 @@ pub struct Ci {
     shared: OnceLock<Weak<Ci>>,
     /// The build agents it knows.
     agents: agents::Agents,
+    /// What the other servers of the configuration last said (#1215).
+    remotes: Arc<fleet::Remotes>,
     /// The mark of a server draining (#1153), `<dados>/drenando`: while it is there no build
     /// starts, neither on the executors nor on agents, and the queue keeps taking requests. A file,
     /// so `rpw drenar` on the machine (the `%pre` of an upgrade, as root) sets it without a token.
     /// A core in memory keeps it in [`Ci::drain_memory`].
     drain_file: Option<PathBuf>,
     drain_memory: AtomicBool,
+    /// Why it drains, when the server itself does it (#1168).
+    drain_reason: Mutex<Option<String>>,
+    /// The update of this server (#1168).
+    updates: Arc<update::Updates>,
 }
 
 impl Drop for Ci {
@@ -259,7 +277,8 @@ impl Ci {
             options.data_dir.as_deref().map(api::users_file),
             secrets.clone(),
             store.now_ms(),
-        );
+            &store.db(),
+        )?;
         let registry = Registry::new(store.clone(), plugins_dir, secrets, log.clone());
         Ok(Self {
             store,
@@ -271,9 +290,12 @@ impl Ci {
             workspaces,
             drain_file: options.data_dir.as_deref().map(|dir| dir.join(DRAIN_FILE)),
             drain_memory: AtomicBool::new(false),
+            drain_reason: Mutex::default(),
+            updates: Arc::default(),
             credentials,
             shared: OnceLock::new(),
             agents,
+            remotes: Arc::default(),
         })
     }
 
@@ -330,8 +352,13 @@ impl Ci {
         Ok(changes)
     }
 
+    /// The kinds of step this server knows: those of the plugins on, and its own update (#1168).
+    fn catalog(&self) -> ravenrs_flows::Catalog {
+        self.registry.catalog().with(update::UpdateStep(self.updates.clone()))
+    }
+
     fn refresh_catalog(&self) {
-        let catalog = self.registry.catalog();
+        let catalog = self.catalog();
         let mut runtime = self.runtime.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         *runtime = Arc::new(runtime.with_catalog(catalog));
     }
@@ -378,6 +405,9 @@ impl Ci {
 
     /// The format a job names, among the plugins on.
     fn format(&self, id: &str) -> Result<Arc<dyn PipelineFormat>, CiError> {
+        if id == update::FORMAT {
+            return Ok(Arc::new(update::UpdateFormat));
+        }
         self.registry
             .on()
             .iter()
@@ -388,7 +418,23 @@ impl Ci {
 
     /// Asks for a build; its number, and whether it joined an equal build in the queue. The
     /// pipeline is read now, with the plugins on, and every step it uses has to be there.
-    pub fn request_build(&self, mut request: BuildRequest) -> Result<Ticket, CiError> {
+    pub fn request_build(&self, request: BuildRequest) -> Result<Ticket, CiError> {
+        self.not_the_update(&request.job)?;
+        self.ask_build(request)
+    }
+
+    /// The update of the server is asked for by its own way, which only administrators have (#1168).
+    fn not_the_update(&self, job: &str) -> Result<(), CiError> {
+        match self.job(job) {
+            Ok(job) if job.format == update::FORMAT => Err(CiError::settings(
+                "job",
+                format!("{} só se pede por rpw atualizar, como administrador", job.name),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    fn ask_build(&self, mut request: BuildRequest) -> Result<Ticket, CiError> {
         // An objective past its size is refused before anything is asked (#1214).
         let asked = rpw_plugin_api::objective_of(request.objective.as_deref().unwrap_or_default())?;
         let job = self.job(&request.job)?;
@@ -441,7 +487,7 @@ impl Ci {
                 )));
             }
         }
-        let catalog = self.registry.catalog();
+        let catalog = self.catalog();
         for node in &pipeline.flow.nodes {
             if catalog.get(&node.kind, node.version).is_none() {
                 return Err(CiError::unavailable(format!(
@@ -465,6 +511,8 @@ impl Ci {
         let input = lifecycle::start_item(&job.name, &request.parameters);
         let mut extras = lifecycle::Extras::of(&pipeline);
         extras.pipeline_from = from_scm.map(|(_, _, from, _)| from);
+        extras.asked = self.asked_of(&request, &pipeline, &extras)?;
+        extras.weight = lifecycle::weight_of(&pipeline, &request.parameters);
         let extras = extras.to_value();
         let mut run = Request::new(pipeline.flow.clone())
             .starting(&pipeline.start, vec![input])
@@ -507,6 +555,7 @@ impl Ci {
         let parts = runtime.parts(&row.run_id).map_err(runtime_error)?;
         let (status, reason) = model::status_of(&record, &parts);
         let commit = model::commit_of(&self.db(), &row.job, row.number)?;
+        let machine = self.machine_of(&row.run_id, status == BuildStatus::Running)?;
         Ok(Build {
             job: row.job,
             number: row.number,
@@ -523,6 +572,7 @@ impl Ci {
             reason,
             commit,
             worker: record.worker,
+            machine,
             run_id: row.run_id,
         })
     }
@@ -557,10 +607,8 @@ impl Ci {
         let row = model::build(&self.db(), job, number)?;
         let flow = FlowDefinition::from_json(&row.flow).map_err(|e| CiError::failed(e.to_string()))?;
         let parts = self.runtime().parts(&row.run_id).map_err(runtime_error)?;
-        // What the running steps do now, kept by the build's scope while it runs (#1208).
-        let activities =
-            rpw_plugin_api::BuildScope::find(&row.run_id).map(|scope| scope.activities()).unwrap_or_default();
-        Ok(model::stages_of(&flow, &parts, &activities))
+        // What the running steps do now, as who runs them says (#1208, #1209).
+        Ok(model::stages_of(&flow, &parts, &self.activities_of(&row.run_id)))
     }
 
     /// The series of CPU and memory of each step of the build `number` of `job` that ran
@@ -638,6 +686,26 @@ impl Ci {
 
     /// Starts (`true`) or stops draining: see [`Ci::draining`].
     pub fn set_draining(&self, on: bool) -> Result<(), CiError> {
+        *self.drain_reason.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        self.mark_draining(on)
+    }
+
+    /// Starts draining, saying `reason` to who asks why no build starts.
+    pub fn drain_for(&self, reason: &str) -> Result<(), CiError> {
+        *self.drain_reason.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(reason.to_owned());
+        self.mark_draining(true)
+    }
+
+    /// Why no build starts, in words, while it drains: "drenando: atualizando o servidor".
+    pub fn drain_words(&self) -> Option<String> {
+        if !self.draining() {
+            return None;
+        }
+        let reason = self.drain_reason.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        Some(format!("drenando: {}", reason.as_deref().unwrap_or("não começa build novo")))
+    }
+
+    fn mark_draining(&self, on: bool) -> Result<(), CiError> {
         match &self.drain_file {
             Some(file) if on => std::fs::write(file, b"drenando\n")
                 .map_err(|e| CiError::failed(format!("{}: {e}", file.display()))),
@@ -676,7 +744,15 @@ impl Ci {
                 });
             }
         }
-        Ok(DrainReport { draining: self.draining(), running, queued, now_ms: self.store.now_ms() })
+        let draining = self.draining();
+        let reason = self.drain_reason.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        Ok(DrainReport {
+            draining,
+            running,
+            queued,
+            reason: reason.filter(|_| draining),
+            now_ms: self.store.now_ms(),
+        })
     }
 
     /// Interrupts the builds the executors `workers` of this server run, saying `reason`: their
@@ -705,6 +781,22 @@ impl Ci {
     /// Asks for the build `number` of `job` again, with the same parameters and the same flow;
     /// the number of the new build.
     pub fn rebuild(&self, job: &str, number: u64, actor: Option<&str>) -> Result<u64, CiError> {
+        self.not_the_update(job)?;
+        let row = model::build(&self.db(), job, number)?;
+        let objective = format!("repete o #{number}: {}", row.objective.as_deref().unwrap_or(NO_OBJECTIVE));
+        let objective = rpw_plugin_api::objective_cut(&objective);
+        self.ask_again(job, number, actor, format!("repetição do #{number}"), Some(objective))
+    }
+
+    /// Asks for the build `number` of `job` again, saying `cause` and what it is for; its new number.
+    pub(crate) fn ask_again(
+        &self,
+        job: &str,
+        number: u64,
+        actor: Option<&str>,
+        cause: String,
+        objective: Option<String>,
+    ) -> Result<u64, CiError> {
         let row = model::build(&self.db(), job, number)?;
         let _one = self.requests.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let run_id = self.runtime().rerun(&row.run_id, Revision::Original).map_err(runtime_error)?;
@@ -717,11 +809,8 @@ impl Ci {
                 number: next,
                 run_id,
                 flow: row.flow,
-                cause: format!("repetição do #{number}"),
-                objective: Some(rpw_plugin_api::objective_cut(&format!(
-                    "repete o #{number}: {}",
-                    row.objective.as_deref().unwrap_or(NO_OBJECTIVE)
-                ))),
+                cause,
+                objective,
                 actor: actor.map(str::to_owned),
                 parameters: row.parameters,
                 origin: Some(number),
@@ -800,8 +889,18 @@ impl Ci {
     /// folder, its code, the post steps, publishers, status and notices: see `lifecycle`); the
     /// job and number, or `None` when nothing was due. Once it ends, the job's retention runs.
     pub fn work_once(&self, worker: &str) -> Result<Option<(String, u64)>, CiError> {
+        self.work(worker, false)
+    }
+
+    /// Runs the update of the server, when it was asked for (#1168): what a server with no executors of
+    /// its own calls, as no agent takes that build.
+    pub fn work_update(&self, worker: &str) -> Result<Option<(String, u64)>, CiError> {
+        self.work(worker, true)
+    }
+
+    fn work(&self, worker: &str, only_update: bool) -> Result<Option<(String, u64)>, CiError> {
         let runtime = self.runtime();
-        let Some(run_id) = self.claim_local(&runtime, worker)? else { return Ok(None) };
+        let Some(run_id) = self.claim_local(&runtime, worker, only_update)? else { return Ok(None) };
         let row = model::build_by_run(&self.db(), &run_id)?;
         let Some(row) = row else {
             // A run of the same queue that is not a build: the Test Studio's, say.
@@ -1126,6 +1225,7 @@ impl Executors {
     /// `count` executors on `ci`, looking at the queue every `poll` when it is empty. With none,
     /// the server runs no build itself and leaves every one to its agents.
     pub fn start(ci: Arc<Ci>, count: usize, poll: Duration) -> Self {
+        ci.set_own_executors(count);
         let stop = Arc::new(AtomicBool::new(false));
         let names: Vec<String> = (1..=count).map(|n| format!("executor-{n}")).collect();
         let threads = (1..=count)
@@ -1204,6 +1304,10 @@ impl host::Attachments for Ci {
 
     fn attach(&self, job: &str, number: u64, attachment: &Attachment) -> Result<i64, CiError> {
         Ci::attach(self, job, number, attachment)
+    }
+
+    fn hold(&self, machine: &str, until_ms: i64, reason: &str, by: &str) -> Result<bool, CiError> {
+        self.hold_free_machine(machine, until_ms, reason, by)
     }
 }
 

@@ -4,10 +4,15 @@
 
 mod agents;
 mod api;
+mod capacity;
 mod common;
 mod external;
+mod fleet;
 mod lifecycle;
 mod model;
 mod panel;
+mod pauses;
+mod placing;
 mod queue;
 mod registry;
+mod update;

@@ -92,6 +92,7 @@ fn painel(name: &str) -> Painel {
         files: Some(files.clone()),
         version: "0.1.0".to_owned(),
         users_file: None,
+        keep_days: None,
     };
     let api = service_with(ci.clone(), &users, options).expect("the service");
     Painel { _disk: disk, ci, api, files }
@@ -262,7 +263,7 @@ fn an_administrator_switches_plugins_makes_people_and_reads_the_audit() {
     assert!(painel.ci.registry().on().iter().all(|p| p.name() != "telas"));
     let (status, _) = painel.post("/api/ci/plugins/enable", &ana, json!({ "name": "telas" }));
     assert_eq!(status, 200);
-    let made = json!({ "name": "davi", "password": PASSWORD, "role": ROLE_READ });
+    let made = json!({ "name": "davi", "password": PASSWORD, "role": ROLE_READ, "definitive": true });
     let (status, said) = painel.post("/api/ci/users", &ana, made);
     assert_eq!(status, 200, "{said}");
     let (_, users) = painel.get("/api/ci/users", &ana);
@@ -275,6 +276,110 @@ fn an_administrator_switches_plugins_makes_people_and_reads_the_audit() {
         audit.as_array().expect("lines").iter().filter_map(|l| l["what"].as_str()).collect();
     assert!(said.contains(&"desligou o plugin telas"), "{said:?}");
     assert!(said.contains(&"criou o usuário davi com o papel Leitores"), "{said:?}");
+}
+
+/// Who gave the password is not who uses it (#1173): the provisional one is said once, only administrators make
+/// it, and it opens nothing but the choice of another.
+#[test]
+fn somebody_made_by_an_administrator_chooses_a_password_before_anything_else() {
+    let mut painel = painel("painel-provisoria");
+    let (caio, bia, ana) = (painel.token("caio"), painel.token("bia"), painel.token("ana"));
+    for reader in [&caio, &bia] {
+        assert_eq!(painel.post("/api/ci/users", reader, json!({ "name": "eva" })).0, 403);
+        assert_eq!(painel.post("/api/ci/users/password", reader, json!({ "name": "ana" })).0, 403);
+    }
+    assert_eq!(painel.post("/api/ci/users", &ana, json!({ "name": "eva", "definitive": true })).0, 400);
+    let (status, made) = painel.post("/api/ci/users", &ana, json!({ "name": "eva", "role": ROLE_RUN }));
+    assert_eq!((status, &made["must_change_password"]), (200, &json!(true)), "{made}");
+    let given = made["password"].as_str().expect("said once").to_owned();
+    assert!(!painel.get("/api/ci/users", &ana).1.to_string().contains(&given));
+    assert!(!painel.get("/api/ci/audit", &ana).1.to_string().contains(&given));
+
+    let enter = |painel: &mut Painel, password: &str| {
+        let body = json!({ "name": "eva", "password": password });
+        let answer = painel.api.handle(ApiRequest::new("POST", "/api/auth/token").json(&body));
+        (answer.status, answer.body)
+    };
+    let (_, entered) = enter(&mut painel, &given);
+    assert_eq!(entered["must_change_password"], true, "{entered}");
+    let eva = entered["token"].as_str().expect("a token").to_owned();
+    for path in ["/api/ci/overview", "/api/me"] {
+        let (status, why) = painel.get(path, &eva);
+        assert_eq!((status, &why["error"]), (403, &json!("password_change_required")), "{path}: {why}");
+    }
+    let (status, _) =
+        painel.post("/api/auth/password", &eva, json!({ "current": given, "new": "só a eva sabe" }));
+    assert_eq!(status, 200);
+    assert_eq!(painel.get("/api/ci/overview", &eva).0, 200);
+
+    // She forgot it: another provisional one, and the one she chose is worth nothing.
+    let (status, again) = painel.post("/api/ci/users/password", &ana, json!({ "name": "eva" }));
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(enter(&mut painel, "só a eva sabe").0, 401);
+    let provisional = again["password"].as_str().expect("a password").to_owned();
+    assert_eq!(enter(&mut painel, &provisional).1["must_change_password"], true);
+    let (_, audit) = painel.get("/api/ci/audit", &ana);
+    assert!(audit.to_string().contains("gerou uma senha provisória para eva"), "{audit}");
+}
+
+/// The first administrator comes from the panel, with the code of this server, and only once (#1173).
+#[test]
+fn the_first_access_needs_the_code_and_happens_once() {
+    let disk = OnDisk::new("painel-primeiro");
+    let ci = Arc::new(disk.open(rpw_core::MemorySecrets::default()));
+    let users = rpw_core::api::users_file(&disk.dir);
+    let made = rpw_core::first_access::prepare(&disk.dir, Some("http://127.0.0.1:8090/painel/"))
+        .expect("prepared")
+        .expect("nobody is there");
+    assert!(made.line().contains(&format!("http://127.0.0.1:8090/painel/#codigo={}", made.code)));
+    let file = disk.dir.join(rpw_core::first_access::FIRST_ACCESS_FILE);
+    #[cfg(unix)]
+    {
+        let mode = std::os::unix::fs::PermissionsExt::mode(&file.metadata().expect("kept").permissions());
+        assert_eq!(mode & 0o777, 0o600);
+    }
+    let again = rpw_core::first_access::prepare(&disk.dir, None).expect("prepared").expect("still nobody");
+    assert_eq!(again.code, made.code, "a restart keeps the code somebody copied");
+    let mut api = service_with(ci, &users, PanelOptions::default()).expect("the service");
+    let mut ask = |method: &str, body: Option<Value>| {
+        let mut request = ApiRequest::new(method, "/api/auth/setup");
+        if let Some(body) = body {
+            request = request.json(&body);
+        }
+        let answer = api.handle(request);
+        (answer.status, answer.body)
+    };
+    assert_eq!(ask("GET", None).1["needed"], true);
+    let with = |code: &str| Some(json!({ "name": "ana", "password": PASSWORD, "code": code }));
+    let (status, why) = ask("POST", with("AAAA-AAAA"));
+    assert_eq!(status, 403, "{why}");
+    assert!(why["message"].as_str().is_some_and(|why| why.contains("código não confere")), "{why}");
+    assert_eq!(ask("GET", None).1["needed"], true, "nothing was made");
+    let (status, entered) = ask("POST", with(&made.code));
+    assert_eq!(status, 201, "{entered}");
+    assert!(entered["token"].is_string(), "in at once: {entered}");
+    assert_eq!(ask("GET", None).1["needed"], false);
+    assert!(!file.exists());
+    assert_eq!(ask("POST", with(&made.code)).0, 409);
+    assert!(rpw_core::first_access::prepare(&disk.dir, None).expect("prepared").is_none());
+}
+
+/// Guessing goes nowhere: after a few wrong codes, the one written down is worth nothing.
+#[test]
+fn the_code_of_the_first_access_changes_after_a_few_wrong_ones() {
+    let disk = OnDisk::new("painel-codigos");
+    let ci = Arc::new(disk.open(rpw_core::MemorySecrets::default()));
+    let first = rpw_core::first_access::prepare(&disk.dir, None).expect("prepared").expect("nobody");
+    let mut api = service_with(ci, &rpw_core::api::users_file(&disk.dir), PanelOptions::default())
+        .expect("the service");
+    for _ in 0..5 {
+        let body = json!({ "name": "ana", "password": PASSWORD, "code": "AAAA-AAAA" });
+        assert_eq!(api.handle(ApiRequest::new("POST", "/api/auth/setup").json(&body)).status, 403);
+    }
+    let now = rpw_core::first_access::waiting(&disk.dir).expect("another one");
+    assert_ne!(now.code, first.code);
+    let body = json!({ "name": "ana", "password": PASSWORD, "code": first.code });
+    assert_eq!(api.handle(ApiRequest::new("POST", "/api/auth/setup").json(&body)).status, 403);
 }
 
 #[test]
