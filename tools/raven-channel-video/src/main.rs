@@ -255,7 +255,7 @@ fn export(out: &Path, only: Option<&str>) {
     let films = films(out);
     let narration = std::fs::read(out.join("narracao.voz"))
         .ok()
-        .map(|bytes| Narration::new(Box::leak(bytes.into_boxed_slice())));
+        .map(|bytes| Narration::from_bytes(bytes).unwrap_or_else(|error| panic!("narracao.voz: {error}")));
     if narration.is_none() {
         eprintln!("no narracao.voz: the video goes without the voice");
     }
@@ -277,7 +277,7 @@ fn export(out: &Path, only: Option<&str>) {
                     eprintln!("{name}: {done}/{all}");
                 }
             })
-            .expect("the video");
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
         println!(
             "{name}: {:.1}s, {:.1} MB, {:.0}s to make{}",
             report.duration_ms as f32 / 1000.0,

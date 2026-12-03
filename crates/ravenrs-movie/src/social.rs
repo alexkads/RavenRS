@@ -7,8 +7,9 @@ use ravenrs_style::{Semantic, TextStyle, Weight};
 use ravenrs_widgets::{BuildCx, NodeId, Paint, QuadPaint, Semantics, Text, VStack, View, ViewExt};
 
 use crate::movie::{HotspotKind, Movie};
-use crate::player::{MovieFrame, shown_at};
+use crate::player::MovieFrame;
 use crate::project::{OverlayKind, Place, Region};
+use crate::spoken::shown_at;
 
 const GAP: f32 = 24.0;
 
@@ -45,7 +46,7 @@ impl SocialFrame {
 /// pointer, or else the middle, in logical pixels of the film.
 fn focus(movie: &Movie, at: u64) -> (f32, f32) {
     let logical = movie.logical_size();
-    if let Some(spot) = shown_at(movie, at).and_then(|i| movie.hotspots().get(i))
+    if let Some(spot) = shown_at(movie, at, false).and_then(|i| movie.hotspots().get(i))
         && !spot.is_general()
     {
         return (spot.x + spot.width / 2.0, spot.y + spot.height / 2.0);
@@ -71,7 +72,7 @@ impl View for SocialFrame {
         let width = self.size.width - padding * 2.0;
         let logical = self.movie.logical_size();
         let chapter = self.movie.chapter_at(at).and_then(|i| self.movie.chapters().get(i));
-        let spot = shown_at(&self.movie, at).and_then(|i| self.movie.hotspots().get(i));
+        let spot = shown_at(&self.movie, at, false).and_then(|i| self.movie.hotspots().get(i));
         let headline = chapter.map(|chapter| {
             Text::new(chapter.title.clone()).style(TextStyle::Title).font_weight(Weight::BOLD)
         });

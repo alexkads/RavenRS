@@ -15,6 +15,7 @@ use ravenrs_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::project::{OverlayKind, Project};
+use crate::spoken::{SpokenLine, lines_of};
 
 const MAGIC: &[u8] = b"RAVENMOVIE2\n";
 
@@ -327,6 +328,16 @@ impl Movie {
     /// Its hotspots, on the edited timeline.
     pub fn hotspots(&self) -> &[Hotspot] {
         &self.hotspots
+    }
+
+    /// Everything it says when it does not stop at its steps, in order and with its times:
+    /// the boxes, and the opening and farewell cards once their words come in. The player,
+    /// [`Soundtrack`](crate::Soundtrack) and the subtitles of a video all follow it, and
+    /// [`Narration::missing`](crate::Narration::missing) says which of it has no recording.
+    /// A box that gives way to another and is still on afterwards is said again, as in the
+    /// player.
+    pub fn spoken_lines(&self) -> Vec<SpokenLine> {
+        lines_of(self)
     }
 
     /// The clicks and keys after `from_ms` and up to `to_ms` of the timeline.

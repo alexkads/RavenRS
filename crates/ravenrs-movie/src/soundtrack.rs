@@ -4,15 +4,10 @@ use ravenrs_widgets::SoundClip;
 
 use crate::movie::{FilmSound, Movie};
 use crate::narration::Narration;
-use crate::player::shown_at;
-
-/// How often the player looks at what to say, in milliseconds: the voice starts on
-/// the same beat in a video.
-const BEAT_MS: u64 = 1000 / 30;
 
 /// The sound of a whole film: its clicks and keys where they happen, and the
-/// recording of each box from the moment it shows, as the player says them when it
-/// does not stop at the steps. A box that starts while another is still being said
+/// recording of each of its [`Movie::spoken_lines`] from the moment it starts: the boxes,
+/// and the opening and farewell cards. One that starts while another is still being said
 /// cuts it, like in the player.
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
@@ -37,23 +32,15 @@ impl Soundtrack {
             };
             mix(&mut samples, sample_at(*at, rate), clip, usize::MAX);
         }
-        let mut unrecorded = Vec::new();
+        let mut unrecorded: Vec<String> = Vec::new();
         let mut said: Vec<(usize, Vec<f32>)> = Vec::new();
-        let mut last = None;
-        let mut at = 0;
-        while at < movie.duration_ms() {
-            if let Some(index) = shown_at(movie, at)
-                && last != Some(index)
-            {
-                last = Some(index);
-                let spot = &movie.hotspots()[index];
-                let text = format!("{}. {}", spot.title, spot.text);
-                match narration.and_then(|narration| narration.clip(&text)) {
-                    Some(clip) => said.push((sample_at(at, rate), resampled(&clip, rate))),
-                    None => unrecorded.push(text),
-                }
+        for line in movie.spoken_lines() {
+            let text = line.said();
+            match narration.and_then(|narration| narration.clip(&text)) {
+                Some(clip) => said.push((sample_at(line.from_ms, rate), resampled(&clip, rate))),
+                None if unrecorded.contains(&text) => {}
+                None => unrecorded.push(text),
             }
-            at += BEAT_MS;
         }
         for (i, (start, voice)) in said.iter().enumerate() {
             let until = said.get(i + 1).map_or(usize::MAX, |(next, _)| *next);
@@ -75,8 +62,8 @@ impl Soundtrack {
         self.rate
     }
 
-    /// What the boxes say that the narration has no recording of, so the video
-    /// shows it without saying it.
+    /// What the film says that the narration has no recording of, each once, so the
+    /// video shows it without saying it.
     pub fn unrecorded(&self) -> &[String] {
         &self.unrecorded
     }

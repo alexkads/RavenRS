@@ -2,9 +2,14 @@
 //! a good system voice. Each text is kept once, compressed to a quarter of its size.
 
 use std::collections::HashMap;
+use std::ops::Deref;
+use std::sync::Arc;
 
 use ravenrs_widgets::SoundClip;
 
+use crate::movie::Movie;
+
+/// The mark of a voice package, and then the version of its format.
 const MAGIC: &[u8; 4] = b"RVN1";
 const HEADER: usize = 12;
 const ENTRY: usize = 16;
@@ -139,27 +144,149 @@ fn key_of(text: &str) -> u64 {
         .fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3))
 }
 
+/// Why the bytes of a voice package could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "variants"))]
+pub enum NarrationError {
+    /// The bytes are not a voice package.
+    NotNarration,
+    /// It is in a version of the format this one does not read: the version it says.
+    UnknownVersion(String),
+    /// Its recordings are at a rate this version does not play, in samples a second.
+    UnknownRate(u32),
+    /// The package was cut short, or says something that cannot be.
+    Damaged(String),
+}
+
+impl std::fmt::Display for NarrationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotNarration => f.write_str("these bytes are not a voice package"),
+            Self::UnknownVersion(version) => {
+                write!(f, "the voice package is of version {version}, which this version does not read")
+            }
+            Self::UnknownRate(rate) => {
+                write!(f, "the voice package is at {rate} samples a second, which this version does not play")
+            }
+            Self::Damaged(why) => write!(f, "the voice package is damaged: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for NarrationError {}
+
+/// The bytes of a package: part of the program, or shared by the narrations cloned from one
+/// and freed with the last of them.
+#[derive(Clone, Debug)]
+enum PackageBytes {
+    Embedded(&'static [u8]),
+    Shared(Arc<[u8]>),
+}
+
+impl Deref for PackageBytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Embedded(bytes) => bytes,
+            Self::Shared(bytes) => bytes,
+        }
+    }
+}
+
+/// Where each recording is, by the key of its text: how many samples, and its first byte.
+type Entries = HashMap<u64, (usize, usize)>;
+
 /// Recordings of what films say, each found by its text. It shares the bytes, so
 /// cloning it is cheap. Give it to [`MoviePlayer::narration`](crate::MoviePlayer::narration).
+///
+/// A package the program carries goes to [`Narration::new`]; one read or made while it runs
+/// goes to [`Narration::from_bytes`], which says what is wrong with it and frees it when no
+/// one uses it any more.
+///
+/// ```
+/// use ravenrs_movie::Narration;
+///
+/// let package = Narration::pack(&[("Hi. There".to_owned(), vec![0.1; 1_600])], 16_000);
+/// let narration = Narration::from_bytes(package)?;
+/// assert_eq!(narration.seconds("Hi. There"), Some(0.1));
+/// // Another take of one text: the others stay as they are.
+/// let narration = narration.updated(&[("Bye. Now".to_owned(), vec![0.1; 3_200])], 16_000);
+/// assert_eq!(narration.len(), 2);
+/// # Ok::<(), ravenrs_movie::NarrationError>(())
+/// ```
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct Narration {
-    bytes: &'static [u8],
-    entries: std::rc::Rc<HashMap<u64, (usize, usize)>>,
+    bytes: PackageBytes,
+    entries: Arc<Entries>,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Narration {
-    /// Reads what [`Narration::pack`] wrote. Bytes it does not understand hold no
-    /// recordings, and the films use the system's voice.
+    /// Reads what [`Narration::pack`] wrote, for a package the program carries. Bytes it does
+    /// not understand hold no recordings, and the films use the system's voice;
+    /// [`Narration::from_bytes`] says why instead.
     pub fn new(bytes: &'static [u8]) -> Self {
-        Self { bytes, entries: std::rc::Rc::new(entries_of(bytes).unwrap_or_default()) }
+        Self {
+            bytes: PackageBytes::Embedded(bytes),
+            entries: Arc::new(entries_of(bytes).unwrap_or_default()),
+        }
+    }
+
+    /// Reads what [`Narration::pack`] wrote from bytes it keeps: a `Vec<u8>`, or an
+    /// `Arc<[u8]>` to share them. They are freed with the last clone. A package that was cut
+    /// short, or that this version does not read, is an error.
+    pub fn from_bytes(bytes: impl Into<Arc<[u8]>>) -> Result<Self, NarrationError> {
+        let bytes: Arc<[u8]> = bytes.into();
+        let entries = entries_of(&bytes)?;
+        let recordings = HEADER + entries.len() * ENTRY;
+        if entries
+            .values()
+            .any(|(samples, start)| *start < recordings || body_of(&bytes, *samples, *start).is_none())
+        {
+            return Err(NarrationError::Damaged("a recording was cut".to_owned()));
+        }
+        Ok(Self { bytes: PackageBytes::Shared(bytes), entries: Arc::new(entries) })
+    }
+
+    /// The package, as [`Narration::pack`] wrote it, for a file.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// The same narration with `recordings` added, at `rate` a second, or in place of the ones
+    /// of the same texts. The others stay exactly as they were, as in [`Narration::pack_onto`].
+    #[must_use]
+    pub fn updated(&self, recordings: &[(String, Vec<f32>)], rate: u32) -> Self {
+        let bytes: Arc<[u8]> = Self::pack_onto(&self.bytes, recordings, rate).into();
+        let entries = entries_of(&bytes).unwrap_or_default();
+        Self { bytes: PackageBytes::Shared(bytes), entries: Arc::new(entries) }
+    }
+
+    /// What `movie` says that has no recording here, in the order it says it and each once:
+    /// the texts to record and give to [`Narration::updated`].
+    pub fn missing(&self, movie: &Movie) -> Vec<String> {
+        let mut missing: Vec<String> = Vec::new();
+        for line in movie.spoken_lines() {
+            let text = line.said();
+            if self.recording(&text).is_none() && !missing.contains(&text) {
+                missing.push(text);
+            }
+        }
+        missing
+    }
+
+    /// The compressed recording of `text` and how many samples it has.
+    fn recording(&self, text: &str) -> Option<(&[u8], usize)> {
+        let (samples, start) = *self.entries.get(&key_of(text))?;
+        Some((body_of(&self.bytes, samples, start)?, samples))
     }
 
     /// The recording of `text`, if there is one.
     pub fn clip(&self, text: &str) -> Option<SoundClip> {
-        let (samples, start) = *self.entries.get(&key_of(text))?;
-        let body = self.bytes.get(start..start + samples.div_ceil(2))?;
+        let (body, samples) = self.recording(text)?;
         Some(SoundClip::new(decode(body, samples), RATE))
     }
 
@@ -198,7 +325,7 @@ impl Narration {
             .collect();
         for (key, (samples, start)) in entries_of(bytes).unwrap_or_default() {
             let new = entries.iter().any(|entry| entry.0 == key);
-            if let Some(body) = bytes.get(start..start + samples.div_ceil(2)).filter(|_| !new) {
+            if let Some(body) = body_of(bytes, samples, start).filter(|_| !new) {
                 entries.push((key, samples, body.to_vec()));
             }
         }
@@ -223,21 +350,43 @@ impl Narration {
     }
 }
 
-fn entries_of(bytes: &[u8]) -> Option<HashMap<u64, (usize, usize)>> {
-    if bytes.get(..4)? != MAGIC || u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) != RATE {
-        return None;
+/// The bytes of a recording of `samples` samples from `start`, if they are all there.
+fn body_of(bytes: &[u8], samples: usize, start: usize) -> Option<&[u8]> {
+    bytes.get(start..start.checked_add(samples.div_ceil(2))?)
+}
+
+fn number_at(bytes: &[u8], at: usize) -> Option<u32> {
+    bytes.get(at..)?.first_chunk().map(|number| u32::from_le_bytes(*number))
+}
+
+fn entries_of(bytes: &[u8]) -> Result<Entries, NarrationError> {
+    let cut = || NarrationError::Damaged("it was cut short".to_owned());
+    if !bytes.starts_with(&MAGIC[..3]) {
+        return Err(NarrationError::NotNarration);
     }
-    let count = u32::from_le_bytes(bytes.get(8..12)?.try_into().ok()?) as usize;
+    let version = *bytes.get(3).ok_or_else(cut)?;
+    if version != MAGIC[3] {
+        return Err(NarrationError::UnknownVersion(char::from(version).to_string()));
+    }
+    let rate = number_at(bytes, 4).ok_or_else(cut)?;
+    if rate != RATE {
+        return Err(NarrationError::UnknownRate(rate));
+    }
+    let count = number_at(bytes, 8).ok_or_else(cut)? as usize;
+    // Before making room for them: a wrong count asks for gigabytes.
+    let table = count
+        .checked_mul(ENTRY)
+        .and_then(|length| length.checked_add(HEADER))
+        .and_then(|end| bytes.get(HEADER..end))
+        .ok_or_else(cut)?;
     let mut entries = HashMap::with_capacity(count);
-    for index in 0..count {
-        let at = HEADER + index * ENTRY;
-        let entry = bytes.get(at..at + ENTRY)?;
-        let key = u64::from_le_bytes(entry[..8].try_into().ok()?);
-        let samples = u32::from_le_bytes(entry[8..12].try_into().ok()?) as usize;
-        let start = u32::from_le_bytes(entry[12..16].try_into().ok()?) as usize;
+    for entry in table.chunks_exact(ENTRY) {
+        let key = entry.first_chunk().map(|key| u64::from_le_bytes(*key)).ok_or_else(cut)?;
+        let samples = number_at(entry, 8).ok_or_else(cut)? as usize;
+        let start = number_at(entry, 12).ok_or_else(cut)? as usize;
         entries.insert(key, (samples, start));
     }
-    Some(entries)
+    Ok(entries)
 }
 
 #[cfg(test)]
@@ -258,7 +407,7 @@ mod tests {
     #[test]
     fn a_recording_comes_back_close_to_what_went_in() {
         let bytes = Narration::pack(&[("Oi".to_owned(), tone(24_000, 1.0))], 24_000);
-        let narration = Narration::new(Box::leak(bytes.into_boxed_slice()));
+        let narration = Narration::from_bytes(bytes).expect("a package");
         let clip = narration.clip("Oi").expect("the recording");
         assert_eq!(narration.seconds("Oi"), Some(1.0));
         assert_eq!(narration.seconds("Tchau"), None);
@@ -278,8 +427,8 @@ mod tests {
         );
         let after = Narration::pack_onto(&before, &[("Novo".to_owned(), tone(RATE, 0.3))], RATE);
         let (old, new) = (
-            Narration::new(Box::leak(before.clone().into_boxed_slice())),
-            Narration::new(Box::leak(after.into_boxed_slice())),
+            Narration::from_bytes(before.clone()).expect("the first package"),
+            Narration::from_bytes(after).expect("the second package"),
         );
         assert_eq!(new.len(), 3);
         for text in ["Oi", "Tchau"] {
@@ -290,7 +439,7 @@ mod tests {
         }
         assert_eq!(new.seconds("Novo"), Some(0.3));
         let again = Narration::pack_onto(&before, &[("Oi".to_owned(), tone(RATE, 1.0))], RATE);
-        let again = Narration::new(Box::leak(again.into_boxed_slice()));
+        let again = Narration::from_bytes(again).expect("a package");
         assert_eq!((again.len(), again.seconds("Oi")), (2, Some(1.0)), "a new take replaces the old one");
         assert_eq!(Narration::pack_onto(b"junk", &[], RATE), Narration::pack(&[], RATE));
     }
@@ -304,7 +453,7 @@ mod tests {
     #[test]
     fn a_text_with_no_recording_has_none() {
         let bytes = Narration::pack(&[("Oi".to_owned(), tone(RATE, 0.1))], RATE);
-        let narration = Narration::new(Box::leak(bytes.into_boxed_slice()));
+        let narration = Narration::from_bytes(bytes).expect("a package");
         assert_eq!(narration.len(), 1);
         assert!(narration.clip("Tchau").is_none());
     }
@@ -324,5 +473,80 @@ mod tests {
             )
         };
         assert_eq!(list("a", "b"), list("b", "a"));
+    }
+
+    /// The bytes a package keeps for `text`.
+    fn kept<'a>(narration: &'a Narration, text: &str) -> &'a [u8] {
+        narration.recording(text).expect("the recording").0
+    }
+
+    #[test]
+    fn a_hundred_packages_loaded_and_dropped_leave_nothing_behind() {
+        let bytes = Narration::pack(&[("Oi".to_owned(), tone(RATE, 0.1))], RATE);
+        let mut loaded = Vec::new();
+        for _ in 0..100 {
+            let shared: Arc<[u8]> = bytes.clone().into();
+            loaded.push(Arc::downgrade(&shared));
+            let narration = Narration::from_bytes(shared).expect("a package");
+            let copy = narration.clone();
+            drop(narration);
+            assert!(copy.clip("Oi").is_some(), "a clone keeps the bytes");
+        }
+        assert!(loaded.iter().all(|bytes| bytes.upgrade().is_none()), "the last clone frees them");
+    }
+
+    #[test]
+    fn a_package_cut_anywhere_is_an_error() {
+        let bytes = Narration::pack(
+            &[("Oi".to_owned(), tone(RATE, 0.01)), ("Tchau".to_owned(), tone(RATE, 0.01))],
+            RATE,
+        );
+        for length in 0..bytes.len() {
+            assert!(Narration::from_bytes(&bytes[..length]).is_err(), "cut to {length} of {}", bytes.len());
+        }
+        assert!(Narration::from_bytes(bytes).is_ok());
+        let nothing = Narration::pack(&[], RATE);
+        assert!(Narration::from_bytes(nothing).is_ok_and(|narration| narration.is_empty()));
+    }
+
+    #[test]
+    fn an_error_says_what_is_wrong_with_the_package() {
+        assert_eq!(Narration::from_bytes(*b"not a narration").err(), Some(NarrationError::NotNarration));
+        let mut newer = Narration::pack(&[("Oi".to_owned(), tone(RATE, 0.01))], RATE);
+        newer[3] = b'2';
+        assert_eq!(
+            Narration::from_bytes(newer.clone()).err(),
+            Some(NarrationError::UnknownVersion("2".to_owned()))
+        );
+        newer[3] = MAGIC[3];
+        newer[4..8].copy_from_slice(&48_000_u32.to_le_bytes());
+        assert_eq!(Narration::from_bytes(newer.clone()).err(), Some(NarrationError::UnknownRate(48_000)));
+        newer[4..8].copy_from_slice(&RATE.to_le_bytes());
+        newer[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(
+            matches!(Narration::from_bytes(newer), Err(NarrationError::Damaged(_))),
+            "too many recordings"
+        );
+    }
+
+    #[test]
+    fn updating_one_text_keeps_the_others_byte_for_byte() {
+        let before = Narration::from_bytes(Narration::pack(
+            &[("Oi".to_owned(), tone(RATE, 0.5)), ("Tchau".to_owned(), tone(RATE, 0.2))],
+            RATE,
+        ))
+        .expect("a package");
+        let after = before.updated(&[("Oi".to_owned(), tone(RATE, 0.3))], RATE);
+        assert_eq!((after.len(), after.seconds("Oi")), (2, Some(0.3)));
+        assert_eq!(kept(&after, "Tchau"), kept(&before, "Tchau"));
+        assert_eq!(before.seconds("Oi"), Some(0.5), "the one it came from stays as it was");
+        let read = Narration::from_bytes(after.as_bytes()).expect("what it keeps is a package");
+        assert_eq!(kept(&read, "Oi"), kept(&after, "Oi"));
+    }
+
+    #[test]
+    fn it_goes_to_a_worker() {
+        fn can_go<T: Send + Sync>() {}
+        can_go::<Narration>();
     }
 }
