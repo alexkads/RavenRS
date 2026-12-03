@@ -18,6 +18,7 @@
 
 #[cfg(feature = "ui")]
 mod gate;
+mod keep;
 mod live;
 mod transport;
 
@@ -26,13 +27,18 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 #[cfg(feature = "ui")]
-pub use gate::RemoteApp;
+pub use gate::{RemoteApp, SignInGate};
+#[cfg(all(feature = "system-keyring", not(target_arch = "wasm32")))]
+pub use keep::SystemStore;
+pub use keep::{Door, MemoryStore, RenewError, SessionEnd, SessionStore, SetUpError, SignedIn};
 pub use live::{LiveEvent, LiveFeed, LiveState, SseParser};
 use ravenrs_app::{
     Change, EntityInfo, FieldInfo, FieldKind, MemoryDatabase, MemoryObjectSpace, ModelError, Object,
     ObjectSpace, Query, SettingScope, SettingsStore, SpaceError, SpaceWatcher, Value, object_from_json,
     value_to_json,
 };
+#[cfg(feature = "ui")]
+pub use ravenrs_app_i18n::{Catalog, Language, Texts};
 use serde_json::{Map, Value as Json, json};
 pub use transport::{HttpTransport, RemoteRequest, RemoteResponse, Transport};
 
@@ -49,6 +55,7 @@ struct ClientInner {
     base: String,
     transport: Rc<dyn Transport>,
     token: RefCell<Option<String>>,
+    keeping: keep::Keeping,
 }
 
 /// Talks to a server, holding the token of whoever signed in.
@@ -69,14 +76,6 @@ pub enum SignInError {
     Rejected,
     /// Too many tries, or the server could not be reached, in its own words.
     Other(String),
-}
-
-/// How signing in went.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct SignedIn {
-    /// They have to choose a new password before anything else.
-    pub must_change_password: bool,
 }
 
 fn message_of(body: &Json) -> String {
@@ -115,7 +114,12 @@ impl RemoteClient {
     /// A client of the server at this address, over this.
     pub fn new(base: impl Into<String>, transport: impl Transport + 'static) -> Self {
         let base = base.into().trim_end_matches('/').to_owned();
-        Self(Rc::new(ClientInner { base, transport: Rc::new(transport), token: RefCell::new(None) }))
+        Self(Rc::new(ClientInner {
+            base,
+            transport: Rc::new(transport),
+            token: RefCell::new(None),
+            keeping: keep::Keeping::default(),
+        }))
     }
 
     /// A client of the server at this address, over HTTP.
@@ -138,7 +142,32 @@ impl RemoteClient {
         self.0.token.borrow().clone()
     }
 
+    /// Asks, and when the session is over and this client can renew it, renews it once and asks again.
     fn ask(&self, method: &str, path: &str, body: Option<&Json>, done: impl FnOnce(Answered) + 'static) {
+        if !self.can_renew() {
+            return self.ask_once(method, path, body, done);
+        }
+        let used = self.token();
+        let (client, method, path, body) = (self.clone(), method.to_owned(), path.to_owned(), body.cloned());
+        let (again, sent) = (path.clone(), body.clone());
+        let verb = method.clone();
+        self.ask_once(&verb, &again, sent.as_ref(), move |answer| {
+            let Ok((401, said)) = answer else { return done(answer) };
+            // Another request may have renewed it while this one was away.
+            if client.token().is_some() && client.token() != used {
+                return client.ask_once(&method, &path, body.as_ref(), done);
+            }
+            let asking = client.clone();
+            client.renew(move |renewed| match renewed {
+                Ok(_) => asking.ask_once(&method, &path, body.as_ref(), done),
+                Err(RenewError::Offline(why)) => done(Err(why)),
+                Err(_) => done(Ok((401, said))),
+            });
+        });
+    }
+
+    /// One request, with whatever it answers.
+    fn ask_once(&self, method: &str, path: &str, body: Option<&Json>, done: impl FnOnce(Answered) + 'static) {
         let request = RemoteRequest {
             method: method.to_owned(),
             url: format!("{}{path}", self.0.base),
@@ -153,44 +182,6 @@ impl RemoteClient {
                 }));
             }),
         );
-    }
-
-    /// Signs in, keeping the token for what comes next.
-    pub fn sign_in(
-        &self,
-        name: &str,
-        password: &str,
-        done: impl FnOnce(Result<SignedIn, SignInError>) + 'static,
-    ) {
-        let client = self.clone();
-        let body = json!({ "name": name, "password": password });
-        self.ask("POST", "/api/auth/token", Some(&body), move |answer| match answer {
-            Ok((200, body)) => {
-                *client.0.token.borrow_mut() = body.get("token").and_then(Json::as_str).map(str::to_owned);
-                let must_change_password =
-                    body.get("must_change_password").and_then(Json::as_bool).unwrap_or(false);
-                done(Ok(SignedIn { must_change_password }));
-            }
-            Ok((401, _)) => done(Err(SignInError::Rejected)),
-            Ok((_, body)) => done(Err(SignInError::Other(message_of(&body)))),
-            Err(why) => done(Err(SignInError::Other(why))),
-        });
-    }
-
-    /// Changes the password of whoever signed in.
-    pub fn change_password(&self, current: &str, new: &str, done: impl FnOnce(Result<(), String>) + 'static) {
-        let body = json!({ "current": current, "new": new });
-        self.ask("POST", "/api/auth/password", Some(&body), move |answer| match answer {
-            Ok((200, _)) => done(Ok(())),
-            Ok((_, body)) => done(Err(message_of(&body))),
-            Err(why) => done(Err(why)),
-        });
-    }
-
-    /// Ends the token, here and on the server.
-    pub fn sign_out(&self) {
-        self.ask("POST", "/api/auth/revoke", None, |_| {});
-        *self.0.token.borrow_mut() = None;
     }
 
     /// Whether someone signed in through this client and has not signed out.

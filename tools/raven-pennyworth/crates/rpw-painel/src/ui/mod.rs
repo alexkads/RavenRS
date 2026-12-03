@@ -7,12 +7,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use ravenrs::prelude::*;
-use ravenrs_app_remote::{LiveFeed, LiveState, RemoteClient, SignInError};
+use ravenrs_app_remote::{LiveFeed, LiveState, RemoteClient, SignInGate};
 
 use crate::Endereco;
 use serde_json::{Value as Json, json};
 
 mod admin;
+pub(crate) mod aparelhos;
 mod atualizacao;
 mod bandeja;
 mod build;
@@ -66,11 +67,11 @@ pub(crate) struct S {
     address: RefCell<Option<Endereco>>,
     /// Why the build an address asked for is not there: what the page of jobs says on top.
     gone: State<Option<String>>,
-    // Signing in.
-    name: State<String>,
-    password: State<String>,
-    sign_in_error: State<String>,
-    signed_in: State<bool>,
+    /// The door: signing in, the first access and choosing a password, of the library.
+    gate: SignInGate,
+    /// The place of the live channel to go on from, while a session that was over is renewed.
+    live_after: Cell<Option<u64>>,
+    live_renewing: Cell<bool>,
     /// Opened with a key (`RemoteClient::with_token`): it signs in by itself on its first frame.
     key_pending: Cell<bool>,
     roles: State<Vec<String>>,
@@ -105,6 +106,8 @@ pub(crate) struct S {
     maquinas: maquinas::Estado,
     /// The update of the server (#1168).
     atualizacao: atualizacao::Estado,
+    /// Where people are signed in (#1175).
+    aparelhos: aparelhos::Estado,
     history: State<Json>,
     // How wide the window is, read at each build: the pages lay out by it (I7).
     width: Cell<f32>,
@@ -200,15 +203,15 @@ impl Painel {
     /// The panel over `client`; with `live`, it listens to the live channel once signed in.
     pub fn new(client: RemoteClient, live: bool) -> Self {
         let s = S {
-            client,
             live_wanted: live,
             page: State::new(Pagina::Jobs),
             address: RefCell::new(None),
             gone: State::new(None),
-            name: State::new(String::new()),
-            password: State::new(String::new()),
-            sign_in_error: State::new(String::new()),
-            signed_in: State::new(false),
+            gate: casca::gate(&client),
+            client,
+            live_after: Cell::new(None),
+            live_renewing: Cell::new(false),
+            aparelhos: aparelhos::Estado::default(),
             key_pending: Cell::new(false),
             roles: State::new(Vec::new()),
             me: State::new(String::new()),
@@ -302,7 +305,27 @@ impl Painel {
             storage: RefCell::new(Rc::new(ravenrs::core::MemoryStorage::default())),
             docks: RefCell::new([None, None, None, None]),
         };
-        Self { s: Rc::new(s) }
+        let s = Rc::new(s);
+        // The door is of the panel, so it knows it only while it lasts.
+        let (entering, leaving) = (Rc::downgrade(&s), Rc::downgrade(&s));
+        let _ = s
+            .gate
+            .clone()
+            .on_entered(move |_| {
+                if let Some(s) = entering.upgrade() {
+                    s.entered();
+                }
+            })
+            .on_session_over(move || leaving.upgrade().map(|s| s.left()));
+        Self { s }
+    }
+
+    /// The panel with the code of the first access already typed (#1173), as the address in the log of the
+    /// server brings it (`/painel/#codigo=7KQX-M2PD`).
+    #[must_use]
+    pub fn codigo(self, code: &str) -> Self {
+        let _ = self.s.gate.clone().code(code);
+        self
     }
 
     /// The panel keeping the icon beside the clock: its menu, its state and the notices of what
@@ -350,7 +373,7 @@ impl Painel {
     /// Whether someone is signed in now: with a password, or with the key of [`Painel::com_chave`]
     /// that the server accepted.
     pub fn entrou(&self) -> bool {
-        self.s.signed_in.get()
+        self.s.gate.inside()
     }
 
     /// Why the build an address asked for is not there, while the page of jobs says it.
@@ -361,9 +384,7 @@ impl Painel {
     /// Signs in as `name` with `password`, as the screen of sign in does: what a test does
     /// before its first step.
     pub fn sign_in(&self, name: &str, password: &str) {
-        self.s.name.set(name.to_owned());
-        self.s.password.set(password.to_owned());
-        S::sign_in(&self.s);
+        self.s.gate.sign_in_as(name, password);
     }
 
     /// The client it talks to the server with.
@@ -423,7 +444,7 @@ impl S {
             match answer {
                 Ok((200, body)) => done(&s, body),
                 Ok((404, body)) => missing(&s, body),
-                Ok((401, _)) => s.signed_in.set(false),
+                Ok((401, _)) => s.gate.session_over(),
                 Ok((_, body)) => s.message.set(said(&body)),
                 Err(why) => s.message.set(format!("O servidor não respondeu: {why}")),
             }
@@ -441,7 +462,7 @@ impl S {
         let s = self.clone();
         self.client.send_json("POST", path, body, move |answer| {
             match answer {
-                Ok((401, _)) => s.signed_in.set(false),
+                Ok((401, _)) => s.gate.session_over(),
                 Ok((status, body)) => done(&s, status, body),
                 Err(why) => s.message.set(format!("O servidor não respondeu: {why}")),
             }
@@ -460,7 +481,7 @@ impl S {
         let s = self.clone();
         self.client.send_json(method, path, &Json::Null, move |answer| {
             match answer {
-                Ok((401, _)) => s.signed_in.set(false),
+                Ok((401, _)) => s.gate.session_over(),
                 Ok((status, body)) => done(&s, status, body),
                 Err(why) => s.message.set(format!("O servidor não respondeu: {why}")),
             }
@@ -472,7 +493,6 @@ impl S {
     /// the live channel. A key the server refuses answers 401 to these, which shows the sign-in
     /// screen again.
     fn entered(self: &Rc<Self>) {
-        self.signed_in.set(true);
         self.read("/api/me", |s, me| {
             s.me.set(me["name"].as_str().unwrap_or_default().to_owned());
             let roles = me["roles"]
@@ -486,32 +506,24 @@ impl S {
         self.listen();
     }
 
-    fn sign_in(self: &Rc<Self>) {
-        let s = self.clone();
-        let name = self.name.get();
-        self.client.sign_in(name.trim(), &self.password.get(), move |answer| {
-            match answer {
-                Ok(_) => {
-                    s.password.set(String::new());
-                    s.sign_in_error.set(String::new());
-                    s.entered();
-                }
-                Err(SignInError::Rejected) => {
-                    s.sign_in_error.set("O nome ou a senha não conferem.".to_owned())
-                }
-                Err(other) => s.sign_in_error.set(format!("Não deu para entrar: {other:?}")),
-            }
-            s.wake();
-        });
+    fn sign_out(self: &Rc<Self>) {
+        self.close();
+        self.gate.sign_out();
     }
 
-    fn sign_out(self: &Rc<Self>) {
-        self.client.sign_out();
+    /// Lets go of what only someone signed in has.
+    fn close(&self) {
         if let Some(feed) = self.live.borrow_mut().take() {
             feed.close();
         }
-        self.signed_in.set(false);
+        self.live_after.set(None);
         self.roles.set(Vec::new());
+    }
+
+    /// The session is over and nobody asked to leave: where they were, which is where they go back to.
+    fn left(&self) -> String {
+        self.close();
+        format!("Você estava em {}. Volta para lá depois de entrar.", casca::place(&self.page.get()))
     }
 
     /// Whether whoever signed in administers the server.
@@ -535,11 +547,26 @@ impl S {
 
     /// Opens the live channel, when it is wanted and not open.
     fn listen(self: &Rc<Self>) {
-        if !self.live_wanted || self.live.borrow().is_some() {
+        if !self.live_wanted || self.live_renewing.get() {
+            return;
+        }
+        // A channel refused for a session that is over goes on from where it was, with a new one (#1175).
+        if self.client.can_renew() && matches!(self.live_state(), Some(LiveState::Refused(401))) {
+            let after = self.live.borrow_mut().take().map(|feed| feed.last_id());
+            self.live_after.set(after);
+            self.live_renewing.set(true);
+            let s = self.clone();
+            self.client.renew(move |_| {
+                s.live_renewing.set(false);
+                s.wake();
+            });
+            return;
+        }
+        if self.live.borrow().is_some() {
             return;
         }
         let Some(waker) = self.waker.borrow().clone() else { return };
-        *self.live.borrow_mut() = Some(self.client.listen("ci", None, waker));
+        *self.live.borrow_mut() = Some(self.client.listen("ci", self.live_after.take(), waker));
     }
 
     /// How the live channel is doing, when there is one.
@@ -653,20 +680,21 @@ impl View for Painel {
             }
         }
         if s.key_pending.take() {
+            s.gate.let_in();
             s.entered();
         }
         // An address asked for a page: back, forward or a link. Not signed in, it is where the
         // panel goes once someone signs in.
         let asked = s.address.borrow().as_ref().and_then(Endereco::take);
         if let Some(page) = asked {
-            if !s.signed_in.get() {
+            if !s.gate.inside() {
                 s.page.set(page);
             } else if page != s.page.get() {
                 s.go(page);
             }
         }
-        if !s.signed_in.get() {
-            return cx.child(&self.sign_in_screen());
+        if !s.gate.inside() {
+            return cx.child(&s.gate);
         }
         s.listen();
         s.hear();
@@ -751,6 +779,7 @@ impl View for Painel {
                 plugin::action_dialog(s),
                 maquinas::dialogs(s),
                 atualizacao::dialog(s),
+                aparelhos::dialog(s),
                 Toaster::new(s.toasts.clone()).bottom_inset(40.0),
             ))
             .spacing(0.0)

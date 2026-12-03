@@ -18,7 +18,7 @@ categories = ["cryptography", "authentication"]
 default = []
 # The key in the system's own store: Keychain, Credential Manager or Secret Service. Off by default,
 # since a server with no desktop session has none; it then takes the key from a file or the environment.
-system-keyring = ["dep:keyring"]
+system-keyring = ["dep:keyring", "dep:libdbus-sys"]
 
 [dependencies]
 # Authenticated encryption, from RustCrypto: the record cannot be read or changed without the key.
@@ -29,6 +29,11 @@ uuid.workspace = true
 # Wipes the key from memory when the vault goes.
 zeroize = "1"
 keyring = { version = "3", optional = true, default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# What `keyring` talks to the Secret Service with, built with it: compiling needs no development package, and
+# the program no library of the system.
+libdbus-sys = { version = "0.2", optional = true, features = ["vendored"] }
 
 [dev-dependencies]
 tempfile = "3"

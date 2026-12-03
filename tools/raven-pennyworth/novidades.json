@@ -1,21 +1,21 @@
 {
-  "versao": "0.1.24",
-  "titulo": "O servidor avisa quando sai uma versão nova e se atualiza pela própria fila.",
+  "versao": "0.1.25",
+  "titulo": "O primeiro acesso é pelo painel, e quem entrou continua conectado.",
   "importante": false,
   "novidades": [
-    "O servidor procura versão nova ao subir e a cada 6 horas. rpw atualizar --ver mostra o que ela traz.",
-    "rpw atualizar, como administrador, põe a tarefa rpw/atualizar na fila: ela compila, espera os builds que rodam terminarem e reinicia o serviço. Nenhum build é derrubado por isso.",
-    "No painel, um administrador vê a versão nova na barra de baixo, com as novidades, e acompanha cada parte em Fila e agentes. Se os builds demoram, ele escolhe esperar mais ou reiniciar agora.",
-    "Se o instalador falha, o servidor continua na versão de antes, e o fim do log dele fica na tarefa.",
-    "Quem instalou pelo RPM vê que há versão nova e que o caminho é o dnf. --sem-atualizacao desliga a procura.",
-    "rpw machines mostra os agentes mais velhos que o servidor.",
-    "rpw servico instalar leva --painel e --config ao serviço."
+    "Servidor novo: o painel abre em Primeiro acesso e cria o administrador com o código que o servidor escreve no log. rpw servico instalar e estado mostram o endereço e o código.",
+    "Manter conectado: o aparelho fica conectado por 30 dias sem uso, mesmo que o servidor reinicie. O aplicativo guarda a sessão no cofre do sistema, e o navegador num cookie que a página não lê.",
+    "Meus aparelhos, no menu da pessoa, mostra onde ela está conectada e desconecta qualquer um. Um administrador vê os de todos.",
+    "Quem foi criado por um administrador escolhe a própria senha ao entrar. Sem senha no pedido, sai uma provisória, dita uma vez.",
+    "rpw usuario senha NOME gera uma senha provisória para quem esqueceu a sua. --senha-definitiva cria uma pessoa sem a troca, para automação.",
+    "Quando a sessão termina, a entrada diz por quê e volta para a página em que a pessoa estava."
   ],
-  "por_que_atualizar": "Para não precisar lembrar do instalador, nem parar a fila na mão, a cada versão.",
+  "por_que_atualizar": "Para não digitar a senha todo dia, nem criar o administrador pelo terminal.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1168
+    1173,
+    1175
   ]
 }

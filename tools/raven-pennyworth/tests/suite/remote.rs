@@ -26,7 +26,7 @@ fn jobs(dir: &Path) {
 fn remote(running: &Running, token: Option<&str>, args: &[&str]) -> Output {
     let mut command = raven(&running.dir);
     command.args(args).args(["--servidor", &format!("http://{}", running.address)]);
-    command.env_remove("RPW_SERVIDOR");
+    command.env_remove("RPW_SERVIDOR").stdin(std::process::Stdio::null());
     match token {
         Some(token) => command.env("RPW_TOKEN", token),
         None => command.env_remove("RPW_TOKEN"),
@@ -304,6 +304,22 @@ fn agents_templates_and_people_are_administered_on_the_server_that_is_running() 
     let person = child.wait_with_output().expect("ends");
     assert_eq!(person.status.code(), Some(0), "{}", said(&person));
     assert!(said(&person).contains("bia: criado, com o papel Leitores"), "{}", said(&person));
+
+    // With nothing in the input, the server makes one that is said once (#1173); and another for who forgot.
+    let made = remote(&running, Some(&key), &["usuario", "criar", "dora", "--format", "json"]);
+    let made: Value = serde_json::from_slice(&made.stdout).expect("json");
+    assert_eq!(
+        (&made["must_change_password"], made["password"].as_str().map(str::len)),
+        (&json!(true), Some(14))
+    );
+    let again = remote(&running, Some(&key), &["usuario", "senha", "dora"]);
+    assert_eq!(again.status.code(), Some(0), "{}", said(&again));
+    assert!(said(&again).starts_with("senha provisória de dora: "), "{}", said(&again));
+    for words in [&["usuario", "criar", "eva"][..], &["usuario", "senha", "dora"]] {
+        assert_eq!(remote(&running, Some(&reader), words).status.code(), Some(4), "only administrators");
+    }
+    let no_password = remote(&running, Some(&key), &["usuario", "criar", "eva", "--senha-definitiva"]);
+    assert_eq!(no_password.status.code(), Some(2), "{}", said(&no_password));
 
     let missing = remote(&running, Some(&key), &["rodar", "nao-existe"]);
     assert_eq!(missing.status.code(), Some(5), "{}", said(&missing));

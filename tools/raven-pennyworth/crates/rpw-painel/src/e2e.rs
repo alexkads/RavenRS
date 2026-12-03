@@ -5,8 +5,11 @@
 //!
 //! The core has the plugins of the tests (a step and the format `fake-lines`), the plugin
 //! api-trigger for Disparar, and [`Demonstracao`], which puts a page in the menu and a tab on the
-//! page of a build; three people (ana, administrator; bia, executor; caio, reader), with the
-//! password [`PASSWORD`]; and four jobs, three of them built.
+//! page of a build; four people (ana, administrator; bia, executor; caio, reader; dora, reader, who has to
+//! choose her own password), with the password [`PASSWORD`]; and four jobs, three of them built.
+//!
+//! With [`NEW_SERVER_FLAG`] too, the core is of a server just installed, with nobody in it: the scenarios of
+//! the first access (#1173).
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -17,18 +20,18 @@ use ravenrs::prelude::*;
 use ravenrs_app::{ModelNode, Module, ModuleManifest};
 use ravenrs_app_remote::{RemoteClient, RemoteRequest, RemoteResponse, Transport};
 use ravenrs_app_server::{ApiRequest, ApiService};
-use rpw_core::api::{create_user, service_with, users_file};
+use rpw_core::api::{GivenPassword, create_person, create_user, service_with, users_file};
 use rpw_core::panel::PanelOptions;
 use rpw_core::{Ci, JobSpec};
 use rpw_plugin_api::{BuildRequest, CiPlugin, HttpRequest, HttpResponse, ROLE_READ, ROLE_RUN, Route};
 use serde_json::json;
 
-/// The password of the three people of the tests.
+/// The password of the people of the tests.
 pub const PASSWORD: &str = "senha-do-teste-e2e";
 
 /// The scenarios the panel brings, one per file of `tests/e2e/`: the tool gets them when it opens
 /// the panel, and `tests/scenarios.rs` plays them.
-pub const SCENARIOS: [&str; 9] = [
+pub const SCENARIOS: [&str; 10] = [
     include_str!("../tests/e2e/entrar.raventest"),
     include_str!("../tests/e2e/build.raventest"),
     include_str!("../tests/e2e/disparar.raventest"),
@@ -38,7 +41,21 @@ pub const SCENARIOS: [&str; 9] = [
     include_str!("../tests/e2e/plugin-recusado.raventest"),
     include_str!("../tests/e2e/credenciais.raventest"),
     include_str!("../tests/e2e/instavel.raventest"),
+    include_str!("../tests/e2e/trocar-senha.raventest"),
 ];
+
+/// The scenarios of a server with nobody in it, one per file of `tests/e2e/primeiro-acesso/`: each plays on a
+/// session of [`new_server_session`].
+pub const NEW_SERVER_SCENARIOS: [&str; 2] = [
+    include_str!("../tests/e2e/primeiro-acesso/criar.raventest"),
+    include_str!("../tests/e2e/primeiro-acesso/codigo-errado.raventest"),
+];
+
+/// The option, beside `--e2e-serve`, that opens the panel over a server with nobody in it.
+pub const NEW_SERVER_FLAG: &str = "--servidor-novo";
+
+/// The code of the first access of that server.
+pub const FIRST_ACCESS_CODE: &str = "7KQX-M2PD";
 
 /// A plugin of the tests that puts a page in the menu (Travas, under Servidor) and a tab on the
 /// page of a build (Cobertura), each over a route of its own: what any plugin does to be on the
@@ -329,6 +346,8 @@ pub fn server_with(folder: &Path, extra: Vec<Arc<dyn CiPlugin>>) -> Result<(Arc<
     create_user(&users, "ana", PASSWORD, ROLE_READ).map_err(|e| failed(&e))?;
     create_user(&users, "bia", PASSWORD, ROLE_RUN).map_err(|e| failed(&e))?;
     create_user(&users, "caio", PASSWORD, ROLE_READ).map_err(|e| failed(&e))?;
+    // Somebody an administrator just made: she chooses her own password before anything else (#1173).
+    create_person(&users, "dora", GivenPassword::ToChange(PASSWORD), ROLE_READ).map_err(|e| failed(&e))?;
     for (name, pipeline) in JOBS {
         // Every job takes requests from the API, as Disparar asks.
         let spec = JobSpec::new(name, "toml", pipeline).settings(json!({ "triggers": [{ "id": "api" }] }));
@@ -389,7 +408,7 @@ pub fn client_of(ci: &Arc<Ci>, folder: &Path) -> Result<RemoteClient, String> {
 
 /// What carries the requests of [`client_of`], for a test that answers some of them itself.
 pub fn transport_of(ci: &Arc<Ci>, folder: &Path) -> Result<impl Transport + Clone + use<>, String> {
-    let options = PanelOptions { executors: 2, files: None, version: rpw_core_version(), users_file: None };
+    let options = PanelOptions { executors: 2, version: rpw_core_version(), ..PanelOptions::default() };
     let service = service_with(ci.clone(), &users_file(folder), options)?;
     Ok(NoHttp(Rc::new(RefCell::new(service))))
 }
@@ -421,14 +440,34 @@ pub fn session_with(folder: &Path, extra: Vec<Arc<dyn CiPlugin>>) -> Result<rave
         .viewport(Size::new(1440.0, 900.0), 1.0))
 }
 
+/// The session of the scenarios of the first access: the panel over a server just installed, with nobody in
+/// it, whose code is [`FIRST_ACCESS_CODE`].
+pub fn new_server_session(folder: &Path) -> Result<ravenrs_e2e::E2e, String> {
+    let ci = Arc::new(Ci::open(folder).map_err(|e| e.to_string())?);
+    ci.apply_plugins().map_err(|e| e.to_string())?;
+    // As `rpw servir` leaves it, only with a code the scenarios know.
+    let file = folder.join(rpw_core::first_access::FIRST_ACCESS_FILE);
+    std::fs::write(file, format!("{FIRST_ACCESS_CODE}\n0\n\n")).map_err(|e| e.to_string())?;
+    let painel = crate::Painel::new(client_of(&ci, folder)?, false);
+    Ok(ravenrs_e2e::E2e::new(Localized::new(Labels::pt_br(), painel), Theme::raven_dark())
+        .viewport(Size::new(1440.0, 900.0), 1.0))
+}
+
 /// Answers the tool when the panel was opened with `--e2e-serve`, until it says bye; `false` when
 /// it was opened as usual.
 pub fn serve_if_asked() -> bool {
     if !std::env::args().skip(1).any(|arg| arg == ravenrs_e2e_wire::SERVE_FLAG) {
         return false;
     }
-    let hello = ravenrs_e2e_wire::Hello::of("Raven Pennyworth").scenarios(all_scenarios());
-    let served = session(&folder("canal")).map_err(std::io::Error::other).and_then(|session| {
+    let new_server = std::env::args().any(|arg| arg == NEW_SERVER_FLAG);
+    let (scenarios, opened) = if new_server {
+        let scenarios = NEW_SERVER_SCENARIOS.iter().map(|one| (*one).to_owned()).collect();
+        (scenarios, new_server_session(&folder("canal-novo")))
+    } else {
+        (all_scenarios(), session(&folder("canal")))
+    };
+    let hello = ravenrs_e2e_wire::Hello::of("Raven Pennyworth").scenarios(scenarios);
+    let served = opened.map_err(std::io::Error::other).and_then(|session| {
         ravenrs_e2e_wire::serve_filmed(hello, session, ravenrs::movie::ChannelFilm::default())
     });
     if let Err(error) = served {

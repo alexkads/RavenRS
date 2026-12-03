@@ -42,6 +42,7 @@ pub mod checkout;
 pub mod config;
 pub mod credentials;
 pub mod external;
+pub mod first_access;
 pub mod fleet;
 mod host;
 mod lifecycle;

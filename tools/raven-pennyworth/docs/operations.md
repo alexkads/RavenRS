@@ -28,7 +28,8 @@ shows at once (#952):
 | Path | What it holds | Kept? |
 |---|---|---|
 | `rpw.sqlite` | jobs, builds, logs, the queue, the bytes of the attachments, the audit | yes |
-| `usuarios.sqlite` | people, their roles, their keys | yes |
+| `usuarios.sqlite` | people, their roles, their keys, the devices they stay signed in on | yes |
+| `primeiro-acesso` | the code of the first access, while nobody did it | no |
 | `cofre/`, `cofre.chave` | the sealed credentials and the key that opens them | yes, the key apart (see below) |
 | `dados-dos-plugins/<plugin>/` | each plugin's own files and its `plugin.sqlite` | yes, except `cargo/targets`, which compiles again |
 | `plugins/` | the external plugins installed | yes |
@@ -69,9 +70,23 @@ sudo systemctl start rpw
 | `Leitores` | read jobs, builds, logs, tests, artifacts and metrics |
 | `Agentes` | only the routes of agents; given to the keys of agents, never to people |
 
-- The first person made is an administrator, whatever role is asked:
-  `echo 'senha' | rpw --dados PASTA usuario criar NOME [--papel Executores]`.
-- A person signs in with `POST /api/auth/token` and gets a token for a time. A program (a script,
+- **The first administrator** comes from the panel (#1173). A server with nobody in it writes a code to its log, and
+  to `primeiro-acesso` in the folder of data, which only its user reads; `rpw servico instalar` and `rpw servico
+  estado` say it too, with the address of the panel. The panel opens in "Primeiro acesso" and asks for the code, a
+  name and a password. The code is asked for from this machine too, as behind a proxy everyone comes from it; it
+  changes after five wrong ones, and goes away with the first administrator.
+- For a script, the first person made is an administrator, whatever role is asked:
+  `echo 'senha' | rpw --dados PASTA usuario criar NOME --senha-definitiva`.
+- **Other people** are made by an administrator, in the panel or with `rpw usuario criar NOME --papel Executores`.
+  With no password given, the server makes a provisional one, said once. The password somebody else gave is changed
+  on the first entry: until then every other route answers 403 `password_change_required`. `--senha-definitiva`
+  keeps the one given. `rpw usuario senha NOME` makes a provisional one for who forgot theirs, and signs them out
+  of their devices.
+- A person signs in with `POST /api/auth/token` and gets a token for a time. With "Manter conectado", the device
+  stays signed in for 30 days without use (`servir --manter-dias N`, 0 for nobody), through restarts of the server:
+  the panel as an app keeps it in the system's store of secrets, and the browser in a cookie the page cannot read,
+  which needs HTTPS or `localhost`. Meus aparelhos, in the menu of the person, lists them and signs any out; an
+  administrator sees everyone's. A program (a script,
   `rpw rodar` in another machine) uses a key made with `POST /api/auth/keys`, kept in
   `RPW_TOKEN`.
 - An agent has a key of its own, made by `rpw agentes token NOME --rotulos …`, and nothing
@@ -142,7 +157,8 @@ data on this machine (#929):
 | `rpw machines [--json]` | the machines of the fleet: idle or not and why, load, memory and what runs on each; a key of any role |
 | `rpw machines check` | tries each machine of the templates, from the server: SSH, version of `rpw-agent`, the way back. Ends with 1 when one would not take a build |
 | `rpw plugins listar`, `ligar NOME`, `desligar NOME` | switched at once, with no restart |
-| `echo SENHA \| rpw usuario criar NOME [--papel P]` | a person, the password from the input |
+| `[echo SENHA \|] rpw usuario criar NOME [--papel P] [--senha-definitiva]` | a person, the password from the input, or a provisional one the server says once |
+| `rpw usuario senha NOME` | a provisional password, for who forgot theirs |
 | `rpw credencial criar\|listar\|apagar` | the vault ([Secrets](#secrets)) |
 
 Without a server named, `agentes` reads the folder of data, and says that only the server running

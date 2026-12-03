@@ -65,7 +65,11 @@ mod web_entry {
     pub fn start() {
         console_error_panic_hook::set_once();
         let origin = web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default();
-        let client = super::RemoteClient::http(origin);
+        let agent = web_sys::window().and_then(|w| w.navigator().user_agent().ok()).unwrap_or_default();
+        // Who asks to stay signed in is kept by the browser, in a cookie this page cannot read (#1175).
+        let client = super::RemoteClient::http(origin)
+            .keep_in_cookie()
+            .device_name(super::ui::aparelhos::browser_name(&agent));
         let address = super::Endereco::new().on_shown(|page| {
             let wanted = format!("#{}", page.to_path());
             if hash() != wanted
@@ -89,6 +93,9 @@ mod web_entry {
         let mut painel = super::Painel::new(client, true).endereco(address);
         if let Some(page) = super::Pagina::from_path(&hash()) {
             painel = painel.abrir(page);
+        }
+        if let Some(code) = super::endereco::first_access_code(&hash()) {
+            painel = painel.codigo(&code);
         }
         wasm_bindgen_futures::spawn_local(async move {
             // The arrangement of the panels of each page is kept in the browser (#1225); without

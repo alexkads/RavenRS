@@ -26,6 +26,8 @@ serde_json.workspace = true
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The icon beside the clock and the system's notifications, on the desktop (#1163).
 ravenrs = { workspace = true, features = ["code", "tray", "notifications"] }
+# Who asks to stay signed in is kept in the system's own store (#1175).
+ravenrs-app-remote = { workspace = true, features = ["system-keyring"] }
 # The session of the tests: a real core in memory, answered by its API with no HTTP.
 rpw-core = { path = "../rpw-core" }
 rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
@@ -48,7 +50,7 @@ ravenrs-e2e-wire = { workspace = true, features = ["serve"] }
 wasm-bindgen.workspace = true
 wasm-bindgen-futures.workspace = true
 console_error_panic_hook.workspace = true
-web-sys = { workspace = true, features = ["console", "EventTarget", "Window", "Location"] }
+web-sys = { workspace = true, features = ["console", "EventTarget", "Window", "Location", "Navigator"] }
 
 [dev-dependencies]
 image.workspace = true

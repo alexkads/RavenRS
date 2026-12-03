@@ -1,8 +1,8 @@
 scenario: Raven Pennyworth: ligar o plugin que um build espera
 // imagens-base pede o rótulo docker, e o plugin docker está desligado: a administradora o liga da fila.
 open Raven Pennyworth                                          | Abrir o painel do Raven Pennyworth
-fill Usuário = ana                                     | Escrever o usuário
-fill Senha = senha-do-teste-e2e                        | Escrever a senha
+fill #door:user = ana                                     | Escrever o usuário
+fill #door:password = senha-do-teste-e2e                        | Escrever a senha
 click Entrar                                           | Entrar
 mention O plugin docker está desligado: 1 build espera na fila por ele. = docker | O aviso de Jobs diz qual plugin falta
 click Abrir plugins                                    | O aviso leva aos plugins

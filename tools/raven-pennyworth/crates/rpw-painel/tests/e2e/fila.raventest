@@ -1,8 +1,8 @@
 scenario: Raven Pennyworth: fila e agentes
 // A linha do tempo tem uma linha por executor e por agente, e os builds que rodaram no executor-1.
 open Raven Pennyworth                                          | Abrir o painel do Raven Pennyworth
-fill Usuário = caio                                    | Escrever o usuário
-fill Senha = senha-do-teste-e2e                        | Escrever a senha
+fill #door:user = caio                                    | Escrever o usuário
+fill #door:password = senha-do-teste-e2e                        | Escrever a senha
 click Entrar                                           | Entrar
 click #item:Fila e agentes                             | Ir à fila e aos agentes
 wait #panel:esperando                                  | A página abre com o painel da fila

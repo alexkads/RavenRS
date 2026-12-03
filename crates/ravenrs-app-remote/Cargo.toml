@@ -31,7 +31,12 @@ default = ["ui"]
 # build agent.
 ui = ["dep:ravenrs-app-i18n", "dep:ravenrs-app-ui", "dep:ravenrs-layout", "dep:ravenrs-style", "dep:ravenrs-widgets"]
 
+# `SystemStore`: what keeps someone signed in, in the system's own store. In a browser it is a cookie, with
+# no feature.
+system-keyring = ["dep:ravenrs-secrets"]
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ravenrs-secrets = { workspace = true, optional = true, features = ["system-keyring"] }
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

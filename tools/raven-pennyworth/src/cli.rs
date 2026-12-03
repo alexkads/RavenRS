@@ -46,8 +46,12 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   servir ... --redistribute off|suggest|act
                           a máquina de cada build da fila: não olha, diz onde terminaria antes
                           (o padrão) ou leva o build para lá
-  usuario criar NOME [--papel Executores|Leitores|Administradores]
-                          cria quem pode entrar; a senha vem na entrada
+  usuario criar NOME [--papel Executores|Leitores|Administradores] [--senha-definitiva]
+                          cria quem pode entrar; a senha vem na entrada ou, sem ela, sai uma
+                          provisória; nos dois casos a pessoa escolhe outra ao entrar, salvo com
+                          --senha-definitiva, para automação
+  usuario senha NOME      uma senha provisória nova, para quem esqueceu a sua
+                          (os dois vão ao servidor com --servidor URL ou RPW_SERVIDOR)
   credencial criar NOME --tipo token|user-password|ssh-key|arquivo [--descricao TEXTO]
                           guarda no cofre (ou gira); os campos vêm em JSON na entrada
   credencial listar       as credenciais, sem os valores, e quem as usa
@@ -91,11 +95,14 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   servir ... --sem-atualizacao
                           não procura versão nova; --prazo-atualizacao 1h é quanto os builds que
                           rodam têm para terminar antes de ela esperar uma hora sem nada rodando
+  servir ... --manter-dias 30
+                          por quantos dias sem uso uma pessoa continua conectada num aparelho (até
+                          365); 0 não mantém ninguém
   aplicar ARQUIVO [--remover] [--servidor URL]
                           a configuração como código: jobs, pastas e plugins do arquivo
   servir --config ARQUIVO aplica o arquivo ao subir
   servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N] [--sistema]
-          [--painel PASTA] [--config ARQUIVO]
+          [--painel PASTA] [--config ARQUIVO] [--manter-dias N]
                           o servidor como serviço do sistema (systemd, launchd ou Windows)
   agentes listar|token|remover|modelos|modelo
                           os agentes que rodam os builds fora do servidor
@@ -286,8 +293,11 @@ impl Invocation {
             ["aplicar", args @ ..] => crate::apply::local(&ci, args, self.json, out),
             ["usuario", "criar", name, args @ ..] => {
                 let stdin = std::io::stdin();
-                crate::server::create_user(&self.data, name, args, &mut stdin.lock(), out)
+                let mut piped = (!std::io::IsTerminal::is_terminal(&stdin)).then(|| stdin.lock());
+                let input = piped.as_mut().map(|input| input as &mut dyn std::io::BufRead);
+                crate::server::create_user(&self.data, name, args, input, out)
             }
+            ["usuario", "senha", name] => crate::server::reset_password(&self.data, name, out),
             ["credencial", "criar", name, args @ ..] => {
                 let flag = |name: &str| args.iter().position(|a| *a == name).and_then(|at| args.get(at + 1));
                 let Some(kind) = flag("--tipo") else {

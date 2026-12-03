@@ -162,7 +162,7 @@ impl S {
         let (s, action) = (self.clone(), action.clone());
         self.client.send_json(&method, &route, &Json::Object(body), move |answer| {
             match answer {
-                Ok((401, _)) => s.signed_in.set(false),
+                Ok((401, _)) => s.gate.session_over(),
                 Ok((status, said)) if (200..300).contains(&status) => s.performed(&action, &said),
                 Ok((_, said)) => s.not_performed(super::said(&said)),
                 Err(why) => s.not_performed(format!("O servidor não respondeu: {why}")),

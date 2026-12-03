@@ -11,6 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use ravenrs_app_update::{ServiceManager, ServiceSpec};
+use rpw_core::first_access::{self, Waiting};
 use rpw_plugin_api::CiError;
 use serde_json::json;
 
@@ -62,6 +63,10 @@ fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
             words.extend([name.to_owned(), path.display().to_string()]);
         }
     }
+    if let Some(days) = flag(args, "--manter-dias")? {
+        crate::server::keep_days(days).map_err(|why| why.to_string())?;
+        words.extend(["--manter-dias".to_owned(), days.to_owned()]);
+    }
     let mut spec = ServiceSpec::for_app(&APP, program)
         .args(words)
         .logs(data.join("logs"))
@@ -77,8 +82,29 @@ fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
     Ok(spec)
 }
 
+/// How long installing waits for the server just started to leave the code of its first access.
+const FIRST_ACCESS_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The first access of the server just installed, once it wrote it; nothing when somebody is there. `fresh` says
+/// the folder had no people before.
+fn first_access_of_new(data: &Path, fresh: bool) -> Option<Waiting> {
+    let until = std::time::Instant::now() + FIRST_ACCESS_WAIT;
+    loop {
+        let waiting = first_access::waiting(data);
+        if waiting.is_some() || !fresh || std::time::Instant::now() >= until {
+            return waiting;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+fn first_access_json(waiting: Option<&Waiting>) -> serde_json::Value {
+    waiting.map_or(serde_json::Value::Null, |first| json!({ "code": first.code, "panel": first.panel }))
+}
+
 /// `rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N]
-/// [--sistema] [--nome NOME] [--painel PASTA] [--config ARQUIVO]`.
+/// [--sistema] [--nome NOME] [--painel PASTA] [--config ARQUIVO] [--manter-dias N]`. Installing and asking how it
+/// is also say the address and the code of the first access, while nobody did it (#1173).
 pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Result<i32, CiError> {
     let Some(manager) = ServiceManager::current() else {
         writeln!(out, "este sistema não tem gerenciador de serviços que o Raven Pennyworth conheça")
@@ -98,11 +124,19 @@ pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Resu
         }
     };
     let system = manager.system().words();
+    let fresh = !rpw_core::api::users_file(data).exists();
     match verb {
         "instalar" => match manager.install(&spec) {
             Ok(done) => {
+                let first = first_access_of_new(data, fresh);
                 if json_too {
-                    let value = json!({ "file": done.file, "commands": done.commands, "notes": done.notes, "system": system });
+                    let value = json!({
+                        "file": done.file,
+                        "commands": done.commands,
+                        "notes": done.notes,
+                        "system": system,
+                        "first_access": first_access_json(first.as_ref()),
+                    });
                     writeln!(out, "{value:#}").map_err(failed)?;
                 } else {
                     writeln!(
@@ -115,6 +149,9 @@ pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Resu
                         .map_err(failed)?;
                     for note in &done.notes {
                         writeln!(out, "aviso: {note}").map_err(failed)?;
+                    }
+                    if let Some(first) = first {
+                        writeln!(out, "{}", first.line()).map_err(failed)?;
                     }
                 }
                 Ok(0)
@@ -136,8 +173,15 @@ pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Resu
         },
         "estado" => match manager.status(&spec) {
             Ok(status) => {
+                let first = first_access::waiting(data);
                 if json_too {
-                    let value = json!({ "installed": status.installed, "running": status.running, "file": status.file, "system": system });
+                    let value = json!({
+                        "installed": status.installed,
+                        "running": status.running,
+                        "file": status.file,
+                        "system": system,
+                        "first_access": first_access_json(first.as_ref()),
+                    });
                     writeln!(out, "{value:#}").map_err(failed)?;
                 } else {
                     let state = match (status.installed, status.running) {
@@ -148,6 +192,9 @@ pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Resu
                     };
                     writeln!(out, "serviço {} ({system}): {state}", spec.name).map_err(failed)?;
                     writeln!(out, "arquivo: {}", status.file.display()).map_err(failed)?;
+                    if let Some(first) = first {
+                        writeln!(out, "{}", first.line()).map_err(failed)?;
+                    }
                 }
                 Ok(if status.running { 0 } else { 3 })
             }

@@ -49,6 +49,13 @@ fn flag<'a>(args: &[&'a str], flag: &str) -> Result<Option<&'a str>, CiError> {
     }
 }
 
+/// The days of `--manter-dias`.
+pub(crate) fn keep_days(text: &str) -> Result<u32, CiError> {
+    text.parse().ok().filter(|days| *days <= 365).ok_or_else(|| {
+        CiError::settings("--manter-dias", "é um número de dias, de 0 (não mantém ninguém) a 365")
+    })
+}
+
 /// What stops the server: Ctrl+C or, on Linux and macOS, `SIGTERM`. Made before the server says
 /// where it listens, so a signal sent as soon as it starts is not lost; it has to be made inside
 /// the runtime.
@@ -75,11 +82,13 @@ fn stopping() -> Result<impl std::future::Future<Output = ()>, CiError> {
 
 /// `rpw servir [--endereco HOST:PORTA] [--executores N] [--config ARQUIVO] [--painel PASTA]
 /// [--tolerancia-agente SEGUNDOS] [--url-agentes URL] [--prazo-parada 15s]
-/// [--redistribute off|suggest|act] [--sem-atualizacao] [--prazo-atualizacao 1h]`. With `--executores 0` the server runs no build itself: agents
+/// [--redistribute off|suggest|act] [--sem-atualizacao] [--prazo-atualizacao 1h] [--manter-dias 30]`. With `--executores 0` the server runs no build itself: agents
 /// do. With `--painel`, the panel for the browser (`cargo xtask web rpw`) is served at `/painel/`.
 /// `--redistribute` says what is done with the machine a waiting build would end soonest on
 /// (#1216): nothing, only saying it, which is what is done unless said, or taking the build there. The
 /// mode chosen on the panel is kept, and counts over it.
+/// `--manter-dias` is for how many days without use someone stays signed in on a device (#1175), 0 for nobody.
+/// With nobody in it yet, the server writes the code of the first access to its log (#1173).
 /// It looks for new versions of itself ([`update`](crate::update), #1168) unless `--sem-atualizacao`, and
 /// ends with [`RESTART_CODE`](crate::update::RESTART_CODE) to come back as one.
 pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
@@ -114,6 +123,7 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
             .ok_or_else(|| CiError::settings("--prazo-atualizacao", "é um prazo: 30m, 2h"))?,
         None => crate::update::DRAIN_LIMIT,
     };
+    let keep_days = flag(args, "--manter-dias")?.map(keep_days).transpose()?;
     // A drain belongs to the server that was asked: a new start runs the queue again (#1153). The
     // `%pre` of an upgrade drains the old server, and the new one starts with the queue moving.
     if ci.draining() {
@@ -151,6 +161,10 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
         format!("http://{at}")
     };
     ci.set_agent_server(agents_url.as_deref().unwrap_or(&reach));
+    let shown_at = panel_files.as_ref().map(|_| format!("{reach}{}/", panel::PANEL_PATH));
+    if let Some(waiting) = rpw_core::first_access::prepare(data, shown_at.as_deref())? {
+        ci.log().write(&waiting.line());
+    }
     let watching = ci.watch_agents(Duration::from_secs(1));
     for problem in ci.watch_triggers() {
         writeln!(out, "aviso: {problem}").map_err(failed)?;
@@ -191,6 +205,7 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
             files: panel_files.clone(),
             version: crate::versao::VERSION.to_owned(),
             users_file: Some(users.clone()),
+            keep_days,
         };
         let make = move || api::service_with(made.clone(), &users, shown.clone());
         tokio::select! {
@@ -276,27 +291,75 @@ impl DrainReports {
     }
 }
 
-/// `rpw usuario criar NOME [--papel PAPEL]`, with the password on the first line of `input`.
+/// The password on the first line of `input`, or none: a terminal has none, as there is nobody to pipe it.
+pub(crate) fn password_of(input: Option<&mut dyn BufRead>) -> std::io::Result<Option<String>> {
+    let Some(input) = input else { return Ok(None) };
+    let mut password = String::new();
+    input.read_line(&mut password)?;
+    let password = password.trim_end_matches(['\r', '\n']);
+    Ok((!password.is_empty()).then(|| password.to_owned()))
+}
+
+/// Says how somebody enters with a password the server made.
+pub(crate) fn provisional_words(name: &str, password: &str) -> String {
+    format!(
+        "senha provisória de {name}: {password}\nEntregue agora: ela não aparece de novo, e {name} escolhe outra ao entrar."
+    )
+}
+
+/// `rpw usuario criar NOME [--papel PAPEL] [--senha-definitiva]`, with the password on the first line of
+/// `input`; with none there, the server makes a provisional one.
 pub fn create_user(
     data: &Path,
     name: &str,
     args: &[&str],
-    input: &mut dyn BufRead,
+    input: Option<&mut dyn BufRead>,
     out: &mut dyn Write,
 ) -> Result<i32, CiError> {
     let role = flag(args, "--papel")?.unwrap_or(ROLE_RUN);
-    let mut password = String::new();
-    input.read_line(&mut password).map_err(failed)?;
-    let password = password.trim_end_matches(['\r', '\n']);
-    if password.is_empty() {
-        writeln!(out, "a senha vem na primeira linha da entrada: echo SENHA | rpw usuario criar {name}")
+    let typed = password_of(input).map_err(failed)?;
+    let password = match (&typed, args.contains(&"--senha-definitiva")) {
+        (Some(typed), true) => api::GivenPassword::Definitive(typed),
+        (Some(typed), false) => api::GivenPassword::ToChange(typed),
+        (None, false) => api::GivenPassword::Provisional,
+        (None, true) => {
+            writeln!(
+                out,
+                "a senha que fica vem na primeira linha da entrada: echo SENHA | rpw usuario criar {name} --senha-definitiva"
+            )
             .map_err(failed)?;
-        return Ok(2);
-    }
+            return Ok(2);
+        }
+    };
     std::fs::create_dir_all(data).map_err(failed)?;
-    match api::create_user(&api::users_file(data), name, password, role) {
-        Ok(role) => {
-            writeln!(out, "{name}: criado, com o papel {role}").map_err(failed)?;
+    match api::create_person(&api::users_file(data), name, password, role) {
+        Ok(made) => {
+            // Somebody is there now, so the first access is over (#1173).
+            rpw_core::first_access::over(data);
+            writeln!(out, "{name}: criado, com o papel {}", made.role).map_err(failed)?;
+            if let Some(password) = made.provisional {
+                writeln!(out, "{}", provisional_words(name, &password)).map_err(failed)?;
+            }
+            Ok(0)
+        }
+        Err(why) => {
+            writeln!(out, "{why}").map_err(failed)?;
+            Ok(2)
+        }
+    }
+}
+
+/// `rpw usuario senha NOME`: a provisional password for who forgot theirs.
+pub fn reset_password(data: &Path, name: &str, out: &mut dyn Write) -> Result<i32, CiError> {
+    let file = api::users_file(data);
+    let made = if file.is_file() {
+        api::reset_password(&file, name)
+    } else {
+        Err(CiError::settings("nome", format!("não há o usuário {name}")))
+    };
+    match made {
+        Ok(password) => {
+            writeln!(out, "{}", provisional_words(name, &password)).map_err(failed)?;
             Ok(0)
         }
         Err(why) => {

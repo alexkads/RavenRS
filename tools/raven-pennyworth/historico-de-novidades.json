@@ -1,5 +1,27 @@
 [
   {
+    "versao": "0.1.25",
+    "data": "2026-12-03",
+    "titulo": "O primeiro acesso é pelo painel, e quem entrou continua conectado.",
+    "importante": false,
+    "novidades": [
+      "Servidor novo: o painel abre em Primeiro acesso e cria o administrador com o código que o servidor escreve no log. rpw servico instalar e estado mostram o endereço e o código.",
+      "Manter conectado: o aparelho fica conectado por 30 dias sem uso, mesmo que o servidor reinicie. O aplicativo guarda a sessão no cofre do sistema, e o navegador num cookie que a página não lê.",
+      "Meus aparelhos, no menu da pessoa, mostra onde ela está conectada e desconecta qualquer um. Um administrador vê os de todos.",
+      "Quem foi criado por um administrador escolhe a própria senha ao entrar. Sem senha no pedido, sai uma provisória, dita uma vez.",
+      "rpw usuario senha NOME gera uma senha provisória para quem esqueceu a sua. --senha-definitiva cria uma pessoa sem a troca, para automação.",
+      "Quando a sessão termina, a entrada diz por quê e volta para a página em que a pessoa estava."
+    ],
+    "por_que_atualizar": "Para não digitar a senha todo dia, nem criar o administrador pelo terminal.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1173,
+      1175
+    ]
+  },
+  {
     "versao": "0.1.24",
     "data": "2026-12-03",
     "titulo": "O servidor avisa quando sai uma versão nova e se atualiza pela própria fila.",

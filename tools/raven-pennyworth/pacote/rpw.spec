@@ -36,8 +36,9 @@ credentials, the publishers, the notices and the agents are all plugins. It come
 for the browser at /painel/ and the agent rpw-agent.
 
 The service rpw runs as the user rpw, with its data in /var/lib/rpw, listening on
-127.0.0.1:8090, with MemoryMax=256M. The first person made with
-`rpw --dados /var/lib/rpw usuario criar NOME` is an administrator.
+127.0.0.1:8090, with MemoryMax=256M. A new server has nobody: its log, and
+`rpw --dados /var/lib/rpw servico estado --sistema`, say the address of the panel and the code that
+makes the first administrator there.
 
 %package explicador
 Summary:        Explains why a build of Raven Pennyworth failed, with a model of AI that runs on the machine
@@ -144,6 +145,10 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.25-1
+- The first administrator is made from the panel, with the code in the log of the server
+- People stay signed in on their devices, and each device can be signed out
+
 * Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.24-1
 - The server says when a new version is out and updates itself through its queue
 

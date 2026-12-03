@@ -33,7 +33,8 @@
 //! | `POST /api/ci/agents/{name}/pause`, `/off`, `/maintenance`, `/resume` | Administradores | the machine takes no build for a while, or takes them again ([`crate::Ci::hold_machine`], #1217): `minutes` or `until_ms`, `reason`, `cancel_running` |
 //! | `DELETE /api/ci/agents?name=` | Administradores | the agent can no longer come in: its key stops working (#929) |
 //! | `GET /api/ci/agents/templates`, `POST`, `DELETE ?name=` | Administradores | the templates that bring agents up, saved whole (#929) |
-//! | `GET /api/ci/users`, `POST /api/ci/users` | Administradores | people and their roles |
+//! | `GET /api/ci/users`, `POST /api/ci/users` | Administradores | people and their roles; one made with no `password` gets a provisional one, said only in the answer, and every one is changed on the first entry but with `"definitive": true` |
+//! | `POST /api/ci/users/password` | Administradores | a provisional password for `name`, who forgot theirs |
 //! | `GET /api/ci/audit?plugin=&limit=` | Administradores | what plugins and people did, the newest first |
 //! | `GET /painel/...` | anyone | the files of the panel for the browser, from [`PanelOptions::files`] |
 //!
@@ -63,6 +64,7 @@ use rpw_plugin_api::{BuildRequest, BuildStatus, CiError, ROLE_ADMIN, ROLE_RUN};
 use serde_json::{Value as Json, json};
 
 use crate::agents::MachineState;
+use crate::people::GivenPassword;
 use crate::placement::Mode;
 use crate::update::is_older;
 use crate::{Ci, JobSpec};
@@ -91,6 +93,9 @@ pub struct PanelOptions {
     pub version: String,
     /// The file of people and roles.
     pub users_file: Option<PathBuf>,
+    /// For how many days without use someone who asks to stays signed in (#1175); `None` is the library's
+    /// thirty, and 0 keeps nobody.
+    pub keep_days: Option<u32>,
 }
 
 fn reply(status: u16, value: Json) -> ApiResponse {
@@ -187,6 +192,7 @@ pub fn answer(
             (Need::Admin, *what)
         }
         ("POST", ["api", "ci", "users"]) => (Need::Admin, "new-user"),
+        ("POST", ["api", "ci", "users", "password"]) => (Need::Admin, "user-password"),
         ("POST", ["api", "ci", "agents", "token"]) => (Need::Admin, "agent-token"),
         ("DELETE", ["api", "ci", "agents"]) => (Need::Admin, "agent-remove"),
         ("GET", ["api", "ci", "agents", "templates"]) => (Need::Admin, "templates"),
@@ -435,11 +441,36 @@ fn act(
                 .users_file
                 .as_deref()
                 .ok_or_else(|| CiError::unavailable("este servidor não guarda usuários"))?;
-            let (name, password) = (text(&asked, "name")?, text(&asked, "password")?);
+            let name = text(&asked, "name")?;
+            let typed = asked.get("password").and_then(Json::as_str).filter(|typed| !typed.is_empty());
+            let stays = asked.get("definitive") == Some(&Json::Bool(true));
+            let password = match typed {
+                Some(typed) if stays => GivenPassword::Definitive(typed),
+                Some(typed) => GivenPassword::ToChange(typed),
+                None if stays => {
+                    return Err(CiError::settings("password", "uma senha que fica vem no pedido"));
+                }
+                None => GivenPassword::Provisional,
+            };
             let role = asked.get("role").and_then(Json::as_str).unwrap_or(ROLE_RUN);
-            let role = crate::people::create_user(file, name, password, role)?;
-            record(ci, &caller.name, &format!("criou o usuário {name} com o papel {role}"));
-            json!({ "name": name, "role": role })
+            let made = crate::people::create_person(file, name, password, role)?;
+            record(ci, &caller.name, &format!("criou o usuário {name} com o papel {}", made.role));
+            let mut said =
+                json!({ "name": name, "role": made.role, "must_change_password": made.must_change_password });
+            if let Some(provisional) = made.provisional {
+                said["password"] = json!(provisional);
+            }
+            said
+        }
+        "user-password" => {
+            let file = options
+                .users_file
+                .as_deref()
+                .ok_or_else(|| CiError::unavailable("este servidor não guarda usuários"))?;
+            let name = text(&asked, "name")?;
+            let password = crate::people::reset_password(file, name)?;
+            record(ci, &caller.name, &format!("gerou uma senha provisória para {name}"));
+            json!({ "name": name, "password": password, "must_change_password": true })
         }
         _ => {
             let limit = query.get("limit").and_then(|l| l.parse().ok()).unwrap_or(200);

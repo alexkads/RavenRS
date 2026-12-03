@@ -1,8 +1,8 @@
 scenario: Raven Pennyworth: disparar um job
 // Um job sem parâmetros vai direto para a fila, e a fila mostra o pedido.
 open Raven Pennyworth                                          | Abrir o painel do Raven Pennyworth
-fill Usuário = bia                                     | Escrever o usuário
-fill Senha = senha-do-teste-e2e                        | Escrever a senha
+fill #door:user = bia                                     | Escrever o usuário
+fill #door:password = senha-do-teste-e2e                        | Escrever a senha
 click Entrar                                           | Entrar
 click Buscar comandos                                  | Abrir a paleta de comandos
 click Disparar apps/loja-web                           | Disparar o build da loja pela paleta

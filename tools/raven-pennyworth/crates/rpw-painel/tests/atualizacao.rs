@@ -106,7 +106,7 @@ fn opened(dir: &std::path::Path, by: InstalledBy, who: &str) -> Seen {
     play(
         &mut session,
         &format!(
-            "fill Usuário = {who} | O usuário\nfill Senha = {PASSWORD} | A senha\nclick Entrar | Entrar\n\
+            "fill #door:user = {who} | O usuário\nfill #door:password = {PASSWORD} | A senha\nclick Entrar | Entrar\n\
              wait #item:Fila e agentes | O painel abre\n"
         ),
     );

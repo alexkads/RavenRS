@@ -33,11 +33,18 @@ On Fedora, from the RPM (other systems: "Install it" below):
 
 ```bash
 sudo dnf install https://github.com/alexkads/RavenRS/releases/download/rpw-v0.1.3/rpw-0.1.3-1.fc45.x86_64.rpm
-echo 'uma senha longa' | sudo -u rpw rpw --dados /var/lib/rpw usuario criar ana
+sudo rpw --dados /var/lib/rpw servico estado --sistema
 ```
 
-The first person made is an administrator. Open `http://127.0.0.1:8090/painel/`, sign in, and
-give the server a job. A job is a pipeline and its settings; here, one that a person or a program
+The last command says where the panel is and the code of the first access:
+
+```
+Primeiro acesso: abra http://127.0.0.1:8090/painel/#codigo=7KQX-M2PD ou use o código 7KQX-M2PD
+```
+
+Open it, choose a name and a password, and you are in as the administrator. The code is also in the log
+(`journalctl -u rpw`), works once, and is asked for so that nobody else on the network takes a new server. Then
+give it a job. A job is a pipeline and its settings; here, one that a person or a program
 starts, in a `rpw.toml` applied by an administrator's key:
 
 ```toml
@@ -112,7 +119,8 @@ cargo run --manifest-path tools/raven-pennyworth/Cargo.toml -p rpw -- --plugins 
 | `rpw azure converter ARQ [--branch NOME] [--ajustes ARQ] [--saida ARQ] [--substituir]` | the `.rpw.toml` of the same file, with the notes in comments at its start |
 | `rpw <comando>` | a command a plugin brings, such as `rpw hello Ana` |
 | `rpw servir [--endereco HOST:PORTA] [--executores N]` | the server: HTTP with sign-in (`/health` open; `/api/ci/jobs`, `build`, `log?after=`, `queue` and the routes of the plugins behind a token), the executors and the triggers of the jobs; it stops on Ctrl+C or `SIGTERM` |
-| `echo SENHA \| rpw usuario criar NOME [--papel P]` | someone who may sign in; the first is an administrator, then `Executores` (asks for builds) or `Leitores` (reads) |
+| `[echo SENHA \|] rpw usuario criar NOME [--papel P] [--senha-definitiva]` | someone who may sign in, as `Executores` (asks for builds) or `Leitores` (reads). With no password in the input, the server makes a provisional one and says it once. Either way they choose their own on the first entry, but with `--senha-definitiva`, for automation. On a server with nobody, the first is an administrator and the password is needed |
+| `rpw usuario senha NOME` | a new provisional password, for who forgot theirs |
 | `rpw --self-test` | a core in memory with a fake plugin for every point, and builds through them |
 | `rpw rodar JOB [--param NOME=VALOR]... [--esperar]` | asks a server for a build (`POST /api/ci/run`); `--esperar` follows its log and ends with 0 only when it passed |
 | `rpw status JOB [NUMERO]` / `log JOB NUMERO [--seguir]` / `resumo` | the build (the last one with no number), its log (followed to its end) and every job with its last build and the queue |
@@ -455,7 +463,7 @@ Each version of Raven Pennyworth has its RPM in the releases of the repository, 
 
 ```bash
 sudo dnf install https://github.com/alexkads/RavenRS/releases/download/rpw-v0.1.3/rpw-0.1.3-1.fc45.x86_64.rpm
-echo 'uma senha longa' | sudo -u rpw rpw --dados /var/lib/rpw usuario criar ana --papel Administradores
+sudo rpw --dados /var/lib/rpw servico estado --sistema   # the address and the code of the first access
 ```
 
 The package brings `rpw`, `rpw-agent` and the panel for the browser, and starts the

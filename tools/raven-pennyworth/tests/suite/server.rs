@@ -33,7 +33,7 @@ pub(crate) fn raven(dir: &PathBuf) -> Command {
 
 pub(crate) fn create_user(dir: &PathBuf, name: &str, role: &str) -> String {
     let mut child = raven(dir)
-        .args(["usuario", "criar", name, "--papel", role])
+        .args(["usuario", "criar", name, "--papel", role, "--senha-definitiva"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -123,6 +123,76 @@ fn the_server_answers_health_to_anyone_and_the_rest_only_with_a_token() {
     let token = token(&running, "ana");
     let (status, jobs) = get(&running, "/api/ci/jobs", Some(&token));
     assert_eq!((status, jobs), (200, json!([])));
+}
+
+/// A server with nobody in it (#1173): the code is in the log, in `servico estado` and in a file only its owner
+/// reads, and the panel needs it once.
+#[test]
+fn a_new_server_says_the_code_of_its_first_access_where_only_its_owner_looks() {
+    let dir = std::env::temp_dir().join(format!("rpw-servir-novo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let panel = dir.join("web");
+    std::fs::create_dir_all(&panel).expect("a folder");
+    std::fs::write(panel.join("index.html"), "<!doctype html>").expect("a page");
+    let mut child = raven(&dir)
+        .args(["servir", "--endereco", "127.0.0.1:0", "--sem-atualizacao", "--manter-dias", "7", "--painel"])
+        .arg(&panel)
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the server starts");
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().expect("stdout")).read_line(&mut line).expect("it says where");
+    let address = line.split_whitespace().find_map(|word| word.strip_prefix("http://")).expect("an address");
+    let running = Running { child, address: address.trim_end_matches(',').to_owned(), dir: dir.clone() };
+
+    let kept = std::fs::read_to_string(dir.join("primeiro-acesso")).expect("the code");
+    let code = kept.lines().next().expect("a line").to_owned();
+    let words = format!("Primeiro acesso: abra http://{}/painel/#codigo={code}", running.address);
+    let state = raven(&dir).args(["servico", "estado", "--nome", "rpw-teste-novo"]).output().expect("runs");
+    let state = String::from_utf8_lossy(&state.stdout).into_owned();
+    assert!(state.contains(&words) || state.contains("não tem gerenciador"), "{state}");
+
+    let (_, door) = get(&running, "/api/auth/setup", None);
+    assert_eq!((&door["needed"], &door["remember_days"]), (&json!(true), &json!(7)));
+    let none = raven(&dir).args(["usuario", "criar", "ana"]).stdin(Stdio::null()).output().expect("runs");
+    assert_eq!(none.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&none.stdout).contains("primeiro acesso"));
+    let body = json!({ "name": "ana", "password": PASSWORD, "code": code, "keep": true, "device": "teste" });
+    let (status, entered) = post(&running, "/api/auth/setup", "", &body);
+    assert_eq!((status, &entered["remember_days"]), (201, &json!(7)), "{entered}");
+    assert!(!dir.join("primeiro-acesso").exists());
+    assert_eq!(post(&running, "/api/auth/setup", "", &body).0, 409);
+
+    // The device is hers, and an executor cannot look at it.
+    let ana = entered["token"].as_str().expect("a token").to_owned();
+    let (_, devices) = get(&running, "/api/auth/sessions?all=true", Some(&ana));
+    assert!(devices.to_string().contains("\"teste\""), "{devices}");
+    create_user(&dir, "bia", "Executores");
+    let bia = token(&running, "bia");
+    assert_eq!(get(&running, "/api/auth/sessions?all=true", Some(&bia)).0, 403);
+}
+
+#[test]
+fn people_made_on_the_command_line_get_a_provisional_password_when_none_is_typed() {
+    let running = start("provisoria");
+    let said = |args: &[&str]| {
+        let out = raven(&running.dir).args(args).stdin(Stdio::null()).output().expect("runs");
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let (code, made) = said(&["usuario", "criar", "dora", "--papel", "Leitores"]);
+    assert_eq!(code, Some(0), "{made}");
+    assert!(made.contains("senha provisória de dora: "), "{made}");
+    let (code, again) = said(&["usuario", "senha", "dora"]);
+    assert_eq!(code, Some(0), "{again}");
+    let password = again.split(": ").nth(1).and_then(|rest| rest.lines().next()).expect("a password");
+    let body = json!({ "name": "dora", "password": password });
+    let (_, entered) = post(&running, "/api/auth/token", "", &body);
+    assert_eq!(entered["must_change_password"], true, "{entered}");
+    let dora = entered["token"].as_str().expect("a token").to_owned();
+    let (status, why) = get(&running, "/api/ci/builds", Some(&dora));
+    assert_eq!((status, &why["error"]), (403, &json!("password_change_required")), "{why}");
+    assert_eq!(said(&["usuario", "senha", "ninguem"]).0, Some(2));
+    assert_eq!(said(&["usuario", "criar", "eva", "--senha-definitiva"]).0, Some(2));
 }
 
 #[test]

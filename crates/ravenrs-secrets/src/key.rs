@@ -168,6 +168,52 @@ impl KeySource for SystemKeyring {
     }
 }
 
+/// One secret kept in the system's own store, by itself and as it is: what an app has to remember for one
+/// person on one computer, as a session to renew. Many of them, or ones other people use, go in a
+/// [`Vault`](crate::Vault). Asking for it may show the system's prompt.
+#[cfg(feature = "system-keyring")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SystemSecret {
+    /// Who it belongs to, as the app's identifier.
+    pub service: String,
+    /// Which secret of that app, as the address of a server.
+    pub account: String,
+}
+
+#[cfg(feature = "system-keyring")]
+impl SystemSecret {
+    /// The secret `account` of the app `service`.
+    pub fn new(service: impl Into<String>, account: impl Into<String>) -> Self {
+        Self { service: service.into(), account: account.into() }
+    }
+
+    fn entry(&self) -> Result<keyring::Entry, SecretError> {
+        keyring::Entry::new(&self.service, &self.account).map_err(|e| SecretError::Key(e.to_string()))
+    }
+
+    /// What is kept, or nothing when nothing is.
+    pub fn get(&self) -> Result<Option<Zeroizing<String>>, SecretError> {
+        match self.entry()?.get_password() {
+            Ok(text) => Ok(Some(Zeroizing::new(text))),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(other) => Err(SecretError::Key(other.to_string())),
+        }
+    }
+
+    /// Keeps `secret`, over what was there.
+    pub fn set(&self, secret: &str) -> Result<(), SecretError> {
+        self.entry()?.set_password(secret).map_err(|e| SecretError::Key(e.to_string()))
+    }
+
+    /// Takes it out. One that is not there is already out.
+    pub fn forget(&self) -> Result<(), SecretError> {
+        match self.entry()?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(other) => Err(SecretError::Key(other.to_string())),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

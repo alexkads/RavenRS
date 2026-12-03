@@ -47,7 +47,9 @@ use crate::Ci;
 /// The prefix of the paths that come in with no token: the webhooks of other services.
 pub const OPEN_PREFIX: &str = "/hooks/";
 
-pub use crate::people::{USERS_FILE, create_user, roles, users};
+pub use crate::people::{
+    Created, GivenPassword, USERS_FILE, create_person, create_user, reset_password, roles, users,
+};
 
 /// The service one thread of the server answers with: the people of `users_file`, and `ci` behind
 /// its fallback.
@@ -67,7 +69,15 @@ pub fn service_with(
 ) -> Result<ApiService, String> {
     let maker = users(users_file).map_err(|e| e.to_string())?;
     UserDirectory::new(maker.clone(), roles()).map_err(|e| e.to_string())?;
-    let service = ApiService::new(maker, roles()).map_err(|e| e.to_string())?.title("Raven Pennyworth");
+    // The first administrator is made from the panel, by who has the code of this server (#1173).
+    let data = users_file.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let mut service = ApiService::new(maker, roles())
+        .map_err(|e| e.to_string())?
+        .title("Raven Pennyworth")
+        .first_access(crate::first_access::FirstAccessCode { ci: ci.clone(), data });
+    if let Some(days) = options.keep_days {
+        service = service.remember_days(days);
+    }
     let mut options = options;
     options.users_file.get_or_insert_with(|| users_file.to_path_buf());
     Ok(service.fallback(move |request, who| {

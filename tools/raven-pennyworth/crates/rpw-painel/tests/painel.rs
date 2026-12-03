@@ -89,8 +89,8 @@ fn sign_in_and_see(session: &mut ravenrs_e2e::E2e, shown: &str) {
     let text = format!(
         "scenario: Raven Pennyworth: abrir pelo endereço\n\
          open Raven Pennyworth | Abrir o painel no endereço de um aviso\n\
-         fill Usuário = bia | Escrever o usuário\n\
-         fill Senha = {PASSWORD} | Escrever a senha\n\
+         fill #door:user = bia | Escrever o usuário\n\
+         fill #door:password = {PASSWORD} | Escrever a senha\n\
          click Entrar | Entrar\n\
          wait {shown} | A página do endereço abre\n"
     );

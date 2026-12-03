@@ -29,7 +29,7 @@ fn opened(ci: &Arc<Ci>, dir: &std::path::Path, who: &str) -> E2e {
     play(
         &mut session,
         &format!(
-            "fill Usuário = {who} | O usuário\nfill Senha = {PASSWORD} | A senha\nclick Entrar | Entrar\n\
+            "fill #door:user = {who} | O usuário\nfill #door:password = {PASSWORD} | A senha\nclick Entrar | Entrar\n\
              wait oficina-1 | O cartão da máquina\n"
         ),
     );
