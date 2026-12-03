@@ -6,6 +6,7 @@
 pub mod agenda;
 pub mod atualizacao;
 pub mod basicos;
+pub mod conversa;
 pub mod doca;
 pub mod graficos;
 pub mod kit;
@@ -150,6 +151,13 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(basicos::progresso::ProgressPage),
     },
     Page {
+        id: basicos::tela_de_desenho::ID,
+        caption: basicos::tela_de_desenho::PAGE,
+        group: "Básicos",
+        icon: IconName::Palette,
+        make: || Box::new(basicos::tela_de_desenho::CanvasPage),
+    },
+    Page {
         id: basicos::texto::ID,
         caption: basicos::texto::PAGE,
         group: "Básicos",
@@ -234,11 +242,32 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(agenda::scheduler::SchedulerPage),
     },
     Page {
+        id: conversa::chat::ID,
+        caption: conversa::chat::PAGE,
+        group: "Conversa e código",
+        icon: IconName::MessageCircle,
+        make: || Box::new(conversa::chat::ChatPage),
+    },
+    Page {
+        id: conversa::editor::ID,
+        caption: conversa::editor::PAGE,
+        group: "Conversa e código",
+        icon: IconName::Code,
+        make: || Box::new(conversa::editor::CodeEditorPage),
+    },
+    Page {
         id: graficos::fluxo::ID,
         caption: graficos::fluxo::PAGE,
         group: "Gráficos e fluxos",
         icon: IconName::GitBranch,
         make: || Box::new(graficos::fluxo::FlowPage),
+    },
+    Page {
+        id: graficos::biblioteca::ID,
+        caption: graficos::biblioteca::PAGE,
+        group: "Gráficos e fluxos",
+        icon: IconName::FolderOpen,
+        make: || Box::new(graficos::biblioteca::FlowLibraryPage),
     },
     Page {
         id: graficos::cabos::ID,

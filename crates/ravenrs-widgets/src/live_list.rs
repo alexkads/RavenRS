@@ -111,10 +111,15 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     ravenrs_style::Elevation::__live_expose_fields(registry);
     ravenrs_style::Material::__live_expose_variants(registry);
     ravenrs_style::Interaction::__live_expose_fields(registry);
+    ravenrs_style::Density::__live_expose_variants(registry);
+    ravenrs_style::Breakpoints::__live_expose_fields(registry);
+    ravenrs_style::SizeClass::__live_expose_variants(registry);
     ravenrs_style::MotionTokens::__live_expose_fields(registry);
     ravenrs_style::Theme::__live_expose_fields(registry);
     ravenrs_style::ChartSeries::__live_expose_fields(registry);
     ravenrs_style::ChartSeries::__live_expose(registry);
+    ravenrs_style::MarkColors::__live_expose_fields(registry);
+    ravenrs_style::MarkColors::__live_expose(registry);
     ravenrs_style::Theme::__live_expose(registry);
     ravenrs_style::Semantic::__live_expose(registry);
     ravenrs_style::Palette::__live_expose_part1(registry);
@@ -182,6 +187,18 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     ravenrs_graphics::flow::FlowStyle::__live_expose_fields(registry);
     #[cfg(feature = "flow")]
     ravenrs_graphics::flow::FlowStyle::__live_expose(registry);
+    #[cfg(feature = "flow")]
+    ravenrs_graphics::flow::FlowParam::__live_expose_fields(registry);
+    #[cfg(feature = "flow")]
+    ravenrs_graphics::flow::FlowMark::__live_expose_fields(registry);
+    #[cfg(feature = "flow")]
+    ravenrs_graphics::flow::FlowMark::__live_expose(registry);
+    #[cfg(feature = "flow")]
+    ravenrs_graphics::flow::FlowTemplate::__live_expose_fields(registry);
+    #[cfg(feature = "flow")]
+    ravenrs_graphics::flow::FlowTemplate::__live_expose(registry);
+    #[cfg(feature = "flow")]
+    ravenrs_graphics::flow::FlowTemplateError::__live_expose_variants(registry);
     #[cfg(feature = "flow")]
     ravenrs_graphics::flow::PortSide::__live_expose_variants(registry);
     #[cfg(feature = "flow")]
@@ -311,6 +328,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::QuadPaint::__live_expose_fields(registry);
     crate::QuadPaint::__live_expose(registry);
     crate::Paint::__live_expose_variants(registry);
+    crate::Paint::__live_expose(registry);
     crate::BusySignal::__live_expose_fields(registry);
     crate::BusySignal::__live_expose(registry);
     crate::DragPhase::__live_expose_variants(registry);
@@ -744,6 +762,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::CodeDiagnostic::__live_expose(registry);
     #[cfg(feature = "code")]
     crate::CodeEditor::__live_expose_fields(registry);
+    #[cfg(feature = "code")]
+    crate::CompletionMatch::__live_expose_variants(registry);
     #[cfg(feature = "code")]
     crate::CodeCompletion::__live_expose_fields(registry);
     #[cfg(feature = "code")]

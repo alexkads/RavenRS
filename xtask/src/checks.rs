@@ -264,6 +264,41 @@ fn design_reached(check: &Check) -> bool {
     changed || untracked
 }
 
+/// The ComponentBook, and the two tests of it that hold for every component of the library: one test
+/// id reaches each, and its preview fits the design tool. They run in seconds; the rest of its suite
+/// is about the book itself and runs when the book changes.
+const BOOK: &str = "tools/raven-component-book";
+const BOOK_RULES: [&str; 2] = [
+    "a_test_id_reaches_every_component_but_those_with_nothing_to_find",
+    "the_design_system_has_a_card_a_preview_and_a_json_for_every_component",
+];
+
+/// Whether a change to the file can break those two tests: a story, which every component of the
+/// widgets keeps in its crate's `src/book`, or the contract they read.
+fn is_story(path: &str) -> bool {
+    (path.starts_with("crates/") && (path.contains("/src/book/") || path.ends_with("/src/book.rs")))
+        || path == "tools/raven-test-studio/contrato.json"
+}
+
+/// Runs the rules of the ComponentBook when a story changed and the book itself did not: the book is
+/// a workspace of its own, so a pull request in the widgets' layer alone would not run them (#1178).
+fn book_rules(check: &mut Check) -> Done {
+    let base = base_name();
+    let fork = check.output("git", &["merge-base", "HEAD", &base])?;
+    let changed = check.output("git", &["diff", "--name-only", fork.trim()])?;
+    let new = check.output("git", &["ls-files", "--others", "--exclude-standard"])?;
+    if !changed.lines().chain(new.lines()).any(is_story) {
+        return Ok(());
+    }
+    check.step("a story changed: the rules of the ComponentBook for every component (#1178)");
+    let manifest = format!("{BOOK}/Cargo.toml");
+    let filter = BOOK_RULES.map(|name| format!("test({name})")).join(" | ");
+    let args =
+        ["nextest", "run", "--config-file", NEXTEST_CONFIG, "--manifest-path", &manifest, "-E", &filter];
+    check.substep("compile the tests", "cargo", &[&args[..], &["--no-run"]].concat())?;
+    check.substep("run the tests", "cargo", &[&args[..], &["--no-fail-fast"]].concat())
+}
+
 /// The workspaces apart from the root's (camadas.toml, #1084): the applications and Raven Pennyworth. With
 /// `all`, every one, in the order of the layers; otherwise only those the change touches. A change
 /// in the library does not build them: `cargo xtask release` does.
@@ -456,10 +491,15 @@ fn base_name() -> String {
 /// depth; the tests of the packages changed and of their direct dependents; the design system and
 /// the public API when the change reaches them.
 pub fn pr(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
+    check.step("the change is told in a note of its own, in changelog.d (#1151)");
+    crate::changelog::pull_request(check, &base_name())?;
     cheap(check)?;
     let selection = select(check)?;
     let touched_apart = apart_for(check, selection.all)?;
     check_apart(check, &touched_apart, true)?;
+    if !touched_apart.iter().any(|line| folder_and_packages(line).0 == BOOK) {
+        book_rules(check)?;
+    }
     if selection.all {
         println!("something every package builds with changed: the whole workspace");
         check.mode = "pr, ALL".to_owned();
@@ -614,6 +654,8 @@ fn with_flag(flag: &str, names: &[&str]) -> Vec<String> {
 /// wasm32, optional features, the minimum Rust version, dependencies, API docs and the web builds.
 /// Benchmarks and the performance gate only with RAVENRS_GATE=1.
 pub fn release(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
+    check.step("no note is left in changelog.d (#1151)");
+    crate::changelog::none_left(&check.root)?;
     cheap(check)?;
     lint_examples(check)?;
     public_api(check)?;
@@ -815,6 +857,28 @@ mod tests {
                 ("camadas/widgets/Cargo.toml".to_owned(), vec!["ravenrs-widgets".to_owned()]),
             ]
         );
+    }
+
+    #[test]
+    fn a_story_alone_brings_the_rules_of_the_component_book() {
+        assert!(is_story("crates/ravenrs-widgets-charts/src/book/particle_field.rs"));
+        assert!(is_story("crates/ravenrs-movie/src/book.rs"));
+        assert!(is_story("tools/raven-test-studio/contrato.json"));
+        assert!(!is_story("crates/ravenrs-widgets-charts/src/particle.rs"));
+        assert!(!is_story("docs/QUALITY.md"));
+        assert!(!is_story("examples/calculator/src/main.rs"));
+    }
+
+    #[test]
+    fn the_rules_of_the_component_book_are_tests_of_its_suite() {
+        // A filter of nextest that names a test no longer there runs one rule less and says nothing.
+        let suite =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(BOOK).join("tests/suite");
+        let text =
+            ["testable.rs", "export.rs"].map(|file| std::fs::read_to_string(suite.join(file)).unwrap());
+        for rule in BOOK_RULES {
+            assert!(text.iter().any(|file| file.contains(&format!("fn {rule}("))), "{rule}");
+        }
     }
 
     #[test]

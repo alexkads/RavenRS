@@ -14,6 +14,7 @@ O projeto não tem CI hospedado. As checagens são subcomandos do `cargo xtask` 
 | `cargo xtask pr` | o gate do PR, na máquina de quem desenvolve | clippy em tudo o que a mudança alcança, testes dos alterados e dos dependentes diretos, design system e API pública quando alcançados |
 | `cargo xtask release` | antes de publicar | o workspace inteiro, wasm32, features opcionais, MSRV, `cargo deny`, docs e builds web |
 | `cargo xtask web <nome>` | build para o navegador | o que o `scripts/build-web.sh` fazia |
+| `cargo xtask changelog [--check]` | ao fechar uma versão | junta as notas de `changelog.d/` no `CHANGELOG.md`, por seção e por issue, e apaga os arquivos; com `--check`, só mostra |
 
 Todo PR registra em "How it was tested" que o `cargo xtask pr` passou, o tempo total, as três etapas mais lentas da tabela final e se o diretório de build começou vazio.
 
@@ -73,7 +74,7 @@ Para investigar um check lento, leia a tabela antes de mexer em qualquer coisa: 
 
 ## O que o `pr` escolhe (e o `dev`)
 
-Quem escolhe é o `scripts/changed-packages.py`. Os passos, em ordem:
+Quem escolhe é o `scripts/changed-packages.py`. Antes de tudo, só no `pr`, vem a **nota de mudança** (#1151, `xtask/src/changelog.rs`). Quem muda código em `crates/`, `camadas/` ou `tools/` traz `changelog.d/<issue>.md`, e ninguém escreve à mão em `## [Unreleased]` do `CHANGELOG.md`. Documentos, testes e `Cargo.lock` não pedem nota. O formato está em `changelog.d/README.md`, e o `release` para se sobrar nota na pasta. Os passos, em ordem:
 
 1. **rustfmt** no workspace inteiro.
 2. **O check.sh não volta** (#1068), em Rust, no `xtask/src/guard.rs`: reprova o `scripts/check.sh` ou o `scripts/build-web.sh` de volta, qualquer `*.sh` novo em `scripts/` (os cinco de hoje estão em `KNOWN_SCRIPTS`) e qualquer citação de um dos dois num arquivo do `git ls-files`, versionado ou novo. A mensagem traz `arquivo:linha` e o comando do xtask que substitui. Passam o histórico (`CHANGELOG.md`, `novidades*.json`, `historico-de-novidades.json`) e as linhas da lista `ALLOWED`, curta e comentada, que só contam o que aconteceu com os scripts. Toda citação conta, não só a que manda rodar: prosa nova fala do `cargo xtask`.
@@ -82,6 +83,7 @@ Quem escolhe é o `scripts/changed-packages.py`. Os passos, em ordem:
 5. **ravenrs-lint** nos exemplos, só quando muda o crate do lint, o `family-finance`, o `component-gallery` ou a configuração no `Cargo.toml`.
 6. **API pública do `ravenrs-widgets`** (`public-api.py --check`, rustdoc no nightly), só quando a mudança alcança a fachada `ravenrs-widgets`.
 7. **Design system versionado** (`gen-design-system.py --check`, que roda o `--verify` do RCB, #1000), só quando a mudança alcança o `raven-component-book` ou mexe em `docs/design-system/export/`, no script ou num arquivo que o RCB embute de fora de qualquer pacote: o guia `docs/design-system/README.md` e o catálogo `site/components/index.html`. Leva uns 3 minutos, porque o RCB mede todas as histórias de novo. Para corrigir: `scripts/gen-design-system.py`.
+   **As regras do ComponentBook** (#1178): a suíte inteira do livro roda quando a pasta dele muda. Quando muda só uma história (`crates/*/src/book/`) ou o `contrato.json` do RTS, o `pr` roda os dois testes que valem para todos os componentes, o que procura cada um por um id de teste e o que limita a prévia a 256 KB.
 8. **clippy `--all-targets`** em tudo o que a mudança alcança, em qualquer profundidade. Isso também prova que esses pacotes compilam.
 9. **testes** (nextest e doctests) só dos pacotes alterados e dos dependentes diretos. Os dependentes mais distantes ficam para o `release`. Também fica para o `release` o dependente direto que não foi alterado e puxa um crate pesado (`HEAVY` no `changed-packages.py`: o `ravenrs-ai`, com o `candle` e o `tokenizers`, e o `ravenrs-movie-video`, com o `openh264`) que a mudança não alcança. Na prática, uma mudança só no `ravenrs-app` não testa o `family-finance`, mas o clippy do passo 8 continua provando que ele compila. A saída mostra esses pacotes na linha `tested in --full:` (#348). No `pr` e no `release`, os testes e os doctests rodam com `--no-fail-fast`: uma falha não interrompe os outros, e a rodada vermelha lista tudo o que quebrou de uma vez. O `dev` para na primeira falha, para responder rápido.
 

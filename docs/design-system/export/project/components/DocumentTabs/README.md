@@ -42,7 +42,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Tab "Wedding" | 128.0 × 34.0 | radius-sm | bg-100 | — | Inter 400 13.0px ink | camera 14.0px ink | space-3 |
 | Example | Button "Close tab" | 22.0 × 22.0 | radius-md | transparent | — | — | x 12.0px ink | 5.0 |
 | Example | Tab "Portraits" | 118.0 × 34.0 | radius-sm | transparent | — | Inter 400 13.0px ink-muted | x 12.0px ink | space-3 |
-| Example | Image "Unsaved changes" | 7.0 × 7.0 | radius-full | mix(accent, focus-ring, 35) | — | — | — | — |
+| Example | Image "Unsaved changes" | 7.0 × 7.0 | radius-full | accent-soft | — | — | — | — |
 | Example | Tab "Home" | 62.0 × 34.0 | radius-sm | transparent | — | Inter 400 13.0px ink-muted | — | space-3 |
 | Example | Button "New tab" | 32.0 × 32.0 | radius-md | transparent | — | — | plus 14.0px ink | 9.0 |
 | Example | Status "" | 0.0 × 0.0 | — | — | — | — | — | — |

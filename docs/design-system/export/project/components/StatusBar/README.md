@@ -46,7 +46,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Label "Version 27.2 is available" | 382.0 × 16.0 | — | — | — | Inter 600 12.0px ink-muted | — | 0.0 |
 | Example | Button "Update" | 61.0 × 22.0 | radius-md | accent | — | Inter 600 12.0px on-accent | — | space-2 |
 | Center tone: Neutral | Status | 556.0 × 28.0 | 0.0 | ink-muted@16 | — | Inter 600 12.0px ink-muted | — | space-2 |
-| Center tone: Accent | Status | 556.0 × 28.0 | 0.0 | #8196f929 | — | Inter 600 12.0px ink-muted | — | space-2 |
+| Center tone: Accent | Status | 556.0 × 28.0 | 0.0 | accent-soft@16 | — | Inter 600 12.0px ink-muted | — | space-2 |
 | Center tone: Success | Status | 556.0 × 28.0 | 0.0 | success@16 | — | Inter 600 12.0px ink-muted | — | space-2 |
 | Center tone: Danger | Status | 556.0 × 28.0 | 0.0 | danger@16 | — | Inter 600 12.0px ink-muted | — | space-2 |
 

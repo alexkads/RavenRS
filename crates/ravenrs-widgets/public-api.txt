@@ -25,6 +25,7 @@ enum ChatAuthor
 enum CodeLanguage
 enum CompareMode
 enum CompareSide
+enum CompletionMatch
 enum CompositionGuide
 enum ContentMode
 enum ContentSpace
@@ -147,6 +148,8 @@ field DayMark::label
 field DayMark::tone
 field DockChild::node
 field DockChild::share
+field DockPanel::badge
+field DockPanel::badge_tone
 field DockPanel::closable
 field DockPanel::close_action
 field DockPanel::icon
@@ -269,6 +272,7 @@ field Labels::carousel_slide
 field Labels::chat_open
 field Labels::chat_photo
 field Labels::chat_photo_loading
+field Labels::chat_stop
 field Labels::clear
 field Labels::close
 field Labels::close_other_tabs
@@ -279,7 +283,9 @@ field Labels::code_find
 field Labels::code_find_count
 field Labels::code_find_next
 field Labels::code_find_previous
+field Labels::code_json_error
 field Labels::code_match_case
+field Labels::code_more_suggestions
 field Labels::code_no_results
 field Labels::code_replace
 field Labels::code_replace_all
@@ -396,6 +402,8 @@ field Labels::dock_reorder
 field Labels::dock_resize
 field Labels::dock_resize_floating
 field Labels::dock_resize_pair
+field Labels::dock_restore
+field Labels::dock_restored
 field Labels::dock_right
 field Labels::dock_show
 field Labels::dock_split_below
@@ -532,7 +540,9 @@ field Labels::flow_library_new
 field Labels::flow_library_open_file
 field Labels::flow_library_save
 field Labels::flow_library_save_file
+field Labels::flow_library_save_template
 field Labels::flow_library_saved
+field Labels::flow_library_templates
 field Labels::flow_library_unsaved
 field Labels::flow_library_untitled
 field Labels::flow_line_names
@@ -1192,6 +1202,7 @@ impl Clone for Column
 impl Clone for ColumnLayout
 impl Clone for CompareMode
 impl Clone for CompareSide
+impl Clone for CompletionMatch
 impl Clone for CompositionGuide
 impl Clone for ConfirmDialog
 impl Clone for ContentMode
@@ -1652,6 +1663,7 @@ impl Copy for ChatAuthor
 impl Copy for CodeLanguage
 impl Copy for CompareMode
 impl Copy for CompareSide
+impl Copy for CompletionMatch
 impl Copy for CompositionGuide
 impl Copy for ContentMode
 impl Copy for CropArea
@@ -1815,6 +1827,7 @@ impl Debug for CommandPalette
 impl Debug for CompareMode
 impl Debug for CompareSide
 impl Debug for CompareView
+impl Debug for CompletionMatch
 impl Debug for CompositionGuide
 impl Debug for ConfirmDialog
 impl Debug for ContentMode
@@ -2243,6 +2256,7 @@ impl Default for Clipboard
 impl Default for CodeLanguage
 impl Default for ColumnLayout
 impl Default for CompareMode
+impl Default for CompletionMatch
 impl Default for CompositionGuide
 impl Default for ConfirmDialog
 impl Default for ContentMode
@@ -2406,6 +2420,7 @@ impl Eq for CodeDiagnostic
 impl Eq for CodeLanguage
 impl Eq for CompareMode
 impl Eq for CompareSide
+impl Eq for CompletionMatch
 impl Eq for ContentMode
 impl Eq for Date
 impl Eq for DateRange
@@ -2562,6 +2577,7 @@ impl PartialEq for CodeLanguage
 impl PartialEq for ColumnLayout
 impl PartialEq for CompareMode
 impl PartialEq for CompareSide
+impl PartialEq for CompletionMatch
 impl PartialEq for CompositionGuide
 impl PartialEq for ContentMode
 impl PartialEq for CropArea
@@ -3133,6 +3149,7 @@ method BuildCx::ui_waker
 method BuildCx::use_state
 method BuildCx::viewport
 method BuildCx::wake_at
+method BuildCx::wall_ms
 method BuildCx::wheel_scrolls_sideways
 method BuildCx::widget_id
 method BuildCx::window
@@ -3199,9 +3216,11 @@ method CalendarEvent::timed
 method CalendarEvent::tone
 method CalendarView::range
 method Canvas::grow
+method Canvas::live
 method Canvas::new
 method Canvas::size
 method Card::border
+method Card::compact
 method Card::corner_radius
 method Card::fill
 method Card::new
@@ -3318,6 +3337,7 @@ method Chat::new
 method Chat::on_link
 method Chat::on_listen
 method Chat::on_send
+method Chat::on_stop
 method Chat::placeholder
 method ChatMedia::alt
 method ChatMedia::audio
@@ -3367,7 +3387,10 @@ method CodeDiagnostic::error
 method CodeDiagnostic::hint
 method CodeDiagnostic::warning
 method CodeEditor::caret
+method CodeEditor::completion_limit
+method CodeEditor::completion_match
 method CodeEditor::completions
+method CodeEditor::completions_shared
 method CodeEditor::diagnostics
 method CodeEditor::fill
 method CodeEditor::focus_request
@@ -3375,6 +3398,7 @@ method CodeEditor::follow_end
 method CodeEditor::history
 method CodeEditor::hover
 method CodeEditor::indent
+method CodeEditor::label
 method CodeEditor::language
 method CodeEditor::line_numbers
 method CodeEditor::new
@@ -3609,6 +3633,8 @@ method Divider::horizontal
 method Divider::vertical
 method DockArea::auto_hide
 method DockArea::center_min
+method DockArea::collapse_below
+method DockArea::default_layout
 method DockArea::dock_limits
 method DockArea::edge_toggles
 method DockArea::floatable
@@ -3620,6 +3646,7 @@ method DockArea::new
 method DockArea::on_change
 method DockArea::on_documents_empty
 method DockArea::on_end
+method DockArea::on_restore
 method DockArea::pane_min
 method DockArea::tab_bar
 method DockLayout::activate
@@ -3669,6 +3696,7 @@ method DockLayout::usual_size
 method DockNode::horizontal
 method DockNode::tabs
 method DockNode::vertical
+method DockPanel::badge
 method DockPanel::closable
 method DockPanel::close_action
 method DockPanel::icon
@@ -3881,14 +3909,18 @@ method FlowKind::tone
 method FlowLayers::history
 method FlowLayers::new
 method FlowLayers::width
+method FlowLibrary::arrivals
 method FlowLibrary::format
 method FlowLibrary::history
 method FlowLibrary::key
 method FlowLibrary::new
 method FlowLibrary::notation
+method FlowLibrary::on_save_template
+method FlowLibrary::on_use
 method FlowLibrary::selection
 method FlowLibrary::starter
 method FlowLibrary::storage
+method FlowLibrary::templates
 method FlowLibrary::title
 method FlowLibrary::view
 method FlowLibrary::width
@@ -4198,6 +4230,7 @@ method Link::style
 method Links::open
 method Links::opened
 method List::compact
+method List::dense
 method List::new
 method ListItem::action
 method ListItem::avatar
@@ -4354,6 +4387,7 @@ method PagedDocumentView::zoom
 method Pagination::compact
 method Pagination::labels
 method Pagination::new
+method Paint::live_themed
 method ParamField::default
 method ParamField::depends_on
 method ParamField::expressions
@@ -4385,6 +4419,7 @@ method ParticleField::flow
 method ParticleField::fog
 method ParticleField::glow
 method ParticleField::gradient
+method ParticleField::grow
 method ParticleField::height
 method ParticleField::intensity
 method ParticleField::label
@@ -4870,6 +4905,7 @@ method Splitter::limits
 method Splitter::ratio
 method Splitter::vertical
 method Stat::caption
+method Stat::compact
 method Stat::delta
 method Stat::delta_toned
 method Stat::large
@@ -5153,6 +5189,7 @@ method TrackMap::drs_zones
 method TrackMap::edge_lines
 method TrackMap::flag
 method TrackMap::ghost
+method TrackMap::grow
 method TrackMap::height
 method TrackMap::kerbs
 method TrackMap::label
@@ -5259,6 +5296,7 @@ method Ui::set_time
 method Ui::set_view_profiling
 method Ui::set_viewport
 method Ui::set_waker
+method Ui::set_wall_ms
 method Ui::shortcuts
 method Ui::sound
 method Ui::stats
@@ -5535,9 +5573,11 @@ reexport FlowHistory = ravenrs_graphics::flow::FlowHistory
 reexport FlowJsonError = ravenrs_graphics::flow::FlowJsonError
 reexport FlowLayout = ravenrs_graphics::flow::layout::FlowLayout
 reexport FlowLayoutKind = ravenrs_graphics::flow::layout::FlowLayoutKind
+reexport FlowMark = ravenrs_graphics::flow::template::FlowMark
 reexport FlowNode = ravenrs_graphics::flow::FlowNode
 reexport FlowNodeRun = ravenrs_graphics::flow::FlowNodeRun
 reexport FlowNodeStatus = ravenrs_graphics::flow::FlowNodeStatus
+reexport FlowParam = ravenrs_graphics::flow::template::FlowParam
 reexport FlowPicture = ravenrs_graphics::flow::picture::FlowPicture
 reexport FlowPort = ravenrs_graphics::flow::FlowPort
 reexport FlowRun = ravenrs_graphics::flow::run::FlowRun
@@ -5547,6 +5587,8 @@ reexport FlowRunView = ravenrs_graphics::flow::FlowRunView
 reexport FlowShape = ravenrs_graphics::flow::FlowShape
 reexport FlowShelf = ravenrs_graphics::flow::document::FlowShelf
 reexport FlowStyle = ravenrs_graphics::flow::style::FlowStyle
+reexport FlowTemplate = ravenrs_graphics::flow::template::FlowTemplate
+reexport FlowTemplateError = ravenrs_graphics::flow::template::FlowTemplateError
 reexport FlowText = ravenrs_graphics::flow::picture::FlowText
 reexport LottieAnimation = ravenrs_lottie::document::Animation
 reexport LottieError = ravenrs_lottie::document::LottieError
@@ -6077,13 +6119,18 @@ variant ChartLegend::Bottom
 variant ChartLegend::Top
 variant ChatAuthor::Assistant
 variant ChatAuthor::Person
+variant CodeLanguage::Json
 variant CodeLanguage::Plain
 variant CodeLanguage::Rust
+variant CodeLanguage::Shell
 variant CodeLanguage::Toml
 variant CompareMode::Divider
 variant CompareMode::SideBySide
 variant CompareSide::First
 variant CompareSide::Second
+variant CompletionMatch::Contains
+variant CompletionMatch::Prefix
+variant CompletionMatch::Words
 variant CompositionGuide::Divisions
 variant CompositionGuide::GoldenRatio
 variant CompositionGuide::Squares
@@ -6106,6 +6153,7 @@ variant DockChange::Pin
 variant DockChange::Place
 variant DockChange::Reopen
 variant DockChange::Resize
+variant DockChange::Restore
 variant DockCloseAction::Hide
 variant DockCloseAction::Remove
 variant DockDrop::Between
@@ -6515,6 +6563,7 @@ variant ToastPosition::TopLeft
 variant ToastPosition::TopRight
 variant Tone::Accent
 variant Tone::Danger
+variant Tone::Ink
 variant Tone::Neutral
 variant Tone::Success
 variant Tone::Warning

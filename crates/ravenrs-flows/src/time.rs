@@ -69,16 +69,8 @@ impl Clock for ManualClock {
 pub struct SystemClock;
 
 impl Clock for SystemClock {
-    #[cfg(not(target_arch = "wasm32"))]
     fn now_ms(&self) -> i64 {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
-    }
-
-    /// In a browser, `std` has no clock: the page's is used.
-    #[cfg(target_arch = "wasm32")]
-    fn now_ms(&self) -> i64 {
-        js_sys::Date::now() as i64
+        ravenrs_core::clock::wall_ms() as i64
     }
 }
 

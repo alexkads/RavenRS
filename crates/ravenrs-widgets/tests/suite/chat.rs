@@ -384,3 +384,95 @@ fn while_an_answer_is_on_its_way_nothing_is_sent() {
     press(&mut ui, Key::Enter);
     assert_eq!(*sent.borrow(), ["Oi"]);
 }
+
+/// A chat with an answer on its way, that counts how many times it was told to stop (#565).
+struct Stoppable {
+    busy: State<bool>,
+    stops: Rc<RefCell<u32>>,
+}
+
+impl View for Stoppable {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let messages = cx.use_state(|| vec![ChatMessage::person("Oi")]);
+        let stops = self.stops.clone();
+        cx.child(
+            &Chat::new(messages.binding()).busy(self.busy.get()).on_stop(move || *stops.borrow_mut() += 1),
+        )
+    }
+}
+
+fn stoppable() -> (Ui, State<bool>, Rc<RefCell<u32>>) {
+    let (busy, stops) = (State::new(true), Rc::new(RefCell::new(0)));
+    (running(Stoppable { busy: busy.clone(), stops: stops.clone() }), busy, stops)
+}
+
+fn has_button(ui: &mut Ui, name: &str) -> bool {
+    ui.access_tree().find(Role::Button, name).is_some()
+}
+
+#[test]
+fn the_button_interrupts_an_answer_on_its_way_and_goes_when_it_is_over() {
+    let (mut ui, busy, stops) = stoppable();
+    assert!(has_button(&mut ui, "Stop answering"), "screen readers hear its name");
+    assert!(!has_button(&mut ui, "Send"), "it takes the place of the one that sends");
+    click(&mut ui, "Stop answering");
+    assert_eq!(*stops.borrow(), 1, "told once");
+    assert!(has_button(&mut ui, "Stop answering"), "the app is who ends the answer");
+    busy.set(false);
+    ui.update();
+    assert!(!has_button(&mut ui, "Stop answering"));
+    assert!(has_button(&mut ui, "Send"));
+}
+
+#[test]
+fn escape_interrupts_an_answer_on_its_way_and_nothing_else() {
+    // From the field, with nothing focused, and from the button.
+    for focused in [Some(Role::TextInput), None, Some(Role::Button)] {
+        let (mut ui, busy, stops) = stoppable();
+        if let Some(role) = focused {
+            let tree = ui.access_tree();
+            let id = tree.nodes.iter().find(|n| n.role == role).expect("the control").id;
+            ui.perform_action(id, AccessAction::Focus);
+            ui.update();
+        }
+        press(&mut ui, Key::Escape);
+        assert_eq!(*stops.borrow(), 1, "told once, from {focused:?}");
+        busy.set(false);
+        ui.update();
+        press(&mut ui, Key::Escape);
+        assert_eq!(*stops.borrow(), 1, "no answer to interrupt, from {focused:?}");
+    }
+}
+
+#[test]
+fn escape_interrupts_the_answer_before_it_closes_the_panel_around_the_chat() {
+    let (busy, stops, open) = (State::new(true), Rc::new(RefCell::new(0)), State::new(true));
+    let (waiting, count) = (busy.clone(), stops.clone());
+    let panel = FloatingPanel::new(open.binding(), "Assistant", move || {
+        Box::new(Stoppable { busy: waiting.clone(), stops: count.clone() })
+    });
+    let mut ui = running(panel);
+    write(&mut ui, "a");
+    press(&mut ui, Key::Escape);
+    assert_eq!((*stops.borrow(), open.get()), (1, true));
+    busy.set(false);
+    ui.update();
+    press(&mut ui, Key::Escape);
+    assert_eq!((*stops.borrow(), open.get()), (1, false), "with no answer, Escape is the panel's");
+}
+
+#[test]
+fn a_message_being_written_can_be_interrupted_too() {
+    let text = std::sync::Arc::new(std::sync::Mutex::new("Almost".to_owned()));
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let messages =
+        State::new(vec![ChatMessage::assistant_writing(text).when_done(done.clone(), |_whole| {})]);
+    let ended = done.clone();
+    let chat = Chat::new(messages.binding())
+        .on_stop(move || ended.store(true, std::sync::atomic::Ordering::Release));
+    let mut ui = running(VStack::new((chat,)).height(500.0));
+    click(&mut ui, "Stop answering");
+    ui.ui_waker().wake();
+    ui.update();
+    assert!(has_button(&mut ui, "Send"), "its writer stopped, and the chat sends again");
+}

@@ -10,11 +10,13 @@ The diagrams kept beside a FlowCanvas: open, save, rename and start new ones.
 |---|---|---|---|
 | `title` | text | `` | Empty: no title. |
 | `width` | number 160–400 by 8 | `240` |  |
+| `templates` | on/off | `false` | Templates to start from, under the diagrams. |
 
 ## Stories
 
-- **Library**: 240 × 206 pt, settings `{"title":"","width":240.0}`
-- **With title**: 240 × 206 pt, settings `{"title":"Scenarios","width":240.0}`
+- **Library**: 240 × 206 pt, settings `{"templates":false,"title":"","width":240.0}`
+- **With title**: 240 × 206 pt, settings `{"templates":false,"title":"Scenarios","width":240.0}`
+- **Templates**: 240 × 404 pt, settings `{"templates":true,"title":"","width":240.0}`
 
 ## Sizing
 
@@ -30,6 +32,7 @@ The pointer over the first control, the focus brought to it with Tab and the but
 
 ## Behavior
 
+- **Events**: `on_save_template`, `on_use`.
 - **Keys** its first control handles once focused: `Enter`, `Space`.
 - **Accessibility**: role `Group` "Diagrams".
 - **Focus order** (Tab): Button "New" → Button "Save" → Button "Open file" → Button "Save as file" → TextInput "Name of the diagram" → Button "Untitled" → Button "Delete Untitled".
@@ -49,10 +52,13 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Library | Label "Changes not saved" | 208.0 × 16.0 | — | — | — | Inter 600 12.0px warning | — | 0.0 |
 | Library | Button "Untitled" | 157.0 × 62.0 | radius-md | bg-300 | — | Inter 600 15.0px ink | file 18.0px ink-muted | 21.0 |
 | Library | Button "Delete Untitled" | 32.0 × 32.0 | radius-md | transparent | — | — | trash-2 14.0px ink | 9.0 |
+| Templates | Button "Save as template" | 32.0 × 32.0 | radius-md | transparent | — | — | bookmark 14.0px ink | 9.0 |
+| Templates | Button "Counter sale" | 208.0 × 80.0 | radius-md | transparent | — | Inter 600 15.0px ink | layout-dashboard 18.0px ink-muted | 21.0 |
+| Templates | Button "Empty sale" | 208.0 × 62.0 | radius-md | transparent | — | Inter 600 15.0px ink | layout-dashboard 18.0px ink-muted | 21.0 |
 
 ## API
 
-Builder methods: `format`, `history`, `key`, `new`, `notation`, `selection`, `starter`, `storage`, `title`, `view`, `width`.
+Builder methods: `arrivals`, `format`, `history`, `key`, `new`, `notation`, `on_save_template`, `on_use`, `selection`, `starter`, `storage`, `templates`, `title`, `view`, `width`.
 
 ## Example
 

@@ -11,6 +11,24 @@ in seconds. How to run and read the checks is in the skill `.claude/skills/raven
 | `cargo xtask pr` | the pull request's gate, on the developer's machine |
 | `cargo xtask release` | before a release: the whole workspace and everything else |
 | `cargo xtask web <name>` | builds an example or a tool for the browser |
+| `cargo xtask changelog [--check]` | when a version is closed: moves the notes of `changelog.d` into `CHANGELOG.md`; with `--check`, only shows them |
+
+## The notes of change (#1151)
+
+`src/changelog.rs` keeps one note per pull request in `changelog.d/<issue>.md`, so two pull requests
+open at once never conflict in `CHANGELOG.md`. The format is in `changelog.d/README.md`.
+
+- `pr` fails first, before anything is built, when the change touches code in `crates/`, `camadas/` or
+  `tools/` and brings no note, when a note cannot be read, or when a line was written by hand in
+  `## [Unreleased]`. Documents, tests and `Cargo.lock` alone need no note, and the pull request of a
+  version, which takes the notes out, is left alone.
+- `release` stops when a note is left in the folder.
+
+## The rules of the ComponentBook (#1178)
+
+The ComponentBook is a workspace of its own, and its whole suite runs when its folder changes. When
+only a story changes (`crates/*/src/book/`), or the contract of the RTS, `pr` runs the two tests of it
+that hold for every component: one test id reaches each, and each preview fits the design tool.
 
 ## The cheap checks
 

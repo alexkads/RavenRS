@@ -27,6 +27,9 @@ use std::rc::Rc;
 fn render(args: &Args) -> AnyView {
     Box::new({
         let arg_auto_hide = args.bool("auto_hide");
+        let arg_badge = args.text("badge");
+        let arg_collapse_below = args.number("collapse_below");
+        let arg_default_layout = args.bool("default_layout");
         let arg_floatable = args.bool("floatable");
         let arg_free_placement = args.bool("free_placement");
         let arg_floating = args.bool("floating");
@@ -49,15 +52,16 @@ fn render(args: &Args) -> AnyView {
             start.float("layers", Rect::new(260.0, 130.0, 260.0, 180.0));
             start.move_panel("history", DockDrop::Tab { beside: "layers".into(), at: 1 });
         }
+        let first = start.clone();
         let layout = State::new(start);
         let panels = vec![
             DockPanel::new("photo", "Photo").icon(IconName::Camera).closable(false),
             DockPanel::new("grid", "Grid").unsaved(true),
             DockPanel::new("folders", "Folders").icon(IconName::Folder),
             DockPanel::new("search", "Search").icon(IconName::Search),
-            DockPanel::new("layers", "Layers"),
+            DockPanel::new("layers", "Layers").badge(arg_badge.clone(), Tone::Accent),
             DockPanel::new("history", "History"),
-            DockPanel::new("log", "Log"),
+            DockPanel::new("log", "Log").badge(arg_badge, Tone::Danger),
             DockPanel::new("filters", "Filters").icon(IconName::Filter),
         ];
         {
@@ -65,6 +69,11 @@ fn render(args: &Args) -> AnyView {
                 Box::new(VStack::new((Text::new(format!("What {id} shows")),)).padding(12.0))
             });
             it = it.auto_hide(arg_auto_hide);
+            it = it.collapse_below(arg_collapse_below as f32, [DockSide::Right]);
+            if arg_default_layout {
+                it =
+                    it.default_layout(move || first.clone()).on_restore(|| println!("The saved text can go"));
+            }
             it = it.floatable(arg_floatable);
             it = it.free_placement(arg_free_placement);
             if !arg_label.is_empty() {
@@ -85,6 +94,12 @@ impl ComponentBook for DockArea {
         Meta::new("Layout/DockArea", render)
             .summary("Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, resize, collapse, close, and save their arrangement as text.")
             .arg(ArgType::bool("auto_hide", true))
+            .arg(ArgType::text("badge", "").description("On the Layers and the Log. Empty shows none."))
+            .arg(
+                ArgType::number("collapse_below", 0.0, 0.0, 2000.0, 50.0)
+                    .description("Narrower than this, the right dock is a rail."),
+            )
+            .arg(ArgType::bool("default_layout", false).description("Restore layout, in the menus of the panels."))
             .arg(ArgType::bool("floatable", true))
             .arg(ArgType::bool("floating", false).description("Opens with two panels in a window over the area."))
             .arg(ArgType::bool("free_placement", false))
@@ -93,6 +108,9 @@ impl ComponentBook for DockArea {
             .arg(ArgType::choice("tab_bar", &["Always", "WhenSeveral", "Never"], "Always"))
             .story("Example", Args::new())
             .story("Floating window of two panels", Args::new().with("floating", true))
+            .story("Badges", Args::new().with("badge", "3"))
+            .story("Right dock collapsed by the width", Args::new().with("collapse_below", 2000.0).with("badge", "3"))
+            .story("With a way back to the first layout", Args::new().with("default_layout", true))
             .story("Tab bar: WhenSeveral", Args::new().with("tab_bar", ArgValue::choice("WhenSeveral")))
             .story("Tab bar: Never", Args::new().with("tab_bar", ArgValue::choice("Never")))
     }

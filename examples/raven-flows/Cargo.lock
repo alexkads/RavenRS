@@ -2627,6 +2627,7 @@ dependencies = [
  "ravenrs",
  "ravenrs-agent-cli",
  "ravenrs-app-update",
+ "ravenrs-data-validation",
  "ravenrs-e2e",
  "ravenrs-e2e-wire",
  "ravenrs-flows",
@@ -2705,6 +2706,9 @@ dependencies = [
 [[package]]
 name = "ravenrs-core"
 version = "27.1.28"
+dependencies = [
+ "js-sys",
+]
 
 [[package]]
 name = "ravenrs-criteria"
@@ -2712,6 +2716,15 @@ version = "27.1.28"
 dependencies = [
  "js-sys",
  "ravenrs-core",
+ "serde_json",
+]
+
+[[package]]
+name = "ravenrs-data-validation"
+version = "27.1.28"
+dependencies = [
+ "ravenrs-flows",
+ "regex-lite",
  "serde_json",
 ]
 
@@ -2739,7 +2752,7 @@ dependencies = [
 name = "ravenrs-flows"
 version = "27.1.28"
 dependencies = [
- "js-sys",
+ "ravenrs-core",
  "ravenrs-criteria",
  "ravenrs-graphics",
  "serde",
@@ -2762,9 +2775,11 @@ version = "27.1.28"
 dependencies = [
  "ravenrs-barcode",
  "ravenrs-core",
+ "ravenrs-criteria",
  "serde",
  "serde_json",
  "tiny-skia",
+ "tracing",
 ]
 
 [[package]]
@@ -2965,6 +2980,7 @@ dependencies = [
 name = "ravenrs-widgets-dock"
 version = "27.1.28"
 dependencies = [
+ "ravenrs-animation",
  "ravenrs-core",
  "ravenrs-layout",
  "ravenrs-reactive",
@@ -3114,6 +3130,12 @@ dependencies = [
  "memchr",
  "regex-syntax",
 ]
+
+[[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "regex-syntax"

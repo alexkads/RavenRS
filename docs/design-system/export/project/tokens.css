@@ -24,6 +24,9 @@
   --chart-5: #f472b6;
   --chart-grid: #2a3040;
   --guide: #f472b6;
+  --accent-soft: #8196f9;
+  --highlight: #ff8a4c;
+  --track: #515765;
   --shadow-soft: 0px 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-raised: 0px 16px 40px rgba(0, 0, 0, 0.45);
 }
@@ -52,6 +55,9 @@
   --chart-5: #db2777;
   --chart-grid: #dadde5;
   --guide: #db2777;
+  --accent-soft: #3f57db;
+  --highlight: #c2410c;
+  --track: #b2b5bd;
   --shadow-soft: 0px 6px 20px rgba(17, 24, 39, 0.08);
   --shadow-raised: 0px 12px 32px rgba(17, 24, 39, 0.14);
 }
@@ -80,6 +86,9 @@
   --chart-5: #f472b6;
   --chart-grid: #ffffff2e;
   --guide: #f472b6;
+  --accent-soft: #8196f9;
+  --highlight: #ff8a4c;
+  --track: #fdfdff58;
   --shadow-soft: 0px 8px 32px rgba(0, 0, 0, 0.3);
   --shadow-raised: 0px 16px 48px rgba(0, 0, 0, 0.4);
 }
@@ -108,6 +117,9 @@
   --chart-5: #db2777;
   --chart-grid: #d8e6ba;
   --guide: #db2777;
+  --accent-soft: #5d960e;
+  --highlight: #c2410c;
+  --track: #b1bf97;
   --shadow-soft: 0px 6px 20px rgba(17, 24, 39, 0.08);
   --shadow-raised: 0px 12px 32px rgba(17, 24, 39, 0.14);
 }
@@ -136,6 +148,9 @@
   --chart-5: #f472b6;
   --chart-grid: #585e65;
   --guide: #f472b6;
+  --accent-soft: #c8f168;
+  --highlight: #ff8a4c;
+  --track: #787d81;
   --shadow-soft: 0px 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-raised: 0px 16px 40px rgba(0, 0, 0, 0.45);
 }
@@ -164,6 +179,9 @@
   --chart-5: #f472b6;
   --chart-grid: #ffffff2e;
   --guide: #f472b6;
+  --accent-soft: #c8f168;
+  --highlight: #ff8a4c;
+  --track: #fdfefc58;
   --shadow-soft: 0px 8px 32px rgba(0, 0, 0, 0.3);
   --shadow-raised: 0px 16px 48px rgba(0, 0, 0, 0.4);
 }
@@ -194,6 +212,7 @@
 .body { font-family: var(--font-sans); font-size: 15px; line-height: 22px; font-weight: 400; }
 .callout { font-family: var(--font-sans); font-size: 13px; line-height: 18px; font-weight: 400; }
 .caption { font-family: var(--font-sans); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.4px; }
+.overline { font-family: var(--font-sans); font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 1px; }
 @font-face { font-family: "Inter"; src: url("fonts/Inter-Regular.ttf"); font-weight: 400; font-display: block; }
 @font-face { font-family: "Inter"; src: url("fonts/Inter-SemiBold.ttf"); font-weight: 600; font-display: block; }
 @font-face { font-family: "RavenIcons"; src: url("fonts/RavenIcons.ttf"); font-weight: 400; font-display: block; }

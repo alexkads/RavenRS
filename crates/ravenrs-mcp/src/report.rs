@@ -1,201 +1,34 @@
 //! Report layouts: their format, building one from data, checking one and the ready
 //! templates. Everything here returns JSON; nothing is written to disk.
 
-use std::collections::{BTreeMap, HashMap};
+mod create;
+
+use std::collections::HashMap;
 
 use ravenrs_criteria::{Criteria, FieldType, Schema, validate};
 use ravenrs_report::barcode::Symbology;
 use ravenrs_report::chart::ChartKind;
-use ravenrs_report::wizard::{self, ColumnWords, FieldInfo, FieldKind, WizardOptions};
+use ravenrs_report::wizard::{self, FieldKind};
 use ravenrs_report::{
-    Band, Control, DataSource, DataSourceKind, Group, PageSettings, ParameterKind, RenderOptions, Report,
-    ReportEngine, Style, Table, TableRow, TextAlign, samples,
+    Band, Columns, Control, DataSource, DataSourceKind, Group, ParameterKind, RenderOptions, Report,
+    ReportEngine, Style, Table, TableRow, TextAlign, mm, samples,
 };
-use rmcp::schemars;
-use serde::Deserialize;
 use serde_json::{Value, json};
+
+pub use create::{CreateInput, create};
 
 /// Keys of the layout whose text is an expression.
 const EXPRESSION_KEYS: [&str; 7] =
     ["expression", "filter", "visible", "argument", "value", "urlExpression", "condition"];
 
-/// A field given by name when there is no sample data.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct FieldInput {
-    /// The path used in expressions, such as `Customer` or `Customer.Name`.
-    pub name: String,
-    /// text, number, date or boolean. Defaults to text.
-    pub kind: Option<String>,
-}
-
-/// A column of a table layout.
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-pub struct ColumnInput {
-    /// The field it shows.
-    pub field: String,
-    /// The header; a caption made from the field name when absent.
-    pub caption: Option<String>,
-    /// A .NET-style format, such as `C2`, `N0`, `P1` or `dd/MM/yyyy`.
-    pub format: Option<String>,
-}
-
-/// What a new table layout is made of.
-#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
-pub struct CreateInput {
-    /// The title printed at the top, also the layout's name.
-    pub title: String,
-    /// Culture of number and date formats, such as `pt-BR` or `en-US`. Defaults to `en-US`.
-    pub culture: Option<String>,
-    /// Rows of data as a JSON array of objects, embedded in the layout. Its fields are read from it.
-    pub data: Option<Value>,
-    /// Instead of embedded rows: an address the report server fetches when the report runs. Give `fields` with it.
-    pub data_url: Option<String>,
-    /// The fields, when there is no `data` to read them from.
-    pub fields: Option<Vec<FieldInput>>,
-    /// A path to the list of rows inside the data, such as `orders`.
-    pub data_member: Option<String>,
-    /// The columns, in order. Defaults to every field that is not a list.
-    pub columns: Option<Vec<ColumnInput>>,
-    /// Groups rows by this field, with a header and subtotals.
-    pub group_by: Option<String>,
-    /// Number fields that get subtotals and a grand total.
-    pub totals: Option<Vec<String>>,
-    /// Turns the page sideways. More than six columns turn it anyway.
-    pub landscape: Option<bool>,
-    /// The color of the column headers, as `#rrggbb`.
-    pub accent: Option<String>,
-    /// The name of the data source. Defaults to `Data`.
-    pub source_name: Option<String>,
-}
-
-fn kind_of(name: Option<&str>) -> Result<FieldKind, String> {
-    match name.unwrap_or("text").to_lowercase().as_str() {
-        "text" | "string" => Ok(FieldKind::Text),
-        "number" | "decimal" | "integer" => Ok(FieldKind::Number),
-        "date" | "datetime" => Ok(FieldKind::Date),
-        "boolean" | "bool" => Ok(FieldKind::Boolean),
-        other => Err(format!("unknown field kind '{other}': use text, number, date or boolean")),
-    }
-}
-
-/// One row with a plausible value for each field, so the layout has something to preview.
-fn sample_row(fields: &[FieldInfo]) -> Value {
-    let mut row = serde_json::Map::new();
-    for f in fields {
-        let value = match f.kind {
-            FieldKind::Number => json!(0),
-            FieldKind::Date => json!("2026-01-31"),
-            FieldKind::Boolean => json!(true),
-            _ => json!(wizard::caption(&f.path)),
-        };
-        row.insert(f.path.clone(), value);
-    }
-    Value::Array(vec![Value::Object(row)])
-}
-
-/// A table layout built from `input`, with the check of what came out.
-pub fn create(input: &CreateInput) -> Result<Value, String> {
-    if input.title.trim().is_empty() {
-        return Err("give the report a title".into());
-    }
-    let member = input.data_member.as_deref();
-    let (fields, kind) = match (&input.data, &input.fields) {
-        (Some(data), _) => {
-            if !data.is_array() && member.is_none() {
-                return Err("data must be an array of rows, or give data_member to point at one".into());
-            }
-            (wizard::fields(data, member), DataSourceKind::Json { data: data.clone() })
-        }
-        (None, Some(given)) => {
-            let fields = given
-                .iter()
-                .map(|f| Ok(FieldInfo { path: f.name.clone(), kind: kind_of(f.kind.as_deref())? }))
-                .collect::<Result<Vec<_>, String>>()?;
-            let kind = match &input.data_url {
-                Some(url) => DataSourceKind::Url { url: url.clone(), headers: BTreeMap::new() },
-                None => DataSourceKind::Json { data: sample_row(&fields) },
-            };
-            (fields, kind)
-        }
-        (None, None) => return Err("give data (rows to embed) or fields (with or without data_url)".into()),
-    };
-    if fields.is_empty() {
-        return Err("no fields found: the rows must be JSON objects".into());
-    }
-    let find = |name: &str| fields.iter().find(|f| f.path == name).cloned();
-    let unknown = |name: &str| format!("unknown field '{name}'; the fields are: {}", names(&fields));
-    let (columns, words): (Vec<FieldInfo>, Vec<ColumnWords>) = match &input.columns {
-        Some(given) => given
-            .iter()
-            .map(|c| {
-                let field = find(&c.field).ok_or_else(|| unknown(&c.field))?;
-                Ok((field, ColumnWords { caption: c.caption.clone(), format: c.format.clone() }))
-            })
-            .collect::<Result<Vec<_>, String>>()?
-            .into_iter()
-            .unzip(),
-        None => fields
-            .iter()
-            .filter(|f| f.kind != FieldKind::Collection)
-            .map(|f| (f.clone(), ColumnWords::default()))
-            .unzip(),
-    };
-    if let Some(group) = &input.group_by
-        && find(group).is_none()
-    {
-        return Err(unknown(group));
-    }
-    let totals = input.totals.clone().unwrap_or_default();
-    for t in &totals {
-        match find(t) {
-            Some(f) if f.kind == FieldKind::Number => {}
-            Some(_) => return Err(format!("'{t}' is not a number field, so it cannot be totaled")),
-            None => return Err(unknown(t)),
-        }
-    }
-    let page =
-        if input.landscape == Some(true) { PageSettings::a4().landscape() } else { PageSettings::a4() };
-    let defaults = WizardOptions::default();
-    let options = WizardOptions {
-        title: input.title.clone(),
-        culture: input.culture.clone().unwrap_or(defaults.culture),
-        columns,
-        group_by: input.group_by.clone(),
-        totals,
-        page,
-        accent: input.accent.clone().unwrap_or(defaults.accent.clone()),
-        ..defaults
-    };
-    let source = DataSource { name: input.source_name.clone().unwrap_or_else(|| "Data".into()), kind };
-    let mut report = wizard::table_report_with(source, &options, &words);
-    if let Some(member) = member {
-        report = report.data_member(member);
-    }
-    let layout: Value = serde_json::from_str(&report.to_json()).map_err(|e| e.to_string())?;
-    Ok(json!({
-        "file_name": format!("{}.rvreport.json", slug(&input.title)),
-        "fields": fields.iter().map(|f| json!({ "name": f.path, "kind": format!("{:?}", f.kind) })).collect::<Vec<_>>(),
-        "check": check_report(&report, None, &HashMap::new()),
-        "layout": layout,
-    }))
-}
-
-fn names(fields: &[FieldInfo]) -> String {
-    fields.iter().map(|f| f.path.as_str()).collect::<Vec<_>>().join(", ")
-}
-
-/// A file name made of the title's letters and digits.
-fn slug(title: &str) -> String {
-    let mut out = String::new();
-    for c in title.to_lowercase().chars() {
-        if c.is_alphanumeric() {
-            out.push(c);
-        } else if !out.ends_with('-') && !out.is_empty() {
-            out.push('-');
-        }
-    }
-    let out = out.trim_end_matches('-').to_owned();
-    if out.is_empty() { "report".into() } else { out }
+/// The rows of the `list` inside each row of `data`, enough of them to know their fields by.
+fn nested_rows(data: &Value, member: Option<&str>, list: &str) -> Vec<Value> {
+    wizard::rows_of(data, member)
+        .into_iter()
+        .flat_map(|row| wizard::rows_of(row, Some(list)))
+        .take(200)
+        .cloned()
+        .collect()
 }
 
 /// What expressions in this report may refer to.
@@ -210,10 +43,9 @@ fn schema_of(report: &Report, data: Option<&Value>, rows_of: Option<&str>) -> Sc
     let mut schema = Schema::new();
     if let Some(data) = data {
         let member = report.data_member.as_deref();
-        let first = wizard::rows_of(data, member).first().copied().cloned();
         for f in wizard::fields(data, member) {
             if f.kind == FieldKind::Collection {
-                let items = first.as_ref().and_then(|row| row.get(&f.path)).cloned().unwrap_or_default();
+                let items = Value::Array(nested_rows(data, member, &f.path));
                 let rows = wizard::fields(&items, None)
                     .into_iter()
                     .fold(Schema::new(), |s, sub| s.field(&sub.path, kind(sub.kind)));
@@ -438,6 +270,11 @@ pub fn format() -> Value {
             "reportFooter": "Once, at the end; aggregates here cover every row.",
             "pageFooter": "At the bottom of every page.",
         },
+        "columns": {
+            "what": "Detail rows side by side, as on a sheet of labels: how many across and the room between them, in points. Each is as wide as its share of the width between the margins. Leave it out for one row under the other.",
+            "example": serde_json::to_value(Columns::new(3).spaced(mm(2.5), 0.0)).unwrap_or(Value::Null),
+        },
+        "create": "create_report_layout makes a table, a sheet of labels (columns), a master-detail report (detailReports) or a chart from data, to edit from there.",
         "controls": controls,
         "style": serde_json::to_value(Style::new().font_size(10.0).bold().color("#12151c").background("#f4f5f8").border("bottom", 0.75, "#dadde5").padding(2.0).align(TextAlign::Left)).unwrap_or(Value::Null),
         "data_sources": {

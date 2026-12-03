@@ -815,6 +815,7 @@ fn tone_color(theme: &Theme, tone: Tone) -> (Color, IconName) {
         Tone::Success => (theme.color(Semantic::Success), IconName::CircleCheck),
         Tone::Warning => (theme.color(Semantic::Warning), IconName::TriangleAlert),
         Tone::Danger => (theme.color(Semantic::Danger), IconName::CircleAlert),
+        Tone::Ink => (theme.color(Semantic::Ink), IconName::Bell),
     }
 }
 

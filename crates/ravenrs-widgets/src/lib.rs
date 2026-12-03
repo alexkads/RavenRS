@@ -190,8 +190,8 @@ pub use choice::{
 pub use clipboard::{Clipboard, ClipboardProvider, MemoryClipboard};
 #[cfg(feature = "code")]
 pub use code_editor::{
-    CodeCompletion, CodeDiagnostic, CodeEditor, CodeLanguage, find_all, highlight_rust, line_and_column,
-    offset_of,
+    CodeCompletion, CodeDiagnostic, CodeEditor, CodeLanguage, CompletionMatch, find_all, highlight_rust,
+    line_and_column, offset_of,
 };
 pub use color_picker::ColorPicker;
 pub use commands::{ConfirmDialog, FloatingToolbar, SplitButton, Toolbar, ToolbarAction};
@@ -238,9 +238,10 @@ pub use flow::{
     EdgeCap, EdgeShape, FLOW_FORMAT, FLOW_NODE_DRAG, FlowCanvas, FlowChange, FlowColors, FlowConnector,
     FlowContent, FlowDirection, FlowDocument, FlowEdge, FlowEndpoint, FlowExportFormat, FlowExporter,
     FlowGate, FlowGraph, FlowGuard, FlowHistory, FlowIssue, FlowJsonError, FlowKind, FlowLayout,
-    FlowLayoutKind, FlowNext, FlowNode, FlowNodeRun, FlowNodeStatus, FlowPicture, FlowPort, FlowRun,
-    FlowRunEvent, FlowRunRules, FlowRunView, FlowSelection, FlowShape, FlowShelf, FlowStyle, FlowText,
-    FlowValidator, FlowViewport, NODE_REFS, PortDirection, PortSide,
+    FlowLayoutKind, FlowMark, FlowNext, FlowNode, FlowNodeRun, FlowNodeStatus, FlowParam, FlowPicture,
+    FlowPort, FlowRun, FlowRunEvent, FlowRunRules, FlowRunView, FlowSelection, FlowShape, FlowShelf,
+    FlowStyle, FlowTemplate, FlowTemplateError, FlowText, FlowValidator, FlowViewport, NODE_REFS,
+    PortDirection, PortSide,
 };
 pub use form_layout::{FormGroup, FormLayout};
 pub use full_screen::{FullScreen, FullScreenProvider};

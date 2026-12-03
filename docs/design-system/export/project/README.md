@@ -27,15 +27,21 @@ A generated application has a theme menu in the footer of its navigation, unless
 - `border` is the hairline of dividers and cards, and may be faint. The outline of a field or control at rest (text field, select, checkbox, radio, toggle, stepper) takes `control-border` instead, at 3:1 or more against `bg-000` to `bg-200`, so a field can be found before it is hovered or focused. A theme whose `control-border` falls under that is refused like one whose text is unreadable.
 - `ink` for content, `ink-muted` for labels and metadata. Never put `ink-muted` on `bg-300` for body text.
 - `accent` fills the primary button and marks selection. Text on it is always `on-accent`. Hover and press shift lightness (`accent-hover`, `accent-pressed`), not hue.
+- `accent-soft` is the accent where it has to be read: the words of a badge, a dot, an icon. It is the color of `Tone::Accent`. A fill keeps `accent`.
+- `highlight` says what is happening right now, such as the step that is running, once per view. It is neither an action (`accent`) nor a warning. `track` is the part of a ring or a bar still to fill, and neutral details of a drawing.
 - `success`, `warning` and `danger` signal state only and always come with a label or icon.
 
 ## Typography
 
-Inter, embedded in every build (the web has no system fonts to fall back on), at two weights: 400 and 600. Scale: `metric` 42, `display` 32, `title` 22, `headline` 17, `body` 15, `callout` 13, `caption` 12. Numbers in `metric` use tabular figures. `caption` is uppercase with +0.4px tracking.
+Inter, embedded in every build (the web has no system fonts to fall back on), at two weights: 400 and 600. Scale: `metric` 42, `display` 32, `title` 22, `headline` 17, `body` 15, `callout` 13, `caption` 12, `overline` 11. Numbers in `metric` use tabular figures. `caption` is uppercase with +0.4px tracking. `overline`, the short line over a title that says what it belongs to, is uppercase with +1px; the text brings its own capitals.
 
 ## Space and shape
 
 Spacing is a 4px grid: `space-1` (4) through `space-12` (48). Screens pad by `space-8`, cards by `space-6`, stacks default to `space-4`. Radii grow with the size of the object: `radius-md` (10) for buttons, `radius-xl` (24) for cards, `radius-full` for pills.
+
+A theme has a density (`theme.density`). `Density::Compact` is for narrow panels and screens full of numbers: cards pad by 10, the value of a `Stat` takes `headline` and the rows of a `List` are 32 tall. `Card::compact`, `Stat::compact` and `List::dense` do it one by one. A short row still answers in the 40 of `interaction.min_target`.
+
+Layouts change at the window widths of `theme.breakpoints`: `Theme::size_class(width)` is `Compact` under 600, `Medium` under 840 and `Expanded` from there on.
 
 ## Motion
 
@@ -163,8 +169,8 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `Timeline` | Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress and shaded ranges | 5 |
 | Forms | `AttachmentStrip` | Files about to go with a message, with size, how to send each one and a way to take it out | 1 |
 | Forms | `AudioPlayerButton` | Plays and stops a recording, with progress and a transcript to open | 2 |
-| Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 3 |
-| Forms | `CodeEditor` | Edits code with colors, line numbers, completions and the problems marked where they are | 4 |
+| Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 4 |
+| Forms | `CodeEditor` | Edits code with colors, line numbers, completions and the problems marked where they are | 8 |
 | Forms | `FloatingPanel` | A panel that floats over the app in a corner, for an assistant or a chat | 3 |
 | Forms | `Playground` | Code beside what it makes, run as it is typed, with examples to start from | 3 |
 | Forms | `RichText` | Bold, italic, code and links in plain text, with the marks chat apps use | 1 |
@@ -193,11 +199,11 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Overlays | `Toaster` | Stacked notifications that dismiss themselves | 7 |
 | Overlays | `Tooltip` | Short label shown on hover, with an optional key cap | 1 |
 | Data | `PatchPanel` | Jacks joined by cables that hang and swing: plug, refuse, take a plug elsewhere, pairs of cords, a front that turns around, all of it with the keys too | 2 |
-| Data | `Stat` | Headline number with a label and a change indicator | 11 |
+| Data | `Stat` | Headline number with a label and a change indicator | 12 |
 | Data | `Receipt` | The receipt of a sale on the screen: its lines, the subtotal and the total in a band | 3 |
 | Data | `CardView` | Records as cards, only those in sight are built | 3 |
 | Data | `LedBar` | A row of lights that come on with a value, in zones of color, and all blink at a limit: shift lights, a load meter, a level meter | 6 |
-| Data | `List` | Bordered list with icons, titles and trailing text | 6 |
+| Data | `List` | Bordered list with icons, titles and trailing text | 7 |
 | Data | `Speedometer` | A dial with a scale, colored zones, a red line and a needle that springs to the value: a classic speedometer, a rev counter, an arc or a digital number | 8 |
 | Data | `Table` | Simple table with a header, hover rows and numeric columns | 1 |
 | Data | `Chronology` | Moments down a line: a date, a mark joined to the next, a title, a detail and a badge | 6 |
@@ -215,12 +221,12 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `FlowCanvas` | Nodes joined by connections on an endless surface: pan, zoom, ports that check what connects, a map and keys for everything | 8 |
 | Data | `FlowInspector` | The settings of the node or connection selected on a FlowCanvas | 3 |
 | Data | `FlowLayers` | The nodes of a diagram as a list, to find, select and reorder them | 1 |
-| Data | `FlowLibrary` | The diagrams kept beside a FlowCanvas: open, save, rename and start new ones | 2 |
+| Data | `FlowLibrary` | The diagrams kept beside a FlowCanvas: open, save, rename and start new ones | 3 |
 | Data | `FlowToolbox` | The blocks a person drags onto a FlowCanvas, in groups, with a search | 3 |
-| Data | `ParticleField` | Thousands of points of light that form a shape, morph into another, flow along a path, show depth through a camera and answer the pointer with springs and a wake | 12 |
+| Data | `ParticleField` | Thousands of points of light that form a shape, morph into another, flow along a path, show depth through a camera and answer the pointer with springs and a wake | 13 |
 | Data | `SankeyChart` | How much flows from what to what: ribbons between nodes, arrow keys, and a clear message when the flows go in a circle | 2 |
-| Data | `TrackMap` | A race circuit made from the stretches of something that goes in steps: sectors colored as they are done, a marker where things are, a camera that can ride it, flags, pit lane, safety car, DRS, weather and a replay | 14 |
-| Layout | `Card` | A grouped surface lifted off the page by its fill and a soft shadow | 7 |
+| Data | `TrackMap` | A race circuit made from the stretches of something that goes in steps: sectors colored as they are done, a marker where things are, a camera that can ride it, flags, pit lane, safety car, DRS, weather and a replay | 15 |
+| Layout | `Card` | A grouped surface lifted off the page by its fill and a soft shadow | 8 |
 | Layout | `HStack` | Lays its children out in a row, a set space apart | 4 |
 | Layout | `VStack` | Lays its children out in a column, a set space apart | 3 |
 | Layout | `Anchor` | A place a #name link scrolls to, gliding there | 1 |
@@ -248,8 +254,8 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Layout | `ZStack` | Views on top of each other, in a box as large as the largest | 1 |
 | Layout | `QuadField` | A plane of squares that waves like a floor and stands up into a picture as the page scrolls | 4 |
 | Layout | `TileLayout` | A dashboard of tiles to drag and resize | 2 |
-| Layout | `DockArea` | Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, resize, collapse, close, and save their arrangement as text | 4 |
-| Display and feedback | `Badge` | Short label for a state or a count, in a tone that says what it means | 6 |
+| Layout | `DockArea` | Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, resize, collapse, close, and save their arrangement as text | 7 |
+| Display and feedback | `Badge` | Short label for a state or a count, in a tone that says what it means | 7 |
 | Display and feedback | `Alert` | A message about the page, with a tone, an icon and an optional title | 5 |
 | Display and feedback | `Avatar` | A person's initials or picture, in a circle or a rounded square | 4 |
 | Display and feedback | `ProgressBar` | How far a task is, with an optional label, percent and detail | 6 |
@@ -258,7 +264,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Display and feedback | `Spinner` | Indeterminate activity indicator | 2 |
 | Display and feedback | `Text` | Text in the theme's type scale, with truncation | 4 |
 | Display and feedback | `DaySeparator` | A line with a word in the middle that divides a list by day | 1 |
-| Display and feedback | `Dot` | Small round mark of state, such as not saved | 5 |
+| Display and feedback | `Dot` | Small round mark of state, such as not saved | 6 |
 | Display and feedback | `EmptyState` | What an area shows when it has nothing: icon, title, sentence and actions | 2 |
 | Display and feedback | `HeroBanner` | Wide band in a strong color, readable from across the room | 6 |
 | Display and feedback | `DateTile` | A day in a small block: the day over the month, and the whole date for screen readers | 7 |
@@ -270,7 +276,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Display and feedback | `ShimmerText` | Text with a light passing over it, still when motion is reduced | 2 |
 | Display and feedback | `ShortcutHintBar` | Line of key hints under what they act on | 1 |
 | Display and feedback | `ShortcutSheet` | Dialog listing the keys of a screen, in groups | 2 |
-| Media | `Canvas` | Box that draws whatever its closure appends to the scene | 1 |
+| Media | `Canvas` | Box that draws whatever its closure appends to the scene | 2 |
 | Media | `Carousel` | Slides with buttons, position dots and optional autoplay | 2 |
 | Media | `Icon` | Vector icon from the built-in Lucide set | 2 |
 | Media | `Image` | Shows an image, with fit modes | 5 |

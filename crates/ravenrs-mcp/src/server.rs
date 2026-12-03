@@ -427,7 +427,7 @@ impl RavenServer {
     }
 
     #[tool(
-        description = "Create a report layout: a table report with title, column headers on every page, zebra rows, optional grouping with subtotals, grand totals and page numbers. Give sample rows in data (embedded in the layout), or fields with an optional data_url fetched by the report server. Returns the layout JSON, a file name and the check of the result; save it as a .rvreport.json file. Nothing is written.",
+        description = "Create a report layout from data. kind is table (the default): title, column headers on every page, zebra rows, optional grouping with subtotals, grand totals and page numbers; labels: a label per row on A4 sheets, with label_width and label_height in millimeters, label_columns across, margins and gaps, printing the fields in columns; master_detail: each row followed by a table of the list inside it named in detail_member, with detail_columns and detail_totals; chart: value added up by argument, as a bar, line, area, pie or doughnut chart_kind. A parameter of another kind is refused. Give sample rows in data (embedded in the layout), or fields with an optional data_url fetched by the report server. Returns the layout JSON, a file name and the check of the result; save it as a .rvreport.json file. Nothing is written.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     fn create_report_layout(&self, Parameters(input): Parameters<CreateInput>) -> CallToolResult {

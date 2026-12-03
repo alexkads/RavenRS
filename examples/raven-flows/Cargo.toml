@@ -23,6 +23,8 @@ ravenrs-flows-runtime.workspace = true
 ravenrs-app-update = { workspace = true, features = ["ui"] }
 # The nodes of the Codex CLI and the Claude CLI.
 ravenrs-agent-cli.workspace = true
+# The node that checks the items against a schema.
+ravenrs-data-validation = { path = "../../crates/ravenrs-data-validation", features = ["flows"] }
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
