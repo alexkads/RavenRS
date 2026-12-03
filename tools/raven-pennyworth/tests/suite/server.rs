@@ -54,8 +54,20 @@ pub(crate) fn start_with(name: &str, prepare: impl FnOnce(&std::path::Path)) -> 
     start_args(name, &[], prepare)
 }
 
-/// [`start_with`], with more words after `servir`.
+/// [`start_with`], with more words after `servir`. It looks for no new version: a test asks nothing of the
+/// network of the house.
 pub(crate) fn start_args(name: &str, more: &[&str], prepare: impl FnOnce(&std::path::Path)) -> Running {
+    let more: Vec<&str> = more.iter().copied().chain(["--sem-atualizacao"]).collect();
+    start_env(name, &more, &[], prepare)
+}
+
+/// The server with `more` words after `servir` and the variables `env`.
+fn start_env(
+    name: &str,
+    more: &[&str],
+    env: &[(&str, String)],
+    prepare: impl FnOnce(&std::path::Path),
+) -> Running {
     let dir = std::env::temp_dir().join(format!("rpw-servir-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("a folder");
@@ -64,6 +76,7 @@ pub(crate) fn start_args(name: &str, more: &[&str], prepare: impl FnOnce(&std::p
     let mut child = raven(&dir)
         .args(["servir", "--endereco", "127.0.0.1:0"])
         .args(more)
+        .envs(env.iter().map(|(name, value)| (*name, value.as_str())))
         .stdout(Stdio::piped())
         .spawn()
         .expect("the server starts");
@@ -453,4 +466,104 @@ fn a_running_step_shows_its_processes_to_a_reader_and_its_cpu_and_memory_stay_af
         "{}",
         String::from_utf8_lossy(&status.stdout)
     );
+}
+
+/// A mirror of the house: `news` at `/novidades.json` and `installer` at `/install.cmd`. Its address, and how
+/// many times it was asked.
+#[cfg(unix)]
+fn mirror(news: Value, installer: String) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    use std::io::Read;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let address = format!("http://{}", listener.local_addr().expect("an address"));
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let count = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut stream = stream;
+            count.fetch_add(1, Ordering::SeqCst);
+            let mut head = [0; 2048];
+            let read = stream.read(&mut head).unwrap_or(0);
+            let wants_news = String::from_utf8_lossy(&head[..read]).contains("novidades.json");
+            let body = if wants_news { news.to_string() } else { installer.clone() };
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    });
+    (address, asked)
+}
+
+/// The installer of a house where nothing is compiled: `script`, in the shape of the real one.
+#[cfg(unix)]
+fn installer(script: &str) -> String {
+    format!(
+        ":<<\"::FIM-DO-CMD\"\nexit /b 1\n::FIM-DO-CMD\n: <<'#==FIM-POWERSHELL=='\n#==POWERSHELL==\nthrow 1\n#==FIM-POWERSHELL==\n{{\nset -eu\nprintf '\\n> %s\\n' compilando\nsleep 1.5\n{script}\n# Fim do instalador falso.\n}}\n"
+    )
+}
+
+#[cfg(unix)]
+fn news(version: &str) -> Value {
+    json!({
+        "versao": version,
+        "titulo": "Uma versão de teste.",
+        "novidades": ["Uma coisa nova."],
+        "por_que_atualizar": "Para testar.",
+    })
+}
+
+#[test]
+#[cfg(unix)]
+fn the_server_says_a_new_version_is_out_and_one_that_does_not_install_leaves_it_up() {
+    let (house, _) = mirror(news("999.0.0"), installer("echo 'erro: não compilou'\nexit 1"));
+    let home = std::env::temp_dir().join(format!("rpw-atualiza-casa-{}", std::process::id()));
+    std::fs::create_dir_all(&home).expect("a home");
+    let env = [
+        ("RPW_NEWS_URL", format!("{house}/novidades.json")),
+        ("RPW_INSTALLER_URL", format!("{house}/install.cmd")),
+        ("HOME", home.display().to_string()),
+    ];
+    let running = start_env("atualizar", &[], &env, |_| {});
+    assert!(create_user(&running.dir, "bia", "Executores").contains("Executores"));
+    let (ana, bia) = (token(&running, "ana"), token(&running, "bia"));
+    let view = || get(&running, "/api/ci/update", Some(&ana)).1;
+    wait_for("the version", Duration::from_secs(20), || view()["status"] == "available");
+    assert_eq!(view()["latest"]["version"], "999.0.0");
+    assert_eq!(view()["latest"]["news"], json!(["Uma coisa nova."]));
+    let rpw = |key: &str, words: &[&str]| {
+        let out = raven(&running.dir)
+            .args(words)
+            .args(["--servidor", &format!("http://{}", running.address)])
+            .env("RPW_TOKEN", key)
+            .output()
+            .expect("runs");
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    assert_eq!(rpw(&bia, &["atualizar"]).0, Some(4), "only administrators");
+    let (code, said) = rpw(&bia, &["atualizar", "--ver"]);
+    assert_eq!(code, Some(0));
+    assert!(said.contains("versão 999.0.0 disponível") && said.contains("- Uma coisa nova."), "{said}");
+    let (code, said) = rpw(&ana, &["atualizar", "--esperar"]);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("compilando") && said.contains("erro: não compilou"), "{said}");
+    assert_eq!(view()["status"], "failed");
+    assert!(view()["log"].as_str().is_some_and(|log| log.contains("erro: não compilou")), "{}", view());
+    assert_eq!(get(&running, "/health", None).0, 200, "it is up");
+    assert_eq!(status_of(&running, &ana, "rpw/atualizar", 1), "failed");
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+#[cfg(unix)]
+fn a_server_told_not_to_look_asks_nobody() {
+    let (house, asked) = mirror(news("999.0.0"), String::new());
+    let env = [("RPW_NEWS_URL", format!("{house}/novidades.json"))];
+    let running = start_env("sem-atualizar", &["--sem-atualizacao"], &env, |_| {});
+    let ana = token(&running, "ana");
+    std::thread::sleep(Duration::from_secs(2));
+    let (status, view) = get(&running, "/api/ci/update", Some(&ana));
+    assert_eq!((status, &view["status"]), (200, &json!("off")), "{view}");
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
 }

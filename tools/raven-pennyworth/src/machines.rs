@@ -219,7 +219,14 @@ fn row(machine: &FleetMachine) -> [String; 6] {
         load,
         memory,
         format!("{} de {} livres", machine.free, machine.executors),
-        machine.version.clone().unwrap_or_else(|| "—".to_owned()),
+        match (&machine.version, &machine.wanted_version) {
+            (Some(version), Some(wanted)) if version != wanted => {
+                format!("{version} (o servidor é {wanted})")
+            }
+            (_, Some(wanted)) => format!("{wanted}, com um agente mais velho"),
+            (Some(version), None) => version.clone(),
+            (None, None) => "—".to_owned(),
+        },
     ]
 }
 

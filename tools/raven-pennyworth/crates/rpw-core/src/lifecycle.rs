@@ -419,7 +419,7 @@ impl Ci {
         environment.extend(extras.environment.clone());
         let guard = rpw_plugin_api::enter(BuildScope::new(context.clone(), log.clone(), environment));
 
-        let catalog = self.registry.catalog();
+        let catalog = self.catalog();
         let (stop_watch, watched) = channel::<()>();
         let status = std::thread::scope(|scope| {
             if let Some(ms) = extras.timeout_ms {
@@ -654,7 +654,7 @@ impl Ci {
 
     /// Runs the post steps due after steps that `passed` (or not), in the build's scope.
     fn post(&self, extras: &Extras, order: &BuildOrder, passed: bool, log: &dyn BuildLog) {
-        let catalog = self.registry.catalog();
+        let catalog = self.catalog();
         let item = start_item(&order.job, &order.parameters);
         for post in extras.post() {
             if !post.when.runs_after(passed) {

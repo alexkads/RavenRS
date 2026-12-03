@@ -1,5 +1,27 @@
 [
   {
+    "versao": "0.1.24",
+    "data": "2026-12-03",
+    "titulo": "O servidor avisa quando sai uma versão nova e se atualiza pela própria fila.",
+    "importante": false,
+    "novidades": [
+      "O servidor procura versão nova ao subir e a cada 6 horas. rpw atualizar --ver mostra o que ela traz.",
+      "rpw atualizar, como administrador, põe a tarefa rpw/atualizar na fila: ela compila, espera os builds que rodam terminarem e reinicia o serviço. Nenhum build é derrubado por isso.",
+      "No painel, um administrador vê a versão nova na barra de baixo, com as novidades, e acompanha cada parte em Fila e agentes. Se os builds demoram, ele escolhe esperar mais ou reiniciar agora.",
+      "Se o instalador falha, o servidor continua na versão de antes, e o fim do log dele fica na tarefa.",
+      "Quem instalou pelo RPM vê que há versão nova e que o caminho é o dnf. --sem-atualizacao desliga a procura.",
+      "rpw machines mostra os agentes mais velhos que o servidor.",
+      "rpw servico instalar leva --painel e --config ao serviço."
+    ],
+    "por_que_atualizar": "Para não precisar lembrar do instalador, nem parar a fila na mão, a cada versão.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1168
+    ]
+  },
+  {
     "versao": "0.1.23",
     "data": "2026-12-03",
     "titulo": "A página Máquinas: ver o que cada uma faz, pausar, desligar e acrescentar, sem abrir o terminal.",

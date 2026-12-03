@@ -144,6 +144,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.24-1
+- The server says when a new version is out and updates itself through its queue
+
 * Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.23-1
 - A machine can be paused, switched off or put in maintenance, and a pause can repeat
 

@@ -85,10 +85,17 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   mcp                     o servidor MCP para sessões de IA (Claude Code, Codex), por stdio
   ia [instalar [--servidor URL] [--chave -] [--so-mostrar]]
                           o que uma sessão de IA precisa saber; instalar registra o MCP
+  atualizar [--ver] [--esperar]
+                          leva o servidor à versão mais nova, pela fila dele; ele reinicia quando
+                          nada mais rodar. --ver só diz se há versão nova
+  servir ... --sem-atualizacao
+                          não procura versão nova; --prazo-atualizacao 1h é quanto os builds que
+                          rodam têm para terminar antes de ela esperar uma hora sem nada rodando
   aplicar ARQUIVO [--remover] [--servidor URL]
                           a configuração como código: jobs, pastas e plugins do arquivo
   servir --config ARQUIVO aplica o arquivo ao subir
   servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N] [--sistema]
+          [--painel PASTA] [--config ARQUIVO]
                           o servidor como serviço do sistema (systemd, launchd ou Windows)
   agentes listar|token|remover|modelos|modelo
                           os agentes que rodam os builds fora do servidor

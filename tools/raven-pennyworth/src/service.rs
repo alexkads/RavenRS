@@ -1,7 +1,8 @@
 //! `rpw servico instalar|remover|estado` (#883): the server as a service of the system, with
 //! the services of `ravenrs-app-update` (systemd with `MemoryMax`, launchd, the Task Scheduler).
 //!
-//! What runs is `rpw --dados PASTA servir --endereco … --executores …`, with the binary the
+//! What runs is `rpw --dados PASTA servir --endereco … --executores …`, with `--painel` and `--config`
+//! when they are given (their paths made absolute, and refused when there is nothing there), and the binary the
 //! installer put in place (`APP.installed_binary()`) when there is one, else this one. Installing
 //! again restarts it, so a new version is the one that runs. The installer does it at the end with
 //! `RCI_SERVICO=1 sh install.cmd`.
@@ -41,16 +42,28 @@ fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
     let executors = flag(args, "--executores")?.unwrap_or("1");
     executors.parse::<usize>().map_err(|_| "--executores tem que ser um número".to_owned())?;
     let program = program().map_err(|e| e.to_string())?;
+    let mut words = vec![
+        "--dados".to_owned(),
+        data.display().to_string(),
+        "servir".to_owned(),
+        "--endereco".to_owned(),
+        address.to_owned(),
+        "--executores".to_owned(),
+        executors.to_owned(),
+    ];
+    for name in ["--painel", "--config"] {
+        if let Some(given) = flag(args, name)? {
+            // The service does not start in the folder of whoever installs it.
+            let path = std::path::absolute(given).map_err(|e| format!("{name} {given}: {e}"))?;
+            let there = if name == "--painel" { path.is_dir() } else { path.is_file() };
+            if !there {
+                return Err(format!("{name}: não existe {}", path.display()));
+            }
+            words.extend([name.to_owned(), path.display().to_string()]);
+        }
+    }
     let mut spec = ServiceSpec::for_app(&APP, program)
-        .args([
-            "--dados".to_owned(),
-            data.display().to_string(),
-            "servir".to_owned(),
-            "--endereco".to_owned(),
-            address.to_owned(),
-            "--executores".to_owned(),
-            executors.to_owned(),
-        ])
+        .args(words)
         .logs(data.join("logs"))
         .system(args.contains(&"--sistema"));
     if let Some(name) = flag(args, "--nome")? {
@@ -65,7 +78,7 @@ fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
 }
 
 /// `rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N]
-/// [--sistema] [--nome NOME]`.
+/// [--sistema] [--nome NOME] [--painel PASTA] [--config ARQUIVO]`.
 pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Result<i32, CiError> {
     let Some(manager) = ServiceManager::current() else {
         writeln!(out, "este sistema não tem gerenciador de serviços que o Raven Pennyworth conheça")
@@ -170,5 +183,22 @@ mod tests {
         assert!(made.systemd_unit().contains("MemoryMax=1G"));
         assert!(spec(Path::new("/d"), &["--executores", "muitos"]).is_err());
         assert!(spec(Path::new("/d"), &["--memoria", "um-tanto"]).is_err());
+    }
+
+    #[test]
+    fn the_panel_and_the_configuration_go_to_the_service_with_whole_paths() {
+        let dir = std::env::temp_dir().join(format!("rpw-servico-{}", std::process::id()));
+        let (panel, config) = (dir.join("painel"), dir.join("rpw.toml"));
+        std::fs::create_dir_all(&panel).expect("a folder");
+        std::fs::write(&config, "").expect("a file");
+        let (panel, config) = (panel.display().to_string(), config.display().to_string());
+        let made = spec(Path::new("/srv/ci"), &["--painel", &panel, "--config", &config]).expect("a spec");
+        assert!(made.args.ends_with(&["--painel".into(), panel.clone(), "--config".into(), config.clone()]));
+        for text in [made.systemd_unit(), made.launchd_plist(), made.windows_task_xml()] {
+            assert!(text.contains(&panel) && text.contains(&config), "{text}");
+        }
+        let refused = spec(Path::new("/srv/ci"), &["--painel", "/nao/existe"]).expect_err("nothing there");
+        assert_eq!(refused, "--painel: não existe /nao/existe");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

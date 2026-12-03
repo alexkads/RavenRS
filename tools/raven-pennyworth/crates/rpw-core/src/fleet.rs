@@ -7,7 +7,7 @@
 //! `GET` every [`REMOTE_MS`]; what it last said is kept in memory, so a server that is down holds
 //! no one up.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -18,6 +18,7 @@ use crate::agents::{AgentView, MachineState, Pause};
 pub use crate::machines::span;
 use crate::machines::{IdleRule, Machine, Slice};
 use crate::placement::Suggestion;
+use crate::update::is_older;
 use crate::{Ci, model};
 
 /// After how long without a hello a machine is said not to answer.
@@ -115,6 +116,9 @@ pub struct FleetMachine {
     /// The version of what runs builds there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// The version of this server, when what runs builds there is older: it works, and should be updated (#1168).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wanted_version: Option<String>,
     /// How long ago it was heard of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen_ms_ago: Option<u64>,
@@ -330,7 +334,12 @@ impl Ci {
         let own = self.this_machine(executors, version)?;
         let own_name = own.name.clone();
         let mut groups: BTreeMap<String, Vec<AgentView>> = BTreeMap::new();
+        // Whose agent is older than this server (#1168): the agent on this very machine too.
+        let mut old = BTreeSet::new();
         for agent in self.agents()? {
+            if agent.hello.as_ref().is_some_and(|hello| is_older(&hello.version, version)) {
+                old.insert(agent.machine_name().to_owned());
+            }
             groups.entry(agent.machine_name().to_owned()).or_default().push(agent);
         }
         for (name, agents) in groups {
@@ -368,6 +377,7 @@ impl Ci {
         let now = self.store.now_ms();
         let known = |mut machine: FleetMachine| {
             machine.forecast_error = errors.get(&machine.name).copied();
+            machine.wanted_version = old.contains(&machine.name).then(|| version.to_owned());
             if let Some(pause) = self.machine_pause(&machine.name) {
                 let words = pause.words(now);
                 // One that went away while it was stopped did both.
@@ -440,9 +450,10 @@ impl Ci {
         let builds = self.builds_of_runs(&self.local_runs(), None)?;
         let executors = u32::try_from(executors).unwrap_or(u32::MAX);
         let running = u32::try_from(builds.len()).unwrap_or(u32::MAX);
-        let free = if self.draining() { 0 } else { executors.saturating_sub(running) };
-        let why = if self.draining() {
-            Some("drenando: não começa build novo".to_owned())
+        let draining = self.drain_words();
+        let free = if draining.is_some() { 0 } else { executors.saturating_sub(running) };
+        let why = if draining.is_some() {
+            draining
         } else if executors == 0 {
             Some("não roda builds, só os agentes".to_owned())
         } else if free == 0 {

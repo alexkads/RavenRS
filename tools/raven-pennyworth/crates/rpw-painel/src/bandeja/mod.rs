@@ -81,6 +81,8 @@ pub mod ids {
     pub const MAQUINAS: &str = "open:rpw:maquinas";
     /// Pauses a machine for half an hour: `rpw:pausar:<máquina>`.
     pub const PAUSAR: &str = "rpw:pausar:";
+    /// The news of the newer version, with its button (#1168).
+    pub const ATUALIZAR: &str = "open:rpw:atualizar";
     /// Switches the notices on and off.
     pub const AVISAR: &str = "rpw:avisar";
 }
@@ -102,6 +104,8 @@ pub enum Pedido {
     DispararNoPainel(String),
     /// Run this task again.
     Repetir(String, u64),
+    /// Open the news of the newer version.
+    Atualizar,
     /// Switch the notices.
     Avisar,
 }
@@ -132,6 +136,7 @@ pub fn pedido(id: &str) -> Option<Pedido> {
     match id {
         ids::FILA => Some(Pedido::Fila),
         ids::MAQUINAS => Some(Pedido::Maquinas),
+        ids::ATUALIZAR => Some(Pedido::Atualizar),
         ids::AVISAR => Some(Pedido::Avisar),
         _ => None,
     }
@@ -157,6 +162,8 @@ pub struct Leitura<'a> {
     pub maquinas: &'a Json,
     /// The machine this panel runs on may be paused from here: an administrator, beside the server.
     pub pausa_esta: bool,
+    /// The newer version there is for this server, when who signed in may get it.
+    pub atualizar: Option<&'a str>,
     /// The failed or unstable tasks already opened, by [`chave`].
     pub vistos: &'a BTreeSet<String>,
     /// The key signed in only reads (Leitores): nothing to run.
@@ -314,6 +321,10 @@ pub fn quadro(leitura: &Leitura<'_>) -> Quadro {
             let id = format!("{}{}", ids::PAUSAR, texto(esta, "name"));
             entradas.push(TrayEntry::item(id, "Pausar esta máquina 30 min"));
         }
+    }
+
+    if let Some(versao) = leitura.atualizar.filter(|_| leitura.fora_do_ar.is_none()) {
+        entradas.push(TrayEntry::item(ids::ATUALIZAR, format!("Atualizar para {versao}…")));
     }
 
     // The last ones, the newest first.
@@ -546,6 +557,7 @@ mod testes {
             vistos,
             maquinas: &Json::Null,
             pausa_esta: false,
+            atualizar: None,
             so_le: false,
             avisar: true,
             fora_do_ar: None,
@@ -689,6 +701,17 @@ mod testes {
         // From another computer, or for who does not administer, it is not there.
         let q = quadro(&Leitura { maquinas: &maquinas, ..ler(&v, &fila, &vistos) });
         assert!(!q.entradas.contains(&pausar));
+    }
+
+    #[test]
+    fn uma_versao_nova_se_abre_pelo_menu() {
+        let v = visao(json!([]), json!([]), 0);
+        let (fila, vistos) = (json!([]), BTreeSet::new());
+        let item = TrayEntry::item("open:rpw:atualizar", "Atualizar para 0.2.0…");
+        assert!(!quadro(&ler(&v, &fila, &vistos)).entradas.contains(&item));
+        let q = quadro(&Leitura { atualizar: Some("0.2.0"), ..ler(&v, &fila, &vistos) });
+        assert!(q.entradas.contains(&item));
+        assert_eq!(pedido("open:rpw:atualizar"), Some(Pedido::Atualizar));
     }
 
     #[test]

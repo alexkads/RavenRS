@@ -158,7 +158,8 @@ server with it, with the data of `--dados` and the binary the installer put in p
 
 `RCI_SERVICO=1 sh install.cmd` (or `set RCI_SERVICO=1` before the `.cmd` on Windows) installs or
 restarts the service at the end of the installation, so an update runs the new binary.
-`rpw servico estado` ends with 0 only while it runs.
+`rpw servico estado` ends with 0 only while it runs. `--painel PASTA` and `--config ARQUIVO` go to the service too,
+with their whole paths; a folder or a file that is not there is refused, with 2.
 
 ### The configuration as code
 
@@ -468,6 +469,11 @@ service and keeps the data. The RPM is made by `tools/raven-pennyworth/pacote/ge
 ```bash
 curl -fsSL https://raw.githubusercontent.com/alexkads/RavenRS/master/tools/raven-pennyworth/install.cmd -o /tmp/install.cmd && sh /tmp/install.cmd
 ```
+
+### Updating
+
+`rpw atualizar`, as an administrator, brings the server to the newest version through its own queue: it compiles as a
+build, waits for the others to end and restarts ([how](docs/operations.md#updating)). With the RPM, it is the `dnf`.
 
 ## Tests
 

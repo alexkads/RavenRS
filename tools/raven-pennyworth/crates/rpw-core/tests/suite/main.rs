@@ -14,3 +14,4 @@ mod pauses;
 mod placing;
 mod queue;
 mod registry;
+mod update;

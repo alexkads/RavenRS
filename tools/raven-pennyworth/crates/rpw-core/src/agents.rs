@@ -79,6 +79,7 @@ use crate::lifecycle::{BuildLogger, BuildOrder, Extras};
 use crate::machines::{Candidate, History, IdleRule, Machine, Offers, SAMPLE_MS, decimal};
 use crate::model::{self, BuildRow};
 use crate::placement::{Mode, Wants};
+use crate::update::SERVER;
 use crate::{Ci, runtime_error};
 
 pub use joining::{Install, InstallState, NewMachine, NewMachines};
@@ -788,7 +789,7 @@ impl Ci {
     pub fn set_lease(&self, lease: Duration) {
         let ms = u64::try_from(lease.as_millis()).unwrap_or(u64::MAX);
         let mut runtime = self.runtime.write().unwrap_or_else(PoisonError::into_inner);
-        *runtime = Arc::new(runtime.with_catalog(self.registry.catalog()).lease_ms(ms));
+        *runtime = Arc::new(runtime.with_catalog(self.catalog()).lease_ms(ms));
     }
 
     /// How long the builds of an agent that went quiet wait for it before they end as
@@ -1674,6 +1675,12 @@ impl Ci {
     /// off, or only a free executor (#919).
     pub fn waiting_for(&self, job: &str, number: u64) -> Result<Waiting, CiError> {
         let row = model::build(&self.db(), job, number)?;
+        if let Some(why) = self.drain_words() {
+            return Ok(Waiting::new(why));
+        }
+        if for_server(&row) {
+            return Ok(Waiting::new("espera um executor livre do servidor"));
+        }
         let machines = self.why_none_idle(&row);
         if let Some(why) = self.why_nowhere(&row.run_id) {
             return Ok(Waiting::new(why));
@@ -1788,7 +1795,12 @@ impl Ci {
 
     /// Takes the build due first that the server's own executors may run, for `worker`: one that
     /// names no agent, and is not held by an agent that went quiet. What [`Ci::work_once`] does.
-    pub(crate) fn claim_local(&self, runtime: &Runtime, worker: &str) -> Result<Option<String>, CiError> {
+    pub(crate) fn claim_local(
+        &self,
+        runtime: &Runtime,
+        worker: &str,
+        only_update: bool,
+    ) -> Result<Option<String>, CiError> {
         // Draining (#1153): nothing new starts here. The same when somebody stopped this machine (#1217).
         let now = self.store.now_ms();
         if self.draining() || self.agents.state().held(&self.agents.own(now).name, now).is_some() {
@@ -1813,6 +1825,9 @@ impl Ci {
                 row = model::build_by_run(&self.db(), &run)?;
             }
             if row.as_ref().is_some_and(|row| needs_agent(row) || !self.own_allows(row)) {
+                continue;
+            }
+            if only_update && !row.as_ref().is_some_and(for_server) {
                 continue;
             }
             let placed = self.placed(&run);
@@ -2074,7 +2089,10 @@ impl Ci {
                 }
                 continue;
             }
-            let Some(wanted) = Extras::from_value(&row.extras).agent else { continue };
+            let Some(wanted) = Extras::from_value(&row.extras).agent.filter(|wanted| wanted.id != SERVER)
+            else {
+                continue;
+            };
             let Some(wanted) = self.launchable(row, wanted)? else { continue };
             // A connected agent with the label that is only busy takes it when it is free; a
             // template of several machines may bring one up on another meanwhile.
@@ -2640,7 +2658,12 @@ fn launch_key(row: &BuildRow, wanted: &Use, templates: &[AgentTemplate]) -> Stri
 
 /// Whether a build names an agent, so the server's own executors leave it.
 fn needs_agent(row: &BuildRow) -> bool {
-    Extras::from_value(&row.extras).agent.is_some_and(|wanted| wanted.id != MACHINE)
+    Extras::from_value(&row.extras).agent.is_some_and(|wanted| wanted.id != MACHINE && wanted.id != SERVER)
+}
+
+/// Whether only the server's own process runs the build (#1168).
+fn for_server(row: &BuildRow) -> bool {
+    Extras::from_value(&row.extras).agent.is_some_and(|wanted| wanted.id == SERVER)
 }
 
 /// The label a build asks its agent for, when it asks for one.
@@ -2658,6 +2681,7 @@ fn may_take(row: &BuildRow, labels: &[String]) -> bool {
             labels.iter().any(|l| l == label)
         }
         Some(wanted) if wanted.id == MACHINE => true,
+        Some(wanted) if wanted.id == SERVER => false,
         Some(_) => labels.iter().any(|l| *l == build_label(&row.job, row.number)),
     }
 }
@@ -2864,7 +2888,8 @@ mod tests {
         let run_id =
             ci.runtime().enqueue(Request::new(flow.clone()).starting("start", Vec::new())).expect("queued");
         let looking = ci.clone();
-        let executor = std::thread::spawn(move || looking.claim_local(&looking.runtime(), "executor-1"));
+        let executor =
+            std::thread::spawn(move || looking.claim_local(&looking.runtime(), "executor-1", false));
         std::thread::sleep(Duration::from_millis(200));
         let agent = Some(Use { id: "label".into(), plugin: None, settings: json!({ "label": "linux" }) });
         model::insert_build(

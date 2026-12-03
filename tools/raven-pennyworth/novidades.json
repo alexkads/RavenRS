@@ -1,22 +1,21 @@
 {
-  "versao": "0.1.23",
-  "titulo": "A página Máquinas: ver o que cada uma faz, pausar, desligar e acrescentar, sem abrir o terminal.",
+  "versao": "0.1.24",
+  "titulo": "O servidor avisa quando sai uma versão nova e se atualiza pela própria fila.",
   "importante": false,
   "novidades": [
-    "Página Máquinas no painel (plugin fleet): um cartão por máquina com o build de agora, a última linha do log, CPU, memória, disco e carga, e quem espera por ela.",
-    "Pausar 30 min em um clique, com Desfazer, ou Pausar… com a hora de voltar e o motivo. O que já roda continua, e a máquina volta sozinha.",
-    "Desligar e Manutenção tiram a máquina da fila, e o motivo aparece para quem espera um build.",
-    "Adicionar máquina: instala o agente por SSH nas máquinas da Tailscale com tag:rpw, ou dá o comando com um token, ou cria um modelo.",
-    "rpw-agent servico instalar deixa o agente como serviço, que sobe com a máquina.",
-    "Pausas marcadas para o que se repete, como toda noite das 23h às 7h.",
-    "rpw machines pause, off, maintenance e resume fazem o mesmo no terminal, e o MCP também.",
-    "Telas de plugin ganham botões, formulários e atualização ao vivo."
+    "O servidor procura versão nova ao subir e a cada 6 horas. rpw atualizar --ver mostra o que ela traz.",
+    "rpw atualizar, como administrador, põe a tarefa rpw/atualizar na fila: ela compila, espera os builds que rodam terminarem e reinicia o serviço. Nenhum build é derrubado por isso.",
+    "No painel, um administrador vê a versão nova na barra de baixo, com as novidades, e acompanha cada parte em Fila e agentes. Se os builds demoram, ele escolhe esperar mais ou reiniciar agora.",
+    "Se o instalador falha, o servidor continua na versão de antes, e o fim do log dele fica na tarefa.",
+    "Quem instalou pelo RPM vê que há versão nova e que o caminho é o dnf. --sem-atualizacao desliga a procura.",
+    "rpw machines mostra os agentes mais velhos que o servidor.",
+    "rpw servico instalar leva --painel e --config ao serviço."
   ],
-  "por_que_atualizar": "Para usar a sua máquina sem disputar com a fila, e sem parar o agente na mão.",
+  "por_que_atualizar": "Para não precisar lembrar do instalador, nem parar a fila na mão, a cada versão.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1217
+    1168
   ]
 }

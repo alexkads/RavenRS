@@ -384,9 +384,14 @@ pub fn server_with(folder: &Path, extra: Vec<Arc<dyn CiPlugin>>) -> Result<(Arc<
 
 /// Another client of the core `ci` of the tests in `folder`, signed out.
 pub fn client_of(ci: &Arc<Ci>, folder: &Path) -> Result<RemoteClient, String> {
+    Ok(RemoteClient::new("http://rpw.e2e", transport_of(ci, folder)?))
+}
+
+/// What carries the requests of [`client_of`], for a test that answers some of them itself.
+pub fn transport_of(ci: &Arc<Ci>, folder: &Path) -> Result<impl Transport + Clone + use<>, String> {
     let options = PanelOptions { executors: 2, files: None, version: rpw_core_version(), users_file: None };
     let service = service_with(ci.clone(), &users_file(folder), options)?;
-    Ok(RemoteClient::new("http://rpw.e2e", NoHttp(Rc::new(RefCell::new(service)))))
+    Ok(NoHttp(Rc::new(RefCell::new(service))))
 }
 
 /// The version the server of the tests says it has.

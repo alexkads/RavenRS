@@ -230,6 +230,51 @@ drop-in `/usr/share/rpw/agentes-de-outro-usuario.conf` (`NoNewPrivileges=false`,
 
 ## Updating
 
+### By itself, through its queue
+
+A server put there by the installer looks for a new version when it starts and every six hours, and updates
+itself when an administrator asks (#1168):
+
+```bash
+rpw atualizar --servidor http://ci.local:8090 --esperar   # RPW_TOKEN of an administrator
+rpw atualizar --ver                                       # only whether there is one, and what it brings
+```
+
+1. The build `rpw/atualizar` goes to the queue, behind the others. The server's own process runs it, never an
+   agent, also with `--executores 0`.
+2. It runs the installer, whose stages are the log of the build. The version running is left alone until the new
+   one opens. When it fails, the build fails, the server stays up as it was, and `rpw atualizar --ver` (and
+   `GET /api/ci/update`) shows the end of the installer's log. Cancelling the build stops the installer.
+3. With the new version in place, the server drains: no build starts, and what waits says *drenando: atualizando o
+   servidor*. When nothing runs any more it restarts. The builds that run have an hour for that
+   (`servir --prazo-atualizacao 2h`); past it the queue goes on, and the server restarts at the first moment when
+   nothing runs. **No build is killed for an update**, and `rpw drenar --cancelar` sends the queue on before.
+
+**On the panel**, an administrator sees the new version on the status bar, with its news and the button that puts
+the update in the queue. "Fila e agentes" shows a card with each part of it. When the builds that run take longer
+than the hour, the card says which ones, and offers to wait more or to restart now. Restarting now is the only
+thing here that stops a build, and the window says which. While the server restarts, the panel keeps its screen, asks
+whether it is back and comes back by itself. With the RPM, the window gives the command of the `dnf` to copy.
+
+The restart is the server ending with the code 75, and its service (`rpw servico instalar`) starting it again. The
+file of the service is not touched, so `--painel`, `--config` and the rest stay. A server started by hand, or by the
+Task Scheduler of Windows, does not restart itself: it says that the new version waits for it.
+
+| The server was put there by | What it does |
+|---|---|
+| the installer | all of the above |
+| the RPM | says there is a version, and to use the `dnf` |
+| `cargo run` or a build of your own | says there is a version; it is updated as it was made |
+
+`servir --sem-atualizacao` looks for nothing. `RPW_NEWS_URL` and `RPW_INSTALLER_URL` point to a mirror of
+`novidades.json` and `install.cmd` in your network. A job `rpw/atualizar` you had made by hand to do this is no longer
+needed: the server takes the name at the first update and keeps yours as `rpw/atualizar-de-antes`, with no triggers.
+
+The agents are updated apart. `rpw machines` shows the ones older than the server: they work, and are brought to its
+version by installing it there again.
+
+### By hand, or with the RPM
+
 Drain first (#1153): `rpw drenar` stops handing out builds, to the server's executors and to its
 agents, and waits for the ones running to end, saying what is left (`drenando: 1 build(s) rodando
 (termostato/varredura #9, há 2m10s), 4 na fila`). The queue keeps taking requests.

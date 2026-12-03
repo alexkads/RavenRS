@@ -13,6 +13,7 @@ use crate::Endereco;
 use serde_json::{Value as Json, json};
 
 mod admin;
+mod atualizacao;
 mod bandeja;
 mod build;
 mod casca;
@@ -102,6 +103,8 @@ pub(crate) struct S {
     toasts: Toasts,
     /// The dialogs of the machines (#1217).
     maquinas: maquinas::Estado,
+    /// The update of the server (#1168).
+    atualizacao: atualizacao::Estado,
     history: State<Json>,
     // How wide the window is, read at each build: the pages lay out by it (I7).
     width: Cell<f32>,
@@ -230,6 +233,7 @@ impl Painel {
             screen_read: Cell::new(0.0),
             toasts: Toasts::new(),
             maquinas: maquinas::Estado::default(),
+            atualizacao: atualizacao::Estado::default(),
             history: State::new(Json::Null),
             width: Cell::new(1440.0),
             sidebar: SidebarState::new(true),
@@ -477,6 +481,7 @@ impl S {
             s.roles.set(roles.unwrap_or_default());
         });
         self.load_shell();
+        self.load_update();
         self.go(self.page.get());
         self.listen();
     }
@@ -558,6 +563,8 @@ impl S {
             Pagina::Historico => self.read("/api/ci/history?limit=200", |s, body| s.history.set(body)),
             Pagina::Build(job, number) => self.open_build(&job, number),
             Pagina::Fila => {
+                // Its card is here: somebody who comes without the live channel sees it as it is.
+                self.load_update();
                 self.load_occupancy();
                 self.load_overview();
             }
@@ -605,10 +612,12 @@ impl S {
                 "line" => self.heard_line(&event.data),
                 "build" => builds = true,
                 "plugins" => plugins = true,
+                "update" => self.heard_update(&event.data),
                 _ => all = true,
             }
         }
         if plugins || all {
+            self.load_update();
             self.load_shell();
         }
         if builds || plugins || all {
@@ -664,6 +673,7 @@ impl View for Painel {
         s.keep_tray(cx);
         S::poll_without_live(s, cx);
         S::poll_plugin_page(s, cx);
+        s.follow_restart(cx);
         s.fit_to(cx.viewport().width);
         let page = s.page.get();
         // Keyed by the kind of page: two pages never share the local state of a view at the same
@@ -716,6 +726,12 @@ impl View for Painel {
         } else {
             nada()
         };
+        let page_room: AnyView = match atualizacao::restarting_notice(s, cx.now()) {
+            Some(notice) => {
+                Box::new(VStack::new((notice, page_room)).spacing(0.0).align(Align::Stretch).grow(1.0))
+            }
+            None => page_room,
+        };
         let status: AnyView = if s.phone() { nada() } else { Box::new(self.status_bar()) };
         // The sidebar runs the height of the window; the page and its status bar sit beside it,
         // with no gap (T1).
@@ -734,6 +750,7 @@ impl View for Painel {
                 self.palette(),
                 plugin::action_dialog(s),
                 maquinas::dialogs(s),
+                atualizacao::dialog(s),
                 Toaster::new(s.toasts.clone()).bottom_inset(40.0),
             ))
             .spacing(0.0)

@@ -17,6 +17,8 @@
 //! | `GET /api/ci/overview` | signed in | every job with its last build, the last durations and its parameters |
 //! | `GET /api/ci/occupancy?since_ms=` | signed in | the executors, the agents and their templates, and the builds since then, with who ran each and why one waits |
 //! | `GET /api/ci/machines`, `GET /api/ci/machine?name=` | signed in | every machine, how busy and with which builds; one of them with its last hour ([`crate::fleet`]) |
+//! | `GET /api/ci/update`, `POST /api/ci/update` | signed in; Administradores | whether there is a newer version and where the update of this server is ([`crate::update`], #1168); asking for it |
+//! | `POST /api/ci/update/postpone` `{minutes?}`, `POST /api/ci/update/restart` | Administradores | with the new version in place: the queue goes on and the server restarts later, or when nothing runs; restarting now |
 //! | `GET /api/ci/fleet` | signed in | the machines, the queue with why each build waits, and the other servers of `remote_servers` |
 //! | `GET /api/ci/history?limit=&before_ms=` | signed in | every build, the newest first, `limit` of them (50 unless said) asked before `before_ms` |
 //! | `GET /api/ci/attachment?id=` | signed in | the bytes of what a build left |
@@ -62,6 +64,7 @@ use serde_json::{Value as Json, json};
 
 use crate::agents::MachineState;
 use crate::placement::Mode;
+use crate::update::is_older;
 use crate::{Ci, JobSpec};
 
 /// The topic of the live channel the panel listens to: `build`, `line` and `plugins` events.
@@ -171,7 +174,7 @@ pub fn answer(
                 "api",
                 "ci",
                 what @ ("screens" | "server" | "overview" | "occupancy" | "attachment" | "history"
-                | "machines" | "machine" | "fleet" | "placement"),
+                | "machines" | "machine" | "fleet" | "placement" | "update"),
             ],
         ) => (Need::SignedIn, *what),
         ("POST", ["api", "ci", "pipeline", "check"]) => (Need::SignedIn, "check"),
@@ -189,6 +192,9 @@ pub fn answer(
         ("GET", ["api", "ci", "agents", "templates"]) => (Need::Admin, "templates"),
         ("POST", ["api", "ci", "agents", "templates"]) => (Need::Admin, "template-save"),
         ("DELETE", ["api", "ci", "agents", "templates"]) => (Need::Admin, "template-delete"),
+        ("POST", ["api", "ci", "update"]) => (Need::Admin, "update-now"),
+        ("POST", ["api", "ci", "update", "postpone"]) => (Need::Admin, "update-later"),
+        ("POST", ["api", "ci", "update", "restart"]) => (Need::Admin, "update-restart"),
         ("GET", ["api", "ci", "fleet", "cards"]) => (Need::SignedIn, "cards"),
         ("POST", ["api", "ci", "machines", "check"]) => (Need::Admin, "machines-check"),
         ("GET", ["api", "ci", "machines", "new"]) => (Need::Admin, "machines-new"),
@@ -241,6 +247,29 @@ fn act(
                 number.ok_or_else(|| CiError::settings("number", "falta na consulta, como número"))?;
             let view = ci.placement(job, number)?;
             json!({ "job": job, "number": number, "words": view.words(), "line": view.line(), "placement": view })
+        }
+        "update" => {
+            let mut view = ci.update_view();
+            view.can_update &= administers(caller);
+            to_json(&view)
+        }
+        "update-now" => {
+            let ticket = ci.request_update(&caller.name)?;
+            if !ticket.joined {
+                record(ci, &caller.name, "pediu a atualização do servidor");
+            }
+            json!({ "job": crate::update::JOB, "number": ticket.number, "joined": ticket.joined })
+        }
+        "update-later" => {
+            let minutes = asked["minutes"].as_u64();
+            ci.postpone_restart(minutes.map(|n| Duration::from_secs(n.saturating_mul(60))), &caller.name)?;
+            record(ci, &caller.name, "adiou o reinício da atualização");
+            to_json(&ci.update_view())
+        }
+        "update-restart" => {
+            ci.restart_updated(&caller.name)?;
+            record(ci, &caller.name, "reiniciou o servidor na versão nova");
+            to_json(&ci.update_view())
         }
         "cards" => to_json(&ci.machine_cards(options.executors, &options.version, administers(caller))?),
         "machines-new" => to_json(&ci.new_machines()?),
@@ -800,6 +829,11 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
                 // free and may run nothing (#1215).
                 "busy": hello.map_or(0, |h| h.running.len()),
                 "machine": agent.machine_name(),
+                "version": hello.map(|h| h.version.as_str()),
+                // Only when the agent is older: it works, and should be updated (#1168).
+                "wanted_version": hello
+                    .filter(|h| is_older(&h.version, &options.version))
+                    .map(|_| options.version.as_str()),
                 "load": hello.and_then(|h| h.machine).as_ref().map(to_json),
                 "busy_reason": hello.and_then(|h| h.busy_reason.as_deref()),
                 "memory_bytes": hello.and_then(|h| h.memory_bytes),
@@ -1023,6 +1057,7 @@ struct Seen {
     status: BTreeMap<(String, u64), String>,
     lines: BTreeMap<(String, u64), u64>,
     plugins: Vec<String>,
+    update: Option<crate::update::UpdateView>,
     primed: bool,
 }
 
@@ -1035,6 +1070,13 @@ impl Seen {
             publish("plugins", json!({ "on": on }));
         }
         self.plugins = on;
+        let mut update = ci.update_view();
+        // When it last looked changes with nothing new to show.
+        update.checked_ms = None;
+        if self.update.as_ref().is_some_and(|seen| *seen != update) {
+            publish("update", json!({ "status": update.status, "message": update.message }));
+        }
+        self.update = Some(update);
         let since = ci.store().now_ms() - 6 * 60 * 60 * 1000;
         let Ok(builds) = recent(ci, since, 200) else { return };
         for build in builds {

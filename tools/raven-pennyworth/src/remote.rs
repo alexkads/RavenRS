@@ -40,7 +40,7 @@ pub(crate) use crate::saida::{Exit, Refused, Said};
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
 
 /// The names of the commands of this module.
-pub const COMMANDS: [&str; 6] = ["rodar", "status", "log", "resumo", "evidencia", "explicar"];
+pub const COMMANDS: [&str; 7] = ["atualizar", "rodar", "status", "log", "resumo", "evidencia", "explicar"];
 
 fn failed(e: impl std::fmt::Display) -> CiError {
     CiError::failed(e.to_string())
@@ -57,6 +57,7 @@ pub(crate) struct Args {
     wait: bool,
     follow: bool,
     remove: bool,
+    look: bool,
     kind: Option<String>,
     description: Option<String>,
     objective: Option<String>,
@@ -91,6 +92,7 @@ impl Args {
                 "--esperar" => args.wait = true,
                 "--seguir" => args.follow = true,
                 "--remover" => args.remove = true,
+                "--ver" => args.look = true,
                 "--tipo" => args.kind = Some(value("--tipo")?),
                 "--descricao" => args.description = Some(value("--descricao")?),
                 "--objetivo" => args.objective = Some(value("--objetivo")?),
@@ -127,6 +129,7 @@ fn run_command(command: &str, words: &[String], json: bool, out: &mut dyn Write)
     let server = Server::new(args.server.clone());
     let words: Vec<&str> = args.words.iter().map(String::as_str).collect();
     let said = match (command, words.as_slice()) {
+        ("atualizar", []) => atualizar(&server, &args, out),
         ("rodar", [job]) => rodar(&server, job, &args, out),
         ("status", [job]) => status(&server, job, None, &args, out),
         ("status", [job, number]) => status(&server, job, Some(number), &args, out),
@@ -232,6 +235,48 @@ fn rodar(server: &Server, job: &str, args: &Args, out: &mut dyn Write) -> Said {
     let status = follow(server, job, number, args.json, out)?;
     if args.json {
         write_json(out, &server.build(job, number)?)?;
+    } else {
+        writeln!(out, "{job} #{number}: {}", words(&status))?;
+    }
+    Ok(exit_of(&status))
+}
+
+/// `atualizar [--ver] [--esperar]` (#1168): the server updates itself, through its queue, and restarts when
+/// nothing else runs. `--ver` only says where it is. Only administrators ask for it; the refusal of the
+/// server ends with 4. `--esperar` follows the log of the installer, and ends when it does: the restart
+/// comes after, when the builds that run end.
+fn atualizar(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
+    if args.look {
+        let view = server.get("/api/ci/update", &[])?;
+        if args.json {
+            write_json(out, &view)?;
+            return Ok(0);
+        }
+        writeln!(out, "{}", view["message"].as_str().unwrap_or_default())?;
+        for news in view.pointer("/latest/news").and_then(Value::as_array).into_iter().flatten() {
+            writeln!(out, "  - {}", news.as_str().unwrap_or_default())?;
+        }
+        for line in view["log"].as_str().unwrap_or_default().lines() {
+            writeln!(out, "  {line}")?;
+        }
+        return Ok(0);
+    }
+    let answer = server.post("/api/ci/update", &json!({}))?;
+    let job = answer["job"].as_str().unwrap_or(rpw_core::update::JOB).to_owned();
+    let number = answer.get("number").and_then(Value::as_u64).unwrap_or_default();
+    if !args.wait {
+        if args.json {
+            write_json(out, &answer)?;
+        } else if answer["joined"] == true {
+            writeln!(out, "{job} #{number}: já está em andamento")?;
+        } else {
+            writeln!(out, "{job} #{number}: pedido; o servidor reinicia quando nada mais rodar")?;
+        }
+        return Ok(0);
+    }
+    let status = follow(server, &job, number, args.json, out)?;
+    if args.json {
+        write_json(out, &server.get("/api/ci/update", &[])?)?;
     } else {
         writeln!(out, "{job} #{number}: {}", words(&status))?;
     }

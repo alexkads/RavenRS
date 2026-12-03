@@ -164,20 +164,23 @@ pub(crate) fn run_installer(
     setup: &Setup<'_>,
     version: &str,
     on_stage: &dyn Fn(String),
+    go_on: GoOn<'_>,
 ) -> Result<(), String> {
     let home = &setup.home;
     std::fs::create_dir_all(home).map_err(|e| e.to_string())?;
     let (lock, memory) = (home.join(LOCK), home.join(MEMORY));
     let now = seconds_now();
     if is_locked(&lock, now) {
-        return follow_other_installer(&lock, setup.binary.as_deref(), version, on_stage);
+        return follow_other_installer(&lock, setup.binary.as_deref(), version, on_stage, go_on);
     }
     std::fs::write(&lock, now.to_string()).map_err(|e| e.to_string())?;
-    let result = compile_and_check(setup, version, on_stage);
+    let result = compile_and_check(setup, version, on_stage, go_on);
     // Without this the next start would take it for a running installer until the lock expires.
     let _ = std::fs::remove_file(&lock);
     let remembered = match &result {
         Ok(()) => Memory::default(),
+        // Somebody stopped it: the version did not fail.
+        Err(_) if !goes_on(go_on) => return result,
         Err(_) => Memory { failed: Some(version.to_owned()), when: Some(seconds_now()) },
     };
     write_memory(&memory, &remembered);
@@ -191,6 +194,7 @@ fn follow_other_installer(
     binary: Option<&Path>,
     version: &str,
     on_stage: &dyn Fn(String),
+    go_on: GoOn<'_>,
 ) -> Result<(), String> {
     let log = lock.with_file_name(LOG);
     let mut told = None;
@@ -200,6 +204,9 @@ fn follow_other_installer(
         if told.as_ref() != Some(&stage) {
             told = Some(stage.clone());
             on_stage(stage);
+        }
+        if !goes_on(go_on) {
+            return Err(STOPPED.to_owned());
         }
         std::thread::sleep(STAGE_EVERY);
     }
@@ -221,11 +228,31 @@ pub(crate) fn installed_answers(binary: Option<&Path>, version: &str) -> Result<
     }
 }
 
-/// Runs the installer, telling each step it announces in its log as it gets there.
+/// Asked every second whether the installer goes on; with none, it goes to its end.
+pub(crate) type GoOn<'a> = Option<&'a dyn Fn() -> bool>;
+
+fn goes_on(go_on: GoOn<'_>) -> bool {
+    go_on.is_none_or(|go_on| go_on())
+}
+
+/// What an installer somebody stopped answers.
+const STOPPED: &str = "a atualização foi parada no meio; a versão de antes continua.";
+
+/// Stops the installer with what it started. It swaps the program itself, at the end, so one stopped before
+/// leaves the one from before.
+fn stop(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    let _ = std::process::Command::new("kill").args(["-TERM", "--", &format!("-{}", child.id())]).status();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Runs the installer, telling each step it announces in its log as it gets there, while `go_on` says so.
 fn follow_installer(
     mut command: std::process::Command,
     log: &Path,
     on_stage: &dyn Fn(String),
+    go_on: GoOn<'_>,
 ) -> Result<std::process::ExitStatus, String> {
     let mut child = command.spawn().map_err(|e| format!("não consegui rodar o instalador: {e}"))?;
     let mut told = None;
@@ -239,11 +266,20 @@ fn follow_installer(
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             return Ok(status);
         }
+        if !goes_on(go_on) {
+            stop(&mut child);
+            return Err(STOPPED.to_owned());
+        }
         std::thread::sleep(STAGE_EVERY);
     }
 }
 
-fn compile_and_check(setup: &Setup<'_>, version: &str, on_stage: &dyn Fn(String)) -> Result<(), String> {
+fn compile_and_check(
+    setup: &Setup<'_>,
+    version: &str,
+    on_stage: &dyn Fn(String),
+    go_on: GoOn<'_>,
+) -> Result<(), String> {
     let text = (setup.fetch)().map_err(|e| format!("não consegui baixar o instalador: {e}"))?;
     if !installer_is_whole(&text) {
         return Err("o instalador baixado veio incompleto; tente de novo mais tarde.".to_owned());
@@ -256,7 +292,13 @@ fn compile_and_check(setup: &Setup<'_>, version: &str, on_stage: &dyn Fn(String)
     let errors = log.try_clone().map_err(|e| e.to_string())?;
     let mut command = std::process::Command::new(program);
     command.args(arguments).env(&setup.no_pause_env, "1").stdout(log).stderr(errors);
-    let status = follow_installer(command, &log_path, on_stage)?;
+    // A group of its own, so it is stopped with the compiler it started.
+    // Not when nobody may stop it: in a terminal, Ctrl+C has to reach it.
+    #[cfg(unix)]
+    if go_on.is_some() {
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    }
+    let status = follow_installer(command, &log_path, on_stage, go_on)?;
     if !status.success() {
         return Err(format!("a compilação falhou; veja {}.", log_path.display()));
     }

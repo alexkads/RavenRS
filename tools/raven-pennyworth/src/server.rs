@@ -17,6 +17,8 @@ use rpw_core::placement::Mode;
 use rpw_core::{Ci, Executors, api, panel};
 use rpw_plugin_api::{CiError, ROLE_RUN};
 
+use crate::update::Updating;
+
 /// Where it listens unless told: this machine only.
 pub const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
 /// How many threads answer HTTP at once.
@@ -73,11 +75,13 @@ fn stopping() -> Result<impl std::future::Future<Output = ()>, CiError> {
 
 /// `rpw servir [--endereco HOST:PORTA] [--executores N] [--config ARQUIVO] [--painel PASTA]
 /// [--tolerancia-agente SEGUNDOS] [--url-agentes URL] [--prazo-parada 15s]
-/// [--redistribute off|suggest|act]`. With `--executores 0` the server runs no build itself: agents
+/// [--redistribute off|suggest|act] [--sem-atualizacao] [--prazo-atualizacao 1h]`. With `--executores 0` the server runs no build itself: agents
 /// do. With `--painel`, the panel for the browser (`cargo xtask web rpw`) is served at `/painel/`.
 /// `--redistribute` says what is done with the machine a waiting build would end soonest on
 /// (#1216): nothing, only saying it, which is what is done unless said, or taking the build there. The
 /// mode chosen on the panel is kept, and counts over it.
+/// It looks for new versions of itself ([`update`](crate::update), #1168) unless `--sem-atualizacao`, and
+/// ends with [`RESTART_CODE`](crate::update::RESTART_CODE) to come back as one.
 pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
     // One server per folder of data, and no restore under it (#917): held until this returns.
     let _lock = rpw_core::backup::ServerLock::take(data)?;
@@ -104,6 +108,11 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
         Some(text) => crate::drenar::limit(text)
             .ok_or_else(|| CiError::settings("--prazo-parada", "é um prazo: 15s, 5m"))?,
         None => STOP_GRACE,
+    };
+    let update_limit = match flag(args, "--prazo-atualizacao")? {
+        Some(text) => crate::drenar::limit(text)
+            .ok_or_else(|| CiError::settings("--prazo-atualizacao", "é um prazo: 30m, 2h"))?,
+        None => crate::update::DRAIN_LIMIT,
     };
     // A drain belongs to the server that was asked: a new start runs the queue again (#1153). The
     // `%pre` of an upgrade drains the old server, and the new one starts with the queue moving.
@@ -148,10 +157,16 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
     }
     let running = Executors::start(ci.clone(), executors, POLL);
     let reporting = DrainReports::start(ci.clone(), data);
+    // Told to come back as the version just installed (#1168).
+    let restarting = Arc::new(tokio::sync::Notify::new());
+    let updating = (!args.contains(&"--sem-atualizacao")).then(|| {
+        let restarting = restarting.clone();
+        Updating::start(ci.clone(), executors, update_limit, Box::new(move || restarting.notify_one()))
+    });
     let runtime =
         tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(failed)?;
     let users = api::users_file(data);
-    let served: Result<(), CiError> = runtime.block_on(async {
+    let served: Result<bool, CiError> = runtime.block_on(async {
         let stop = stopping()?;
         let listener = tokio::net::TcpListener::from_std(bound).map_err(failed)?;
         writeln!(out, "Raven Pennyworth em http://{at}, com {executors} executor(es)").map_err(failed)?;
@@ -179,14 +194,20 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
         };
         let make = move || api::service_with(made.clone(), &users, shown.clone());
         tokio::select! {
-            result = ravenrs_app_server::serve_with(listener, options, make) => result.map_err(failed),
-            () = stop => Ok(()),
+            result = ravenrs_app_server::serve_with(listener, options, make) => {
+                result.map(|()| false).map_err(failed)
+            }
+            () = stop => Ok(false),
+            () = restarting.notified() => Ok(true),
         }
     });
     // Told to stop (#1153, #1172): no build starts from here, the ones running get `stop_grace` to
     // end, and past it they are interrupted, their steps stopped with what they started, before
     // the server goes: nothing of a build outlives the server.
     let _ = ci.set_draining(true);
+    if let Some(updating) = updating {
+        updating.stop();
+    }
     ci.unwatch_triggers();
     watching.stop();
     let interrupted = running.stop_within(&ci, stop_grace);
@@ -201,7 +222,10 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
     // The mark of this stop goes with it; a drain someone asked for stays only while it runs.
     let _ = ci.set_draining(false);
     runtime.shutdown_timeout(Duration::from_secs(5));
-    served?;
+    if served? {
+        let _ = writeln!(out, "Raven Pennyworth volta na versão nova");
+        return Ok(crate::update::RESTART_CODE);
+    }
     // Whoever started it may have stopped reading; stopping well does not depend on this line.
     let _ = writeln!(out, "Raven Pennyworth parou");
     Ok(0)

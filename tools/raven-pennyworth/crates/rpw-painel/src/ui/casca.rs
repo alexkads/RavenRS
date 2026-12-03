@@ -190,7 +190,13 @@ impl Painel {
             .command(go("Fila e agentes", IconName::Server, Pagina::Fila).shortcut("G A"))
             .command(go("Configuração", IconName::Settings, Pagina::Configuracao));
         if s.admin() {
+            let news = s.clone();
             palette = palette
+                .command(
+                    Command::new("Novidades da versão", move || news.open_news())
+                        .group("Servidor")
+                        .icon(IconName::Rocket),
+                )
                 .command(go("Plugins", IconName::Plug, Pagina::Plugins).shortcut("G P"))
                 .command(go("Credenciais", IconName::Key, Pagina::Credenciais))
                 .command(go("Usuários e papéis", IconName::Users, Pagina::Usuarios));
@@ -230,14 +236,16 @@ impl Painel {
             None => ("Atualiza ao abrir cada página", Tone::Neutral),
         };
         let on = server["plugins_on"].as_array().map_or(0, Vec::len);
-        StatusBar::new()
-            .left((StatusBar::text(format!(
-                "Raven Pennyworth {} · painel {}",
-                server["version"].as_str().unwrap_or("—"),
-                crate::VERSION
-            )),))
-            .center((Dot::new().tone(tone), StatusBar::text(live)))
-            .center_tone(Tone::Neutral)
+        let bar = StatusBar::new();
+        let bar = match super::atualizacao::on_the_bar(s) {
+            Some((line, tone)) => bar.center(line).center_tone(tone),
+            None => bar.center((Dot::new().tone(tone), StatusBar::text(live))).center_tone(Tone::Neutral),
+        };
+        bar.left((StatusBar::text(format!(
+            "Raven Pennyworth {} · painel {}",
+            server["version"].as_str().unwrap_or("—"),
+            crate::VERSION
+        )),))
             .right((
                 StatusBar::text(s.message.get()).truncate(),
                 StatusBar::text(format!("{on} plugins ligados")),

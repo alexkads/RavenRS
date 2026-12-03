@@ -72,12 +72,14 @@ impl S {
         let queue = self.tray_queue.get();
         let seen = self.tray_seen.borrow().clone();
         let roles = self.roles.get();
+        let newer = self.version_to_get();
         let reads_only = !roles.iter().any(|r| r == super::ADMIN || r == super::RUN);
         let quadro = bandeja::quadro(&Leitura {
             visao: &overview,
             fila: &queue,
             maquinas: &machines,
             pausa_esta: here && self.admin(),
+            atualizar: newer.as_deref(),
             vistos: &seen,
             so_le: reads_only,
             avisar: self.tray_notices.get(),
@@ -129,6 +131,7 @@ impl S {
                     },
                 );
             }
+            Some(Pedido::Atualizar) => self.open_news(),
             Some(Pedido::Avisar) => self.tray_notices.set(!self.tray_notices.get()),
             None => {}
         }

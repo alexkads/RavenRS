@@ -14,6 +14,7 @@
 //! rpw aplicar ARQUIVO [--remover] [--servidor URL]
 //! rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA]
 //! rpw agentes listar|token NOME|remover NOME|modelos|modelo NOME …
+//! rpw atualizar [--ver] [--esperar] [--servidor URL]
 //! rpw machines [check] [--json] [--servidor URL]
 //! rpw <comando de um plugin> ...
 //! rpw --self-test
@@ -43,6 +44,7 @@ mod saida;
 mod self_test;
 mod server;
 mod service;
+mod update;
 mod versao;
 
 fn main() {

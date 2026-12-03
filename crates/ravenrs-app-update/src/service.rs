@@ -674,6 +674,51 @@ impl ServiceManager {
     }
 }
 
+/// The service this process is the main one of: the unit of systemd or the label of launchd. `None`
+/// for a program started by hand, and on Windows, whose Task Scheduler does not say.
+///
+/// A service written by [`ServiceManager`] comes back when it ends with an error. A server that has put a
+/// new version in its place asks this before it ends to come back as it: with nobody to start it again, it
+/// would only be gone.
+pub fn service_of_this_process() -> Option<String> {
+    if cfg!(target_os = "linux") {
+        let (unit, of_a_user) = unit_of(&std::fs::read_to_string("/proc/self/cgroup").ok()?)?;
+        let mut command = words(&["systemctl"]);
+        if of_a_user {
+            command.push("--user".to_owned());
+        }
+        command.extend(words(&["show", "-p", "MainPID", "--value", &unit]));
+        // What a service starts is in its unit too, and is not the one brought back.
+        let (_, main) = run(&command).ok()?;
+        (main.trim() == std::process::id().to_string()).then_some(unit)
+    } else if cfg!(target_os = "macos") {
+        // What launchd starts has its label here, and passes it on to what it starts itself.
+        let label =
+            std::env::var("XPC_SERVICE_NAME").ok().filter(|label| !label.is_empty() && label != "0")?;
+        started_by_the_system().then_some(label)
+    } else {
+        None
+    }
+}
+
+#[cfg(unix)]
+fn started_by_the_system() -> bool {
+    std::os::unix::process::parent_id() == 1
+}
+
+#[cfg(not(unix))]
+fn started_by_the_system() -> bool {
+    false
+}
+
+/// The unit in the text of `/proc/self/cgroup`, when it is a service, and whether it is of a user.
+fn unit_of(cgroup: &str) -> Option<(String, bool)> {
+    let path = cgroup.lines().find_map(|line| line.strip_prefix("0::"))?.trim();
+    let (above, unit) = path.rsplit_once('/')?;
+    let service = unit.ends_with(".service") && !unit.starts_with("user@");
+    service.then(|| (unit.to_owned(), above.contains("/user@")))
+}
+
 fn words(list: &[&str]) -> Vec<String> {
     list.iter().map(|w| (*w).to_owned()).collect()
 }
@@ -711,6 +756,25 @@ fn utf16(text: &str) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_unit_of_a_process_is_the_last_of_its_path_and_only_when_it_is_a_service() {
+        let of = |path: &str| unit_of(&format!("0::{path}\n"));
+        assert_eq!(of("/system.slice/ci.service"), Some(("ci.service".to_owned(), false)));
+        assert_eq!(
+            of("/user.slice/user-1000.slice/user@1000.service/app.slice/ci.service"),
+            Some(("ci.service".to_owned(), true))
+        );
+        assert_eq!(of("/user.slice/user-1000.slice/user@1000.service"), None);
+        assert_eq!(of("/user.slice/user-1000.slice/user@1000.service/app.slice/run-1.scope"), None);
+        assert_eq!(of("/"), None);
+        assert_eq!(unit_of("1:name=systemd:/x.service\n"), None, "the old cgroups are not read");
+    }
+
+    #[test]
+    fn a_test_is_no_service() {
+        assert_eq!(service_of_this_process(), None);
+    }
 
     fn spec() -> ServiceSpec {
         ServiceSpec::new(

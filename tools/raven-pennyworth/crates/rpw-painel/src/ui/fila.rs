@@ -238,6 +238,7 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
             GridColumn::text("Carga por CPU").fill().template(|value| load_cell(&value.key_text())),
             GridColumn::text("Memória livre").width(120.0).align(CellAlign::End),
             GridColumn::text("Executores").width(100.0),
+            GridColumn::text("Versão").width(150.0).template(|value| version_cell(&value.key_text())),
         ],
     )
     .key_column(0)
@@ -261,10 +262,12 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         }
         header
     };
+    let update = super::atualizacao::card(s);
     if s.phone() {
         return Box::new(
             VStack::new((
                 header,
+                update,
                 Card::new(timeline).padding(0.0),
                 Text::new(format!("Na fila · {}", waiting.len())).style(TextStyle::Headline),
                 queue,
@@ -306,7 +309,7 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         "Painéis da fila",
     );
     Box::new(
-        VStack::new((header, dock))
+        VStack::new((header, update, dock))
             .spacing(24.0)
             .padding(super::PAGE_PADDING)
             .align(Align::Stretch)
@@ -376,6 +379,7 @@ fn agent_rows(occupancy: &Json) -> Vec<Vec<ravenrs::prelude::Value>> {
             texto::load_cell(texto::Load::of(&e["load"], None).as_ref()).into(),
             free_memory(&e["load"]).into(),
             format!("{busy} de 1").into(),
+            String::new().into(),
         ]);
     }
     for a in occupancy["agents"].as_array().into_iter().flatten() {
@@ -396,6 +400,11 @@ fn agent_rows(occupancy: &Json) -> Vec<Vec<ravenrs::prelude::Value>> {
             texto::load_cell(texto::Load::of(load, a["busy_reason"].as_str()).as_ref()).into(),
             free_memory(load).into(),
             format!("{busy} de {}", a["executors"].as_u64().unwrap_or(1)).into(),
+            match (a["version"].as_str().unwrap_or_default(), a["wanted_version"].is_string()) {
+                (version, true) => format!("{version} antiga"),
+                (version, false) => version.to_owned(),
+            }
+            .into(),
         ]);
     }
     for t in occupancy["templates"].as_array().into_iter().flatten() {
@@ -405,6 +414,7 @@ fn agent_rows(occupancy: &Json) -> Vec<Vec<ravenrs::prelude::Value>> {
             String::new().into(),
             "—".to_owned().into(),
             format!("0 de {}", t["max_agents"].as_u64().unwrap_or(1)).into(),
+            String::new().into(),
         ]);
     }
     rows
@@ -431,6 +441,16 @@ fn load_cell(cell: &str) -> AnyView {
         .spacing(8.0)
         .align(Align::Center),
     )
+}
+
+/// The version of an agent, marked when it is older than the server: it works, and should be updated
+/// (#1168).
+fn version_cell(cell: &str) -> AnyView {
+    match cell.strip_suffix(" antiga") {
+        Some(version) => Box::new(Badge::new(format!("{version} · atualize")).tone(Tone::Warning)),
+        None if cell.is_empty() => Box::new(Text::new("—").foreground(Semantic::InkMuted)),
+        None => Box::new(Text::new(cell)),
+    }
 }
 
 /// How an agent is, in a badge with its word.
