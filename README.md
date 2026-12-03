@@ -344,6 +344,7 @@ Start with `ravenrs`. The others come in as you need them.
 | [`ravenrs-movie`](https://github.com/alexkads/RavenRS/blob/master/crates/ravenrs-movie) | Vector training films and bug reports. |
 | [`ravenrs-movie-video`](https://github.com/alexkads/RavenRS/blob/master/crates/ravenrs-movie-video) | Films as video files for video sites and social networks: wide, vertical and square, with subtitles, chapters and a cover. |
 | [`ravenrs-criteria`](https://github.com/alexkads/RavenRS/blob/master/crates/ravenrs-criteria) | The expression language, independent of any UI. |
+| [`ravenrs-data-validation`](https://github.com/alexkads/RavenRS/blob/master/crates/ravenrs-data-validation) | JSON checked against a schema (a declared part of JSON Schema 2020-12), each problem with its path, independent of any UI. |
 | [`ravenrs-graphics`](https://github.com/alexkads/RavenRS/blob/master/crates/ravenrs-graphics) | Vector shapes, chart layout and barcodes, shared by every engine. |
 | [`ravenrs-lottie`](https://github.com/alexkads/RavenRS/blob/master/crates/ravenrs-lottie) | A Lottie player of our own: reads the file and works out each frame's curves. |
 | [`ravenrs-widgets`](https://github.com/alexkads/RavenRS/blob/master/crates/ravenrs-widgets) | Every component, the `View`/`Component`/`BuildCx` API and the `Ui` runtime. |
