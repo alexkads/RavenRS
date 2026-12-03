@@ -985,6 +985,62 @@ fn comparable(path: &str, bytes: Vec<u8>) -> Vec<u8> {
     serde_json::to_vec(&json).unwrap_or_default()
 }
 
+/// How far apart two measures written with two decimals are when only the last one was rounded the
+/// other way.
+const LAST_DECIMAL: f64 = 0.0101;
+
+/// The number `text` starts with, as it is written: `12`, `-3.5`. No exponent: none is written.
+fn number(text: &[u8]) -> Option<&[u8]> {
+    let digits = |from: usize| text[from..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let sign = usize::from(text.first() == Some(&b'-'));
+    let whole = digits(sign);
+    if whole == 0 {
+        return None;
+    }
+    let end = sign + whole;
+    let decimals = if text.get(end) == Some(&b'.') { digits(end + 1) } else { 0 };
+    Some(&text[..if decimals == 0 { end } else { end + 1 + decimals }])
+}
+
+/// Whether two texts of a component are the same: every byte, except the last decimal of a measure.
+///
+/// A drawing is measured by the sine, the cosine and the powers of the system, and each system
+/// rounds them its own way in the last bits: one number in some hundred thousand falls on the other
+/// side of the second decimal (368.22 on one, 368.23 on the other) (#1207). Whole numbers, such as
+/// the percentage of a colour, compare as they are.
+fn same_measures(a: &[u8], b: &[u8]) -> bool {
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        match (number(&a[i..]), number(&b[j..])) {
+            (Some(x), Some(y)) => {
+                if x != y {
+                    let read = |text: &[u8]| std::str::from_utf8(text).ok()?.parse::<f64>().ok();
+                    let measures = x.contains(&b'.') || y.contains(&b'.');
+                    let near =
+                        matches!((read(x), read(y)), (Some(x), Some(y)) if (x - y).abs() < LAST_DECIMAL);
+                    if !(measures && near) {
+                        return false;
+                    }
+                }
+                i += x.len();
+                j += y.len();
+            }
+            (None, None) if a[i] == b[j] => {
+                i += 1;
+                j += 1;
+            }
+            _ => return false,
+        }
+    }
+    i == a.len() && j == b.len()
+}
+
+/// Whether the file `path` says the same in `published` and in `fresh`.
+fn same(path: &str, published: Vec<u8>, fresh: Vec<u8>) -> bool {
+    let (published, fresh) = (comparable(path, published), comparable(path, fresh));
+    published == fresh || (path.starts_with("project/components/") && same_measures(&published, &fresh))
+}
+
 /// Compares `published` (a folder holding `project/`) with what RavenComponentBook writes now.
 pub fn verify(published: &Path) -> std::io::Result<Drift> {
     let fresh = std::env::temp_dir().join(format!("raven-component-book-verify-{}", std::process::id()));
@@ -1003,7 +1059,7 @@ pub fn compare(published: &Path, fresh: &Path, written: &[String]) -> std::io::R
         match std::fs::read(published.join(path)) {
             Ok(bytes) => {
                 let new = std::fs::read(fresh.join(path))?;
-                if comparable(path, bytes) != comparable(path, new) {
+                if !same(path, bytes, new) {
                     drift.changed.push(path.clone());
                 }
             }
@@ -1217,4 +1273,38 @@ pub fn write_claude_design(dir: &Path, sha: &str) -> std::io::Result<Vec<String>
     let list = written.join("\n") + "\n";
     std::fs::write(dir.join("files.txt"), list)?;
     Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the sine of another system rounds the other way passes; anything a person would see does
+    /// not.
+    #[test]
+    fn only_the_last_decimal_of_a_measure_may_differ() {
+        let file = "project/components/TrackMap/TrackMap.json";
+        let drawn =
+            r##"{"d":"M381.57 208.57L383 208.5-3.02","fill":"ink@35","rect":[368.23,0.0],"tone":"#1a2b3c"}"##;
+        let is = |path: &str, other: &str| same(path, drawn.as_bytes().to_vec(), other.as_bytes().to_vec());
+        assert!(is(file, drawn));
+        for (from, to) in
+            [("368.23", "368.22"), ("L383 ", "L383.01 "), ("0.0]", "-0.01]"), ("-3.02", "-3.03")]
+        {
+            let other = drawn.replace(from, to);
+            assert!(is(file, &other), "{from} and {to}");
+            assert!(!is("project/tokens.css", &other), "a token is compared as it is: {from} and {to}");
+        }
+        for (from, to) in [
+            ("368.23", "368.21"),
+            ("L383 ", "L384 "),
+            ("ink@35", "ink@36"),
+            ("ink@35", "bg-000"),
+            ("#1a2b3c", "#1a2b4c"),
+            ("368.23,", ""),
+            ("\"}", "\",\"x\":1}"),
+        ] {
+            assert!(!is(file, &drawn.replace(from, to)), "{from} and {to}");
+        }
+    }
 }

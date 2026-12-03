@@ -603,8 +603,7 @@ impl View for LogView {
             .commands(commands.clone())
             .scroll_across(widest);
         let list = if self.fill { list } else { list.height(self.height) };
-        let list = list
-            .label(self.label.clone().unwrap_or_else(|| labels.log_name.clone()));
+        let list = list.label(self.label.clone().unwrap_or_else(|| labels.log_name.clone()));
         let said = if wanted.is_empty() {
             String::new()
         } else {

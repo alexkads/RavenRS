@@ -320,9 +320,12 @@ fn the_build_says_when_each_stage_ran_and_which_plugins_it_used() {
     let token = painel.token("caio");
     let (status, body) = painel.get(&format!("/api/ci/build?job=site&number={n}"), &token);
     assert_eq!(status, 200, "{body}");
-    // The time of a stage comes from the lines its steps wrote (a `sh` writes each line it
-    // prints); the steps of the tests write none, so no stage has a time.
-    assert_eq!(body["stage_times"], json!([]), "{body}");
+    // The time of a stage comes from when its steps started and ended, kept by the queue: the
+    // steps of the tests write no line and still each stage says when it ran (#1230).
+    let stages = body["stages"].as_array().expect("stages").len();
+    let times = body["stage_times"].as_array().expect("stage_times");
+    assert_eq!(times.len(), stages, "{body}");
+    assert!(times.iter().all(|t| t["end_ms"].as_i64() >= t["start_ms"].as_i64()), "{body}");
     assert!(body["started_ms"].as_i64().is_some(), "{body}");
     let plugins: Vec<&str> =
         body["plugins"].as_array().expect("plugins").iter().filter_map(Value::as_str).collect();

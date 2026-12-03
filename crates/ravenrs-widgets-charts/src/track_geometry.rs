@@ -419,18 +419,20 @@ pub fn track_layout(segments: &[TrackSegment], closed: bool) -> TrackGeometry {
         }
         let sum: f32 = widths.iter().sum();
         widths.iter_mut().for_each(|w| *w /= sum);
-        // Each stretch gets exactly its share of the length.
-        let mut bounds = vec![0.0];
-        for share in &target {
-            let last = *bounds.last().unwrap_or(&0.0);
-            bounds.push(last + share * whole);
-        }
-        shaped = Some((dense, along, bounds));
+        shaped = Some((dense, along));
     }
-    let Some((dense, along, bounds)) = shaped else {
+    let Some((dense, along)) = shaped else {
         return TrackGeometry { samples: Vec::new(), starts: Vec::new(), closed, length: 0.0 };
     };
     let whole = *along.last().unwrap_or(&1.0);
+    // Each stretch gets exactly its share of the length: where it ends, of the whole.
+    let ends: Vec<f32> = target
+        .iter()
+        .scan(0.0, |end, share| {
+            *end += share;
+            Some(*end)
+        })
+        .collect();
     // Resampled evenly, each stretch from its share of the length.
     let mut points = Vec::with_capacity(SAMPLES);
     let mut owners = Vec::with_capacity(SAMPLES);
@@ -442,7 +444,10 @@ pub fn track_layout(segments: &[TrackSegment], closed: bool) -> TrackGeometry {
         let t = ((s - along[j - 1]) / span).clamp(0.0, 1.0);
         let (a, b) = (dense[(j - 1) % dense.len()], dense[j % dense.len()]);
         points.push(Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t));
-        owners.push(bounds.windows(2).position(|w| s >= w[0] && s < w[1]).unwrap_or(segments.len() - 1));
+        // By the share of the lap and not by `s`, whose last bits come from the sine of the system:
+        // a stretch that ends right on a sample would start there on one and at the next on another.
+        let share = k as f32 / count as f32 + 0.01 / count as f32;
+        owners.push(ends.iter().position(|end| share < *end).unwrap_or(segments.len() - 1));
     }
     // Inside the frame, with room around it, keeping its proportions.
     let (mut min, mut max) = (Point::new(f32::MAX, f32::MAX), Point::new(f32::MIN, f32::MIN));
@@ -519,6 +524,23 @@ mod tests {
         let (first, last) = (a.samples()[0].point, a.samples()[a.samples().len() - 1].point);
         assert!((first.x - last.x).hypot(first.y - last.y) < a.length() / 200.0, "it closes");
         assert_eq!(a, track_layout(&lap(6), true));
+    }
+
+    /// A stretch that ends right on a sample lets the next one start there, whatever the last bits
+    /// of the length are: the sine of each system gives others.
+    #[test]
+    fn a_stretch_that_ends_on_a_sample_lets_the_next_start_there() {
+        for difficulty in [0.0, 0.3, 0.85, 1.0] {
+            for count in [2, 3, 4, 5, 6, 8, 12] {
+                let even: Vec<TrackSegment> = (0..count)
+                    .map(|i| TrackSegment::new(7.0).difficulty(difficulty).seed(i as u32))
+                    .collect();
+                let track = track_layout(&even, true);
+                let starts: Vec<usize> = (0..count).map(|i| track.sector(i).start).collect();
+                let want: Vec<usize> = (0..count).map(|i| (SAMPLES * i).div_ceil(count)).collect();
+                assert_eq!(starts, want, "{count} stretches, difficulty {difficulty}");
+            }
+        }
     }
 
     #[test]

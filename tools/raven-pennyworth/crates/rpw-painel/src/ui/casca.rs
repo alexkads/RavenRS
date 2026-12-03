@@ -249,6 +249,19 @@ impl S {
     }
 
     /// Whether the window is as narrow as a phone's (T7).
+    /// Whether the page shown is a grid under its header, that fills the window (#1230).
+    pub(super) fn pagina_de_grade(&self) -> bool {
+        matches!(
+            self.page.get(),
+            Pagina::Jobs
+                | Pagina::Historico
+                | Pagina::Plugins
+                | Pagina::Credenciais
+                | Pagina::Usuarios
+                | Pagina::Plugin(..)
+        )
+    }
+
     pub(super) fn phone(&self) -> bool {
         self.width.get() < PHONE_BELOW
     }

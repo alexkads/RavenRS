@@ -424,6 +424,11 @@ struct State {
     /// The parts of attachments on their way, by run and name.
     parts: HashMap<(String, String), Vec<u8>>,
     launched: Vec<Launched>,
+    /// How many takes of each agent are under way: from before it claims a build to when the build
+    /// is in [`Seen::assigned`], the agent is not idle.
+    taking: HashMap<String, u32>,
+    /// The agents being taken down, until they leave the list: they take nothing more.
+    leaving: BTreeSet<String>,
     /// Whether the agents a life before brought up by a template were put among the leftovers
     /// (#962): once, at the first tidy of this server.
     recovered: bool,
@@ -453,7 +458,35 @@ pub(crate) struct Agents {
     base_ms: i64,
 }
 
+/// A take of an agent under way ([`State::taking`]), until it is dropped.
+struct Taking<'a> {
+    agents: &'a Agents,
+    name: &'a str,
+}
+
+impl Drop for Taking<'_> {
+    fn drop(&mut self) {
+        let mut state = self.agents.state();
+        if let Some(count) = state.taking.get_mut(self.name) {
+            *count -= 1;
+            if *count == 0 {
+                state.taking.remove(self.name);
+            }
+        }
+    }
+}
+
 impl Agents {
+    /// The agent `name` is about to take a build; `None` when it is being taken down.
+    fn begin_take<'a>(&'a self, name: &'a str) -> Option<Taking<'a>> {
+        let mut state = self.state();
+        if state.leaving.contains(name) {
+            return None;
+        }
+        *state.taking.entry(name.to_owned()).or_insert(0) += 1;
+        Some(Taking { agents: self, name })
+    }
+
     pub(crate) fn new(users: Option<PathBuf>, secrets: Arc<dyn Secrets>, now_ms: i64) -> Self {
         Self {
             state: Mutex::default(),
@@ -790,6 +823,10 @@ impl Ci {
     /// process), else the build due first that it may take by its labels; `None` when there is
     /// none.
     pub fn agent_take(&self, name: &str) -> Result<Option<Task>, CiError> {
+        // Before anything else, so that the watch either sees the take or had already decided to
+        // take the agent down; a build claimed by an agent that is gone would never end. Only then
+        // is the agent looked for: one whose removal is over is not in the list.
+        let Some(_taking) = self.agents.begin_take(name) else { return Ok(None) };
         self.known(name)?;
         let worker = worker_of(name);
         let (labels, assigned) = {
@@ -1171,9 +1208,15 @@ impl Ci {
             {
                 continue;
             }
-            if let Some(row) = model::build_by_run(&self.db(), &run)?
-                && needs_agent(&row)
-            {
+            let mut row = model::build_by_run(&self.db(), &run)?;
+            if row.is_none() {
+                // A build is queued and then written, both under `requests` (#1248): until it is
+                // written no one knows whether it names an agent. A run with no row after the wait
+                // is no build.
+                drop(self.requests.lock().unwrap_or_else(PoisonError::into_inner));
+                row = model::build_by_run(&self.db(), &run)?;
+            }
+            if row.as_ref().is_some_and(needs_agent) {
                 continue;
             }
             if runtime.claim_id(&run, worker).map_err(runtime_error)? {
@@ -1525,7 +1568,8 @@ impl Ci {
                 .seen
                 .iter()
                 .map(|(name, seen)| {
-                    (name.clone(), (seen.assigned.is_empty(), now - seen.at_ms <= CONNECTED_MS))
+                    let idle = seen.assigned.is_empty() && !state.taking.contains_key(name);
+                    (name.clone(), (idle, now - seen.at_ms <= CONNECTED_MS))
                 })
                 .collect();
             let gone = |left: &mut Vec<(String, String)>, launched: &Launched| {
@@ -1585,11 +1629,13 @@ impl Ci {
             for key in failed {
                 state.backoff.insert(key, now + BACKOFF_MS);
             }
+            state.leaving.extend(going.iter().map(|(name, _)| name.clone()));
         }
         self.keep_leftovers(&left, now);
         for (name, why) in going {
             self.log.write(&format!("agente {name} parado: {why}"));
             let _ = self.remove_agent(&name);
+            self.agents.state().leaving.remove(&name);
         }
         for (run, name, tries, why) in died {
             self.agent_died(&run, &name, tries, &why);
@@ -2040,6 +2086,44 @@ impl DeniedIsUnauthorized for ApiResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A build is queued and then written, both under `requests`: an executor of the server that
+    /// looks in between waits to know whether it names an agent.
+    #[test]
+    fn a_build_still_being_written_is_not_taken_by_the_servers_executor_before_it_says_its_agent() {
+        use ravenrs_flows::NodeDef;
+        use ravenrs_flows_runtime::Request;
+
+        let ci = Arc::new(Ci::new(crate::CiOptions::default()).expect("a core"));
+        let flow = FlowDefinition::new("apps/site", "apps/site").node(NodeDef::new("start", "manual"));
+        let asking = ci.requests.lock().expect("the lock");
+        let run_id =
+            ci.runtime().enqueue(Request::new(flow.clone()).starting("start", Vec::new())).expect("queued");
+        let looking = ci.clone();
+        let executor = std::thread::spawn(move || looking.claim_local(&looking.runtime(), "executor-1"));
+        std::thread::sleep(Duration::from_millis(200));
+        let agent = Some(Use { id: "label".into(), plugin: None, settings: json!({ "label": "linux" }) });
+        model::insert_build(
+            &ci.db(),
+            &BuildRow {
+                job: "apps/site".into(),
+                number: 1,
+                run_id: run_id.clone(),
+                flow: flow.to_json(),
+                cause: "teste".into(),
+                actor: None,
+                parameters: serde_json::Map::new(),
+                origin: None,
+                created_ms: 0,
+                extras: Extras { agent, ..Extras::default() }.to_value(),
+                objective: None,
+            },
+        )
+        .expect("written");
+        drop(asking);
+        assert_eq!(executor.join().expect("no panic").expect("looked"), None, "it waits for its agent");
+        assert_eq!(ci.runtime().get(&run_id).expect("the run").status, RunStatus::Queued);
+    }
 
     #[test]
     fn a_key_of_an_agent_is_known_by_its_user_and_its_role() {

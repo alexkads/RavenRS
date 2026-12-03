@@ -59,15 +59,15 @@ impl Arranjo {
                 .center(DockNode::tabs(["log"]))
                 .right(DockNode::tabs(["detalhes", "explicar"]), 320.0)
                 .bottom(DockNode::tabs(["testes", "artefatos", "parametros", "plugins"]), 240.0),
-            Arranjo::Pipeline => {
-                DockLayout::new().center(DockNode::tabs(["editor"])).bottom(DockNode::tabs(["problemas"]), 170.0)
-            }
+            Arranjo::Pipeline => DockLayout::new()
+                .center(DockNode::tabs(["editor"]))
+                .bottom(DockNode::tabs(["problemas"]), 170.0),
             Arranjo::Conversor => DockLayout::new()
                 .center(DockNode::horizontal([DockNode::tabs(["jenkinsfile"]), DockNode::tabs(["gerado"])]))
                 .bottom(DockNode::tabs(["pendencias"]), 170.0),
             Arranjo::Fila => DockLayout::new()
                 .center(DockNode::tabs(["agenda"]))
-                .right(DockNode::tabs(["esperando"]), 300.0)
+                .right(DockNode::tabs(["esperando"]), 360.0)
                 .bottom(DockNode::tabs(["agentes"]), 230.0),
         };
         if narrow {

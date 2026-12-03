@@ -18,16 +18,18 @@ A build log as it comes: ANSI colors, follows the end, search, sections that fol
 | `keywords` | on/off | `false` |  |
 | `only_section` | text | `` |  |
 | `download` | on/off | `false` |  |
+| `fill` | on/off | `false` | Takes the height of its pane instead of a fixed one. |
 
 ## Stories
 
-- **Example**: 728 × 260 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":false}`
-- **No numbers**: 728 × 260 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":false,"only_section":"","searchable":true,"stages":false}`
-- **No search**: 728 × 250 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":false,"stages":false}`
-- **Lines only**: 728 × 220 pt, settings `{"controls":false,"download":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":false,"only_section":"","searchable":true,"stages":false}`
-- **From the top**: 728 × 260 pt, settings `{"controls":true,"download":false,"follow_end":false,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":false}`
-- **Build stages**: 728 × 300 pt, settings `{"controls":true,"download":true,"follow_end":true,"height":260.0,"keywords":true,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":true}`
-- **One section alone**: 728 × 260 pt, settings `{"controls":true,"download":false,"follow_end":true,"height":220.0,"keywords":true,"label":"Build log","line_numbers":true,"only_section":"Testes","searchable":true,"stages":true}`
+- **Example**: 728 × 260 pt, settings `{"controls":true,"download":false,"fill":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":false}`
+- **No numbers**: 728 × 260 pt, settings `{"controls":true,"download":false,"fill":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":false,"only_section":"","searchable":true,"stages":false}`
+- **No search**: 728 × 250 pt, settings `{"controls":true,"download":false,"fill":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":false,"stages":false}`
+- **Lines only**: 728 × 220 pt, settings `{"controls":false,"download":false,"fill":false,"follow_end":true,"height":220.0,"keywords":false,"label":"Build log","line_numbers":false,"only_section":"","searchable":true,"stages":false}`
+- **From the top**: 728 × 260 pt, settings `{"controls":true,"download":false,"fill":false,"follow_end":false,"height":220.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":false}`
+- **Build stages**: 728 × 300 pt, settings `{"controls":true,"download":true,"fill":false,"follow_end":true,"height":260.0,"keywords":true,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":true}`
+- **One section alone**: 728 × 260 pt, settings `{"controls":true,"download":false,"fill":false,"follow_end":true,"height":220.0,"keywords":true,"label":"Build log","line_numbers":true,"only_section":"Testes","searchable":true,"stages":true}`
+- **Fills its pane**: 728 × 420 pt, settings `{"controls":true,"download":false,"fill":true,"follow_end":true,"height":420.0,"keywords":false,"label":"Build log","line_numbers":true,"only_section":"","searchable":true,"stages":true}`
 
 ## Sizing
 
@@ -35,6 +37,7 @@ Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 12
 
 - **No search**: Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt.
 - **Lines only**: Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt.
+- **Fills its pane**: Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt.
 
 ## Interaction
 
@@ -69,7 +72,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 ## API
 
-Builder methods: `controls`, `download`, `follow_end`, `height`, `keyword`, `label`, `line_numbers`, `new`, `on_line`, `only_section`, `searchable`.
+Builder methods: `controls`, `download`, `fill`, `follow_end`, `height`, `keyword`, `label`, `line_numbers`, `new`, `on_line`, `only_section`, `searchable`.
 
 ## Example
 

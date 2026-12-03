@@ -264,7 +264,20 @@ impl Ci {
             logger,
             commit: Mutex::default(),
         };
-        self.run_order(&order, &site)
+        // Fetching the code and a long step write nothing: the lease is renewed from here to the
+        // end, so another executor does not take the build halfway (#1248).
+        let (stop, stopped) = channel::<()>();
+        let every = Duration::from_millis((runtime.lease_length() / 4).max(10));
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                while stopped.recv_timeout(every) == Err(RecvTimeoutError::Timeout) {
+                    let _ = runtime.renew(&row.run_id, worker);
+                }
+            });
+            let ran = self.run_order(&order, &site);
+            drop(stop);
+            ran
+        })
     }
 
     /// The order to run the build of `row`: its job's settings as they are now, and what its
@@ -877,20 +890,7 @@ impl BuildSite for LocalSite<'_> {
     }
 
     fn steps(&self, _: &Catalog) -> Result<BuildStatus, CiError> {
-        // A step that runs for longer than the lease writes nothing; the lease is renewed while it
-        // runs, so another executor does not take the build halfway.
-        let (stop, stopped) = channel::<()>();
-        let every = Duration::from_millis((self.runtime.lease_length() / 4).max(10));
-        let executed = std::thread::scope(|scope| {
-            scope.spawn(move || {
-                while stopped.recv_timeout(every) == Err(RecvTimeoutError::Timeout) {
-                    let _ = self.runtime.renew(&self.order.run, self.worker);
-                }
-            });
-            let executed = self.runtime.execute(&self.order.run, self.worker).map_err(runtime_error);
-            drop(stop);
-            executed
-        })?;
+        let executed = self.runtime.execute(&self.order.run, self.worker).map_err(runtime_error)?;
         if executed == ravenrs_flows_runtime::RunStatus::Running {
             return Ok(BuildStatus::Running);
         }

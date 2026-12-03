@@ -2817,15 +2817,17 @@ impl DataGrid {
         }
         let selected = h.selection.get().len();
         let fmt = crate::grid::model::NumberFormat::default();
+        // The noun agrees with the number after it: `1 de 1 linha`, `3 de 12 linhas`.
+        let noun = |n: usize| if n == 1 { &labels.grid_row } else { &labels.grid_rows };
         let mut status = format!(
             "{} {} {} {}",
             fmt.format(result.matched.len() as f64),
             labels.grid_of,
             fmt.format(rows.len() as f64),
-            labels.grid_rows
+            noun(rows.len())
         );
         if self.remote.is_some() {
-            status = format!("{} {}", fmt.format(total as f64), labels.grid_rows);
+            status = format!("{} {}", fmt.format(total as f64), noun(total));
         }
         // In place of the count, not after it: a longer line would push the bar onto a second row
         // and move the row just clicked out from under the pointer.
