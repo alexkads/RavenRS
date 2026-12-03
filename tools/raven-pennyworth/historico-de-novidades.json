@@ -1,5 +1,22 @@
 [
   {
+    "versao": "0.1.17",
+    "data": "2026-12-01",
+    "titulo": "O painel do navegador volta a compilar, e a checagem do PR passa a compilá-lo.",
+    "importante": false,
+    "novidades": [
+      "O painel do navegador volta a compilar: a tabela de CPU e memória por passo, na página do build, escreve a memória com o formatador do próprio painel, que existe também no wasm32. Na 0.1.16, o rpw/atualizar parava no passo \"Painel web\", e o servidor seguia servindo o painel web da 0.1.14.",
+      "A cargo xtask pr compila o rpw-painel para wasm32 quando a mudança alcança tools/raven-pennyworth, e só ele: o servidor, o agente e os plugins rodam na máquina. Um erro como o da 0.1.16 para no PR, antes do merge."
+    ],
+    "por_que_atualizar": "Para o painel no navegador mostrar as novidades da 0.1.15 e da 0.1.16 (o que cada passo faz, CPU e memória, o objetivo de cada build).",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1219
+    ]
+  },
+  {
     "versao": "0.1.16",
     "data": "2026-11-30",
     "titulo": "Cada job diz para que serve e cada build diz por que foi pedido.",
