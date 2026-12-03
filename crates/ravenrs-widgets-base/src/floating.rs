@@ -1179,6 +1179,7 @@ struct PaletteList<'a> {
     max_height: f32,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl PaletteList<'_> {
     /// The heading of a group, its text where the options' content starts.
     fn heading(cx: &mut BuildCx<'_>, group: &str, height: f32) -> NodeId {
