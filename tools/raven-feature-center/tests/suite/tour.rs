@@ -2279,6 +2279,54 @@ fn menus_open_from_a_button_or_any_view_with_a_header_titled_sections_and_every_
     assert!(c.says("Tema: Escuro"), "{:?}", c.texts());
 }
 
+#[test]
+fn the_command_palette_finds_a_command_by_group_search_and_keys_in_a_list_that_scrolls() {
+    let mut c = Center::memory("ana");
+    c.press("Paleta de comandos");
+    c.settle();
+    // new and command: groups, an icon and a key in each, and a list longer than the window.
+    c.press("Abrir a paleta");
+    c.settle();
+    for group in ["IR PARA", "AÇÕES", "SESSÕES"] {
+        assert!(c.says(group), "{group}: {:?}", c.texts());
+    }
+    let palette = c.bounds(Role::Dialog, "Paleta de comandos");
+    let hidden = |c: &mut Center, name: &str| {
+        let tree = c.ui.access_tree();
+        tree.find(Role::ListBoxOption, name).is_none_or(|option| option.visible.height() < 1.0)
+    };
+    assert!(hidden(&mut c, "Abrir a sessão 30"), "the last one is further down");
+    for _ in 0..40 {
+        c.key(ravenrs_core::Key::ArrowDown);
+    }
+    assert!(!hidden(&mut c, "Abrir a sessão 30"), "the keys bring it");
+    c.key(ravenrs_core::Key::Enter);
+    c.settle();
+    assert!(c.says("Último comando: Abrir a sessão 30"), "{:?}", c.texts());
+    // hotkey: the center has ⌘K for its own, so this one is in ⌘J.
+    c.ui.handle_event(&ravenrs_core::Event::KeyDown {
+        key: ravenrs_core::Key::Character("j".into()),
+        modifiers: ravenrs_core::Modifiers { meta: true, ..Default::default() },
+    });
+    c.settle();
+    // A search, whose words are the page's (placeholder), starts at its first result.
+    assert!(c.ui.access_tree().find(Role::Dialog, "Paleta de comandos").is_some(), "{:?}", c.texts());
+    c.key(ravenrs_core::Key::Character("exp".into()));
+    c.key(ravenrs_core::Key::Enter);
+    c.settle();
+    assert!(c.says("Último comando: Exportar o mês"), "{:?}", c.texts());
+    // width and key_hints: the other is wider, with two commands and nothing under them.
+    c.press("Abrir a paleta larga");
+    c.settle();
+    let wide = c.bounds(Role::Dialog, "Paleta de comandos");
+    assert_eq!((palette.width(), wide.width()), (560.0, 760.0));
+    let last = c.bounds(Role::ListBoxOption, "Tema escuro");
+    assert!(wide.max_y() - last.max_y() < 12.0, "no strip under the list: {last:?} in {wide:?}");
+    c.key(ravenrs_core::Key::Escape);
+    c.settle();
+    assert!(c.ui.access_tree().find(Role::Dialog, "Paleta de comandos").is_none());
+}
+
 /// Picks a view in the switch of the calendar: "Ano" is also the name of a page.
 fn pick_view(c: &mut Center, view: &str) {
     let id =

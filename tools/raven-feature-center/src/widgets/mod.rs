@@ -129,6 +129,13 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(basicos::menus::MenusPage),
     },
     Page {
+        id: basicos::paleta::ID,
+        caption: basicos::paleta::PAGE,
+        group: "Básicos",
+        icon: IconName::Command,
+        make: || Box::new(basicos::paleta::PaletaPage),
+    },
+    Page {
         id: basicos::paineis::ID,
         caption: basicos::paineis::PAGE,
         group: "Básicos",

@@ -1,7 +1,7 @@
 //! More floating UI: context menus, hover cards, sheets, splash screens, toasts,
 //! the command palette and the combobox.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -16,9 +16,10 @@ use ravenrs_style::{Semantic, TextStyle, Theme, Weight};
 
 use crate::context::{BuildCx, Drag, DragPhase, NodeId, Paint, Placement, QuadPaint, Semantics};
 use crate::overlay::{Entry, MenuList, PanelOf, SearchPanel, fuzzy_match, panel};
+use crate::ui::reveal_offset;
 use crate::{
-    Button, ButtonSize, ButtonStyle, IconButton, IconName, MenuItem, Motion, TextField, Tone, View, motion,
-    util,
+    Button, ButtonSize, ButtonStyle, Hotkey, IconButton, IconName, MenuItem, Motion, TextField, Tone, View,
+    motion, util,
 };
 
 /// Opens a menu at the pointer on right click (or long press, planned) over its content.
@@ -1008,8 +1009,12 @@ impl Command {
     }
 }
 
-/// A searchable list of commands in a modal, opened with Cmd/Ctrl+K.
-/// Type to filter (fuzzy), use ↑ ↓ to choose, Enter to run, Escape to close.
+/// A searchable list of commands in a modal, opened with Cmd/Ctrl+K or the key of [`Self::hotkey`].
+/// Type to filter (fuzzy), Enter to run, Escape to close.
+///
+/// The search stays at the top and the commands scroll under it, by group. ↑ ↓ and Page Up and Page
+/// Down choose one, which is always in sight, and a search starts at its first result. A strip at the
+/// bottom says the keys, unless [`Self::key_hints`] takes it out.
 ///
 /// ```
 /// use ravenrs_reactive::State;
@@ -1028,6 +1033,9 @@ pub struct CommandPalette {
     open: Binding<bool>,
     commands: Vec<Command>,
     placeholder: Option<String>,
+    key_hints: bool,
+    width: f32,
+    hotkey: Option<Hotkey>,
 }
 
 impl fmt::Debug for CommandPalette {
@@ -1038,9 +1046,16 @@ impl fmt::Debug for CommandPalette {
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl CommandPalette {
-    /// A palette shown while `open` is true; Cmd/Ctrl+K toggles it.
+    /// A palette shown while `open` is true; Cmd/Ctrl+K toggles it, unless [`Self::hotkey`] says another.
     pub fn new(open: Binding<bool>) -> Self {
-        Self { open, commands: Vec::new(), placeholder: None }
+        Self {
+            open,
+            commands: Vec::new(),
+            placeholder: None,
+            key_hints: true,
+            width: 560.0,
+            hotkey: Some(Hotkey::command("k")),
+        }
     }
 
     /// Appends a command.
@@ -1054,30 +1069,320 @@ impl CommandPalette {
         self.placeholder = Some(text.into());
         self
     }
+
+    /// Whether the strip with the keys (↑ ↓, Enter and Esc) is at the bottom (it is by default). A
+    /// window as narrow as a phone's never has it.
+    pub fn key_hints(mut self, shown: bool) -> Self {
+        self.key_hints = shown;
+        self
+    }
+
+    /// The key that opens and closes it (Cmd/Ctrl+K by default), such as `Hotkey::command("p")`, or
+    /// `None` for one only the app opens: a second palette of a window, or one inside an application
+    /// that has its own.
+    pub fn hotkey(mut self, hotkey: impl Into<Option<Hotkey>>) -> Self {
+        self.hotkey = hotkey.into();
+        self
+    }
+
+    /// How wide the palette is in logical pixels (560 by default), in a window with room for it.
+    pub fn width(mut self, width: f32) -> Self {
+        self.width = width;
+        self
+    }
+}
+
+/// The most of the window's height the list of a [`CommandPalette`] takes.
+const PALETTE_LIST_SHARE: f32 = 0.6;
+/// The narrowest a [`CommandPalette`] gets, in logical pixels.
+const PALETTE_NARROWEST: f32 = 280.0;
+/// The narrowest window where a [`CommandPalette`] says its keys, in logical pixels.
+const PALETTE_KEYS_FROM: f32 = 480.0;
+/// How many commands Page Up and Page Down move by.
+const PALETTE_PAGE: usize = 8;
+/// How far past what is in sight the rows are built, in logical pixels: a palette of a few dozen
+/// commands has them all, and one of thousands only those near.
+const PALETTE_OVERSCAN: f32 = 1500.0;
+
+/// One command of a [`CommandPalette`].
+struct PaletteRow<'a> {
+    command: &'a Command,
+    open: &'a Binding<bool>,
+    /// Whether the keys are on it.
+    on: bool,
+}
+
+impl View for PaletteRow<'_> {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let theme = *cx.theme();
+        let command = self.command;
+        let mut items = Vec::new();
+        if let Some(icon) = command.icon {
+            items.push(util::icon(cx, icon, 16.0, theme.color(Semantic::InkMuted)));
+        }
+        let label = util::label(cx, &command.label, TextStyle::Body, None, theme.color(Semantic::Ink));
+        items.push(cx.container(
+            LayoutStyle { grow: 1.0, ..LayoutStyle::stack(Axis::Horizontal) },
+            &[label],
+            Paint::None,
+        ));
+        if let Some(s) = &command.shortcut {
+            items.push(cx.child(&crate::Kbd::new(s.clone())));
+        }
+        let fill = if self.on {
+            theme.color(Semantic::Accent).with_alpha(0.16)
+        } else if cx.is_hovered() {
+            theme.color(Semantic::Ink).with_alpha(0.05)
+        } else {
+            Color::TRANSPARENT
+        };
+        let row = cx.container(
+            LayoutStyle {
+                height: Some(theme.interaction.min_target),
+                padding: Insets::symmetric(0.0, theme.spacing.s3),
+                spacing: theme.spacing.s3,
+                align: Align::Center,
+                ..LayoutStyle::stack(Axis::Horizontal)
+            },
+            &items,
+            Paint::Quad(QuadPaint { corner_radius: theme.radii.md, ..QuadPaint::new(fill) }),
+        );
+        let mut semantics = Semantics::new(Role::ListBoxOption).selected(self.on).active(self.on);
+        if let Some(shortcut) = &command.shortcut {
+            semantics = semantics.name(command.label.clone()).description(shortcut.clone());
+        }
+        cx.semantics(row, semantics);
+        // Found by its label, which stays with it while the search filters the list.
+        cx.test_id(row, &format!("option:{}", command.label));
+        let (open, action) = (self.open.clone(), command.action.clone());
+        let run = Rc::new(move || {
+            open.set(false);
+            action();
+        });
+        let select = run.clone();
+        cx.on_access(row, &[AccessAction::Select], move |_, _| {
+            select();
+            true
+        });
+        cx.on_click(row, run);
+        cx.cursor(row, CursorIcon::Pointer);
+        row
+    }
+}
+
+/// The commands a [`CommandPalette`]'s search found, by group, scrolling by themselves.
+struct PaletteList<'a> {
+    palette: &'a CommandPalette,
+    query: &'a str,
+    matches: &'a [usize],
+    highlight: usize,
+    max_height: f32,
+}
+
+impl PaletteList<'_> {
+    /// The heading of a group, its text where the options' content starts.
+    fn heading(cx: &mut BuildCx<'_>, group: &str, height: f32) -> NodeId {
+        let theme = *cx.theme();
+        let text =
+            util::label(cx, &group.to_uppercase(), TextStyle::Caption, None, theme.color(Semantic::InkMuted));
+        cx.container(
+            LayoutStyle {
+                height: Some(height),
+                padding: Insets { bottom: theme.spacing.s1, ..Insets::symmetric(0.0, theme.spacing.s3) },
+                justify: Justify::End,
+                ..LayoutStyle::stack(Axis::Vertical)
+            },
+            &[text],
+            Paint::None,
+        )
+    }
+
+    /// The headings and the options from the top down, each with where it starts and its height:
+    /// every one has a height of its own, so the list knows them before any layout.
+    fn lines(&self, theme: &Theme) -> Vec<(PaletteLine<'_>, f32, f32)> {
+        let heading = theme.typography.caption.line_height + theme.spacing.s1;
+        let mut lines = Vec::with_capacity(self.matches.len() + 4);
+        let mut y = theme.spacing.s2;
+        let mut last = "";
+        for (n, &i) in self.matches.iter().enumerate() {
+            let group = self.palette.commands[i].group.as_str();
+            if group != last && !group.is_empty() {
+                let height = heading + if n == 0 { 0.0 } else { theme.spacing.s3 };
+                lines.push((PaletteLine::Heading(group), y, height));
+                y += height;
+            }
+            last = group;
+            lines.push((PaletteLine::Option(n, i), y, theme.interaction.min_target));
+            y += theme.interaction.min_target;
+        }
+        lines
+    }
+}
+
+/// What a line of a [`PaletteList`] is: the heading of a group, or a command by its place among
+/// those found and among all.
+#[derive(Clone, Copy)]
+enum PaletteLine<'a> {
+    Heading(&'a str),
+    Option(usize, usize),
+}
+
+impl View for PaletteList<'_> {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let theme = *cx.theme();
+        let inset = theme.spacing.s2;
+        let lines = self.lines(&theme);
+        let total = lines.last().map_or(0.0, |(_, y, height)| y + height) + inset;
+        let view = total.min(self.max_height);
+        let mut offset = cx.scroll_offset().y.clamp(0.0, total - view);
+
+        // Follows the keys and a new search. The wheel may take the chosen one out of sight.
+        let seen = cx.use_state(|| Rc::new(RefCell::new(None::<(usize, String)>))).get();
+        let now = Some((self.highlight, self.query.to_owned()));
+        if *seen.borrow() != now {
+            *seen.borrow_mut() = now;
+            let at = lines
+                .iter()
+                .position(|(line, ..)| matches!(line, PaletteLine::Option(n, _) if *n == self.highlight));
+            if let Some(at) = at {
+                let (_, y, height) = lines[at];
+                // With its group's heading, when it is the first of it.
+                let heading = at.checked_sub(1).map(|above| &lines[above]);
+                let from = match heading {
+                    Some((PaletteLine::Heading(_), y, _)) => *y,
+                    _ => y,
+                };
+                let next = reveal_offset(
+                    offset,
+                    (from - inset, y + height + inset),
+                    (offset, offset + view),
+                    total - view,
+                );
+                if next != offset {
+                    cx.set_scroll_offset(Point::new(0.0, next));
+                    offset = next;
+                }
+            }
+        }
+
+        let near = |(_, y, height): &&(PaletteLine<'_>, f32, f32)| {
+            y + height >= offset - PALETTE_OVERSCAN && *y <= offset + view + PALETTE_OVERSCAN
+        };
+        let shown: Vec<_> = lines.iter().filter(near).copied().collect();
+        let above = shown.first().map_or(0.0, |(_, y, _)| y - inset);
+        let below = total - inset - shown.last().map_or(inset, |(_, y, height)| y + height);
+        let spacer = |cx: &mut BuildCx<'_>, height: f32| {
+            cx.container(LayoutStyle { height: Some(height), ..LayoutStyle::leaf() }, &[], Paint::None)
+        };
+        let mut rows = vec![spacer(cx, above)];
+        for (line, _, height) in shown {
+            rows.push(match line {
+                PaletteLine::Heading(group) => Self::heading(cx, group, height),
+                PaletteLine::Option(n, i) => cx.keyed_child(
+                    i as u64,
+                    &PaletteRow {
+                        command: &self.palette.commands[i],
+                        open: &self.palette.open,
+                        on: n == self.highlight,
+                    },
+                ),
+            });
+        }
+        rows.push(spacer(cx, below));
+        let content = cx.container(
+            LayoutStyle { align: Align::Stretch, ..LayoutStyle::stack(Axis::Vertical) },
+            &rows,
+            Paint::None,
+        );
+        let list = cx.container(
+            LayoutStyle {
+                height: Some(view),
+                // The options' edges are in line with the search's.
+                padding: Insets::symmetric(inset, theme.spacing.s3),
+                align: Align::Stretch,
+                overflow_hidden: true,
+                ..LayoutStyle::stack(Axis::Vertical)
+            },
+            &[content],
+            Paint::None,
+        );
+        cx.scrollable_virtual(list, false);
+        cx.semantics(list, Semantics::new(Role::ListBox));
+        list
+    }
+}
+
+/// The strip with the keys of a [`CommandPalette`]. Screen readers have their own words for a list.
+fn palette_keys(cx: &mut BuildCx<'_>) -> NodeId {
+    let theme = *cx.theme();
+    let labels = cx.labels();
+    let hints = [
+        ("↑ ↓", labels.command_navigate.clone()),
+        ("Enter", labels.command_run.clone()),
+        ("Esc", labels.close.clone()),
+    ];
+    let mut items = Vec::new();
+    for (keys, what) in hints {
+        let cap = cx.child(&crate::Kbd::new(keys));
+        let what = util::label(cx, &what, TextStyle::Caption, None, theme.color(Semantic::InkMuted));
+        items.push(cx.container(
+            LayoutStyle {
+                spacing: theme.spacing.s1,
+                align: Align::Center,
+                ..LayoutStyle::stack(Axis::Horizontal)
+            },
+            &[cap, what],
+            Paint::None,
+        ));
+    }
+    let strip = cx.container(
+        LayoutStyle {
+            padding: Insets::symmetric(theme.spacing.s2, theme.spacing.s6),
+            spacing: theme.spacing.s4,
+            align: Align::Center,
+            ..LayoutStyle::stack(Axis::Horizontal)
+        },
+        &items,
+        Paint::None,
+    );
+    cx.semantics(strip, Semantics::hidden());
+    strip
 }
 
 struct PaletteLayer<'a> {
     palette: &'a CommandPalette,
-    query: State<String>,
-    highlight: State<usize>,
 }
 
 impl View for PaletteLayer<'_> {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
         let viewport = cx.viewport();
-        let q = self.query.get();
+        // Of this layer, so that it opens with no search, whoever opens it.
+        let query: State<String> = cx.use_state(String::new);
+        let highlight: State<usize> = cx.use_state(|| 0);
+        let q = query.get();
         let matches: Vec<usize> = (0..self.palette.commands.len())
             .filter(|&i| fuzzy_match(&self.palette.commands[i].label, &q))
             .collect();
-        let highlight = self.highlight.get().min(matches.len().saturating_sub(1));
-        let actions: Rc<Vec<Rc<dyn Fn()>>> =
-            Rc::new(matches.iter().map(|&i| self.palette.commands[i].action.clone()).collect());
-
-        let (hl, open, acts, count) =
-            (self.highlight.clone(), self.palette.open.clone(), actions.clone(), matches.len());
+        let at = highlight.get().min(matches.len().saturating_sub(1));
+        let acts: Vec<Rc<dyn Fn()>> =
+            matches.iter().map(|&i| self.palette.commands[i].action.clone()).collect();
+        let typed = {
+            let (query, searched, first) = (query.clone(), query, highlight.clone());
+            Binding::new(
+                move || query.get(),
+                move |text: String| {
+                    if *searched.peek() != text {
+                        searched.set(text);
+                        first.set(0);
+                    }
+                },
+            )
+        };
+        let (hl, open) = (highlight, self.palette.open.clone());
+        let last = matches.len().saturating_sub(1);
         let field = cx.child(
-            &TextField::new(self.query.binding())
+            &TextField::new(typed)
                 .placeholder(
                     self.palette.placeholder.clone().unwrap_or_else(|| cx.labels().search_commands.clone()),
                 )
@@ -1085,12 +1390,14 @@ impl View for PaletteLayer<'_> {
                 .autofocus()
                 .intercept_keys(Rc::new(move |key, _| {
                     match key {
-                        Key::ArrowDown if count > 0 => hl.update(|h| *h = (*h + 1).min(count - 1)),
-                        Key::ArrowUp => hl.update(|h| *h = h.saturating_sub(1)),
+                        Key::ArrowDown => hl.update(|h| *h = (*h + 1).min(last)),
+                        Key::ArrowUp => hl.update(|h| *h = (*h).min(last).saturating_sub(1)),
+                        Key::PageDown => hl.update(|h| *h = (*h + PALETTE_PAGE).min(last)),
+                        Key::PageUp => hl.update(|h| *h = (*h).min(last).saturating_sub(PALETTE_PAGE)),
                         Key::Enter => {
-                            if let Some(a) = acts.get(hl.get().min(count.saturating_sub(1))) {
+                            if let Some(run) = acts.get((*hl.peek()).min(last)) {
                                 open.set(false);
-                                a();
+                                run();
                             }
                         }
                         Key::Escape => open.set(false),
@@ -1099,84 +1406,56 @@ impl View for PaletteLayer<'_> {
                     true
                 })),
         );
-        let mut rows = vec![field];
-        let mut last_group: Option<&str> = None;
-        for (n, &i) in matches.iter().enumerate().take(12) {
-            let c = &self.palette.commands[i];
-            if last_group != Some(c.group.as_str()) && !c.group.is_empty() {
-                rows.push(util::label(
-                    cx,
-                    &c.group.to_uppercase(),
-                    TextStyle::Caption,
-                    None,
-                    theme.color(Semantic::InkMuted),
-                ));
-            }
-            last_group = Some(c.group.as_str());
-            let on = n == highlight;
-            let ink = theme.color(Semantic::Ink);
-            let mut items = Vec::new();
-            if let Some(icon) = c.icon {
-                items.push(util::icon(cx, icon, 16.0, theme.color(Semantic::InkMuted)));
-            }
-            let label = util::label(cx, &c.label, TextStyle::Body, None, ink);
-            items.push(cx.container(
-                LayoutStyle { grow: 1.0, ..LayoutStyle::stack(Axis::Horizontal) },
-                &[label],
-                Paint::None,
-            ));
-            if let Some(s) = &c.shortcut {
-                items.push(cx.child(&crate::Kbd::new(s.clone())));
-            }
-            let fill = if on { theme.color(Semantic::Accent).with_alpha(0.16) } else { Color::TRANSPARENT };
-            let row = cx.container(
-                LayoutStyle {
-                    height: Some(38.0),
-                    padding: Insets::symmetric(0.0, 10.0),
-                    spacing: 10.0,
-                    align: Align::Center,
-                    ..LayoutStyle::stack(Axis::Horizontal)
-                },
-                &items,
-                Paint::Quad(QuadPaint { corner_radius: 8.0, ..QuadPaint::new(fill) }),
-            );
-            let mut semantics = Semantics::new(Role::ListBoxOption).selected(on).active(on);
-            if let Some(shortcut) = &c.shortcut {
-                semantics = semantics.name(c.label.clone()).description(shortcut.clone());
-            }
-            cx.semantics(row, semantics);
-            // Found by its label, which stays with it while the search filters the list.
-            cx.test_id(row, &format!("option:{}", c.label));
-            let (open, action) = (self.palette.open.clone(), c.action.clone());
-            cx.on_access(row, &[AccessAction::Select], move |_, _| {
-                open.set(false);
-                action();
-                true
-            });
-            let (open, action, hl) = (self.palette.open.clone(), c.action.clone(), self.highlight.clone());
-            cx.on_click(
-                row,
-                Rc::new(move || {
-                    open.set(false);
-                    action();
-                }),
-            );
-            let _ = hl;
-            cx.cursor(row, CursorIcon::Pointer);
-            rows.push(row);
-        }
+        let palette_name = cx.labels().command_palette.clone();
+        cx.label_control(field, &palette_name, None);
+        // The search on a strip of its own, apart from what it finds.
+        let header = cx.container(
+            LayoutStyle {
+                padding: Insets::uniform(theme.spacing.s3),
+                align: Align::Stretch,
+                ..LayoutStyle::stack(Axis::Vertical)
+            },
+            &[field],
+            Paint::None,
+        );
+        let top = (viewport.height * 0.15).min(140.0);
+        let mut parts = vec![header, cx.child(&crate::Divider::horizontal())];
         if matches.is_empty() {
-            rows.push(util::label(
+            let none = util::label(
                 cx,
                 &cx.labels().no_commands.clone(),
                 TextStyle::Callout,
                 None,
                 theme.color(Semantic::InkMuted),
+            );
+            parts.push(cx.container(
+                LayoutStyle {
+                    padding: Insets::symmetric(theme.spacing.s5, theme.spacing.s6),
+                    ..LayoutStyle::stack(Axis::Vertical)
+                },
+                &[none],
+                Paint::None,
             ));
+        } else {
+            // What is around the list: the search, the strip of keys and the window's margin.
+            let around = 2.0 * (theme.interaction.min_target + 2.0 * theme.spacing.s3) + theme.spacing.s4;
+            let max_height = (viewport.height * PALETTE_LIST_SHARE)
+                .min(viewport.height - top - around)
+                .max(2.0 * theme.interaction.min_target);
+            parts.push(cx.child(&PaletteList {
+                palette: self.palette,
+                query: &q,
+                matches: &matches,
+                highlight: at,
+                max_height,
+            }));
         }
-        let palette_name = cx.labels().command_palette.clone();
-        cx.label_control(field, &palette_name, None);
-        let card = panel(cx, &rows, 10.0, (viewport.width - 32.0).clamp(280.0, 560.0));
+        if self.palette.key_hints && viewport.width >= PALETTE_KEYS_FROM {
+            parts.push(cx.child(&crate::Divider::horizontal()));
+            parts.push(palette_keys(cx));
+        }
+        let widest = self.palette.width.max(PALETTE_NARROWEST);
+        let card = panel(cx, &parts, 0.0, (viewport.width - 32.0).clamp(PALETTE_NARROWEST, widest));
         cx.semantics(card, Semantics::new(Role::Dialog).name(palette_name).modal());
         let shut = self.palette.open.clone();
         cx.on_access(card, &[AccessAction::Dismiss], move |_, _| {
@@ -1188,7 +1467,7 @@ impl View for PaletteLayer<'_> {
             LayoutStyle {
                 width: Some(viewport.width),
                 height: Some(viewport.height),
-                padding: Insets { top: (viewport.height * 0.15).min(140.0), ..Insets::ZERO },
+                padding: Insets { top, ..Insets::ZERO },
                 align: Align::Center,
                 ..LayoutStyle::stack(Axis::Vertical)
             },
@@ -1203,23 +1482,14 @@ impl View for PaletteLayer<'_> {
 
 impl View for CommandPalette {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
-        let query: State<String> = cx.use_state(String::new);
-        let highlight: State<usize> = cx.use_state(|| 0);
-        let toggle = self.open.clone();
-        let (q, h) = (query.clone(), highlight.clone());
-        cx.shortcut(
-            Key::Character("k".into()),
-            true,
-            Rc::new(move || {
-                q.set(String::new());
-                h.set(0);
-                toggle.update(|o| *o = !*o);
-            }),
-        );
+        if let Some(hotkey) = &self.hotkey {
+            let toggle = self.open.clone();
+            hotkey.register(cx, Rc::new(move || toggle.update(|o| *o = !*o)));
+        }
         let anchor = cx.empty();
         if self.open.get() {
             let close = self.open.clone();
-            let layer = PaletteLayer { palette: self, query, highlight };
+            let layer = PaletteLayer { palette: self };
             cx.overlay(anchor, Placement::Fill, &layer, Some(Rc::new(move || close.set(false))));
         }
         anchor

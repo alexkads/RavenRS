@@ -89,7 +89,7 @@
 {"crate": "ravenrs-widgets-base", "tipo": "ColorPicker", "pendente": true, "issue": 579, "conhecidos": ["alpha", "disabled", "label", "new", "palette", "read_only", "width"]},
 {"crate": "ravenrs-widgets-base", "tipo": "ColorSwatch", "pendente": true, "issue": 579, "conhecidos": ["new", "none", "on_click", "selected"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Combobox", "pendente": true, "issue": 579, "conhecidos": ["disabled", "fill", "label", "new", "placeholder", "read_only", "width"]},
-{"crate": "ravenrs-widgets-base", "tipo": "CommandPalette", "pendente": true, "issue": 579, "conhecidos": ["command", "new", "placeholder"]},
+{"crate": "ravenrs-widgets-base", "tipo": "CommandPalette", "pagina": "Paleta de comandos", "recursos": ["command", "hotkey", "key_hints", "new", "placeholder", "width"]},
 {"crate": "ravenrs-widgets-base", "tipo": "ContextMenu", "pendente": true, "issue": 579, "conhecidos": ["item", "new", "separator"]},
 {"crate": "ravenrs-widgets-base", "tipo": "CountUp", "pendente": true, "issue": 579, "conhecidos": ["easing", "format", "new", "seconds", "start_at_value", "style"]},
 {"crate": "ravenrs-widgets-base", "tipo": "DatePicker", "pagina": "Datas e horas", "recursos": ["blocked", "disabled", "fill", "label", "new", "placeholder", "range", "read_only", "today", "width"]},
