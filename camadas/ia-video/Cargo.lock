@@ -1922,7 +1922,7 @@ checksum = "ca45419789ae5a7899559e9512e58ca889e41f04f1f2445e9f4b290ceccd1d08"
 
 [[package]]
 name = "ravenrs-ai"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -1947,25 +1947,25 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-animation"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
 ]
 
 [[package]]
 name = "ravenrs-app-i18n"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "ravenrs-core"
-version = "27.1.28"
+version = "27.1.29"
 
 [[package]]
 name = "ravenrs-criteria"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "js-sys",
  "ravenrs-core",
@@ -1973,7 +1973,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-e2e"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
  "ravenrs-style",
@@ -1982,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-e2e-wire"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
  "ravenrs-e2e",
@@ -1993,7 +1993,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-layout"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
  "taffy",
@@ -2001,7 +2001,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-lottie"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "image",
  "ravenrs-core",
@@ -2010,14 +2010,14 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-metrics"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "sysinfo",
 ]
 
 [[package]]
 name = "ravenrs-movie"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "flate2",
  "ravenrs-app-i18n",
@@ -2037,7 +2037,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-movie-video"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "image",
  "openh264",
@@ -2051,11 +2051,11 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-reactive"
-version = "27.1.28"
+version = "27.1.29"
 
 [[package]]
 name = "ravenrs-render"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "bytemuck",
  "ravenrs-core",
@@ -2066,7 +2066,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-style"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-animation",
  "ravenrs-core",
@@ -2075,7 +2075,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-text"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "parley",
  "ravenrs-core",
@@ -2083,7 +2083,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
  "ravenrs-layout",
@@ -2104,7 +2104,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets-base"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-animation",
  "ravenrs-app-i18n",
@@ -2119,7 +2119,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets-charts"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-animation",
  "ravenrs-core",
@@ -2133,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets-chat"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
  "ravenrs-layout",
@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets-dock"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
  "ravenrs-layout",
@@ -2160,7 +2160,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets-grid"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
  "ravenrs-criteria",
@@ -2177,7 +2177,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets-imaging"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-animation",
  "ravenrs-core",
@@ -2191,7 +2191,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets-kit"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-app-i18n",
  "ravenrs-core",
@@ -2208,7 +2208,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets-lists"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
  "ravenrs-layout",
@@ -2221,7 +2221,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-widgets-scheduler"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-core",
  "ravenrs-layout",

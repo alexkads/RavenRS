@@ -1605,7 +1605,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "ravenrs-app"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "argon2",
  "jiff",
@@ -1623,7 +1623,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-derive"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1633,14 +1633,14 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-i18n"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "ravenrs-app-postgres"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "bytes",
  "postgres",
@@ -1659,7 +1659,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-postgrest"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "postgres",
  "ravenrs-app",
@@ -1673,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-server"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "axum",
  "futures-util",
@@ -1691,7 +1691,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-spec"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proc-macro2",
  "ravenrs-criteria",
@@ -1701,7 +1701,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-sql"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-app",
  "ravenrs-app-i18n",
@@ -1710,7 +1710,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-sqlite"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-app",
  "ravenrs-app-i18n",
@@ -1721,7 +1721,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-testkit"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-app",
  "ravenrs-app-sqlite",
@@ -1731,7 +1731,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-barcode"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "qrcodegen",
  "serde",
@@ -1739,11 +1739,11 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-core"
-version = "27.1.28"
+version = "27.1.29"
 
 [[package]]
 name = "ravenrs-criteria"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "js-sys",
  "ravenrs-core",
@@ -1752,29 +1752,30 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-graphics"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-barcode",
  "ravenrs-core",
  "serde",
  "serde_json",
  "tiny-skia",
+ "tracing",
 ]
 
 [[package]]
 name = "ravenrs-mail"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "lettre",
 ]
 
 [[package]]
 name = "ravenrs-reactive"
-version = "27.1.28"
+version = "27.1.29"
 
 [[package]]
 name = "ravenrs-report"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "image",
  "ravenrs-core",
@@ -1787,7 +1788,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-report-export"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-report",
  "ravenrs-report-pdf",
@@ -1797,7 +1798,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-report-pdf"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "miniz_oxide 0.8.9",
  "pdf-writer",
@@ -1810,7 +1811,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-report-server"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "axum",
  "jiff",
@@ -1829,7 +1830,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-report-xlsx"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "image",
  "ravenrs-core",
@@ -1839,14 +1840,14 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-schedule"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "jiff",
 ]
 
 [[package]]
 name = "ravenrs-text"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "parley",
  "ravenrs-core",

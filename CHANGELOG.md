@@ -4,6 +4,8 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [27.1.29] - 2026-11-30
+
 ### Breaking
 
 - `DockArea`: a drag has one rule for a tab and for a floating window, and needs no key. It docks on the targets it shows and floats anywhere else; before, a tab floated only with Ctrl (Cmd on a Mac) held or outside the area, and a floating window split a group only with Shift. With Ctrl (Cmd on a Mac) held, nothing docks. An area that is not `floatable` still takes the nearest place ([#1235](https://github.com/alexkads/RavenRS/issues/1235)).
