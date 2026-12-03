@@ -9,7 +9,8 @@ use super::flow_graph_sample::graph;
 use crate::{FlowLibrary, FlowTemplate};
 
 fn render(args: &Args) -> AnyView {
-    let graph = State::new(graph());
+    let sample = graph();
+    let graph = State::new(sample.clone());
     let mut library = FlowLibrary::new(graph.binding()).width(args.number("width") as f32);
     if !args.text("title").is_empty() {
         library = library.title(args.text("title"));
@@ -17,8 +18,9 @@ fn render(args: &Args) -> AnyView {
     if args.bool("templates") {
         library = library
             .templates([
-                FlowTemplate::new("Counter sale", graph()).describe("From the register to the receipt"),
-                FlowTemplate::new("Empty sale", graph().extract(&["sale".to_owned()])),
+                FlowTemplate::new("Counter sale", sample.clone())
+                    .describe("From the register to the receipt"),
+                FlowTemplate::new("Empty sale", sample.extract(&["sale".to_owned()])),
             ])
             .on_save_template(|_| {});
     }

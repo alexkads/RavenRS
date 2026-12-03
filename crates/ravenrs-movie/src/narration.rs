@@ -380,7 +380,7 @@ fn entries_of(bytes: &[u8]) -> Result<Entries, NarrationError> {
         .and_then(|end| bytes.get(HEADER..end))
         .ok_or_else(cut)?;
     let mut entries = HashMap::with_capacity(count);
-    for entry in table.chunks_exact(ENTRY) {
+    for entry in table.as_chunks::<ENTRY>().0 {
         let key = entry.first_chunk().map(|key| u64::from_le_bytes(*key)).ok_or_else(cut)?;
         let samples = number_at(entry, 8).ok_or_else(cut)? as usize;
         let start = number_at(entry, 12).ok_or_else(cut)? as usize;

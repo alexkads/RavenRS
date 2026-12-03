@@ -20,6 +20,11 @@ use crate::{
     MenuItem, TextField, View, util,
 };
 
+/// Hears the template the person chose.
+type TemplateHandler = Rc<dyn Fn(&FlowTemplate)>;
+/// Hears the diagram to make a template of.
+type DocumentHandler = Rc<dyn Fn(&FlowDocument)>;
+
 /// The diagrams an app keeps, listed beside a [`FlowCanvas`](crate::FlowCanvas) that edits the
 /// open one through the same `graph`.
 ///
@@ -63,8 +68,8 @@ pub struct FlowLibrary {
     formats: Vec<FlowFileFormat>,
     starters: Vec<(String, FlowGraph)>,
     templates: Vec<FlowTemplate>,
-    on_use: Option<Rc<dyn Fn(&FlowTemplate)>>,
-    on_save_template: Option<Rc<dyn Fn(&FlowDocument)>>,
+    on_use: Option<TemplateHandler>,
+    on_save_template: Option<DocumentHandler>,
     arrivals: Option<Binding<Option<FlowDocument>>>,
 }
 

@@ -312,9 +312,12 @@ fn data_texts<'a>(data: &'a mut Value, at: &str, ids: &[String], found: &mut Vec
     }
 }
 
-/// The expressions of a text, in order, with the bytes of each: the path of one that only names a
-/// field, nothing for one that does more. When the text cannot be read, says why.
-fn expressions(text: &str) -> Result<Vec<(Option<String>, Range<usize>)>, String> {
+/// An expression of a text and its bytes: the path of one that only names a field, nothing for one
+/// that does more.
+type Expression = (Option<String>, Range<usize>);
+
+/// The expressions of a text, in order. When the text cannot be read, says why.
+fn expressions(text: &str) -> Result<Vec<Expression>, String> {
     let template = Template::parse(text)
         .map_err(|errors| errors.iter().map(|error| error.message.as_str()).collect::<Vec<_>>().join("; "))?;
     let mut found = Vec::new();
@@ -358,7 +361,7 @@ fn hole(key: &str) -> Option<String> {
 
 /// `text` with the words of each of `holes` replaced by its braces, except inside the expressions
 /// `found` in it.
-fn open(text: &str, found: &[(Option<String>, Range<usize>)], holes: &[(String, String)]) -> String {
+fn open(text: &str, found: &[Expression], holes: &[(String, String)]) -> String {
     let mut opened = String::with_capacity(text.len());
     let mut from = 0;
     // The stretches between the expressions, each with the expression after it; none after the last.

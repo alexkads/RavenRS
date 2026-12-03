@@ -895,7 +895,7 @@ fn searching(
     (ui, way)
 }
 
-fn names(all: &[&str]) -> std::rc::Rc<[CodeCompletion]> {
+fn catalog(all: &[&str]) -> std::rc::Rc<[CodeCompletion]> {
     all.iter().map(|name| CodeCompletion::new(*name)).collect()
 }
 
@@ -905,7 +905,7 @@ fn says_exactly(ui: &mut Ui, words: &str) -> bool {
 
 #[test]
 fn suggestions_match_by_the_start_unless_told_otherwise() {
-    let all = names(&["PO_HEADERS_ALL", "PO_LINES_ALL", "LINES_X"]);
+    let all = catalog(&["PO_HEADERS_ALL", "PO_LINES_ALL", "LINES_X"]);
     let (mut ui, way) = searching(&all, CompletionMatch::default(), None);
     assert_eq!(options(&mut ui), ["PO_HEADERS_ALL", "PO_LINES_ALL", "LINES_X"], "as they were given");
     typed(&mut ui, "lines");
@@ -918,7 +918,7 @@ fn suggestions_match_by_the_start_unless_told_otherwise() {
 
 #[test]
 fn suggestions_match_by_the_parts_of_a_name() {
-    let all = names(&["PO_HEADERS_ALL", "PO_LINES_ALL", "getName", "schema.table", "PLAIN"]);
+    let all = catalog(&["PO_HEADERS_ALL", "PO_LINES_ALL", "getName", "schema.table", "PLAIN"]);
     let found = |word: &str| {
         let (mut ui, _) = searching(&all, CompletionMatch::Words, None);
         typed(&mut ui, word);
