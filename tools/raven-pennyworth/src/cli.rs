@@ -85,6 +85,11 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
                           o servidor como serviço do sistema (systemd, launchd ou Windows)
   agentes listar|token|remover|modelos|modelo
                           os agentes que rodam os builds fora do servidor
+  machines [--format json]
+                          as máquinas da frota: carga, memória, executores livres, versão, o que
+                          cada uma roda e por que não pega outro build
+  machines check          experimenta cada máquina dos modelos de agente: a SSH, o rpw-agent de lá
+                          e a volta dele até este servidor; saída 1 se alguma não estiver pronta
   <comando> ...           um comando que um plugin ligado traz
   --self-test             confere o núcleo com um plugin falso de cada ponto
   --versao                a versão";
@@ -152,6 +157,10 @@ impl Invocation {
         }
         // Nor what is administered on a server that is running: agents, plugins, people (#929).
         if let Some(said) = crate::no_servidor::run(&self.words, self.json, out) {
+            return said;
+        }
+        // The machines of the fleet, as the server sees them (#1215).
+        if let Some(said) = crate::machines::run(&self.words, self.json, out) {
             return said;
         }
         if let Some(said) = crate::ia::run(&self.words, self.json, out) {

@@ -87,7 +87,8 @@ impl Default for Limits {
     }
 }
 
-fn value<'a>(args: &'a [String], flag: &str) -> Result<Option<&'a str>, String> {
+/// The word after `flag` in `args`.
+pub(crate) fn value<'a>(args: &'a [String], flag: &str) -> Result<Option<&'a str>, String> {
     match args.iter().position(|a| a == flag) {
         Some(at) => {
             args.get(at + 1).map(|v| Some(v.as_str())).ok_or_else(|| format!("{flag} precisa de um valor"))

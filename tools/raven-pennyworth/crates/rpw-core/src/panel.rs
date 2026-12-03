@@ -16,6 +16,8 @@
 //! | `GET /api/ci/server` | signed in | version, executors, memory of the process, plugins on |
 //! | `GET /api/ci/overview` | signed in | every job with its last build, the last durations and its parameters |
 //! | `GET /api/ci/occupancy?since_ms=` | signed in | the executors, the agents and their templates, and the builds since then, with who ran each and why one waits |
+//! | `GET /api/ci/machines`, `GET /api/ci/machine?name=` | signed in | every machine, how busy and with which builds; one of them with its last hour ([`crate::fleet`]) |
+//! | `GET /api/ci/fleet` | signed in | the machines, the queue with why each build waits, and the other servers of `remote_servers` |
 //! | `GET /api/ci/history?limit=&before_ms=` | signed in | every build, the newest first, `limit` of them (50 unless said) asked before `before_ms` |
 //! | `GET /api/ci/attachment?id=` | signed in | the bytes of what a build left |
 //! | `POST /api/ci/pipeline/check` | signed in | the errors of a pipeline, with their lines |
@@ -162,7 +164,8 @@ pub fn answer(
             [
                 "api",
                 "ci",
-                what @ ("screens" | "server" | "overview" | "occupancy" | "attachment" | "history"),
+                what @ ("screens" | "server" | "overview" | "occupancy" | "attachment" | "history"
+                | "machines" | "machine" | "fleet"),
             ],
         ) => (Need::SignedIn, *what),
         ("POST", ["api", "ci", "pipeline", "check"]) => (Need::SignedIn, "check"),
@@ -178,6 +181,7 @@ pub fn answer(
         ("GET", ["api", "ci", "agents", "templates"]) => (Need::Admin, "templates"),
         ("POST", ["api", "ci", "agents", "templates"]) => (Need::Admin, "template-save"),
         ("DELETE", ["api", "ci", "agents", "templates"]) => (Need::Admin, "template-delete"),
+        ("POST", ["api", "ci", "machines", "check"]) => (Need::Admin, "machines-check"),
         _ => return None,
     };
     let Some(caller) = who() else {
@@ -212,6 +216,10 @@ fn act(
             let since = query.get("since_ms").and_then(|s| s.parse().ok()).unwrap_or(0);
             occupancy(ci, options, since)?
         }
+        "machines" => to_json(&ci.machines(options.executors, &options.version)?),
+        "machine" => to_json(&ci.machine(asked_name(query)?, options.executors, &options.version)?),
+        "fleet" => to_json(&ci.fleet(options.executors, &options.version)?),
+        "machines-check" => to_json(&ci.check_machines(&options.version)?),
         "history" => {
             let limit = query.get("limit").and_then(|s| s.parse().ok()).unwrap_or(50).clamp(1, 500);
             let before = query.get("before_ms").and_then(|s| s.parse().ok()).unwrap_or(i64::MAX);
@@ -667,15 +675,13 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
             "status": to_json(&build.status),
             "objective": build.objective,
             "worker": worker,
+            "machine": build.machine,
             "created_ms": build.created_ms,
             "start_ms": begun,
             "end_ms": build.ended_ms,
             "priority": build.priority,
             "reason": build.reason,
-            "waiting": (build.status == BuildStatus::Queued)
-                .then(|| ci.waiting_for(&build.job, build.number).ok())
-                .flatten()
-                .map(|w| to_json(&w)),
+            "waiting": ci.why_waits(&build).map(|waiting| to_json(&waiting)),
         }));
     }
     let busy: BTreeMap<String, usize> = builds
@@ -686,9 +692,13 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
             *busy.entry(worker).or_default() += 1;
             busy
         });
+    // Every executor of the server is on the same machine (#1215).
+    let own = to_json(&ci.own_machine().machine);
     let executors: Vec<Json> = workers
         .iter()
-        .map(|name| json!({ "name": name, "kind": "local", "busy": busy.get(name).copied().unwrap_or(0) }))
+        .map(|name| {
+            json!({ "name": name, "kind": "local", "busy": busy.get(name).copied().unwrap_or(0), "load": own })
+        })
         .collect();
     let agents: Vec<Json> = ci
         .agents()?
@@ -701,7 +711,12 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
                 "executors": agent.executors,
                 "connected": agent.connected,
                 "seen_ms_ago": agent.seen_ms_ago,
-                "busy": hello.map_or(0, |h| h.executors.saturating_sub(h.free)),
+                // Not the executors less the free ones: an agent whose machine is busy has none
+                // free and may run nothing (#1215).
+                "busy": hello.map_or(0, |h| h.running.len()),
+                "machine": agent.machine_name(),
+                "load": hello.and_then(|h| h.machine).as_ref().map(to_json),
+                "busy_reason": hello.and_then(|h| h.busy_reason.as_deref()),
                 "memory_bytes": hello.and_then(|h| h.memory_bytes),
                 "launched_by": agent.launched_by,
             })

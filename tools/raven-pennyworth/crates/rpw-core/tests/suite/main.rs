@@ -6,6 +6,7 @@ mod agents;
 mod api;
 mod common;
 mod external;
+mod fleet;
 mod lifecycle;
 mod model;
 mod panel;

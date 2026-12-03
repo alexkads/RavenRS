@@ -4915,7 +4915,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",
@@ -5005,6 +5005,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "toml",
+ "ureq",
  "uuid",
 ]
 
@@ -5071,6 +5072,7 @@ name = "rpw-plugin-agent-remote"
 version = "0.1.0"
 dependencies = [
  "ravenrs-app",
+ "ravenrs-metrics",
  "ravenrs-process",
  "rpw-core",
  "rpw-plugin-api",

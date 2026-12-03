@@ -226,7 +226,8 @@ fn rodar(server: &Server, job: &str, args: &Args, out: &mut dyn Write) -> Said {
     Ok(exit_of(&status))
 }
 
-/// Writes the lines of the log of the build as they come, until it ends; its status.
+/// Writes the lines of the log of the build as they come, until it ends; its status. In words, it
+/// also says why the build waits, each time the reason changes, and the machine it went to (#1215).
 fn follow(
     server: &Server,
     job: &str,
@@ -235,10 +236,23 @@ fn follow(
     out: &mut dyn Write,
 ) -> Result<String, Refused> {
     let mut after = 0;
+    let mut place = String::new();
     loop {
         // The status first: the lines read after it ended are all of them.
         let build = server.build(job, number)?;
         let status = build.pointer("/build/status").and_then(Value::as_str).unwrap_or_default().to_owned();
+        if !json {
+            let now = match build.pointer("/waiting/why").and_then(Value::as_str) {
+                Some(why) => why.to_owned(),
+                None => crate::machines::of_build(&build["build"])
+                    .map(|machine| format!("máquina: {}", machine.place()))
+                    .unwrap_or_default(),
+            };
+            if !now.is_empty() && now != place {
+                writeln!(out, "{now}")?;
+                place = now;
+            }
+        }
         for line in server.log(job, number, after)? {
             after = line.get("seq").and_then(Value::as_u64).unwrap_or(after).max(after);
             write_line(out, &line, json)?;
@@ -302,6 +316,12 @@ fn status(server: &Server, job: &str, number: Option<&&str>, args: &Args, out: &
     {
         writeln!(out, "duração:     {:.1} s", (end - start) as f64 / 1000.0)?;
     }
+    if let Some(why) = answer.pointer("/waiting/why").and_then(Value::as_str) {
+        writeln!(out, "espera:      {why}")?;
+    }
+    if let Some(machine) = crate::machines::of_build(build) {
+        writeln!(out, "máquina:     {}", machine.words())?;
+    }
     if let Some(parameters) = build.get("parameters").and_then(Value::as_object).filter(|p| !p.is_empty()) {
         let list: Vec<String> = parameters.iter().map(|(name, value)| format!("{name}={value}")).collect();
         writeln!(out, "parâmetros:  {}", list.join(", "))?;
@@ -339,7 +359,7 @@ fn status(server: &Server, job: &str, number: Option<&&str>, args: &Args, out: &
     Ok(0)
 }
 
-/// `log JOB NUMERO [--seguir]`.
+/// `log JOB NUMERO [--seguir]`. In words, the first line says the machine of the build (#1215).
 fn log(server: &Server, job: &str, number: &str, args: &Args, out: &mut dyn Write) -> Said {
     let number = number_of(number)?;
     if args.follow {
@@ -353,6 +373,9 @@ fn log(server: &Server, job: &str, number: &str, args: &Args, out: &mut dyn Writ
     if args.json {
         write_json(out, &Value::Array(lines))?;
     } else {
+        if let Some(machine) = crate::machines::of_build(&server.build(job, number)?["build"]) {
+            writeln!(out, "máquina: {}", machine.words())?;
+        }
         for line in &lines {
             write_line(out, line, false)?;
         }

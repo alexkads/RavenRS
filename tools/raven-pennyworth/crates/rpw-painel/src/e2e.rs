@@ -363,6 +363,13 @@ pub fn server_with(folder: &Path, extra: Vec<Arc<dyn CiPlugin>>) -> Result<(Arc<
         free: 1,
         session: "demonstracao".to_owned(),
         memory_bytes: Some(16 * 1024 * 1024),
+        machine: Some(rpw_core::machines::Machine {
+            load1: Some(2.5),
+            cpus: Some(8),
+            mem_free_bytes: Some(10 * 1024 * 1024 * 1024),
+            mem_total_bytes: Some(16 * 1024 * 1024 * 1024),
+            ..rpw_core::machines::Machine::default()
+        }),
         ..rpw_core::agents::Hello::default()
     };
     ci.agent_join(&rpw_core::agents::Join { name: "oficina-1".to_owned(), token, hello })

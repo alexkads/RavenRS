@@ -125,6 +125,9 @@ fn a_session_of_ai_runs_waits_and_reads_why_a_build_failed_through_mcp() {
         "evidencia",
         "fila_e_agentes",
         "historico",
+        "machines",
+        "machine",
+        "overview",
     ] {
         assert!(tools.iter().any(|t| t == tool), "{tool} in {tools:?}");
     }
@@ -144,6 +147,17 @@ fn a_session_of_ai_runs_waits_and_reads_why_a_build_failed_through_mcp() {
     let (_, lines) = session.call("log", json!({ "job": "quebra", "numero": 1, "passo": step, "limite": 5 }));
     let texts = lines["lines"].to_string();
     assert!(texts.contains("o-erro-que-importa") && !texts.contains("antes"), "only that step: {texts}");
+
+    // Where it ran comes with the build and with its log, and the fleet says the same machine (#1215).
+    let ran_on = again["machine"]["host"].as_str().expect("the machine").to_owned();
+    assert_eq!(lines["machine"]["host"], ran_on.as_str(), "{lines}");
+    let (error, fleet) = session.call("machines", json!({}));
+    assert!(!error, "{fleet}");
+    assert!(fleet["machines"].as_array().is_some_and(|all| all.iter().any(|m| m["name"] == ran_on.as_str())));
+    let (error, machine) = session.call("machine", json!({ "name": ran_on }));
+    assert!(!error && machine["kind"] == "server" && machine["last_hour"].is_array(), "{machine}");
+    let (error, unknown) = session.call("machine", json!({ "name": "nao-ha" }));
+    assert!(error && unknown["codigo"] == "recusado", "{unknown}");
 
     let (_, overview) = session.call("resumo_geral", json!({}));
     assert_eq!(overview["jobs"].as_array().map(Vec::len), Some(2), "{overview}");
@@ -200,7 +214,11 @@ fn a_key_of_a_reader_sees_no_tool_that_acts_and_cannot_run_one() {
     for acting in ["rodar", "cancelar", "repetir", "explicar"] {
         assert!(!tools.iter().any(|t| t == acting), "{acting} in {tools:?}");
     }
-    assert!(tools.iter().any(|t| t == "build"), "{tools:?}");
+    for reading in ["build", "machines", "machine", "overview"] {
+        assert!(tools.iter().any(|t| t == reading), "{reading} in {tools:?}");
+    }
+    let (error, overview) = session.call("overview", json!({}));
+    assert!(!error && overview["machines"].is_array() && overview["queue"].is_array(), "{overview}");
     let refused = session.ask("tools/call", json!({ "name": "rodar", "arguments": { "job": "passa" } }));
     let said = refused.to_string();
     assert!(refused.get("error").is_some() || refused["isError"] == true, "a reader ran a build: {said}");
@@ -275,6 +293,26 @@ fn the_schema_the_check_and_the_installation_need_no_server() {
         errors.iter().any(|e| e["mensagem"].as_str().unwrap_or_default().contains("job ruim: linha")),
         "{said}"
     );
+
+    // And so are its templates of agents: a machine list that nothing here can read is no list (#1215).
+    let fleet = dir.join("frota.toml");
+    let template = |settings: &str| {
+        let head =
+            "[[agent_templates]]\nname = \"frota\"\nlauncher = \"agent-remote\"\nlabels = [\"linux\"]\n";
+        std::fs::write(&fleet, format!("{head}settings = {settings}\n")).expect("written");
+        let checked =
+            raven(&dir).args(["validar", &fleet.display().to_string(), "--format", "json"]).output();
+        let checked = checked.expect("runs");
+        let said: Value = serde_json::from_slice(&checked.stdout).expect("json");
+        (checked.status.code(), said)
+    };
+    let (code, said) =
+        template("{ hosts = { tailscale = { tag = \"tag:rpw\", program = \"tailscale-que-nao-ha\" } } }");
+    assert_eq!((code, &said["formato"]), (Some(1), &json!("jobs")), "{said}");
+    let why = said["erros"][0]["mensagem"].as_str().unwrap_or_default();
+    assert!(why.contains("modelo de agente frota") && why.contains("não está no PATH"), "{said}");
+    let (code, said) = template("{ hosts = [\"fedora\", \"mac\"] }");
+    assert_eq!((code, &said["valido"]), (Some(0), &json!(true)), "{said}");
 
     let install = raven(&dir)
         .args(["ia", "instalar", "--servidor", "http://ci:8090", "--so-mostrar"])

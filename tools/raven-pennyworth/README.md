@@ -245,6 +245,13 @@ grace time. Each agent may have limits of cores, memory (a cgroup of its own on 
 of its processes everywhere) and disk: `--nucleos 4 --memoria 8G --disco 50G`. See
 [Build agents](docs/agents.md).
 
+With more than one machine, a build goes to the one that is **idle**: the agents say the load and the
+memory of their machines every 5 s, the least loaded one is offered each build, and a machine that is
+busy with something else takes none. A build that waits says for what (`esperando máquina ociosa: mac
+carga 4,6/CPU, fedora sem executor livre`). The machines may be a list, or those of a tailnet that
+carry a tag ([A fleet through Tailscale](docs/agents.md#a-fleet-through-tailscale)), and `rpw machines`
+shows them all.
+
 ```text
 rpw agentes token linux-1 --rotulos linux
 RPW_AGENT_TOKEN=rva_… rpw-agent --servidor http://ci.local:8080 --nome linux-1 --rotulos linux
@@ -277,7 +284,7 @@ RPW_AGENT_TOKEN=rva_… rpw-agent --servidor http://ci.local:8080 --nome linux-1
 | `explain` | routes | off from the start: why a build failed, in two or three sentences by a model of `ravenrs-ai` that runs out of the server's process (the socket of systemd of the subpackage `rpw-explicador`, or the program as a child), kept with the build; `rpw explicar JOB`, the tool `explicar` of the MCP |
 | `metrics` | routes | `GET /api/ci/metrics` for someone signed in, and `GET /hooks/metrics` with no sign-in when its settings say `open = true`: the queue, the builds kept by status, the last build of each job, the agents, the plugins, the memory of each external plugin and of the server, in the Prometheus format, from `Host::snapshot` |
 | `agent-local` | agent launcher | brings `rpw-agent` up on the server's machine for a template of agents, as another user when it says one (`sudo -n`, or switched by root), so the server runs with `--executores 0` |
-| `agent-remote` | agent launcher | brings `rpw-agent` up on another machine through `ssh` (the token on its input, a key of the vault when the template names one); the agent connects back |
+| `agent-remote` | agent launcher | brings `rpw-agent` up on another machine through `ssh` (the token on its input, a key of the vault when the template names one); the agent connects back. With `hosts`, a list or the machines of a tailnet with a tag, it picks the least loaded one that is idle |
 
 ```toml
 [[parameters]]

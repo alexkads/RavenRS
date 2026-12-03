@@ -19,7 +19,8 @@ ravenrs-app-server.workspace = true
 ravenrs-app-sqlite.workspace = true
 ravenrs-flows.workspace = true
 ravenrs-flows-runtime.workspace = true
-ravenrs-metrics.workspace = true
+# How busy this machine is, beside the agents that say theirs (#1215).
+ravenrs-metrics = { workspace = true, features = ["machine"] }
 ravenrs-process.workspace = true
 # The vault of credentials.
 ravenrs-secrets.workspace = true
@@ -31,6 +32,9 @@ sha2 = "0.10"
 uuid.workspace = true
 # Reads the plugin.toml of an external plugin.
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+# Reads the machines and the queue of the other servers of `remote_servers` (#1215): only GETs, with
+# a short limit, in a thread that holds no view up.
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }

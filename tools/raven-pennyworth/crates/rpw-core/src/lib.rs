@@ -39,8 +39,10 @@ pub mod backup;
 pub mod config;
 pub mod credentials;
 pub mod external;
+pub mod fleet;
 mod host;
 mod lifecycle;
+pub mod machines;
 mod model;
 pub mod multibranch;
 pub mod panel;
@@ -172,6 +174,8 @@ pub struct Ci {
     shared: OnceLock<Weak<Ci>>,
     /// The build agents it knows.
     agents: agents::Agents,
+    /// What the other servers of the configuration last said (#1215).
+    remotes: Arc<fleet::Remotes>,
     /// The mark of a server draining (#1153), `<dados>/drenando`: while it is there no build
     /// starts, neither on the executors nor on agents, and the queue keeps taking requests. A file,
     /// so `rpw drenar` on the machine (the `%pre` of an upgrade, as root) sets it without a token.
@@ -274,6 +278,7 @@ impl Ci {
             credentials,
             shared: OnceLock::new(),
             agents,
+            remotes: Arc::default(),
         })
     }
 
@@ -507,6 +512,7 @@ impl Ci {
         let parts = runtime.parts(&row.run_id).map_err(runtime_error)?;
         let (status, reason) = model::status_of(&record, &parts);
         let commit = model::commit_of(&self.db(), &row.job, row.number)?;
+        let machine = self.machine_of(&row.run_id, status == BuildStatus::Running)?;
         Ok(Build {
             job: row.job,
             number: row.number,
@@ -523,6 +529,7 @@ impl Ci {
             reason,
             commit,
             worker: record.worker,
+            machine,
             run_id: row.run_id,
         })
     }
@@ -557,10 +564,8 @@ impl Ci {
         let row = model::build(&self.db(), job, number)?;
         let flow = FlowDefinition::from_json(&row.flow).map_err(|e| CiError::failed(e.to_string()))?;
         let parts = self.runtime().parts(&row.run_id).map_err(runtime_error)?;
-        // What the running steps do now, kept by the build's scope while it runs (#1208).
-        let activities =
-            rpw_plugin_api::BuildScope::find(&row.run_id).map(|scope| scope.activities()).unwrap_or_default();
-        Ok(model::stages_of(&flow, &parts, &activities))
+        // What the running steps do now, as who runs them says (#1208, #1209).
+        Ok(model::stages_of(&flow, &parts, &self.activities_of(&row.run_id)))
     }
 
     /// The series of CPU and memory of each step of the build `number` of `job` that ran

@@ -16,7 +16,8 @@
 //!    `POST /api/ci/agentes/entrar` and keeps the key it gets in its folder (`chave`, read only by
 //!    its owner). After that it comes back with the key, even after it falls.
 //! 2. **It says hello** every few seconds: its labels, its executors and how many are free, the
-//!    builds it runs, its memory. The server renews the leases of those builds and says which to
+//!    builds it runs and what their steps are doing, its memory, how busy its machine is ([`load`]).
+//!    With the machine busy it takes no build. The server renews the leases of those builds and says which to
 //!    cancel or forget.
 //! 3. **It hears the doorbell** on the topic `agente-<name>` of the server's live channel (SSE,
 //!    through `ravenrs-app-remote`, which comes back by itself when the stream is lost).
@@ -36,6 +37,7 @@
 mod journal;
 pub mod limits;
 pub mod link;
+pub mod load;
 pub mod plugins;
 pub mod site;
 
@@ -48,16 +50,21 @@ use std::time::Duration;
 use ravenrs_flows::CancelToken;
 use rpw_core::agents::{HELLO_MS, Hello, HelloAnswer, Join, Joined, Task, topic_of};
 use rpw_core::{Ci, CiOptions};
-use rpw_plugin_api::AgentArgs;
+use rpw_plugin_api::{AgentArgs, BuildScope};
 use serde_json::json;
 
 pub use crate::limits::Limits;
 use crate::link::{Answer, Link};
+use crate::load::Gauge;
+pub use crate::load::Load;
 use crate::plugins::Plugins;
 pub use crate::site::AgentSite;
 use crate::site::RemoteSecrets;
 
 pub use rpw_plugin_api::TOKEN_VARIABLE;
+
+/// The version of Raven Pennyworth this agent is of, the same of the server it came with.
+pub const VERSION: &str = env!("RPW_VERSION");
 
 /// The file, in the agent's folder, that keeps its key.
 pub const KEY_FILE: &str = "chave";
@@ -79,23 +86,25 @@ pub struct Config {
     pub executors: u32,
     /// Its limits.
     pub limits: Limits,
+    /// Its machine, and when it is idle enough for a build.
+    pub load: Load,
     /// The settings of plugins that are its own, by plugin (`--plugins JSON`, from its template),
     /// over what the server has for them (#930).
     pub plugins: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The words of the contract between a launcher and the agent ([`AgentArgs`]); every other word
-/// is the agent's own (its limits).
+/// is the agent's own (its limits and its machine). One the agent does not know is left alone, so
+/// a newer server can bring up an older agent.
 const CONTRACT: [&str; 6] = ["--servidor", "--nome", "--token", "--rotulos", "--executores", "--pasta"];
 
 impl Config {
     /// What `args` say, with the variables of `env`: the words of the contract,
     /// [`AgentArgs::from_args`] (`--servidor URL --nome NOME --pasta DIR [--rotulos a,b]
     /// [--executores N]`, and the token in `--token T`, `--token -` for the first line of the input,
-    /// or [`TOKEN_VARIABLE`]), then the agent's own words, its limits ([`Limits::from_args`]). The
-    /// words of the limits are taken apart first: the contract stays strict, so a word mistyped is
-    /// refused, and the limits are the agent's own business (in a container or a pod, the container
-    /// limits). The token is needed only the first time: an agent with no token and no key kept in
+    /// or [`TOKEN_VARIABLE`]), then the agent's own words: its limits ([`Limits::from_args`]) and its
+    /// machine ([`Load::from_args`]). Those are taken apart first: they are the agent's own business
+    /// (in a container or a pod, the container limits). The token is needed only the first time: an agent with no token and no key kept in
     /// its folder is refused when it starts.
     pub fn from_args(args: &[String], env: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let (mut contract, mut own) = (Vec::new(), Vec::new());
@@ -131,6 +140,7 @@ impl Config {
             other => other.map(str::to_owned),
         };
         let limits = Limits::from_args(&own)?;
+        let load = Load::from_args(&own)?;
         let executors = limits.executors(u32::try_from(parsed.executors).unwrap_or(u32::MAX));
         Ok(Self {
             server: parsed.server,
@@ -140,6 +150,7 @@ impl Config {
             labels: parsed.labels,
             executors,
             limits,
+            load,
             plugins,
         })
     }
@@ -181,6 +192,7 @@ struct Agent {
     /// The agents taken down whose folders are no longer there, for the next hello (#962).
     removed: Mutex<Vec<String>>,
     watching: Arc<limits::Watching>,
+    gauge: Gauge,
     doorbell: Arc<Doorbell>,
     stopping: Arc<AtomicBool>,
     /// Set by the first `SIGTERM` (#1153): no build is taken from here, the ones running end and
@@ -219,16 +231,30 @@ impl Agent {
         let running: Vec<String> =
             self.running.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect();
         let busy = u32::try_from(running.len()).unwrap_or(u32::MAX);
+        let reading = self.gauge.read(&self.config.load);
+        if let Some(news) = &reading.news {
+            say(&self.config.name, news);
+        }
+        // A step that ended is no longer in its build's scope, so the server sees it go.
+        let activity = running
+            .iter()
+            .filter_map(|run| Some((run.clone(), BuildScope::find(run)?.activities())))
+            .filter(|(_, steps)| !steps.is_empty())
+            .collect();
         Hello {
             labels: self.config.labels.clone(),
             executors: self.config.executors,
-            free: self.config.executors.saturating_sub(busy),
+            free: if reading.busy.is_some() { 0 } else { self.config.executors.saturating_sub(busy) },
             running,
             left: self.left.lock().unwrap_or_else(PoisonError::into_inner).keys().cloned().collect(),
             removed: self.removed.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect(),
             memory_bytes: limits::memory_now(),
+            machine: Some(reading.machine),
+            host: self.config.load.machine.clone(),
+            busy_reason: reading.busy,
+            activity,
             limits: self.config.limits.report(&self.config.dir),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: VERSION.to_owned(),
             session: self.link.session.clone(),
         }
     }
@@ -327,6 +353,8 @@ impl Agent {
                 return;
             }
             match self.link.post("pegar", &json!({})) {
+                // The machine is busy: the server says why, as this agent told it at the last hello.
+                Answer::Ok(value) if value.get("why").is_some() => return,
                 Answer::Ok(value) => match serde_json::from_value::<Option<Task>>(value) {
                     Ok(Some(task)) => self.run_task(task),
                     Ok(None) => return,
@@ -510,6 +538,7 @@ pub fn run_finishing(
         left: Mutex::new(left_behind(&ci_workspaces)),
         removed: Mutex::new(Vec::new()),
         watching: Arc::default(),
+        gauge: Gauge::default(),
         doorbell: Arc::new(Doorbell::default()),
         stopping: stopping.clone(),
         finishing: finishing.clone(),

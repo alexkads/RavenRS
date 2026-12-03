@@ -23,7 +23,7 @@ fn a_template_of_agent_remote_brings_an_agent_up_through_ssh_and_the_build_runs_
         settings: json!({
             "host": "maquina-falsa", "usuario": "ci", "porta": 2222,
             "ssh": env!("CARGO_BIN_EXE_rpw-ssh-falso"),
-            "programa": program(),
+            "programa": program(), "max_load": "off", "min_free_memory": "off",
             "pasta": there.0.join("agente").display().to_string(),
         }),
         executors: 1,
@@ -61,7 +61,7 @@ fn a_template_for_windows_quotes_for_cmd_and_the_agent_gets_its_words_whole() {
         settings: json!({
             "host": "win11", "sistema": "windows",
             "ssh": env!("CARGO_BIN_EXE_rpw-ssh-falso"),
-            "programa": program(),
+            "programa": program(), "max_load": "off", "min_free_memory": "off",
             "pasta": folder.display().to_string(),
         }),
         executors: 1,

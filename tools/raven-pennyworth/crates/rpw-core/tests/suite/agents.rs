@@ -13,7 +13,7 @@ use ravenrs_flows::{
     Ports, RunOutcome, SystemClock,
 };
 use rpw_core::agents::{AgentLine, End, Hello, Join, LogBatch, ROLE_AGENT};
-use rpw_core::{Ci, CiOptions, Executors, JobSpec, api};
+use rpw_core::{Ci, CiOptions, Executors, JobSpec, MemorySecrets, api};
 use rpw_plugin_api::{
     AgentLauncher, Attachment, BuildRequest, BuildStatus, Checkout, CheckoutRequest, CiPlugin, FormatError,
     LaunchRequest, LaunchedAgent, PLUGIN_KEY, Pipeline, PipelineFormat, ROLE_ADMIN, ROLE_READ, STAGE_KEY,
@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 
 use crate::common::OnDisk;
 
-const PASSWORD: &str = "uma-senha-de-teste";
+pub const PASSWORD: &str = "uma-senha-de-teste";
 
 /// How many times `conta` ran, by its parameter `marca`.
 fn counted() -> &'static Mutex<HashMap<String, u32>> {
@@ -235,8 +235,14 @@ fn reopen(disk: &OnDisk, clock: &ManualClock) -> Ci {
 }
 
 /// A core on disk with the plugin of this test, an administrator and a reader.
-fn core(disk: &OnDisk, clock: Option<&ManualClock>) -> Ci {
-    let mut options = CiOptions { data_dir: Some(disk.dir.clone()), ..CiOptions::default() };
+pub fn core(disk: &OnDisk, clock: Option<&ManualClock>) -> Ci {
+    core_with(disk, clock, MemorySecrets::default())
+}
+
+/// [`core`] with these credentials in its vault.
+pub fn core_with(disk: &OnDisk, clock: Option<&ManualClock>, secrets: MemorySecrets) -> Ci {
+    let mut options =
+        CiOptions { data_dir: Some(disk.dir.clone()), secrets: Arc::new(secrets), ..CiOptions::default() };
     if let Some(clock) = clock {
         options.clock = Arc::new(clock.clone());
     }
@@ -249,7 +255,7 @@ fn core(disk: &OnDisk, clock: Option<&ManualClock>) -> Ci {
     ci
 }
 
-fn hello(session: &str, labels: &[&str]) -> Hello {
+pub fn hello(session: &str, labels: &[&str]) -> Hello {
     Hello {
         labels: labels.iter().map(|l| (*l).to_owned()).collect(),
         executors: 1,
@@ -260,13 +266,13 @@ fn hello(session: &str, labels: &[&str]) -> Hello {
 }
 
 /// Lets the agent `name` in; its key.
-fn join(ci: &Ci, name: &str, labels: &[&str]) -> String {
+pub fn join(ci: &Ci, name: &str, labels: &[&str]) -> String {
     let labels_owned: Vec<String> = labels.iter().map(|l| (*l).to_owned()).collect();
     let token = ci.agent_token(name, &labels_owned, 1).expect("a token");
     ci.agent_join(&Join { name: name.into(), token, hello: hello("s1", labels) }).expect("in").key
 }
 
-fn job(ci: &Ci, name: &str, pipeline: Value) -> u64 {
+pub fn job(ci: &Ci, name: &str, pipeline: Value) -> u64 {
     ci.save_job(JobSpec::new(name, "agentes", pipeline.to_string())).expect("the job");
     ci.request_build(BuildRequest::new(name, "teste")).expect("asked").number
 }
@@ -513,9 +519,14 @@ fn a_build_in_the_queue_says_what_it_waits_for() {
     // An agent with the label, connected, takes it when free.
     ci.enable_plugin("agentes").expect("on");
     join(&ci, "docker-1", &["docker"]);
+    assert_eq!(ci.waiting_for("apps/imagens", number).expect("why").why, "indo para docker-1");
+    // Busy with another build, it says so by the name of its machine.
+    let mut busy = hello("s1", &["docker"]);
+    busy.free = 0;
+    ci.agent_hello("docker-1", &busy).expect("hello");
     assert_eq!(
         ci.waiting_for("apps/imagens", number).expect("why").why,
-        "espera um agente com o rótulo docker ficar livre"
+        "esperando máquina ociosa: docker-1 sem executor livre"
     );
 }
 

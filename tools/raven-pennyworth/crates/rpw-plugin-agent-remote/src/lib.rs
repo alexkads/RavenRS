@@ -32,17 +32,50 @@
 //!   goes in double quotes with a `"` inside doubled, the program is `rpw-agent.exe` and the
 //!   folder `%USERPROFILE%\rpw-agente\<name>` unless said.
 //!
+//! # Several machines in one template
+//!
+//! With `hosts` in place of `host`, one template serves several machines (#1215) and the agent comes
+//! up on the least loaded one that is idle, named after it (`frota-fedora-ab12`):
+//!
+//! ```toml
+//! hosts = ["mac", "fedora", { host = "win11.local", name = "win11", system = "windows" }]
+//! defaults = { user = "ci", program = "/usr/bin/rpw-agent" }
+//! per_host = { mac = { user = "alex" } }
+//! ```
+//!
+//! - Each machine takes `user`, `port`, `system`, `program`, `folder` and `key`, said beside its name,
+//!   in `per_host`, or in `defaults` for all; the last two are `pasta` and `chave` above.
+//! - `hosts = { tailscale = { tag = "tag:rpw" } }` takes the machines of the tailnet from `tailscale
+//!   status --json`: only the ones online **with that tag**, at their MagicDNS name. There is no way
+//!   to ask for every machine, so one of production never gets an agent by mistake. `program` beside
+//!   `tag` says where `tailscale` is when it is not in the `PATH`.
+//! - The load of each is asked over the same `ssh` (`/proc/loadavg`, `sysctl -n vm.loadavg`, or the
+//!   CPU in use on Windows), all at once, at most 5 seconds each and never in the server's round. One
+//!   that does not answer is left alone for 5 minutes.
+//! - A machine is idle when its load for each CPU is under `max_load` (0.7 unless said), and it gets
+//!   one agent at a time from the server, whatever the template.
+//!
 //! The server's address the agent connects to is the one `rpw servir --url-agentes URL` says:
 //! it has to be reachable from the other machine. Stopping the agent ends the SSH session, and with
 //! it the agent.
 
-use std::path::PathBuf;
+mod hosts;
+mod ssh;
+
 use std::sync::{Arc, Mutex, PoisonError};
 
 use ravenrs_app::{Module, ModuleManifest};
 use ravenrs_process::Spec;
 use rpw_core::agents::{ChildAgent, launch_args, launch_name, launch_text, limit_arguments};
-use rpw_plugin_api::{AgentLauncher, CiError, CiPlugin, Host, LaunchRequest, LaunchedAgent, Permission};
+use rpw_plugin_api::{
+    AgentLauncher, CiError, CiPlugin, Host, HostCheck, HostView, LaunchRequest, LaunchedAgent, Permission,
+    Place,
+};
+use serde_json::Value;
+
+use crate::hosts::Fleets;
+pub use crate::ssh::{System, quoted, quoted_cmd};
+use crate::ssh::{destination, key_file};
 
 /// The id of the launcher.
 pub const LAUNCHER: &str = "agent-remote";
@@ -51,6 +84,7 @@ pub const LAUNCHER: &str = "agent-remote";
 #[derive(Default)]
 pub struct AgentRemotePlugin {
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
+    fleets: Fleets,
 }
 
 impl std::fmt::Debug for AgentRemotePlugin {
@@ -95,93 +129,18 @@ impl CiPlugin for AgentRemotePlugin {
 
     fn stop(&self) {
         self.host.lock().unwrap_or_else(PoisonError::into_inner).take();
+        self.fleets.forget();
     }
 
     fn agent_launchers(&self) -> Vec<Arc<dyn AgentLauncher>> {
-        vec![Arc::new(Remote { host: self.host.clone() })]
-    }
-}
-
-/// `text` as a POSIX shell reads it as one word.
-pub fn quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
-/// `text` as `cmd.exe` and the programs of Windows read it as one word: in double quotes, with a
-/// `"` inside doubled (#906). `%VARIAVEL%` is still expanded, as the default folder wants.
-pub fn quoted_cmd(text: &str) -> String {
-    format!("\"{}\"", text.replace('"', "\"\""))
-}
-
-/// The shell of the other machine, as the template's `sistema` says.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum System {
-    /// `sh`, `bash`, `zsh`: Linux and macOS. The default.
-    Posix,
-    /// `cmd.exe`, where the OpenSSH of Windows runs a command.
-    Windows,
-}
-
-impl System {
-    /// The system of `request`, refused when it names one there is not.
-    pub fn of(request: &LaunchRequest) -> Result<Self, CiError> {
-        match launch_text(request, "sistema") {
-            None | Some("posix") => Ok(Self::Posix),
-            Some("windows") => Ok(Self::Windows),
-            Some(other) => {
-                Err(CiError::settings("sistema", format!("{other} não existe; use posix ou windows")))
-            }
-        }
-    }
-
-    /// `word` quoted for this shell.
-    pub fn quote(self, word: &str) -> String {
-        match self {
-            Self::Posix => quoted(word),
-            Self::Windows => quoted_cmd(word),
-        }
-    }
-
-    /// The agent's program unless the template says it.
-    pub fn program(self) -> &'static str {
-        match self {
-            Self::Posix => "rpw-agent",
-            Self::Windows => "rpw-agent.exe",
-        }
-    }
-
-    /// The agent's folder unless the template says it.
-    pub fn folder(self, name: &str) -> String {
-        match self {
-            Self::Posix => format!("rpw-agente/{name}"),
-            Self::Windows => format!("%USERPROFILE%\\rpw-agente\\{name}"),
-        }
+        vec![Arc::new(Remote { host: self.host.clone(), fleets: self.fleets.clone() })]
     }
 }
 
 /// The arguments of `ssh` for `request`, with the key in `key` when there is one: its options, the
 /// destination and the agent's command line, every word quoted for the other machine's shell.
 pub fn ssh_arguments(request: &LaunchRequest, key: Option<&str>) -> Result<Vec<String>, CiError> {
-    let host =
-        launch_text(request, "host").ok_or_else(|| CiError::settings("host", "o modelo diz a máquina"))?;
-    let mut args: Vec<String> =
-        ["-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=accept-new"].map(str::to_owned).to_vec();
-    let port = match request.settings.get("porta") {
-        Some(serde_json::Value::Number(n)) => Some(n.to_string()),
-        Some(serde_json::Value::String(text)) if !text.is_empty() => Some(text.clone()),
-        _ => None,
-    };
-    if let Some(port) = port {
-        args.extend(["-p".to_owned(), port]);
-    }
-    if let Some(key) = key {
-        args.extend(["-i".to_owned(), key.to_owned()]);
-    }
-    args.push(match launch_text(request, "usuario") {
-        Some(user) => format!("{user}@{host}"),
-        None => host.to_owned(),
-    });
-    args.push("--".to_owned());
+    let mut args = destination(&request.settings, key)?;
     let system = System::of(request)?;
     let name = launch_name(request);
     let dir = launch_text(request, "pasta").map_or_else(|| system.folder(&name), str::to_owned);
@@ -197,24 +156,16 @@ pub fn ssh_arguments(request: &LaunchRequest, key: Option<&str>) -> Result<Vec<S
 /// The launcher `agent-remote`. See the [crate](crate).
 struct Remote {
     host: Arc<Mutex<Option<Arc<dyn Host>>>>,
+    fleets: Fleets,
 }
 
 impl Remote {
-    /// The key of the credential `name`, in a file only its owner reads.
-    fn key_file(host: &dyn Host, name: &str, agent: &str) -> Result<PathBuf, CiError> {
-        let key = host.secret(name)?;
-        let file = host.data_dir()?.join(format!("chave-{agent}"));
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut out = options.open(&file).map_err(|e| CiError::failed(format!("{}: {e}", file.display())))?;
-        let text = if key.ends_with('\n') { key } else { format!("{key}\n") };
-        std::io::Write::write_all(&mut out, text.as_bytes()).map_err(|e| CiError::failed(e.to_string()))?;
-        Ok(file)
+    fn host(&self) -> Result<Arc<dyn Host>, CiError> {
+        self.host
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or_else(|| CiError::unavailable("o plugin agent-remote está desligado"))
     }
 }
 
@@ -223,16 +174,30 @@ impl AgentLauncher for Remote {
         LAUNCHER
     }
 
+    fn check(&self, settings: &Value) -> Result<(), CiError> {
+        hosts::check(settings)
+    }
+
+    fn place(&self, settings: &Value, taken: &[String]) -> Place {
+        match self.host() {
+            Ok(host) => self.fleets.place(&host, settings, taken),
+            Err(e) => Place::Wait { why: e.to_string() },
+        }
+    }
+
+    fn hosts(&self, settings: &Value) -> Vec<HostView> {
+        self.host().map(|host| self.fleets.views(&host, settings)).unwrap_or_default()
+    }
+
+    fn probe(&self, settings: &Value, server: &str) -> Result<Vec<HostCheck>, CiError> {
+        hosts::probe(self.host()?.as_ref(), settings, server)
+    }
+
     fn launch(&self, request: &LaunchRequest) -> Result<Box<dyn LaunchedAgent>, CiError> {
-        let host = self
-            .host
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
-            .ok_or_else(|| CiError::unavailable("o plugin agent-remote está desligado"))?;
+        let host = self.host()?;
         let name = launch_name(request);
         let key = match launch_text(request, "chave") {
-            Some(credential) => Some(Self::key_file(host.as_ref(), credential, &name)?),
+            Some(credential) => Some(key_file(host.as_ref(), credential, &name)?),
             None => None,
         };
         let args = ssh_arguments(request, key.as_ref().map(|k| k.display().to_string()).as_deref())?;

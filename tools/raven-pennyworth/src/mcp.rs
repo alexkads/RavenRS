@@ -14,7 +14,9 @@
 //!   commands ([`crate::remote`]), whose client every tool uses.
 //! - **The tools** (see [`RpwServer`]): to read, `resumo_geral`, `build` (the summary of
 //!   [`rpw_core::summary`]), `log` (only a step, or the lines after one, with a ceiling),
-//!   `fila_e_agentes` and `historico`; to act, `rodar` (with `esperar`, which answers the summary
+//!   `fila_e_agentes`, `historico`, and of the fleet (#1215) `machines`, `machine` (one, with its
+//!   last hour) and `overview` (what runs on each machine, what waits and why, and the other
+//!   servers this one reads); to act, `rodar` (with `esperar`, which answers the summary
 //!   at the end), `cancelar` and `repetir`; for pipelines, with no server, `validar_pipeline`,
 //!   `converter_jenkinsfile`, `converter_azure_pipelines` and `esquema_pipeline`; and `evidencia`,
 //!   which downloads what a build kept, its log and its `resumo.md` to a folder.
@@ -51,7 +53,9 @@ o passo que falhou com as últimas linhas, os testes quebrados e os diagnóstico
 quando o resumo não bastar. Para rodar e esperar, use rodar com esperar = true: a resposta é o resumo do fim. Mande \
 sempre o objetivo em rodar: para que serve aquele build, numa frase. Antes \
 de aplicar um .rpw.toml, confira com validar_pipeline; esquema_pipeline diz cada campo. evidencia baixa os \
-artefatos, o log e o resumo.md de um build para anexar a um PR.";
+artefatos, o log e o resumo.md de um build para anexar a um PR. Para saber o que está rodando em todas as \
+máquinas, use overview; para saber por que um build espera, veja o motivo de espera (waiting em build, why na fila \
+do overview). machines diz a carga de cada máquina e machine a última hora de uma.";
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct Nothing {}
@@ -76,6 +80,12 @@ struct LogOf {
     depois: Option<u64>,
     /// Quantas das últimas linhas, até 400; 100 quando não dito.
     limite: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct MachineOf {
+    /// O nome da máquina, como machines diz.
+    name: String,
 }
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
@@ -211,7 +221,7 @@ impl RpwServer {
 
     #[tool(
         name = "build",
-        description = "O resumo de um build, feito para ler pouco: estado, objetivo, causa, commit, duração, o estágio e o passo que falharam com as últimas 30 linhas, os testes que falharam com a mensagem, os diagnósticos do cargo com arquivo e linha, o que o build guardou, o que cada passo rodando faz agora (processos, CPU, memória, última linha, arquivos, e o aviso de parado) e o pico e a média de CPU e memória de cada passo. Menos de 8 KB.",
+        description = "O resumo de um build, feito para ler pouco: estado, objetivo, causa, commit, duração, o estágio e o passo que falharam com as últimas 30 linhas, os testes que falharam com a mensagem, os diagnósticos do cargo com arquivo e linha, o que o build guardou, em que máquina ele rodou e a carga dela no início, agora e no pico (machine), por que ele espera se está na fila (waiting), o que cada passo rodando faz agora (processos, CPU, memória, última linha, arquivos, e o aviso de parado) e o pico e a média de CPU e memória de cada passo. Menos de 8 KB.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn build_summary(&self, Parameters(input): Parameters<BuildOf>) -> CallToolResult {
@@ -226,7 +236,7 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "As linhas do log de um build, com os segredos escondidos: de um passo só (o failed.step do resumo), ou depois de uma linha, só as últimas (100, até 400). Use só quando o resumo de build não bastar.",
+        description = "As linhas do log de um build, com os segredos escondidos: de um passo só (o failed.step do resumo), ou depois de uma linha, só as últimas (100, até 400), e a máquina onde ele rodou, com a carga. Use só quando o resumo de build não bastar.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn log(&self, Parameters(input): Parameters<LogOf>) -> CallToolResult {
@@ -245,7 +255,11 @@ impl RpwServer {
                 .iter()
                 .map(|line| json!({ "seq": line.get("seq"), "step": line.get("step"), "text": line.get("text") }))
                 .collect();
-            Ok(json!({ "lines": kept, "omitted": from, "next_after": next_after }))
+            let mut said = json!({ "lines": kept, "omitted": from, "next_after": next_after });
+            if let Some(machine) = server.build(&input.job, input.numero)?.pointer("/build/machine") {
+                said["machine"] = machine.clone();
+            }
+            Ok(said)
         })
         .await
     }
@@ -261,6 +275,30 @@ impl RpwServer {
             Ok(json!({ "queue": queue, "agents": agents }))
         })
         .await
+    }
+
+    #[tool(
+        description = "As máquinas da frota: o host, se está no ar, a carga por CPU, as CPUs, a memória livre, os executores livres, a versão, os builds que ela roda (objetivo, etapa e o que faz agora) e se está ociosa ou por que não pega outro build.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn machines(&self, Parameters(_): Parameters<Nothing>) -> CallToolResult {
+        blocking(|server| Ok(json!({ "machines": crate::machines::machines(server)? }))).await
+    }
+
+    #[tool(
+        description = "Uma máquina da frota com a última hora dela: o mínimo, a média e o máximo da carga por CPU e da memória livre a cada 5 minutos, com quantos builds ela rodava.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn machine(&self, Parameters(input): Parameters<MachineOf>) -> CallToolResult {
+        blocking(move |server| server.get("/api/ci/machine", &[("name", input.name)])).await
+    }
+
+    #[tool(
+        description = "Tudo de uma vez, para saber o que está rodando em todas as máquinas: cada máquina com os builds dela (objetivo, etapa, o que faz agora e a carga), os builds na fila com o motivo da espera (queue), e as máquinas e a fila dos outros servidores que este lê (servers). Uma máquina ou um servidor fora do ar aparece como sem resposta, com o último estado conhecido.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn overview(&self, Parameters(_): Parameters<Nothing>) -> CallToolResult {
+        blocking(|server| server.get(rpw_core::fleet::FLEET_PATH, &[])).await
     }
 
     #[tool(
@@ -456,9 +494,9 @@ mod tests {
         for tool in ACTING {
             assert!(all.iter().any(|name| name == tool), "{tool} in {all:?}");
         }
-        assert_eq!(all.len(), 14, "{all:?}");
+        assert_eq!(all.len(), 17, "{all:?}");
         let read = names(&RpwServer::new(true));
-        assert_eq!(read.len(), 10, "{read:?}");
+        assert_eq!(read.len(), 13, "{read:?}");
         assert!(!read.iter().any(|name| ACTING.contains(&name.as_str())), "{read:?}");
     }
 }

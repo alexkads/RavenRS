@@ -2,7 +2,7 @@
 //! last two hours, on a read-only `Scheduler` in quarters of an hour with a row per executor of the
 //! server, per agent connected and per template (an agent that went away hatched, saying when), the
 //! builds waiting with why and what lets them go (Ligar o plugin, Subir na fila), and the agents in
-//! a grid. "Adicionar agente" makes the token an agent comes in with.
+//! a grid, with how busy the machine of each one is (#1215). "Adicionar agente" makes the token an agent comes in with.
 
 use std::rc::Rc;
 
@@ -191,14 +191,14 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
     let grid = DataGrid::new(
         GridData::new(grid_rows),
         [
-            GridColumn::text("Agente").width(130.0),
-            GridColumn::text("Como sobe").fill(),
-            GridColumn::text("Rótulos").width(120.0),
-            GridColumn::text("Executores").width(90.0),
-            GridColumn::text("Memória").width(110.0).align(CellAlign::End),
-            GridColumn::text("Estado").width(150.0).template(|value| state_badge(&value.key_text())),
+            GridColumn::text("Agente").width(150.0),
+            GridColumn::text("Estado").width(200.0).template(|value| state_badge(&value.key_text())),
+            GridColumn::text("Carga por CPU").fill().template(|value| load_cell(&value.key_text())),
+            GridColumn::text("Memória livre").width(120.0).align(CellAlign::End),
+            GridColumn::text("Executores").width(100.0),
         ],
     )
+    .key_column(0)
     .toolbar(false)
     .filter_row(false);
     // As tall as its rows on a phone, as T3 draws it: the titles (38) and 36 a row; in a panel, as
@@ -280,52 +280,79 @@ fn agent_rows(occupancy: &Json) -> Vec<Vec<ravenrs::prelude::Value>> {
         let busy = e["busy"].as_u64().unwrap_or(0);
         rows.push(vec![
             e["name"].as_str().unwrap_or_default().to_owned().into(),
-            "executor do servidor · mesma máquina".to_owned().into(),
-            "—".to_owned().into(),
+            (if busy > 0 { format!("running {busy}") } else { "ready".to_owned() }).into(),
+            texto::load_cell(texto::Load::of(&e["load"], None).as_ref()).into(),
+            free_memory(&e["load"]).into(),
             format!("{busy} de 1").into(),
-            "no servidor".to_owned().into(),
-            (if busy > 0 { "running" } else { "ready" }).to_owned().into(),
         ]);
     }
     for a in occupancy["agents"].as_array().into_iter().flatten() {
-        let labels: Vec<&str> =
-            a["labels"].as_array().into_iter().flatten().filter_map(Json::as_str).collect();
-        let how = match a["launched_by"].as_str() {
-            Some(template) => format!("pelo modelo {template}"),
-            None => "agente · conecta para fora".to_owned(),
+        let busy = a["busy"].as_u64().unwrap_or(0);
+        let on = a["connected"] == true;
+        let state = match (on, busy, a["seen_ms_ago"].as_i64()) {
+            (true, 0, _) => "connected".to_owned(),
+            (true, busy, _) => format!("running {busy}"),
+            (false, _, Some(ago)) => format!("away {}", texto::duration(ago)),
+            (false, _, None) => "away".to_owned(),
         };
+        // What an agent that went away last said is no longer so.
+        let nothing = Json::Null;
+        let load = if on { &a["load"] } else { &nothing };
         rows.push(vec![
             a["name"].as_str().unwrap_or_default().to_owned().into(),
-            how.into(),
-            labels.join(", ").into(),
-            format!("{} de {}", a["busy"].as_u64().unwrap_or(0), a["executors"].as_u64().unwrap_or(1)).into(),
-            a["memory_bytes"].as_u64().map_or_else(|| "—".to_owned(), texto::bytes).into(),
-            (if a["connected"] == true { "connected" } else { "away" }).to_owned().into(),
+            state.into(),
+            texto::load_cell(texto::Load::of(load, a["busy_reason"].as_str()).as_ref()).into(),
+            free_memory(load).into(),
+            format!("{busy} de {}", a["executors"].as_u64().unwrap_or(1)).into(),
         ]);
     }
     for t in occupancy["templates"].as_array().into_iter().flatten() {
-        let labels: Vec<&str> =
-            t["labels"].as_array().into_iter().flatten().filter_map(Json::as_str).collect();
         rows.push(vec![
-            t["name"].as_str().unwrap_or_default().to_owned().into(),
-            format!("{} · um agente por build", t["launcher"].as_str().unwrap_or_default()).into(),
-            labels.join(", ").into(),
-            format!("0 de {}", t["max_agents"].as_u64().unwrap_or(1)).into(),
-            "só durante o build".to_owned().into(),
+            format!("modelo {}", t["name"].as_str().unwrap_or_default()).into(),
             (if t["launcher_on"] == true { "ready" } else { "plugin-off" }).to_owned().into(),
+            String::new().into(),
+            "—".to_owned().into(),
+            format!("0 de {}", t["max_agents"].as_u64().unwrap_or(1)).into(),
         ]);
     }
     rows
 }
 
+/// How much memory a machine has free, as its agent last said.
+fn free_memory(load: &Json) -> String {
+    load["mem_free_bytes"].as_u64().map_or_else(|| "—".to_owned(), texto::bytes)
+}
+
+/// The load of a machine in the grid: a bar, the number and what it means (#1215).
+fn load_cell(cell: &str) -> AnyView {
+    let Some(load) = texto::Load::from_cell(cell) else {
+        return Box::new(Text::new("—").foreground(Semantic::InkMuted));
+    };
+    Box::new(
+        HStack::new((
+            VStack::new((ProgressBar::new(load.value as f32).tone(load.tone()),))
+                .align(Align::Stretch)
+                .width(48.0),
+            Text::new(load.number()),
+            Text::new(load.words.clone()).foreground(Semantic::InkMuted).truncate(),
+        ))
+        .spacing(8.0)
+        .align(Align::Center),
+    )
+}
+
 /// How an agent is, in a badge with its word.
 fn state_badge(state: &str) -> AnyView {
+    let (state, more) = state.split_once(' ').unwrap_or((state, ""));
     match state {
-        "running" => jobs::status_badge("running"),
+        "running" => Box::new(Badge::new(format!("Rodando {more}")).tone(Tone::Accent)),
         "connected" => Box::new(Badge::new("Conectado").tone(Tone::Success).icon(IconName::Check)),
         "ready" => Box::new(Badge::new("Pronto").tone(Tone::Success).icon(IconName::Check)),
         "plugin-off" => Box::new(Badge::new("Plugin desligado").tone(Tone::Warning)),
-        _ => Box::new(Badge::new("Desconectado").outline()),
+        _ if more.is_empty() => Box::new(Badge::new("Desconectado").outline()),
+        _ => {
+            Box::new(Badge::new(format!("Sem resposta há {more}")).tone(Tone::Danger).icon(IconName::WifiOff))
+        }
     }
 }
 

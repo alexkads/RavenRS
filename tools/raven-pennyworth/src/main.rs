@@ -14,6 +14,7 @@
 //! rpw aplicar ARQUIVO [--remover] [--servidor URL]
 //! rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA]
 //! rpw agentes listar|token NOME|remover NOME|modelos|modelo NOME …
+//! rpw machines [check] [--json] [--servidor URL]
 //! rpw <comando de um plugin> ...
 //! rpw --self-test
 //! rpw --versao
@@ -33,6 +34,7 @@ mod cliente;
 mod compilar;
 mod drenar;
 mod ia;
+mod machines;
 mod mcp;
 mod no_servidor;
 mod plugins;

@@ -139,6 +139,8 @@ data on this machine (#929):
 | `rpw agentes token NOME [--rotulos a,b] [--executores N]` | a token used once for a new agent |
 | `rpw agentes remover NOME` | the agent's key stops working |
 | `rpw agentes modelos`, `modelo NOME --lancador ID …`, `modelo-apagar NOME` | the templates that bring agents up |
+| `rpw machines [--json]` | the machines of the fleet: idle or not and why, load, memory and what runs on each; a key of any role |
+| `rpw machines check` | tries each machine of the templates, from the server: SSH, version of `rpw-agent`, the way back. Ends with 1 when one would not take a build |
 | `rpw plugins listar`, `ligar NOME`, `desligar NOME` | switched at once, with no restart |
 | `echo SENHA \| rpw usuario criar NOME [--papel P]` | a person, the password from the input |
 | `rpw credencial criar\|listar\|apagar` | the vault ([Secrets](#secrets)) |
@@ -171,6 +173,12 @@ the status of a commit on GitHub or Azure DevOps link to the page of the build o
 signing in when no one is; a build the retention took lands on the jobs, saying how many builds the
 job keeps. On the desktop, `rpw-painel --abrir build/apps%2Fsite/42` or the whole address
 pasted as an argument does the same (#969). Without `url`, there is no link.
+
+The machines that run the builds live there too, as `[[agent_templates]]` (how agents are brought up)
+and `[[remote_servers]]` (the other servers this one reads): [A fleet through
+Tailscale](agents.md#a-fleet-through-tailscale). With `--remover`, a template the file no longer has
+is removed, and only when the file says at least one: a server whose templates were all made by
+command keeps them. `rpw validar rpw.toml` checks the templates as well as the jobs.
 
 ## Agents in containers
 
@@ -281,6 +289,8 @@ version after that is not guaranteed: `rpw backup criar` before updating.
 | a build refused with `falta o plugin X` | the pipeline names a step, a scm or a publisher of a plugin switched off or missing | `rpw plugins listar`; switch it on (`plugins ligar X`), or install the external one in `plugins/` |
 | a plugin `recusado: …` in `plugins listar` | it does not fit: a version it does not accept, a dependency missing or switched off | the reason is in the state; `rpw plugins info X` shows its dependencies and permissions |
 | a build waits in the queue for ever | it asks for `agent = { label = … }` and no agent with that label is connected, nor a template that brings one | `rpw agentes listar` lists the agents and their labels; start one, or add a template ([Build agents](agents.md)) |
+| a build waits with `esperando máquina ociosa: …` | every machine that may take it is over the load or under the memory of its rule, or has no free executor | wait: it leaves by itself when one is idle. `rpw machines` says what each is doing. To change the rule, `--max-load` and `--min-free-memory` ([Where a build goes](agents.md#where-a-build-goes)) |
+| `o tailscale … não está no PATH deste servidor` | a template takes its machines from the tailnet, and the server does not find the program | install it, or say where it is with `program` beside `tag` |
 | a build refused for room on the disk | `workspace-cleanup` found less free space than `min_free_gb` | free the disk, or lower `min_free_gb` |
 | `o job X não aceita pedidos pela API` | the job has no `{"id": "api"}` in its `triggers` | add it to the job |
 | the GitHub webhook answers 401 | the signature does not match the secret of any job watching it | the secret of the webhook at GitHub and the credential the job names must be the same text |

@@ -328,8 +328,10 @@ fn read(ci: &Ci, what: &str, query: &BTreeMap<String, String>) -> Result<ApiResp
                 .map(|(stage, start, end)| json!({ "stage": stage, "start_ms": start, "end_ms": end }))
                 .collect();
             let started = ci.build_log(job, n, 0)?.first().map(|line| line.at_ms);
+            let build = ci.build(job, n)?;
             json!({
-                "build": to_json(&ci.build(job, n)?),
+                "build": to_json(&build),
+                "waiting": ci.why_waits(&build).map(|waiting| to_json(&waiting)),
                 "stages": to_json(&ci.stages(job, n)?),
                 "attachments": to_json(&ci.attachments(job, n)?),
                 "stage_times": times,
@@ -343,7 +345,19 @@ fn read(ci: &Ci, what: &str, query: &BTreeMap<String, String>) -> Result<ApiResp
             let after = query.get("after").and_then(|a| a.parse().ok()).unwrap_or(0);
             to_json(&ci.build_log(job, n, after)?)
         }
-        _ => to_json(&ci.queue()?),
+        // Each build with `waiting`, why it has not left (#1215).
+        _ => Json::Array(
+            ci.queue()?
+                .iter()
+                .map(|build| {
+                    let mut said = to_json(build);
+                    if let (Json::Object(fields), Some(waiting)) = (&mut said, ci.why_waits(build)) {
+                        fields.insert("waiting".to_owned(), to_json(&waiting));
+                    }
+                    said
+                })
+                .collect(),
+        ),
     };
     Ok(json(200, &body))
 }

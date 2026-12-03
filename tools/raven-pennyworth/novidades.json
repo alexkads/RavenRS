@@ -1,23 +1,26 @@
 {
-  "versao": "0.1.20",
-  "titulo": "O azure-pipelines.yml roda aqui, sem publicar nada.",
+  "versao": "0.1.21",
+  "titulo": "O build vai para a máquina que está ociosa, e um comando mostra a frota inteira.",
   "importante": false,
   "novidades": [
-    "Um job lê o azure-pipelines.yml do repositório e o roda como ele é: modelos, parâmetros, matrizes, condições e as tarefas mais usadas, na ordem de dependsOn.",
-    "Nada sai para fora: o envio de uma imagem, um deployment e as tarefas de publicação só aparecem no log, com o que seria enviado. Só um administrador liga azure.publicar, nos ajustes do job.",
-    "\"rpw azure conferir azure-pipelines.yml --branch main\" diz, sem servidor e antes do push, se o arquivo roda inteiro e o que não roda, com a linha.",
-    "\"rpw azure converter\" escreve o .rpw.toml do mesmo arquivo, com uma nota para cada diferença.",
-    "Uma parte sem equivalente é um erro na linha dela, e nada roda: um pipeline nunca roda pela metade. O mesmo vale para um modelo de fora do repositório e para um ciclo em dependsOn.",
-    "Os grupos de variáveis e as conexões de registro vêm dos ajustes do job, com as senhas no cofre.",
-    "O .rpw.toml ganha needs, when.result e when.only_needs: um estágio diz de quais depende, e roda depois de uma falha se pedir.",
-    "Um passo também diz env, dir, shell e expand, e um script troca o valor de uma variável para os passos seguintes com ##vso[task.setvariable], como no Azure.",
-    "Uma sessão de IA confere o arquivo do Azure com a ferramenta converter_azure_pipelines, e \"rpw validar\" lê os três formatos."
+    "Cada agente conta a carga e a memória da máquina dele, e o build é oferecido primeiro à menos carregada. Máquina ocupada com outra coisa não pega build, e volta a pegar sozinha quando a carga cai.",
+    "Um build que espera diz o que espera: \"esperando máquina ociosa: mac carga 4,6/CPU, fedora sem executor livre\".",
+    "A regra é ajustável por máquina, com --max-load e --min-free-memory no rpw-agent ou no modelo de agente.",
+    "Um modelo do agent-remote aceita várias máquinas em hosts: o agente sobe na menos carregada, e a que não responde em 5 segundos fica de fora por 5 minutos sem atrasar ninguém.",
+    "As máquinas podem vir da Tailscale pela tag, e só por ela: máquina sem a tag nunca recebe agente.",
+    "rpw machines mostra carga, memória, executores, versão e o que cada máquina está rodando; rpw machines check experimenta a SSH, o agente e o caminho de volta de cada uma.",
+    "Cada build guarda em que máquina rodou e a carga dela no início e no pico: aparece em rpw status, rpw log e no resumo.",
+    "Um agente que parou de falar aparece como \"sem resposta há N s\", com o build que segurava e o prazo que falta.",
+    "Para as sessões de IA, as ferramentas overview, machines e machine dizem o que roda onde e por que algo espera, sem abrir SSH em cada máquina.",
+    "Com remote_servers no arquivo do servidor, um Raven Pennyworth lê as máquinas e a fila dos outros, sem nunca mexer neles.",
+    "Os modelos de agente também entram no arquivo do servidor, em agent_templates, e rpw validar os confere.",
+    "O rpw-agent diz a versão de verdade; antes dizia sempre 0.1.0."
   ],
-  "por_que_atualizar": "Para saber que a esteira do Azure está quebrada antes do push, sem esperar a fila dela.",
+  "por_que_atualizar": "Para parar de esperar numa máquina ocupada enquanto a outra está parada, e saber num lugar só o que cada máquina está fazendo.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1250
+    1215
   ]
 }

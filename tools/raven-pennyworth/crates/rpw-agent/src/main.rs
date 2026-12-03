@@ -6,13 +6,29 @@ use std::sync::atomic::AtomicBool;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--versao" || a == "--version") {
-        println!("rpw-agent {}", env!("CARGO_PKG_VERSION"));
+        println!("rpw-agent {}", rpw_agent::VERSION);
+        return;
+    }
+    if let [flag, server] = args.as_slice()
+        && flag == "--check-server"
+    {
+        match rpw_agent::link::answers(server) {
+            Ok(()) => println!("ok"),
+            Err(e) => {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
         return;
     }
     if args.is_empty() || args.iter().any(|a| a == "--ajuda" || a == "--help") {
         println!(
             "rpw-agent --servidor URL --nome NOME [--token T] [--pasta DIR] [--rotulos a,b] [--executores N]\n\
-             [--nucleos N] [--memoria 4G] [--disco 20G] [--disco-livre 5G] [--vigia-ms 2000]\n\n\
+             [--nucleos N] [--memoria 4G] [--disco 20G] [--disco-livre 5G] [--vigia-ms 2000]\n\
+             [--max-load 0.7] [--min-free-memory 15%] [--machine NOME]\n\n\
+             Com a carga por CPU em --max-load ou mais, ou com --min-free-memory da memória livre ou menos,\n\
+             o agente fica conectado e não pega build novo. off desliga o limite.\n\
+             --check-server URL só diz se daqui se chega ao servidor, e sai.\n\
              O token de uso único também vem em {}.",
             rpw_agent::TOKEN_VARIABLE
         );

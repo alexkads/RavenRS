@@ -76,6 +76,45 @@ fn a_build_is_asked_followed_read_summed_up_and_its_evidence_taken() {
 }
 
 #[test]
+fn the_machines_and_where_a_build_ran_are_said_in_the_terminal_and_in_json() {
+    let running = start_with("remoto-maquinas", jobs);
+    let key = token(&running, "ana");
+    let ran = said(&remote(&running, Some(&key), &["rodar", "apps/demo", "--esperar"]));
+    assert!(ran.contains("máquina: "), "{ran}");
+    let status = said(&remote(&running, Some(&key), &["status", "apps/demo", "1"]));
+    assert!(status.contains("máquina:     "), "{status}");
+    let log = said(&remote(&running, Some(&key), &["log", "apps/demo", "1"]));
+    assert!(log.starts_with("máquina: "), "{log}");
+
+    let listed = remote(&running, Some(&key), &["machines"]);
+    let text = said(&listed);
+    assert_eq!(listed.status.code(), Some(0), "{text}");
+    assert!(text.starts_with("MÁQUINA") && text.contains("(este servidor)"), "{text}");
+    assert!(text.contains("EXECUTORES") && text.contains(" livres"), "{text}");
+
+    // The same answer by the option, by the format and by the route, but for what is measured anew.
+    let names = |machines: &Value| -> Vec<(Value, Value, Value)> {
+        let machines = machines.as_array().expect("a list").iter();
+        machines.map(|m| (m["name"].clone(), m["kind"].clone(), m["executors"].clone())).collect()
+    };
+    let (_, route) = get(&running, "/api/ci/machines", Some(&key));
+    for asked in [&["machines", "--json"][..], &["machines", "--format", "json"]] {
+        let answer: Value =
+            serde_json::from_slice(&remote(&running, Some(&key), asked).stdout).expect("json");
+        assert_eq!(names(&answer), names(&route));
+    }
+
+    let none = remote(&running, Some(&key), &["machines", "check"]);
+    assert_eq!(none.status.code(), Some(0), "{}", said(&none));
+    assert!(said(&none).contains("nenhum modelo de agente"), "{}", said(&none));
+    assert_eq!(remote(&running, Some(&key), &["machines", "conferir"]).status.code(), Some(2));
+    create_user(&running.dir, "caio", "Leitores");
+    let reader = token(&running, "caio");
+    assert_eq!(remote(&running, Some(&reader), &["machines"]).status.code(), Some(0));
+    assert_eq!(remote(&running, Some(&reader), &["machines", "check"]).status.code(), Some(4));
+}
+
+#[test]
 fn no_token_and_no_server_say_what_to_do() {
     let running = start_with("remoto-sem", jobs);
     let refused = remote(&running, None, &["resumo"]);
