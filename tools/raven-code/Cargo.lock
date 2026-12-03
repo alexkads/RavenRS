@@ -2726,6 +2726,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ravenrs-macos-quit"
+version = "27.1.28"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+]
+
+[[package]]
 name = "ravenrs-movie"
 version = "27.1.28"
 dependencies = [
@@ -2758,6 +2766,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "pollster",
  "ravenrs-core",
+ "ravenrs-macos-quit",
  "ravenrs-render",
  "ravenrs-style",
  "ravenrs-wayland-gestures",

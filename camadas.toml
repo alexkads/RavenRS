@@ -62,7 +62,7 @@ rotulo = "W6"
 separada = true
 pasta = "camadas/plataforma"
 pacotes = [
-    "ravenrs-render", "ravenrs-wayland-gestures", "ravenrs-platform-native", "ravenrs-platform-web",
+    "ravenrs-render", "ravenrs-macos-quit", "ravenrs-wayland-gestures", "ravenrs-platform-native", "ravenrs-platform-web",
     "ravenrs-movie", "ravenrs",
 ]
 
