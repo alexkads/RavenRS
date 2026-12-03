@@ -93,6 +93,9 @@ impl PipelineFormat for Format {
                 pipeline.parameters.push(field);
             }
         }
+        for said in value["resources"].as_array().into_iter().flatten() {
+            pipeline.resources.push(serde_json::from_value(said.clone()).unwrap_or_default());
+        }
         if let Some(launcher) = value["launcher"].as_str() {
             pipeline.agent = Some(Use { id: launcher.into(), plugin: None, settings: value["with"].clone() });
         }

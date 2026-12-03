@@ -403,6 +403,7 @@ sistema" of that page explains it, and [plugins/exemplo-rust](plugins/exemplo-ru
 | Limits of an agent | cores, memory (a cgroup v2 of its own) and disk | cores and disk; memory by watching its processes | cores and disk; memory by watching its processes |
 | An agent as another user | `sudo -n` or as root | `sudo -n` or as root | no |
 | An agent on another machine (`agent-remote`) | yes | yes | being done in #906: the command line of `cmd` |
+| Capacity (`--capacidade`, `--pressao-maxima`) | cores, memory, load, the wait for memory (PSI) and the limits of the control groups | cores, memory and load | cores and memory |
 | Docker and Kubernetes steps | through `docker`/`podman` and `kubectl`, where they are installed | the same | the same |
 
 The panel for the browser needs WebGPU or WebGL2; the panel on the desktop runs where RavenRS

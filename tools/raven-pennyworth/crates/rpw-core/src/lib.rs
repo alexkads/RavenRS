@@ -37,6 +37,7 @@ pub mod agents;
 pub mod api;
 pub mod backup;
 pub mod capabilities;
+pub mod capacity;
 mod cards;
 pub mod checkout;
 pub mod config;
@@ -511,6 +512,7 @@ impl Ci {
         let mut extras = lifecycle::Extras::of(&pipeline);
         extras.pipeline_from = from_scm.map(|(_, _, from, _)| from);
         extras.asked = self.asked_of(&request, &pipeline, &extras)?;
+        extras.weight = lifecycle::weight_of(&pipeline, &request.parameters);
         let extras = extras.to_value();
         let mut run = Request::new(pipeline.flow.clone())
             .starting(&pipeline.start, vec![input])

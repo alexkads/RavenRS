@@ -81,12 +81,32 @@ pub struct ServerConfig {
     /// The other servers this one reads and never acts on (#1215); as they are when not said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remote_servers: Vec<RemoteServer>,
+    /// How much of this machine its own executors give to builds, and over what they take none (#1162);
+    /// as it is when not said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<CapacityConfig>,
     /// The templates of agents (#1215); as they are when not said.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "templates")]
     pub agent_templates: Vec<AgentTemplate>,
     /// The jobs.
     #[serde(default)]
     pub jobs: Vec<JobConfig>,
+}
+
+/// How much of the server's machine goes to builds, as the file says it: each as in the command, and
+/// one that is not said as it is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CapacityConfig {
+    /// How much: `cpu=8,memory=12G`, `auto`, or `off` to count only the executors.
+    #[serde(default)]
+    pub size: Option<String>,
+    /// Over what nothing new starts: `85%`, `memory=85%,load=1.5,stall=20%`, or `off`.
+    #[serde(default)]
+    pub max_pressure: Option<String>,
+    /// How long a build that does not fit lets smaller ones go first: `10m`.
+    #[serde(default)]
+    pub max_wait: Option<String>,
 }
 
 /// A plugin, as the file says it.
@@ -310,6 +330,17 @@ impl Ci {
             let names: Vec<&str> = config.remote_servers.iter().map(|server| server.name.as_str()).collect();
             let names = if names.is_empty() { "nenhum".to_owned() } else { names.join(", ") };
             changes.push(format!("servidores que este lê: {names}"));
+        }
+        if let Some(said) = &config.capacity {
+            let rules = self.rules_with(
+                said.size.as_deref(),
+                said.max_pressure.as_deref(),
+                said.max_wait.as_deref(),
+            )?;
+            if rules != self.rules() {
+                self.keep_rules(rules)?;
+                changes.push(format!("capacidade: {}", rules.words()));
+            }
         }
         let mut plugins_changed = false;
         for (name, plugin) in &config.plugins {

@@ -80,8 +80,9 @@ failure = ["./avisa.sh"]
 2. **The stages run in order**, each step in order. A step that fails stops the build, unless it
    is tried again (`retry`). A stage whose `when` does not hold has its steps switched off: they
    are shown as skipped and the build goes on.
-3. **`parallel`** branches leave from the step before and meet after the stage. Today they run one
-   after the other: the flow has the branches, and the executor runs one node at a time.
+3. **`parallel`** branches leave from the step before, run at the same time (#1162) and meet after the stage,
+   each with a log of its own. When one fails, the others are cancelled, unless the stage says `fail_fast = false`.
+   An agent older than 0.1.27 runs them one after the other.
 4. **At the end**, however it ended: the `post` steps that apply, the publishers (`artifacts`,
    `junit`, the diagnostics of `cargo`), the status of the commit, the notices, and the folder is
    removed.
@@ -94,6 +95,29 @@ failure = ["./avisa.sh"]
 | `timeout` | a period: `30s`, `10m`, `1h30m`, `500ms` | the whole build; when it passes, the build is cancelled, saying why |
 | `keep` | a number | how many builds of the job are kept; the older ones go, with their logs and attachments |
 | `agent` | `"any"`, `{ label = "linux" }`, `{ requires = ["os:linux"] }`, `{ docker = { … } }`, `{ kubernetes = { … } }` | where the build runs. `any` (the default) is any executor of the server or agent. A label waits for an agent with it, and a template of agents brings one up when none is connected ([Build agents](agents.md)). `docker` and `kubernetes` bring an agent up in a container or a pod for this build. The rest is in [`agent`](#agent-what-the-machine-has-to-have) |
+
+### `weight` and `resources`: how much of the machine it takes
+
+```toml
+[pipeline]
+resources = [
+  { when = { parameter = "COMPLETO" }, cpu = 8, memory = "6G" },
+  { cpu = 2, memory = "1G" },
+]
+```
+
+| Field | Value | What it does |
+|---|---|---|
+| `weight` | a number of cores | the short way: `weight = 4` is `resources = { cpu = 4 }` |
+| `resources` | `{ cpu, memory }`, or a list of them with `when` | the cores and the memory the build takes. Of a list, the first whose `when` holds counts: `{ parameter = "X" }` holds when the parameter is true, and a text is a condition over the parameters, `"params.MODO == 'lint'"` |
+
+A build that says nothing takes one core and no memory. On a server or an agent with `--capacidade`, the builds that
+fit run together and the others wait, saying why ([capacity](operations.md#how-much-runs-at-once)).
+
+The steps of a build that says its weight get its share in `RPW_NUCLEOS`, `CARGO_BUILD_JOBS` and
+`NEXTEST_TEST_THREADS`, so that two builds together divide the machine in place of each taking it whole. The branches
+of a `parallel` divide the share of the build among them; a branch has no weight of its own. What `[environment]` or
+the `env` of the stage sets wins.
 
 ### `agent`: what the machine has to have
 
@@ -208,7 +232,8 @@ in the job's settings fetches the branch the person asked for.
 |---|---|---|
 | `name` | text, one per stage | what the panel and the log show |
 | `steps` | a list of steps | what the stage does, in order |
-| `parallel` | a list of `{ name, steps }` | branches instead of `steps` (one or the other) |
+| `parallel` | a list of `{ name, steps }` | branches instead of `steps` (one or the other), which run at the same time |
+| `fail_fast` | `true` (unless said) or `false` | with `parallel`: whether a branch that fails cancels the others |
 | `needs` | a stage's name, or a list | the stages that have to end before this one. Not said, the stage above it; `[]`, none, so it starts at once ([The order of the stages](#the-order-of-the-stages)) |
 | `when` | `{ branch = …, pull_request = …, parameter = …, result = …, only_needs = … }`, or a text, `"os == 'linux'"` | when it runs; every condition given must hold |
 | `env` | `{ NOME = "valor", … }` | variables of every step of the stage; they win over `[environment]` |
@@ -284,7 +309,7 @@ steps = ["./avisa.sh"]
 ```
 
 - Stages run in an order where each comes after the ones it needs; among the free ones, the order
-  of the file. One runs at a time, as with `parallel`.
+  of the file. One stage runs at a time; what runs at the same time are the branches of a `parallel`.
 - When `Testes` fails, `Documentação` still runs, `Pacote` does not (the log says why) and `Aviso`
   does. The build ends **failed**: nothing that runs after undoes it.
 - A stage that a `when` left out is not a failure, and the ones that need it run.
@@ -479,7 +504,7 @@ your own. The metrics of `/metrics` are of the server, and are another thing ([o
 The whole file is read before anything runs, and every error is said at once, each with its line:
 
 ```text
-linha 12: um estágio não tem o campo step; os campos são: name, steps, parallel, needs, when, env, timeout, retry, lock, nice, container, credentials, unstable
+linha 12: um estágio não tem o campo step; os campos são: name, steps, parallel, fail_fast, needs, when, env, timeout, retry, lock, nice, container, credentials, unstable
 linha 18: timeout: não entendi a duração "dez minutos"; use 30s, 10m, 1h30m ou 500ms
 linha 25: já há um estágio chamado Build
 ```

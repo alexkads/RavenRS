@@ -7,7 +7,7 @@ use ravenrs_app::{EnumOption, FieldInfo, FieldKind};
 use ravenrs_flows::{FlowDefinition, NodeDef, Retry};
 use rpw_plugin_api::{
     Condition, DIR_KEY, ENV_KEY, EXPAND_KEY, FormatError, PLUGIN_KEY, Pipeline, PostSteps, PostWhen,
-    STAGE_ENV_KEY, STAGE_KEY, Use,
+    SHARE_KEY, STAGE_ENV_KEY, STAGE_KEY, Use,
 };
 use serde_json::{Map, Value, json};
 use toml::Spanned;
@@ -16,6 +16,7 @@ use toml::de::{DeTable, DeValue};
 use crate::build::{Builder, Start};
 use crate::gate::After;
 use crate::placing;
+use crate::resources;
 
 pub(crate) type Node<'i> = Spanned<DeValue<'i>>;
 
@@ -31,11 +32,13 @@ pub(crate) const TOP: &[&str] = &[
     "junit",
     "metrics",
 ];
-pub(crate) const PIPELINE: &[&str] = &["description", "timeout", "keep", "agent"];
+pub(crate) const PIPELINE: &[&str] = &["description", "timeout", "keep", "agent", "weight", "resources"];
+pub(crate) const RESOURCES: &[&str] = &["cpu", "memory", "when"];
 pub(crate) const STAGE: &[&str] = &[
     "name",
     "steps",
     "parallel",
+    "fail_fast",
     "needs",
     "when",
     "env",
@@ -98,6 +101,8 @@ struct StageOptions {
     disabled: bool,
     /// The stage runs or not by its machine (#1216).
     by_machine: bool,
+    /// How many branches share the cores of the build with this one (#1162).
+    share: usize,
 }
 
 /// What a `when` says, the parts decided by the head already decided.
@@ -575,6 +580,7 @@ impl Read<'_> {
             def.retry = options.retry.and_then(|n| retry(i64::from(n)));
         }
         def.disabled = options.disabled || when.off;
+        let def = if options.share > 1 { def.parameter(SHARE_KEY, json!(options.share)) } else { def };
         Some((placing::marked(def, options.by_machine || when.by_machine()), when))
     }
 
@@ -798,6 +804,9 @@ impl Read<'_> {
         let start = Start { after: when.after(), only_needs: when.only_needs.is_some(), off: when.off };
         builder.begin(index, needs, &name, start);
 
+        if let Some(fail_fast) = fields.get("fail_fast").filter(|_| !fields.contains_key("parallel")) {
+            self.reader.error(&fail_fast.span(), "fail_fast só vale num estágio com parallel");
+        }
         let mut skip = None;
         if let Some(parameter) = &when.parameter {
             let id = format!("quando-{}", index + 1);
@@ -853,7 +862,12 @@ impl Read<'_> {
             (None, Some(parallel)) => {
                 if let Some(branches) = self.reader.array(parallel, "parallel") {
                     let from = builder.ends();
+                    let fail_fast = fields
+                        .get("fail_fast")
+                        .and_then(|f| self.reader.boolean(f, "fail_fast"))
+                        .unwrap_or(true);
                     let mut ends = Vec::new();
+                    let mut together = Vec::new();
                     for (b, branch) in branches.iter().enumerate() {
                         let Some(table) = self.reader.table(branch, "um ramo de parallel") else { continue };
                         let given = self.reader.fields(table, BRANCH, "um ramo de parallel");
@@ -862,10 +876,14 @@ impl Read<'_> {
                             .and_then(|n| self.reader.text(n, "name"))
                             .unwrap_or_else(|| format!("{}", b + 1));
                         builder.go_to(from.clone());
+                        let before = builder.made();
                         match given.get("steps").and_then(|s| self.reader.array(s, "steps")) {
                             Some(list) => {
-                                let branch_options =
-                                    StageOptions { name: format!("{name} / {label}"), ..options.clone() };
+                                let branch_options = StageOptions {
+                                    name: format!("{name} / {label}"),
+                                    share: branches.len(),
+                                    ..options.clone()
+                                };
                                 self.steps(builder, list, &format!("{prefix}-{}", b + 1), &branch_options);
                             }
                             None => {
@@ -873,7 +891,9 @@ impl Read<'_> {
                             }
                         }
                         ends.push(builder.ends());
+                        together.push(builder.made_since(before));
                     }
+                    builder.side_by_side(together, fail_fast);
                     builder.meet(ends);
                 }
             }
@@ -1034,6 +1054,8 @@ pub(crate) fn read(job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> 
             .and_then(|k| read.reader.integer(k, "keep"))
             .and_then(|k| u32::try_from(k).ok());
         agent = fields.get("agent").copied();
+        pipeline.resources =
+            resources::of(&mut read.reader, fields.get("weight").copied(), fields.get("resources").copied());
     }
     pipeline.agent = placing::agent_of(&mut read.reader, agent, top.get("placement").copied());
     if let Some(environment) = top.get("environment").and_then(|e| read.reader.table(e, "environment")) {

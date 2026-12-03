@@ -7,13 +7,17 @@
 //!
 //! - `--max-load 0.7`: the load for each CPU it takes builds under; `off` for no limit.
 //! - `--min-free-memory 15%`: the memory it must have more than free; `off` for no limit.
+//! - `--capacidade cpu=8,memoria=12G`: how much of the machine its builds may take together, each by
+//!   what its pipeline declares (#1162); the server gives it only what fits. Without `--executores`
+//!   there are as many as its cores.
 //! - `--machine NAME`: what the machine is called, for agents that share it. Without it, the
 //!   machine has the agent's name.
 
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
-use ravenrs_metrics::{MachineSampler, parse_load_average};
+use ravenrs_metrics::{MachineSampler, group_memory_in, parse_load_average};
+use rpw_core::capacity::{Capacity, MemoryGroup};
 use rpw_core::machines::{IdleRule, Machine};
 
 use crate::limits::value;
@@ -23,24 +27,43 @@ use crate::limits::value;
 pub struct Load {
     /// When the machine is idle enough for a build.
     pub rule: IdleRule,
+    /// How much of the machine its builds may take together; `None` counts only the executors.
+    pub capacity: Option<Capacity>,
     /// What the machine is called, when it is not the agent's name.
     pub machine: Option<String>,
     /// The file the load average is read from, as `/proc/loadavg` has it, in place of the system's
     /// (`--load-from`, for tests).
     pub from: Option<PathBuf>,
+    /// The tree the control groups are read from, with the agent in `agent.service`, in place of the
+    /// system's (`--groups-from`, for tests).
+    pub groups_from: Option<PathBuf>,
 }
 
 impl Load {
-    /// What `args` say: `--max-load 0.7`, `--min-free-memory 15%`, `--machine NAME` and
-    /// `--load-from FILE`.
+    /// What `args` say: `--max-load 0.7`, `--min-free-memory 15%`, `--capacidade cpu=8,memoria=12G`,
+    /// `--machine NAME`, `--load-from FILE` and `--groups-from FOLDER`.
     pub fn from_args(args: &[String]) -> Result<Self, String> {
+        let capacity = value(args, "--capacidade")?
+            .map(|text| Capacity::parse(text, &MachineSampler::new().sample().into()))
+            .transpose()
+            .map_err(|why| format!("--capacidade: {why}"))?;
         Ok(Self {
+            capacity,
             rule: IdleRule::parse(value(args, "--max-load")?, value(args, "--min-free-memory")?)?,
             machine: value(args, "--machine")?
                 .map(|name| name.trim().to_owned())
                 .filter(|name| !name.is_empty()),
             from: value(args, "--load-from")?.map(PathBuf::from),
+            groups_from: value(args, "--groups-from")?.map(PathBuf::from),
         })
+    }
+
+    /// The control group that leaves the agent the least memory, when one has a limit.
+    pub fn group(&self) -> Option<MemoryGroup> {
+        match &self.groups_from {
+            Some(root) => group_memory_in(root, "agent.service").map(MemoryGroup::from),
+            None => MemoryGroup::here(),
+        }
     }
 }
 
@@ -101,6 +124,9 @@ mod tests {
         let load = Load::from_args(&words(&args)).unwrap();
         assert_eq!(load.rule, IdleRule { max_load: Some(1.2), min_free_memory: None });
         assert_eq!(load.machine.as_deref(), Some("fedora"));
+        let load = Load::from_args(&words(&["--capacidade", "cpu=6,memoria=2G"])).unwrap();
+        assert_eq!(load.capacity, Some(Capacity { cpu: 6, memory_bytes: 2 << 30 }));
+        assert!(Load::from_args(&words(&["--capacidade", "cpu=muitos"])).is_err());
         let error = Load::from_args(&words(&["--max-load", "alta"])).unwrap_err();
         assert!(error.starts_with("--max-load alta"), "{error}");
     }
@@ -110,8 +136,8 @@ mod tests {
         let file = std::env::temp_dir().join(format!("rpw-agent-carga-{}", std::process::id()));
         let load = Load {
             rule: IdleRule { max_load: Some(0.7), min_free_memory: None },
-            machine: None,
             from: Some(file.clone()),
+            ..Load::default()
         };
         let gauge = Gauge::default();
         std::fs::write(&file, "9999.00 9000.00 8000.00 1/389 12345\n").unwrap();

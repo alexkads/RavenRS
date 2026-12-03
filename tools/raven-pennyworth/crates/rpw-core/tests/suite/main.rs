@@ -4,6 +4,7 @@
 
 mod agents;
 mod api;
+mod capacity;
 mod common;
 mod external;
 mod fleet;

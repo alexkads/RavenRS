@@ -16,8 +16,8 @@ use serde_json::{Map, Value, json};
 
 use crate::placing::{AGENT, PLACEMENT, STRATEGIES, WEIGHTS};
 use crate::read::{
-    BRANCH, CONTAINER, CREDENTIAL_FILE, LOCK, PARAMETER, PIPELINE, POST, SHELLS, STAGE, STEP, STEP_WHEN, TOP,
-    WHEN,
+    BRANCH, CONTAINER, CREDENTIAL_FILE, LOCK, PARAMETER, PIPELINE, POST, RESOURCES, SHELLS, STAGE, STEP,
+    STEP_WHEN, TOP, WHEN,
 };
 
 /// A period as the house writes it.
@@ -178,10 +178,29 @@ fn steps() -> Value {
     json!({ "type": "array", "items": step(), "description": "Os passos, em ordem" })
 }
 
+fn cores(description: &str) -> Value {
+    json!({ "type": "integer", "minimum": 1, "maximum": 1024, "description": description })
+}
+
+fn resources() -> Value {
+    table(RESOURCES, &[], "cpu, memory ou os dois", |field| match field {
+        "cpu" => cores(
+            "Quantos núcleos: 1 quando não dito. Os passos recebem CARGO_BUILD_JOBS, NEXTEST_TEST_THREADS e RPW_NUCLEOS com eles",
+        ),
+        "memory" => text("Quanta memória: 6G, 512M"),
+        "when" => json!({ "oneOf": [
+            { "type": "string", "description": "Uma condição sobre os parâmetros: params.MODO == 'lint'" },
+            table(&["parameter"], &["parameter"], "Um parâmetro bool que tem de ser verdadeiro", |_| text("O parâmetro")),
+        ]}),
+        _ => json!({}),
+    })
+}
+
 fn stage() -> Value {
     table(STAGE, &["name"], "Um estágio: steps ou parallel", |field| match field {
         "name" => text("O nome, um por estágio"),
         "steps" => steps(),
+        "fail_fast" => boolean("Com parallel: false deixa os outros ramos terminarem quando um falha"),
         "parallel" => json!({ "type": "array", "description": "Ramos no lugar de steps", "items":
         table(BRANCH, &["name", "steps"], "Um ramo", |field| match field {
             "name" => text("O nome do ramo"),
@@ -241,6 +260,11 @@ pub fn schema() -> Value {
                         _ => json!({}),
                     }),
                 ]}),
+                "weight" => cores("Quantos núcleos o build usa; o mesmo que resources = { cpu = N }"),
+                "resources" => json!({
+                    "description": "Quanto da máquina o build usa, para o servidor rodar juntos os que cabem: uma tabela, ou uma lista em que vale a primeira cujo when vale",
+                    "oneOf": [resources(), { "type": "array", "items": resources(), "minItems": 1 }],
+                }),
                 _ => json!({}),
             }),
             "placement" => placement(),
@@ -294,9 +318,10 @@ mod tests {
         let root = schema();
         let stage = &root["properties"]["stages"]["items"];
         let step = &stage["properties"]["steps"]["items"]["oneOf"][1];
-        let tables: [(&str, &Value, &[&str]); 13] = [
+        let tables: [(&str, &Value, &[&str]); 14] = [
             ("o arquivo", &root, TOP),
             ("pipeline", &root["properties"]["pipeline"], PIPELINE),
+            ("resources", &root["properties"]["pipeline"]["properties"]["resources"]["oneOf"][0], RESOURCES),
             ("stage", stage, STAGE),
             ("agent", &root["properties"]["pipeline"]["properties"]["agent"]["oneOf"][1], AGENT),
             ("placement", &root["properties"]["placement"], PLACEMENT),

@@ -299,14 +299,14 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Os builds na fila, com o motivo de cada espera, e os agentes conectados com os rótulos.",
+        description = "Os builds na fila, com o motivo de cada espera (não cabe, máquina ocupada, espera um executor), os agentes conectados com os rótulos e, onde há capacidade declarada, quanto de cada máquina os builds usam.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn fila_e_agentes(&self, Parameters(_): Parameters<Nothing>) -> CallToolResult {
         blocking(|server| {
             let queue = server.get("/api/ci/queue", &[])?;
             let agents = server.get("/api/ci/agents", &[])?;
-            Ok(json!({ "queue": queue, "agents": agents }))
+            Ok(json!({ "queue": queue, "agents": agents, "capacity": crate::remote::capacity(server) }))
         })
         .await
     }

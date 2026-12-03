@@ -91,7 +91,8 @@
 //!   machine and the parameters, worked out on the machine the build runs on by the node `when`.
 //! - **`agent` and `[placement]`** say where the build runs (the module `placing`); the core
 //!   chooses, and moves a build that waits.
-//! - **`parallel`** branches leave the step before and meet in `merge` nodes after.
+//! - **`parallel`** branches leave the step before, run at the same time (`FlowDefinition::together`)
+//!   and meet in `merge` nodes after.
 //! - **`needs` and `when.result`** change what a failure does. A file that says neither stops at the
 //!   first step that fails, as ever. In one that says any, the stages that do not need what failed
 //!   go on, each step gives its failure on an output of its own, and two nodes of this plugin
@@ -107,6 +108,7 @@ pub mod convert;
 mod gate;
 mod placing;
 mod read;
+mod resources;
 pub mod schema;
 
 pub use read::SHELLS;

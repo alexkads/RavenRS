@@ -145,6 +145,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.27-1
+- The builds that fit on a machine run together, and so do the branches of a parallel
+
 * Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.26-1
 - A build keeps what its steps measured, and its summary shows it
 

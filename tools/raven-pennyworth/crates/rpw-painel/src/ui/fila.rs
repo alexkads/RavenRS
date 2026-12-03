@@ -263,11 +263,13 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         header
     };
     let update = super::atualizacao::card(s);
+    let capacity = capacity_card(s, &occupancy["capacity"]);
     if s.phone() {
         return Box::new(
             VStack::new((
                 header,
                 update,
+                capacity,
                 Card::new(timeline).padding(0.0),
                 Text::new(format!("Na fila · {}", waiting.len())).style(TextStyle::Headline),
                 queue,
@@ -309,12 +311,58 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         "Painéis da fila",
     );
     Box::new(
-        VStack::new((header, update, dock))
+        VStack::new((header, update, capacity, dock))
             .spacing(24.0)
             .padding(super::PAGE_PADDING)
             .align(Align::Stretch)
             .grow(1.0),
     )
+}
+
+/// How much of each machine its builds take (#1162), with a bar a machine; nothing when no machine says
+/// how much it has.
+fn capacity_card(s: &Rc<S>, capacity: &Json) -> Option<AnyView> {
+    let machines: Vec<texto::Used> =
+        capacity["machines"].as_array().into_iter().flatten().filter_map(texto::Used::of).collect();
+    let pressed = capacity["pressed"].as_str();
+    if machines.is_empty() && pressed.is_none() {
+        return None;
+    }
+    let columns = if s.phone() { 1 } else { u16::try_from(machines.len()).unwrap_or(4).clamp(1, 4) };
+    let bars: Vec<AnyView> = machines
+        .into_iter()
+        .map(|machine| -> AnyView {
+            let tone = machine.tone();
+            Box::new(
+                ProgressBar::new(machine.part)
+                    .tone(tone)
+                    .label(machine.name)
+                    .detail(machine.words)
+                    .detail_inline(true),
+            )
+        })
+        .collect();
+    // Over the pressure nothing new starts: it is said once here, and on each build that waits.
+    let pressed = pressed.map(|why| {
+        Badge::new(format!("{why}: nada novo começa")).tone(Tone::Warning).icon(IconName::TriangleAlert)
+    });
+    Some(Box::new(
+        Card::new(
+            VStack::new((
+                HStack::new((
+                    Text::new("CAPACIDADE EM USO").style(TextStyle::Caption).foreground(Semantic::InkMuted),
+                    Spacer::new(),
+                    pressed,
+                ))
+                .spacing(8.0)
+                .align(Align::Center),
+                Grid::new(columns, bars).spacing(24.0),
+            ))
+            .spacing(8.0)
+            .align(Align::Stretch),
+        )
+        .padding(16.0),
+    ))
 }
 
 /// How the queue is, in a sentence: how many wait, how many run and when it is expected to be empty.

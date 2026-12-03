@@ -212,6 +212,42 @@ pub fn load_cell(load: Option<&Load>) -> String {
     load.map_or_else(String::new, |load| format!("{:07.3} {}", load.value, load.words))
 }
 
+/// How much of a machine its builds take, for the card of the queue (#1162).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Used {
+    /// The machine.
+    pub name: String,
+    /// `6 de 8 núcleos · 9,0 GB de 12,0 GB`, or why it takes none.
+    pub words: String,
+    /// The part taken, from 0 to 1: of the cores or of the memory, the larger.
+    pub part: f32,
+}
+
+impl Used {
+    /// What `machine`, of the answer of the occupancy, says.
+    pub fn of(machine: &serde_json::Value) -> Option<Self> {
+        let name = machine["name"].as_str()?.to_owned();
+        if let Some(stopped) = machine["stopped"].as_str() {
+            return Some(Self { name, words: stopped.to_owned(), part: 0.0 });
+        }
+        let (cores, used) = (machine["cpu"].as_u64()?, machine["cpu_used"].as_u64().unwrap_or(0));
+        let mut words = format!("{used} de {cores} {}", if cores == 1 { "núcleo" } else { "núcleos" });
+        let mut part = used as f32 / cores.max(1) as f32;
+        if let Some(most) = machine["memory_bytes"].as_u64().filter(|most| *most > 0) {
+            let held = machine["memory_used_bytes"].as_u64().unwrap_or(0);
+            words.push_str(&format!(" · {} de {}", bytes(held), bytes(most)));
+            part = part.max(held as f32 / most as f32);
+        }
+        // A build larger than the whole capacity runs alone, and takes it all.
+        Some(Self { name, words, part: part.min(1.0) })
+    }
+
+    /// Full is not a problem, only worth seeing.
+    pub fn tone(&self) -> Tone {
+        if self.part >= 1.0 { Tone::Warning } else { Tone::Accent }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

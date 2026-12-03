@@ -74,6 +74,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::capabilities::Capabilities;
+use crate::capacity::{Capacity, Held as NoRoom, MemoryGroup, Reading, Room, Rules};
 use crate::host::Secrets;
 use crate::lifecycle::{BuildLogger, BuildOrder, Extras};
 use crate::machines::{Candidate, History, IdleRule, Machine, Offers, SAMPLE_MS, decimal};
@@ -90,6 +91,7 @@ pub use pauses::{
 pub use placing::{Went, has_path, home_path};
 pub use rpw_plugin_api::ROLE_AGENT;
 
+mod admission;
 mod joining;
 mod pauses;
 mod placing;
@@ -291,6 +293,12 @@ pub struct Hello {
     /// Its limits and how much of them it uses (cores, memory, disk), as it says them.
     #[serde(default)]
     pub limits: Value,
+    /// How much of its machine it gives to builds (#1162); `None` counts only its executors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<Capacity>,
+    /// The control group that leaves it the least memory, when one has a limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<MemoryGroup>,
     /// Its version.
     #[serde(default)]
     pub version: String,
@@ -489,6 +497,10 @@ impl BuildMachine {
 pub(crate) struct OwnMachine {
     pub(crate) name: String,
     pub(crate) machine: Machine,
+    /// The control group that leaves it the least memory, and how much of the time programs wait for
+    /// memory (#1162).
+    pub(crate) group: Option<MemoryGroup>,
+    pub(crate) stall_pct: Option<f64>,
 }
 
 /// Why a build waits in the queue: [`Ci::waiting_for`].
@@ -654,6 +666,11 @@ pub(crate) struct Agents {
     /// How many builds the server's own executors run at once.
     executors: AtomicU32,
     able: Mutex<placing::Able>,
+    /// What the server's own executors let in, besides their number.
+    rules: Mutex<Rules>,
+    /// Held from the look at the room to the claim, so two executors do not let in what only fits
+    /// alone.
+    admission: Mutex<()>,
 }
 
 /// What measures the machine of this server.
@@ -661,7 +678,12 @@ struct Own {
     sampler: MachineSampler,
     at_ms: i64,
     seen: OwnMachine,
+    /// What says how the machine is in the place of the system, for tests.
+    probe: Option<Probe>,
 }
+
+/// See [`Ci::set_machine_probe`].
+type Probe = Box<dyn Fn() -> Reading + Send>;
 
 /// A take of an agent under way ([`State::taking`]), until it is dropped.
 struct Taking<'a> {
@@ -713,12 +735,17 @@ impl Agents {
                 seen: OwnMachine {
                     name: MachineSampler::host_name().unwrap_or_else(|| "servidor".to_owned()),
                     machine: Machine::default(),
+                    group: None,
+                    stall_pct: None,
                 },
+                probe: None,
             }),
             place: Mutex::default(),
             mode: Mutex::default(),
             executors: AtomicU32::new(0),
             able: Mutex::default(),
+            rules: Mutex::default(),
+            admission: Mutex::default(),
         })
     }
 
@@ -727,7 +754,16 @@ impl Agents {
         let mut own = self.own.lock().unwrap_or_else(PoisonError::into_inner);
         if now.saturating_sub(own.at_ms) >= SAMPLE_MS {
             own.at_ms = now;
-            own.seen.machine = own.sampler.sample().into();
+            let reading = match &own.probe {
+                Some(probe) => probe(),
+                None => Reading::around(own.sampler.sample().into()),
+            };
+            own.seen = OwnMachine {
+                name: std::mem::take(&mut own.seen.name),
+                machine: reading.machine,
+                group: reading.group,
+                stall_pct: reading.stall_pct,
+            };
         }
         own.seen.clone()
     }
@@ -1122,6 +1158,8 @@ impl Ci {
         }
         let now = self.store.now_ms();
         self.place(&self.waiting_rows(&runtime)?, now)?;
+        let _admission = self.agents.admission.lock().unwrap_or_else(PoisonError::into_inner);
+        let room = self.agent_rooms()?.remove(name).unwrap_or_default();
         for run in runtime.due().map_err(runtime_error)? {
             let Some(row) = model::build_by_run(&self.db(), &run)? else { continue };
             let record = runtime.get(&run).map_err(runtime_error)?;
@@ -1133,6 +1171,12 @@ impl Ci {
             }
             if !may_take(&row, &labels) || !self.agent_allowed(&row.run_id, name) {
                 continue;
+            }
+            match room.why_not(&admission::weight(&row)) {
+                // It has waited its time for room: nothing smaller goes in before it (#1162).
+                Some(NoRoom::Full(_)) if self.out_of_patience(&row, now) => break,
+                Some(_) => continue,
+                None => {}
             }
             // An idler machine is offered it first: it hears of it now, and this one gets its turn
             // when it does not take it.
@@ -1169,6 +1213,10 @@ impl Ci {
     /// have an executor free, and the next ones as it is not taken. `asking` asks for a build at
     /// this moment, so it has room even when its last hello did not say so yet.
     fn offer(&self, row: &BuildRow, asking: Option<&str>, now: i64) -> Vec<String> {
+        // One with no room for it is not offered it; the builds they run are read before the state
+        // is held (#1162).
+        let rooms = self.agent_rooms().unwrap_or_default();
+        let weight = admission::weight(row);
         let mut state = self.agents.state();
         let mut able = Vec::new();
         for (name, seen) in &state.seen {
@@ -1180,6 +1228,7 @@ impl Ci {
                 || seen.hello.busy_reason.is_some()
                 || !may_take(row, &seen.hello.labels)
                 || !placing::allows(&state, &row.run_id, name, &seen.hello)
+                || rooms.get(name).is_some_and(|room| room.why_not(&weight).is_some())
             {
                 continue;
             }
@@ -1725,6 +1774,10 @@ impl Ci {
         let now = self.store.now_ms();
         let label = wanted_label(row);
         let templates = self.agent_templates().unwrap_or_default();
+        let rooms = self.agent_rooms().unwrap_or_default();
+        let weight = admission::weight(row);
+        // Why the server's own executors leave it there (#1162).
+        let no_room = if needs_agent(row) { None } else { self.why_not_here(row) };
         let state = self.agents.state();
         let mut busy: BTreeMap<String, String> = BTreeMap::new();
         let mut idle: BTreeSet<String> = BTreeSet::new();
@@ -1741,6 +1794,8 @@ impl Ci {
                 held.insert(machine, format!("está {}", pause.words(now)));
             } else if let Some(reason) = &seen.hello.busy_reason {
                 busy.insert(machine, seen.hello.machine.unwrap_or_default().busy_words(reason));
+            } else if let Some(why) = rooms.get(name).and_then(|room| room.why_not(&weight)) {
+                busy.insert(machine, why.words());
             } else if seen.spare() <= state.offers.held(name, &row.run_id) {
                 busy.entry(machine).or_insert_with(|| "sem executor livre".to_owned());
             } else {
@@ -1757,6 +1812,14 @@ impl Ci {
             // Stopped by somebody, the server's own machine takes none either (#1217).
             Some(pause) => {
                 held.entry(own).or_insert_with(|| format!("está {}", pause.words(now)));
+            }
+            None if local && no_room.is_some() => {
+                // Nobody else could take it: the reason is the whole of it, with no machine's name.
+                let why = no_room.unwrap_or_default();
+                if busy.is_empty() && held.is_empty() {
+                    return Some(why);
+                }
+                busy.insert(own, why);
             }
             None if !busy.is_empty() && !needs_agent(row) && !state.local.is_empty() => {
                 busy.entry(own).or_insert_with(|| "sem executor livre".to_owned());
@@ -1809,6 +1872,8 @@ impl Ci {
         if self.agents.executors.load(Ordering::SeqCst) > 0 {
             self.place(&self.waiting_rows(runtime)?, self.store.now_ms())?;
         }
+        let _admission = self.agents.admission.lock().unwrap_or_else(PoisonError::into_inner);
+        let room = self.own_room()?;
         for run in runtime.due().map_err(runtime_error)? {
             let record = runtime.get(&run).map_err(runtime_error)?;
             if record.status == RunStatus::Running
@@ -1829,6 +1894,14 @@ impl Ci {
             }
             if only_update && !row.as_ref().is_some_and(for_server) {
                 continue;
+            }
+            // The update of the server itself goes by its own rules (#1168).
+            if let Some(row) = row.as_ref().filter(|row| !for_server(row)) {
+                match room.why_not(&admission::weight(row)) {
+                    Some(NoRoom::Full(_)) if self.out_of_patience(row, now) => break,
+                    Some(_) => continue,
+                    None => {}
+                }
             }
             let placed = self.placed(&run);
             if runtime.claim_id(&run, worker).map_err(runtime_error)? {

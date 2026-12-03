@@ -1,17 +1,21 @@
 {
-  "versao": "0.1.26",
-  "titulo": "Um build guarda o que mediu, e o resumo mostra.",
+  "versao": "0.1.27",
+  "titulo": "Os builds que cabem juntos na máquina rodam juntos, e os ramos de um parallel também.",
   "importante": false,
   "novidades": [
-    "Um passo diz uma medida com ::metrica nome=valor unidade na saída, ou escreve em $RPW_METRICAS. Com metrics = true no pipeline, o build guarda todas no anexo metricas.json.",
-    "O resumo do build mostra as medidas, no painel, em rpw resumo, no MCP e no resumo.md da evidência.",
-    "Uma linha de medida malfeita não derruba o build: o log diz o que faltou nela."
+    "O pipeline diz quanto o build usa: weight = 4, ou resources = { cpu = 8, memory = \"6G\" }, que pode mudar com um parâmetro.",
+    "rpw servir --capacidade cpu=8,memoria=12G, e o mesmo no rpw-agent: roda o que cabe, e o que não cabe espera dizendo quanto pede e quanto sobra. Quem espera demais passa na frente.",
+    "--pressao-maxima 85%: com a máquina ocupada, por builds ou por outro programa, nada novo começa.",
+    "Os ramos de um parallel rodam ao mesmo tempo, cada um com o seu log. A falha de um cancela os outros, salvo com fail_fast = false.",
+    "Os passos de um build que diz o peso recebem a fatia dele em CARGO_BUILD_JOBS, NEXTEST_TEST_THREADS e RPW_NUCLEOS.",
+    "Um passo freado pelo limite de memória do grupo do sistema diz isso, e um build que diz a memória espera o grupo ter o bastante.",
+    "A fila do painel mostra quanto de cada máquina está em uso. Sem --capacidade e sem peso, nada muda."
   ],
-  "por_que_atualizar": "Para ver o tamanho, o tempo ou a cobertura de um build sem procurar no log.",
+  "por_que_atualizar": "Para usar a máquina inteira sem ela travar quando várias tarefas chegam juntas.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1157
+    1162
   ]
 }

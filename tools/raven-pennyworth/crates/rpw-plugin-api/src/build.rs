@@ -137,6 +137,8 @@ pub struct BuildScope {
     context: BuildContext,
     log: Arc<dyn BuildLog>,
     environment: BTreeMap<String, String>,
+    /// The variables of the environment with the cores of the build, which branches share.
+    shared: Vec<String>,
     variables: Mutex<Vec<StepVariable>>,
     at_end: Mutex<Vec<(String, AtEnd)>>,
     activity: Mutex<BTreeMap<String, Activity>>,
@@ -166,12 +168,20 @@ impl BuildScope {
             context,
             log,
             environment,
+            shared: Vec::new(),
             variables: Mutex::default(),
             at_end: Mutex::default(),
             activity: Mutex::default(),
         };
         drop(scope.variables());
         scope
+    }
+
+    /// With `names` of the environment having how many cores the build may use: a step in a branch
+    /// that runs beside others ([`SHARE_KEY`](crate::SHARE_KEY)) gets its part of them.
+    pub fn sharing(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        self.shared = names.into_iter().collect();
+        self
     }
 
     /// Keeps `value` as the variable `name` for the steps of `stage` from now on, over one of the
@@ -250,6 +260,12 @@ impl BuildScope {
         let expand = cx.parameter(EXPAND_KEY).and_then(Value::as_bool) == Some(true);
         let mut environment: BTreeMap<String, Given> =
             self.environment.iter().map(|(name, value)| (name.clone(), Given::written(value))).collect();
+        let branches = cx.parameter(crate::SHARE_KEY).and_then(Value::as_u64).unwrap_or(1);
+        for name in self.shared.iter().filter(|_| branches > 1) {
+            if let Some(cores) = self.environment.get(name).and_then(|value| value.parse::<u64>().ok()) {
+                environment.insert(name.clone(), Given::taken(&(cores / branches).max(1).to_string()));
+            }
+        }
         for (name, value) in object_of_texts(cx.parameter(STAGE_ENV_KEY)) {
             environment.insert(name, Given::written(&value));
         }

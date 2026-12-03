@@ -245,6 +245,34 @@ drop-in `/usr/share/rpw/agentes-de-outro-usuario.conf` (`NoNewPrivileges=false`,
 - **Memory**: about 14 MiB idle, 36 MiB with an agent and a build (see "Feito com RavenRS" in the
   README); `tools/raven-pennyworth/scripts/medir-memoria.sh` measures it again on any machine.
 
+## How much runs at once
+
+With nothing said, a server runs as many builds as its `--executores`, whatever they weigh. With `--capacidade`, it
+runs the ones that fit on the machine (#1162):
+
+```bash
+rpw servir --capacidade cpu=8,memoria=12G --pressao-maxima 85% --espera-maxima 10m
+```
+
+| Option | Unless said | What it does |
+|---|---|---|
+| `--capacidade cpu=N,memoria=TAMANHO` or `auto` | off | how much of the machine the builds take together. What is left out is all the cores and 75% of the memory. Each build takes what its pipeline says ([`resources`](pipeline.md#weight-and-resources-how-much-of-the-machine-it-takes)), one core when it says nothing |
+| `--pressao-maxima 85%` | off | nothing new starts with more than this of the memory in use, whoever uses it. `memoria=85%,carga=1.5,espera=20%` also looks at the load for each CPU and, on Linux, at how long the programs wait for memory (PSI) |
+| `--espera-maxima 10m` | `10m` | how long a build that does not fit lets smaller ones go first. Past it, nothing goes in before it |
+
+- The first of the queue that fits goes in. A build larger than the whole capacity runs alone, when nothing else does.
+- **A build that waits says why**: `não cabe: pede 8 núcleos, sobram 2`, or `máquina ocupada (memória 82%)`, on the
+  queue of the panel, in `rpw status`, `rpw resumo` and the tools of the MCP. The queue of the panel shows how much of
+  each machine is in use.
+- **The control groups** (Linux). When the server or the agent runs in a slice with a limit of memory of its own,
+  such as `user-1000.slice`, a build that says its memory waits for the slice to have it, even with memory left on
+  the machine. A step the kernel slows down for that limit says so on its line of activity: *freado pela memória*.
+- **Changing it with the server up**: `capacity = { size = "cpu=8,memoria=12G", max_pressure = "85%",
+  max_wait = "10m" }` in the file of `rpw aplicar`, or `POST /api/ci/capacity` with the same fields. Only an
+  administrator may. What was chosen this way is kept, and wins over the options of the service.
+- `rpw servico instalar` takes the three options too. The forecast of the redistribution does not count the capacity.
+- Windows gives the cores and the memory, and neither the wait for memory nor the groups.
+
 ## Updating
 
 ### By itself, through its queue

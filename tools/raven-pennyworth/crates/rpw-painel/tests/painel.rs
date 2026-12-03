@@ -290,3 +290,30 @@ fn a_build_is_sent_where_it_would_end_sooner_and_says_why() {
     drop(session);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// How much of each machine the builds take, at the top of the queue, and why one waits (#1162).
+#[test]
+fn the_queue_says_how_much_of_each_machine_is_in_use() {
+    use rpw_core::agents::{Hello, Join};
+    let dir = folder("capacidade");
+    let (ci, client) = server(&dir).expect("the server of the tests");
+    let token = ci.agent_token("mesa", &["mesa".to_owned()], 2).expect("a token");
+    let capacity = rpw_core::capacity::Capacity { cpu: 8, memory_bytes: 12 << 30 };
+    let hello = Hello {
+        executors: 2,
+        free: 2,
+        session: "s1".to_owned(),
+        capacity: Some(capacity),
+        ..Hello::default()
+    };
+    ci.agent_join(&Join { name: "mesa".to_owned(), token, hello }).expect("in");
+    let painel = rpw_painel::Painel::new(client, false).abrir(rpw_painel::Pagina::Fila);
+    let mut session =
+        ravenrs_e2e::E2e::new(rpw_painel::app_of(painel), ravenrs::prelude::Theme::raven_dark())
+            .viewport(ravenrs::prelude::Size::new(1440.0, 900.0), 1.0);
+    sign_in_and_see(&mut session, "CAPACIDADE EM USO");
+    let mesa = ravenrs_e2e::Query::role(ravenrs::core::Role::ProgressIndicator).name("mesa");
+    session.locate(mesa).expect().to_mention("0 de 8 núcleos · 0 KB de 12,0 GB").expect("what is in use");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}

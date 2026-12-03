@@ -186,6 +186,7 @@ pub fn answer(
         ("POST", ["api", "ci", what @ ("cancel" | "rebuild" | "priority")]) => (Need::Runner, *what),
         ("POST", ["api", "ci", "placement"]) => (Need::Runner, "send-to"),
         ("POST", ["api", "ci", "redistribute"]) => (Need::Admin, "redistribute"),
+        ("POST", ["api", "ci", "capacity"]) => (Need::Admin, "capacity"),
         ("POST", ["api", "ci", "job"]) => (Need::Admin, "job"),
         ("GET", ["api", "ci", what @ ("plugins" | "users" | "audit")]) => (Need::Admin, *what),
         ("POST", ["api", "ci", "plugins", what @ ("enable" | "disable" | "settings")]) => {
@@ -382,6 +383,21 @@ fn act(
             let what = format!("mudou a redistribuição da fila de {} para {}", before.word(), mode.word());
             record(ci, &caller.name, &what);
             json!({ "mode": mode })
+        }
+        "capacity" => {
+            let said = |name: &str| match asked.get(name) {
+                None | Some(Json::Null) => Ok(None),
+                Some(Json::String(text)) => Ok(Some(text.as_str())),
+                Some(_) => Err(CiError::settings(name, "é um texto, como no rpw servir")),
+            };
+            let rules = ci.rules_with(said("size")?, said("max_pressure")?, said("max_wait")?)?;
+            let before = ci.rules();
+            ci.keep_rules(rules)?;
+            if before != rules {
+                let what = format!("mudou a capacidade de {} para {}", before.words(), rules.words());
+                record(ci, &caller.name, &what);
+            }
+            json!({ "words": rules.words(), "capacity": ci.capacity_view()? })
         }
         "priority" => {
             let (job, number) = (text(&asked, "job")?, whole(&asked, "number")?);
@@ -894,6 +910,8 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
         "templates": templates,
         "builds": builds,
         "redistribute": ci.redistribute(),
+        // `null` in a server that says none: the panel shows nothing of it (#1162).
+        "capacity": ci.capacity_view()?,
         "forecast_error": ci.mean_forecast_error()?,
     }))
 }

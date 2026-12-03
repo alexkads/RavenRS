@@ -376,3 +376,48 @@ fn the_agent_says_whether_the_server_is_reached_from_its_machine() {
     assert_eq!(refused.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&refused.stderr).contains("http://127.0.0.1:1/health"), "{refused:?}");
 }
+
+/// The limit may be in a group of the system above the agent (#1162): a build that says how much memory it takes
+/// waits for that group to have it, even with memory left on the machine.
+#[test]
+fn a_build_that_says_its_memory_waits_for_the_group_of_the_agent_to_have_it() {
+    let server = Server::start("grupo", 0, Duration::from_secs(60));
+    let there = Folder::new("grupo-la");
+    let slice = there.0.join("user-1000.slice");
+    std::fs::create_dir_all(slice.join("agent.service")).expect("the groups");
+    let used = |megabytes: u64| {
+        std::fs::write(slice.join("memory.current"), format!("{}\n", megabytes << 20)).expect("the use");
+    };
+    std::fs::write(slice.join("memory.high"), format!("{}\n", 1024_u64 << 20)).expect("the limit");
+    std::fs::write(slice.join("memory.max"), "max\n").expect("no other limit");
+    used(900);
+    let token = server.ci.agent_token("mesa", &["frota".to_owned()], 1).expect("the token");
+    let (load, groups) = (load_file(&there.0, "mesa", IDLE), slice.display().to_string());
+    let load = load.display().to_string();
+    let extra = [
+        "--load-from",
+        load.as_str(),
+        "--min-free-memory",
+        "off",
+        "--groups-from",
+        groups.as_str(),
+        "--capacidade",
+        "cpu=4,memoria=64G",
+    ];
+    let _agent = Agent::start(&server, "mesa", &there.0.join("mesa"), "frota", Some(&token), &extra);
+    assert!(server.wait(Duration::from_secs(30), |_| server.connected("mesa")), "connected");
+
+    let pipeline =
+        LABELED.replace("[pipeline]\n", "[pipeline]\nresources = { cpu = 2, memory = \"512M\" }\n");
+    server.job("apps/site", &pipeline);
+    let number = server.request("apps/site");
+    let why = |ci: &rpw_core::Ci| ci.waiting_for("apps/site", number).map(|waiting| waiting.why);
+    let said =
+        server.wait(Duration::from_secs(20), |ci| why(ci).is_ok_and(|why| why.contains("user-1000.slice")));
+    assert!(said, "{:?}", why(&server.ci));
+    assert_eq!(server.ci.build("apps/site", number).expect("the build").status, BuildStatus::Queued);
+
+    used(100);
+    let status = server.wait_end("apps/site", number, Duration::from_secs(60));
+    assert_eq!(status, BuildStatus::Succeeded, "{:#?}", server.log("apps/site", number));
+}

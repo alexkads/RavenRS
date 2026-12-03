@@ -28,20 +28,7 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-/// A size as people write it: `512M`, `8G`, `1.5G`, `2048` (bytes), `20GB`.
-pub fn parse_size(text: &str) -> Option<u64> {
-    let text = text.trim().to_ascii_uppercase();
-    let text = text.strip_suffix('B').unwrap_or(&text);
-    let (number, unit) = match text.chars().last()? {
-        'K' => (&text[..text.len() - 1], 1024.0),
-        'M' => (&text[..text.len() - 1], 1024.0 * 1024.0),
-        'G' => (&text[..text.len() - 1], GB),
-        'T' => (&text[..text.len() - 1], GB * 1024.0),
-        _ => (text, 1.0),
-    };
-    let number: f64 = number.trim().replace(',', ".").parse().ok()?;
-    (number >= 0.0).then(|| (number * unit).round() as u64)
-}
+pub use rpw_plugin_api::parse_size;
 
 /// `bytes` for people: `1,5 GB`, `300 MB`.
 pub fn words(bytes: u64) -> String {

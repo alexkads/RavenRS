@@ -553,10 +553,18 @@ pub(crate) fn overview(server: &Server) -> Result<Value, Refused> {
                 "number": b.get("number"),
                 "status": b.get("status"),
                 "objective": b.get("objective"),
+                // Why it has not left: that it does not fit, or that the machine is busy (#1162).
+                "waiting": b.pointer("/waiting/why"),
             })
         })
         .collect();
-    Ok(json!({ "jobs": rows, "queue": queue }))
+    Ok(json!({ "jobs": rows, "queue": queue, "capacity": capacity(server) }))
+}
+
+/// How much of each machine its builds take (#1162); `null` in a server that does not say.
+pub(crate) fn capacity(server: &Server) -> Value {
+    let occupancy = server.get("/api/ci/occupancy", &[]).unwrap_or(Value::Null);
+    occupancy.get("capacity").cloned().unwrap_or(Value::Null)
 }
 
 /// `explicar JOB [NUMERO]`: why the build failed, written by the local AI of the plugin `explain`
@@ -595,7 +603,8 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
         rows.push(row_of(job, name, latest.as_ref()));
     }
     if args.json {
-        write_json(out, &json!({ "jobs": rows, "queue": queue, "drain": drain }))?;
+        let capacity = capacity(server);
+        write_json(out, &json!({ "jobs": rows, "queue": queue, "drain": drain, "capacity": capacity }))?;
         return Ok(0);
     }
     if rows.is_empty() {
@@ -621,6 +630,12 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
     }
     let waiting = queue.as_array().map_or(0, Vec::len);
     writeln!(out, "na fila: {waiting}")?;
+    for build in queue.as_array().into_iter().flatten() {
+        let (job, number) = (build["job"].as_str().unwrap_or_default(), build["number"].as_u64());
+        if let (Some(number), Some(why)) = (number, build.pointer("/waiting/why").and_then(Value::as_str)) {
+            writeln!(out, "  {job} #{number}: {why}")?;
+        }
+    }
     if drain.get("draining").and_then(Value::as_bool) == Some(true) {
         writeln!(out, "{}", crate::drenar::line(&drain))?;
     }

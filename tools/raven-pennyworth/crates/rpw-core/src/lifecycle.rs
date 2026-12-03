@@ -42,8 +42,8 @@ use std::time::Duration;
 use ravenrs_flows::{Catalog, Executor, FlowDefinition, Item, NodeStatus, Plan};
 use ravenrs_flows_runtime::Runtime;
 use rpw_plugin_api::{
-    Attachment, BuildContext, BuildEvent, BuildInfo, BuildLog, BuildScope, BuildStatus, CheckoutRequest,
-    CiError, CommitState, CommitStatus, PostSteps, PostWhen, Reference, Use,
+    Attachment, BuildContext, BuildEvent, BuildInfo, BuildLog, BuildScope, BuildStatus, CORES_VARIABLES,
+    CheckoutRequest, CiError, CommitState, CommitStatus, PostSteps, PostWhen, Reference, Use, Weight,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -82,6 +82,19 @@ pub(crate) struct Extras {
     /// Where whoever asked for the build wants it.
     #[serde(default)]
     pub asked: crate::placement::Asked,
+    /// How much of a machine it takes, when its pipeline says (#1162).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weight: Option<Weight>,
+}
+
+/// What a build of `pipeline` asked with `parameters` takes of a machine: the ones not given have
+/// their defaults.
+pub(crate) fn weight_of(
+    pipeline: &rpw_plugin_api::Pipeline,
+    parameters: &Map<String, Value>,
+) -> Option<Weight> {
+    let given = crate::parameters::complete(&pipeline.parameters, parameters);
+    Weight::of(&pipeline.resources, &Value::Object(given))
 }
 
 /// Post steps as kept: the flow in its JSON.
@@ -112,6 +125,7 @@ impl Extras {
                 .map(|field| field.name.clone())
                 .collect(),
             asked: crate::placement::Asked::default(),
+            weight: None,
         }
     }
 
@@ -416,8 +430,21 @@ impl Ci {
             environment.insert(name.clone(), as_variable(value));
         }
         environment.extend(site.environment());
+        // The cores of a build that says how many it takes (#1162): two together share the machine
+        // in the place of each thinking it is all theirs. What the pipeline sets wins.
+        let shared: Vec<String> = match extras.weight {
+            Some(weight) => {
+                for (name, cores) in self.cores_of(&weight, order.went.cpus, &environment) {
+                    environment.insert(name, cores);
+                }
+                let free = CORES_VARIABLES.iter().filter(|name| !extras.environment.contains_key(**name));
+                free.map(|name| (*name).to_owned()).collect()
+            }
+            None => Vec::new(),
+        };
         environment.extend(extras.environment.clone());
-        let guard = rpw_plugin_api::enter(BuildScope::new(context.clone(), log.clone(), environment));
+        let scope = BuildScope::new(context.clone(), log.clone(), environment).sharing(shared);
+        let guard = rpw_plugin_api::enter(scope);
 
         let catalog = self.catalog();
         let (stop_watch, watched) = channel::<()>();
@@ -687,6 +714,26 @@ impl Ci {
                 }
             }
         }
+    }
+
+    /// The variables with the cores of a build that takes `weight`, on a machine with `cpus`: no more
+    /// than the machine, its capacity and the limit of its agent have.
+    fn cores_of(
+        &self,
+        weight: &Weight,
+        cpus: Option<u32>,
+        environment: &BTreeMap<String, String>,
+    ) -> Vec<(String, String)> {
+        let limit = environment.get(CORES_VARIABLES[0]).and_then(|cores| cores.parse::<u32>().ok());
+        let most = [cpus, self.rules().capacity.map(|capacity| capacity.cpu), limit];
+        let cores = most.into_iter().flatten().fold(weight.cpu, u32::min).max(1);
+        let mut said: Vec<(String, String)> =
+            CORES_VARIABLES.iter().map(|name| ((*name).to_owned(), cores.to_string())).collect();
+        // Only where the limits of the agent say it: a make that was told nothing goes on so.
+        if environment.contains_key("MAKEFLAGS") && limit.is_some() {
+            said.push(("MAKEFLAGS".to_owned(), format!("-j{cores}")));
+        }
+        said
     }
 
     /// Takes from the folder what each publisher of the pipeline finds, and keeps it.

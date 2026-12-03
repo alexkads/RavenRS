@@ -5090,7 +5090,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.26"
+version = "0.1.27"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",
@@ -5178,6 +5178,7 @@ dependencies = [
  "ravenrs-flows-runtime",
  "ravenrs-metrics",
  "ravenrs-process",
+ "ravenrs-schedule",
  "ravenrs-secrets",
  "rpw-plugin-api",
  "rusqlite",

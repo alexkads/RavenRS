@@ -626,6 +626,15 @@ taken up again by the next agent of its label; nothing of it stays running. The 
 agents a template had brought up join its list when the server comes back, so the next agent of
 the template removes them (#962).
 
+## How much an agent runs at once
+
+`rpw-agent --capacidade cpu=8,memoria=12G` (or `auto`) says how much of the machine its builds may take together
+(#1162), as the [capacity of the server](operations.md#how-much-runs-at-once). The server only gives it the builds
+that fit in what is left. Without `--executores`, it has as many executors as the cores of its capacity.
+
+It also says, with its hello, the memory of the control group it is in, when a group above it has a limit: a build that
+says its memory is not given to an agent whose group does not have it.
+
 ## Limits
 
 Each agent may have a limit of cores, memory and disk: `--nucleos 4 --memoria 8G --disco 50G`, or

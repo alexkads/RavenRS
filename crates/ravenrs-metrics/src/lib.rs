@@ -26,11 +26,13 @@ use std::fmt::{self, Write as _};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 mod group;
+mod groups;
 mod machine;
 
 pub use group::{
     GroupProcess, GroupSample, GroupSampler, RecentFiles, group_processes, recent_files, written_files,
 };
+pub use groups::{CGROUPS, GroupMemory, group_memory, group_memory_in, memory_pressure_pct};
 #[cfg(feature = "machine")]
 pub use machine::MachineSampler;
 pub use machine::{MachineSample, parse_load_average};

@@ -82,11 +82,16 @@ fn stopping() -> Result<impl std::future::Future<Output = ()>, CiError> {
 
 /// `rpw servir [--endereco HOST:PORTA] [--executores N] [--config ARQUIVO] [--painel PASTA]
 /// [--tolerancia-agente SEGUNDOS] [--url-agentes URL] [--prazo-parada 15s]
-/// [--redistribute off|suggest|act] [--sem-atualizacao] [--prazo-atualizacao 1h] [--manter-dias 30]`. With `--executores 0` the server runs no build itself: agents
+/// [--redistribute off|suggest|act] [--sem-atualizacao] [--prazo-atualizacao 1h] [--manter-dias 30]
+/// [--capacidade cpu=8,memoria=12G] [--pressao-maxima 85%] [--espera-maxima 10m]`. With `--executores 0` the server runs no build itself: agents
 /// do. With `--painel`, the panel for the browser (`cargo xtask web rpw`) is served at `/painel/`.
 /// `--redistribute` says what is done with the machine a waiting build would end soonest on
 /// (#1216): nothing, only saying it, which is what is done unless said, or taking the build there. The
 /// mode chosen on the panel is kept, and counts over it.
+/// `--capacidade` says how much of the machine its builds may take together (#1162), each by what its
+/// pipeline declares; without `--executores` there are as many as its cores. `--pressao-maxima` is over
+/// what nothing new starts, and `--espera-maxima` how long a build that does not fit lets smaller ones
+/// go first. What an administrator changed while the server ran counts over the three.
 /// `--manter-dias` is for how many days without use someone stays signed in on a device (#1175), 0 for nobody.
 /// With nobody in it yet, the server writes the code of the first access to its log (#1173).
 /// It looks for new versions of itself ([`update`](crate::update), #1168) unless `--sem-atualizacao`, and
@@ -95,9 +100,19 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
     // One server per folder of data, and no restore under it (#917): held until this returns.
     let _lock = rpw_core::backup::ServerLock::take(data)?;
     let address = flag(args, "--endereco")?.unwrap_or(DEFAULT_ADDRESS).to_owned();
+    let rules = match ci.kept_rules() {
+        Some(kept) => kept,
+        None => ci.rules_with(
+            flag(args, "--capacidade")?,
+            flag(args, "--pressao-maxima")?,
+            flag(args, "--espera-maxima")?,
+        )?,
+    };
+    ci.set_rules(rules);
+    // With a capacity, what limits the builds is what they weigh: one that says nothing weighs a core.
     let executors: usize = match flag(args, "--executores")? {
         Some(n) => n.parse().map_err(|_| CiError::settings("--executores", "tem que ser um número"))?,
-        None => 1,
+        None => rules.capacity.map_or(1, |capacity| capacity.cpu as usize),
     };
     if let Some(seconds) = flag(args, "--tolerancia-agente")? {
         let seconds: u64 = seconds

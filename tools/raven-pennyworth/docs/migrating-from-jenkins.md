@@ -69,7 +69,6 @@ its line: a pipeline never runs with a part missing.
 | `script { }`, scripted pipelines (`node { }`), shared libraries, a `def` function of the file | a pipeline is a description, not a program | move the logic into a script of the repository that a `sh` runs; the converter names each `def` at its line |
 | `bat`, `powershell` | there is one kind of command | `sh` runs in `cmd` on Windows |
 | `input` | a build never stops waiting for someone | split the pipeline in two jobs, the second started by a person |
-| `parallel` running at once | the branches run one after the other today | split the work in two jobs, or keep it in one stage |
 | `disableConcurrentBuilds()` | builds of a job are not limited | `lock` on the stages that must not run together |
 | interpolation with Groovy expressions | there is no Groovy | the variables of the build: `${BUILD_NUMBER}`, `${BRANCH_NAME}`, each parameter by its name |
 | thousands of plugins | the plugins are Raven Pennyworth's own | a plugin is short to write, in Rust or in any language ([Writing a plugin](writing-a-plugin.md)) |

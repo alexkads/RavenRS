@@ -159,7 +159,13 @@ impl Config {
         };
         let limits = Limits::from_args(&own)?;
         let load = Load::from_args(&own)?;
-        let executors = limits.executors(u32::try_from(parsed.executors).unwrap_or(u32::MAX));
+        // With a capacity, what limits the builds is what they weigh (#1162).
+        let said = args.iter().any(|word| word == "--executores");
+        let asked = match load.capacity.filter(|_| !said) {
+            Some(capacity) => capacity.cpu,
+            None => u32::try_from(parsed.executors).unwrap_or(u32::MAX),
+        };
+        let executors = limits.executors(asked);
         Ok(Self {
             server: parsed.server,
             name: parsed.name,
@@ -277,6 +283,8 @@ impl Agent {
             capabilities: self.able.news(),
             paths: self.able.paths(),
             limits: self.config.limits.report(&self.config.dir),
+            capacity: self.config.load.capacity,
+            group: self.config.load.group(),
             version: VERSION.to_owned(),
             session: self.link.session.clone(),
         }
@@ -593,6 +601,8 @@ pub fn run_finishing(
         })
         .map_err(|e| e.to_string())?,
     );
+    // The cores its builds are told they have go no further than its capacity.
+    ci.set_rules(rpw_core::capacity::Rules { capacity: config.load.capacity, ..Default::default() });
     for plugin in plugins::builtin() {
         ci.add_plugin(plugin);
     }

@@ -128,6 +128,7 @@ mod pipeline;
 mod plugin;
 pub mod protocol;
 mod publish;
+mod resources;
 mod scm;
 pub mod screen;
 #[cfg(feature = "serve")]
@@ -170,6 +171,7 @@ pub use publish::{
     Attachment, BuildEvent, BuildInfo, BuildStatus, CommitState, CommitStatus, NoticeWhen, Notifier,
     Publisher, StatusReporter,
 };
+pub use resources::{CORES_VARIABLES, Resources, SHARE_KEY, Weight, parse_size};
 pub use scm::{
     BranchSource, Checkout, CheckoutRequest, Head, HeadKind, Reference, Scm, branch_chosen, wanted_branches,
 };

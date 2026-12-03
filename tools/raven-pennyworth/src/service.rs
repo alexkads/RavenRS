@@ -21,6 +21,11 @@ fn failed(e: impl std::fmt::Display) -> CiError {
     CiError::failed(e.to_string())
 }
 
+/// Whether `text` says a capacity, on a machine of any size.
+fn check_capacity(text: &str) -> Result<(), String> {
+    rpw_core::capacity::Capacity::parse(text, &rpw_core::machines::Machine::default()).map(drop)
+}
+
 /// The value after `flag` in `args`.
 fn flag<'a>(args: &[&'a str], flag: &str) -> Result<Option<&'a str>, String> {
     match args.iter().position(|a| *a == flag) {
@@ -40,8 +45,10 @@ fn program() -> Result<PathBuf, CiError> {
 /// The service, from the words after `servico <verbo>`.
 fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
     let address = flag(args, "--endereco")?.unwrap_or(crate::server::DEFAULT_ADDRESS);
-    let executors = flag(args, "--executores")?.unwrap_or("1");
-    executors.parse::<usize>().map_err(|_| "--executores tem que ser um número".to_owned())?;
+    let executors = flag(args, "--executores")?;
+    if executors.is_some_and(|executors| executors.parse::<usize>().is_err()) {
+        return Err("--executores tem que ser um número".to_owned());
+    }
     let program = program().map_err(|e| e.to_string())?;
     let mut words = vec![
         "--dados".to_owned(),
@@ -49,9 +56,11 @@ fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
         "servir".to_owned(),
         "--endereco".to_owned(),
         address.to_owned(),
-        "--executores".to_owned(),
-        executors.to_owned(),
     ];
+    // With a capacity and no number, there are as many as its cores: the server says (#1162).
+    if executors.is_some() || flag(args, "--capacidade")?.is_none() {
+        words.extend(["--executores".to_owned(), executors.unwrap_or("1").to_owned()]);
+    }
     for name in ["--painel", "--config"] {
         if let Some(given) = flag(args, name)? {
             // The service does not start in the folder of whoever installs it.
@@ -66,6 +75,19 @@ fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
     if let Some(days) = flag(args, "--manter-dias")? {
         crate::server::keep_days(days).map_err(|why| why.to_string())?;
         words.extend(["--manter-dias".to_owned(), days.to_owned()]);
+    }
+    // As they are, for the server to read: it knows the cores and the memory of where it starts (#1162).
+    for (name, check) in [
+        ("--capacidade", check_capacity as fn(&str) -> Result<(), String>),
+        ("--pressao-maxima", |text| rpw_core::capacity::Pressure::parse(text).map(drop)),
+        ("--espera-maxima", |text| {
+            crate::drenar::limit(text).map(drop).ok_or(format!("{text} não é um prazo"))
+        }),
+    ] {
+        if let Some(text) = flag(args, name)? {
+            check(text).map_err(|why| format!("{name}: {why}"))?;
+            words.extend([name.to_owned(), text.to_owned()]);
+        }
     }
     let mut spec = ServiceSpec::for_app(&APP, program)
         .args(words)

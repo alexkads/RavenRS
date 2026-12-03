@@ -46,6 +46,9 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   servir ... --redistribute off|suggest|act
                           a máquina de cada build da fila: não olha, diz onde terminaria antes
                           (o padrão) ou leva o build para lá
+  servir ... --capacidade cpu=8,memoria=12G [--pressao-maxima 85%] [--espera-maxima 10m]
+                          roda juntos os builds que cabem, pelo que cada pipeline diz usar; acima
+                          da pressão nada novo começa, e quem espera demais passa na frente
   usuario criar NOME [--papel Executores|Leitores|Administradores] [--senha-definitiva]
                           cria quem pode entrar; a senha vem na entrada ou, sem ela, sai uma
                           provisória; nos dois casos a pessoa escolhe outra ao entrar, salvo com

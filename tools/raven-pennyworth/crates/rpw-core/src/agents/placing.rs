@@ -251,7 +251,7 @@ impl Ci {
     }
 
     /// How many builds the server's own executors run at once: with none it is no candidate.
-    pub(crate) fn set_own_executors(&self, count: usize) {
+    pub fn set_own_executors(&self, count: usize) {
         self.agents.executors.store(u32::try_from(count).unwrap_or(u32::MAX), Ordering::SeqCst);
     }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use ravenrs_app::FieldKind;
 use rpw_core::{Ci, JobSpec};
-use rpw_plugin_api::{BuildRequest, BuildStatus, PLUGIN_KEY, PipelineFormat, STAGE_KEY};
+use rpw_plugin_api::{BuildRequest, BuildStatus, PLUGIN_KEY, PipelineFormat, STAGE_KEY, Weight};
 use rpw_plugin_format_toml::{TomlFormat, TomlFormatPlugin};
 use rpw_plugin_shell::ShellPlugin;
 use serde_json::{Value, json};
@@ -418,6 +418,158 @@ steps = ["echo depois"]
     assert_eq!(log.iter().filter(|l| *l == "depois").count(), 1, "the next stage runs once: {log:#?}");
 }
 
+/// A step that says it is here and waits for the other to be: it only ends when both run at once.
+fn meets(own: &str, other: &str) -> String {
+    os(
+        &format!(
+            "touch {own}; n=0; until [ -f {other} ]; do n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.1; done"
+        ),
+        &format!(
+            "echo x> {own} & for /l %i in (1,1,60) do @(if exist {other} (exit /b 0) else (ping -n 2 127.0.0.1 >nul)) & exit /b 1"
+        ),
+    )
+}
+
+#[test]
+fn parallel_branches_run_at_the_same_time_each_with_its_own_log() {
+    let ci = ci();
+    let text = format!(
+        "[[stages]]\nname = \"P\"\nparallel = [\n  {{ name = \"a\", steps = ['{}', \"echo da-a\"] }},\n  {{ name = \"b\", steps = ['{}', \"echo da-b\"] }},\n]\n",
+        meets("a.txt", "b.txt"),
+        meets("b.txt", "a.txt")
+    );
+    let (status, log) = run(&ci, "site", &text, json!({}));
+    assert_eq!(status, BuildStatus::Succeeded, "{log:#?}");
+    let lines = ci.build_log("site", 1, 0).expect("log");
+    let step_of =
+        |text: &str| lines.iter().find(|l| l.text.trim() == text).map(|l| l.step.clone()).unwrap_or_default();
+    assert!(!step_of("da-a").is_empty());
+    assert_ne!(step_of("da-a"), step_of("da-b"), "{lines:#?}");
+
+    // And two of a second take about one: the best of three, as the machine may be busy.
+    let sleep = os("sleep 1", "ping -n 2 127.0.0.1 >nul");
+    let text = format!(
+        "[[stages]]\nname = \"P\"\nparallel = [\n  {{ name = \"a\", steps = ['{sleep}'] }},\n  {{ name = \"b\", steps = ['{sleep}'] }},\n]\n"
+    );
+    let best = (0..3)
+        .map(|_| {
+            let began = std::time::Instant::now();
+            assert_eq!(run(&ci, "um-segundo", &text, json!({})).0, BuildStatus::Succeeded);
+            began.elapsed()
+        })
+        .min()
+        .expect("three");
+    assert!(best < std::time::Duration::from_millis(1500), "{best:?}");
+}
+
+#[test]
+fn a_branch_that_fails_stops_the_others_unless_fail_fast_is_false() {
+    let ci = ci();
+    let text = |fail_fast: &str, wait: &str| {
+        let wait = os(&format!("sleep {wait}"), &format!("ping -n {wait} 127.0.0.1 >nul"));
+        format!(
+            "[[stages]]\nname = \"P\"\n{fail_fast}parallel = [\n  {{ name = \"quebra\", steps = [\"exit 3\"] }},\n  {{ name = \"outro\", steps = ['{wait}', \"echo chegou\"] }},\n]\n"
+        )
+    };
+    let began = std::time::Instant::now();
+    let (status, log) = run(&ci, "para", &text("", "60"), json!({}));
+    assert_eq!(status, BuildStatus::Failed, "{log:#?}");
+    assert!(began.elapsed() < std::time::Duration::from_secs(40), "the other was stopped");
+    assert!(log.iter().any(|l| l.contains("outro ramo falhou")), "{log:#?}");
+    assert!(!log.contains(&"chegou".to_owned()));
+
+    let (status, log) = run(&ci, "deixa", &text("fail_fast = false\n", "2"), json!({}));
+    assert_eq!(status, BuildStatus::Failed, "{log:#?}");
+    assert!(log.contains(&"chegou".to_owned()), "{log:#?}");
+
+    let wrong = "[[stages]]\nname = \"P\"\nfail_fast = false\nsteps = [\"echo x\"]\n";
+    let errors = TomlFormat.read("p", wrong).expect_err("only with parallel");
+    assert_eq!((errors[0].line, errors.len()), (Some(3), 1), "{errors:?}");
+}
+
+#[test]
+fn the_weight_of_a_build_goes_by_its_parameters_and_a_wrong_one_is_refused_on_its_line() {
+    let text = r#"
+[pipeline]
+resources = [
+  { when = "params.MODO == 'lint'", cpu = 2 },
+  { when = { parameter = "TUDO" }, cpu = 12, memory = "10G" },
+  { cpu = 8, memory = "6G" },
+]
+
+[[parameters]]
+name = "MODO"
+type = "choice"
+choices = ["lint", "pr"]
+default = "pr"
+
+[[parameters]]
+name = "TUDO"
+type = "bool"
+
+[[stages]]
+name = "T"
+steps = ["true"]
+"#;
+    let pipeline = TomlFormat.read("p", text).expect("reads");
+    let of = |parameters: Value| Weight::of(&pipeline.resources, &parameters);
+    assert_eq!(of(json!({ "MODO": "lint" })), Some(Weight { cpu: 2, memory_bytes: 0 }));
+    assert_eq!(of(json!({ "MODO": "pr", "TUDO": true })), Some(Weight { cpu: 12, memory_bytes: 10 << 30 }));
+    assert_eq!(of(json!({ "MODO": "pr", "TUDO": false })), Some(Weight { cpu: 8, memory_bytes: 6 << 30 }));
+
+    let stage = "[[stages]]\nname = \"T\"\nsteps = [\"true\"]\n";
+    let read = |line: &str| TomlFormat.read("p", &format!("[pipeline]\n{line}\n{stage}"));
+    let light = read("weight = 4").expect("only the cores").resources;
+    assert_eq!(Weight::of(&light, &json!({})), Some(Weight { cpu: 4, memory_bytes: 0 }));
+    for (line, says) in [
+        ("resources = { cpu = \"muitos\" }", "pipeline.resources.cpu é um número de núcleos"),
+        ("resources = { cpu = 0 }", "de 1 a 1024"),
+        ("resources = { memory = \"muita\" }", "é um tamanho"),
+        ("resources = { disco = 3 }", "não tem o campo disco"),
+        ("resources = { cpu = 2, when = \"cpus > 4\" }", "antes de ele ter uma máquina"),
+        ("resources = []", "lista vazia"),
+        ("weight = \"8\"", "pipeline.weight é um número de núcleos"),
+        ("weight = 2\nresources = { cpu = 2 }", "diga um só"),
+    ] {
+        let errors = read(line).expect_err(line);
+        assert!(errors[0].message.contains(says), "{line}: {errors:?}");
+        assert_eq!(errors[0].line, Some(2), "{line}: {errors:?}");
+    }
+}
+
+#[test]
+fn every_step_gets_the_cores_of_its_build_and_what_the_pipeline_sets_wins() {
+    let ci = ci();
+    let show = os(
+        "echo $RPW_NUCLEOS/$CARGO_BUILD_JOBS/$NEXTEST_TEST_THREADS",
+        "echo %RPW_NUCLEOS%/%CARGO_BUILD_JOBS%/%NEXTEST_TEST_THREADS%",
+    );
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let (weight, half) = (cores.min(2), (cores.min(2) / 2).max(1));
+    let stage = format!("[[stages]]\nname = \"T\"\nsteps = ['{show}']\n");
+    let (_, log) = run(&ci, "peso", &format!("[pipeline]\nweight = 2\n{stage}"), json!({}));
+    assert!(log.contains(&format!("{weight}/{weight}/{weight}")), "{log:#?}");
+
+    let own = format!("[pipeline]\nweight = 2\n[environment]\nCARGO_BUILD_JOBS = \"7\"\n{stage}");
+    let (_, log) = run(&ci, "proprio", &own, json!({}));
+    assert!(log.contains(&format!("{weight}/7/{weight}")), "{log:#?}");
+
+    // Two branches at once share what the build has; a variable the pipeline set is as it said.
+    let both = format!(
+        "[pipeline]\nweight = 2\n[environment]\nCARGO_BUILD_JOBS = \"7\"\n[[stages]]\nname = \"P\"\nparallel = [{{ name = \"a\", steps = ['{show}'] }}, {{ name = \"b\", steps = ['{show}'] }}]\n"
+    );
+    let (_, log) = run(&ci, "ramos", &both, json!({}));
+    assert_eq!(log.iter().filter(|l| **l == format!("{half}/7/{half}")).count(), 2, "{log:#?}");
+
+    // One that says nothing is as it was.
+    let (_, log) = run(&ci, "nada", &stage, json!({}));
+    let said = ["RPW_NUCLEOS", "CARGO_BUILD_JOBS", "NEXTEST_TEST_THREADS"].map(std::env::var);
+    if said.iter().all(Result::is_err) {
+        let nothing = os("//", "%RPW_NUCLEOS%/%CARGO_BUILD_JOBS%/%NEXTEST_TEST_THREADS%");
+        assert!(log.contains(&nothing), "{log:#?}");
+    }
+}
+
 #[test]
 fn retry_tries_a_step_again_until_it_passes() {
     let ci = ci();
@@ -507,8 +659,9 @@ fn what_a_command_leaves_running_goes_with_its_step_unless_it_keeps_it() {
     ci.add_plugin(Arc::new(TomlFormatPlugin));
     ci.add_plugin(Arc::new(ShellPlugin::new()));
     ci.apply_plugins().expect("on");
-    let pipeline =
-        format!("[[stages]]\nname = \"Daemon\"\nsteps = ['sh -c \"while sleep 1; do :; done; : {marker}\" & echo deixei']\n");
+    let pipeline = format!(
+        "[[stages]]\nname = \"Daemon\"\nsteps = ['sh -c \"while sleep 1; do :; done; : {marker}\" & echo deixei']\n"
+    );
     ci.save_job(JobSpec::new("daemon", "toml", pipeline)).expect("saved");
     let started = std::time::Instant::now();
     let n = ci.request_build(BuildRequest::new("daemon", "teste")).expect("asked").number;
