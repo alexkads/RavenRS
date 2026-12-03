@@ -14,6 +14,7 @@ pub mod listas_de_escolha;
 pub mod mascaras;
 pub mod menus;
 pub mod paineis;
+pub mod paleta;
 pub mod progresso;
 pub mod tela_de_desenho;
 pub mod texto;

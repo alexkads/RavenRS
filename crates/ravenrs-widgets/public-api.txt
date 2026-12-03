@@ -302,7 +302,9 @@ field Labels::color_saturation
 field Labels::color_shade
 field Labels::color_swap
 field Labels::color_wheel
+field Labels::command_navigate
 field Labels::command_palette
+field Labels::command_run
 field Labels::compare
 field Labels::compare_first
 field Labels::compare_second
@@ -3443,8 +3445,11 @@ method Command::icon
 method Command::new
 method Command::shortcut
 method CommandPalette::command
+method CommandPalette::hotkey
+method CommandPalette::key_hints
 method CommandPalette::new
 method CommandPalette::placeholder
+method CommandPalette::width
 method CompareView::captions
 method CompareView::chosen
 method CompareView::divider

@@ -33,7 +33,10 @@ fn render(args: &Args) -> AnyView {
             if !arg_placeholder.is_empty() {
                 it = it.placeholder(arg_placeholder.clone());
             }
-            it
+            for n in 1..=args.number("more") as usize {
+                it = it.command(Command::new(format!("Open report {n}"), || {}).group("Reports"));
+            }
+            it.key_hints(args.bool("key_hints")).width(args.number("width") as f32)
         }))
     })
 }
@@ -44,7 +47,15 @@ impl ComponentBook for CommandPalette {
             .summary("Searchable list of commands, opened with Cmd/Ctrl+K.")
             .arg(ArgType::text("placeholder", "").description("Empty leaves it as the component has it."))
             .arg(ArgType::bool("open", false).description("How the example starts."))
+            .arg(ArgType::bool("key_hints", true).description("The strip with the keys at the bottom."))
+            .arg(ArgType::number("width", 560.0, 280.0, 960.0, 20.0))
+            .arg(
+                ArgType::number("more", 0.0, 0.0, 30.0, 1.0)
+                    .description("More commands, in a group of their own."),
+            )
             .story("Example", Args::new())
             .story("Open", Args::new().with("open", true))
+            .story("Scrolls", Args::new().with("open", true).with("more", 30.0))
+            .story("No key hints", Args::new().with("open", true).with("key_hints", false))
     }
 }

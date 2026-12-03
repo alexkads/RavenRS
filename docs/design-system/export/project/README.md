@@ -187,7 +187,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Navigation | `FileBrowser` | Folders and files from the app, with a breadcrumb, sorting and selection | 3 |
 | Navigation | `YearView` | The twelve months of a year, with marks on the days | 2 |
 | Navigation | `Ribbon` | Office-style command bar with tabs, groups and quick access | 1 |
-| Overlays | `CommandPalette` | Searchable list of commands, opened with Cmd/Ctrl+K | 2 |
+| Overlays | `CommandPalette` | Searchable list of commands, opened with Cmd/Ctrl+K | 4 |
 | Overlays | `ContextMenu` | Menu opened at the pointer on right click | 1 |
 | Overlays | `Dialog` | Modal window over a dimmed backdrop | 3 |
 | Overlays | `DropdownMenu` | Button that opens a list of actions, with submenus and check marks | 12 |
