@@ -1,6 +1,7 @@
 //! The stories of `LogView`, written by hand for #824: a build log with colors, a section that
 //! folds and the search; with #919, sections that say how they went, the words that tone a line
-//! (`PASS`, `SLOW`, `FAIL`), one section alone and "Download log".
+//! (`PASS`, `SLOW`, `FAIL`), one section alone and "Download log"; with #1225, a log that fills
+//! the pane it is in.
 
 #[allow(unused_imports)]
 use crate::*;
@@ -59,6 +60,11 @@ fn render(args: &Args) -> AnyView {
         .height(args.number("height") as f32)
         .label(args.text("label"))
         .on_line(|number| println!("line {number}"));
+    if args.bool("fill") {
+        // In a pane of fixed height, as a panel of a DockArea gives it: the lines take what is left.
+        let pane = args.number("height") as f32;
+        return Box::new(VStack::new((view.fill(),)).height(pane).align(Align::Stretch));
+    }
     if args.bool("keywords") {
         view = view
             .keyword("PASS", Tone::Success)
@@ -90,6 +96,7 @@ impl ComponentBook for LogView {
             .arg(ArgType::bool("keywords", false))
             .arg(ArgType::text("only_section", ""))
             .arg(ArgType::bool("download", false))
+            .arg(ArgType::bool("fill", false).description("Takes the height of its pane instead of a fixed one."))
             .story("Example", Args::new())
             .story("No numbers", Args::new().with("line_numbers", false))
             .story("No search", Args::new().with("searchable", false))
@@ -103,5 +110,6 @@ impl ComponentBook for LogView {
                 "One section alone",
                 Args::new().with("stages", true).with("keywords", true).with("only_section", "Testes"),
             )
+            .story("Fills its pane", Args::new().with("stages", true).with("fill", true).with("height", 420.0))
     }
 }

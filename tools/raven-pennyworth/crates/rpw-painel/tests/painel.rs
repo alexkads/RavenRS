@@ -148,3 +148,56 @@ fn a_panel_opened_with_a_key_needs_no_sign_in_and_a_refused_key_asks_again() {
     assert!(!open("rk_nada_falsa"), "a refused key brings the sign-in screen back");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The panel on the page of build #2 of apps/site, keeping its arrangements in `kept`, signed in.
+fn build_page_keeping(dir: &std::path::Path, kept: &Rc<ravenrs::core::MemoryStorage>) -> ravenrs_e2e::E2e {
+    let (_ci, client) = server(dir).expect("the server of the tests");
+    let storage: Rc<dyn ravenrs::core::Storage> = kept.clone();
+    let painel = rpw_painel::Painel::new(client, false)
+        .guardando(storage)
+        .abrir(rpw_painel::Pagina::Build("apps/site".to_owned(), 2));
+    let mut session = ravenrs_e2e::E2e::new(rpw_painel::app_of(painel), ravenrs::prelude::Theme::raven_dark())
+        .viewport(ravenrs::prelude::Size::new(1440.0, 900.0), 1.0);
+    sign_in_and_see(&mut session, "Build #2");
+    session
+}
+
+/// Plays the steps of `lines` on `session`.
+fn play(session: &mut ravenrs_e2e::E2e, lines: &str) {
+    let text = format!("scenario: Raven Pennyworth: painéis\nopen Raven Pennyworth | O painel aberto\n{lines}");
+    let scenario = ravenrs_e2e_wire::Scenario::parse(&text).expect("the scenario reads");
+    scenario.play(session).expect("the scenario plays");
+}
+
+#[test]
+fn the_panels_of_a_build_come_back_as_they_were_left_until_restored() {
+    use ravenrs::core::Storage as _;
+    let dir = folder("paineis");
+    let kept = Rc::new(ravenrs::core::MemoryStorage::default());
+
+    // Detalhes goes to the edge, and the arrangement is kept as the change ends.
+    let mut session = build_page_keeping(&dir, &kept);
+    play(&mut session, "click Ocultar Detalhes automaticamente | Ocultar os detalhes na borda\n");
+    let saved = kept.read("paineis-build.txt").expect("the storage reads").expect("the arrangement was kept");
+    assert!(!saved.is_empty());
+    drop(session);
+
+    // The next time the page opens, Detalhes waits at the edge.
+    let again = folder("paineis-de-novo");
+    let mut session = build_page_keeping(&again, &kept);
+    play(&mut session, "wait Detalhes, oculto na doca direita | Os detalhes seguem na borda\n");
+
+    // Restaurar painéis puts them back and forgets what was kept.
+    play(
+        &mut session,
+        "click Buscar comandos | Abrir a paleta de comandos\n\
+         click Restaurar painéis | Restaurar os painéis\n\
+         wait Painéis restaurados. | O painel diz que restaurou\n",
+    );
+    assert!(kept.read("paineis-build.txt").expect("the storage reads").is_none(), "the kept arrangement is gone");
+    let hidden = session.by_text("Detalhes, oculto na doca direita").count().expect("a count");
+    assert_eq!(hidden, 0, "Detalhes is back in its dock");
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&again);
+}

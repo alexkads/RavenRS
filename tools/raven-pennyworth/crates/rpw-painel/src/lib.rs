@@ -91,6 +91,11 @@ mod web_entry {
             painel = painel.abrir(page);
         }
         wasm_bindgen_futures::spawn_local(async move {
+            // The arrangement of the panels of each page is kept in the browser (#1225); without
+            // IndexedDB it lasts while the page is open.
+            if let Ok(storage) = ravenrs::web::IndexedDbStorage::open("rpw-painel").await {
+                painel = painel.guardando(std::rc::Rc::new(storage));
+            }
             let options = ravenrs::web::WebOptions::new("raven-canvas");
             match ravenrs::web::start(super::app_of(painel), options).await {
                 Ok(app) => APP.with(|a| *a.borrow_mut() = Some(app)),
