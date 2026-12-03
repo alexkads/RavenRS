@@ -16,6 +16,15 @@ impl E2e {
         self.clock
     }
 
+    /// Sets the time on the wall, in milliseconds since 1970-01-01 in UTC, which what the screen says
+    /// of dates and hours comes from (`BuildCx::wall_ms`). A session starts at noon of 2026-01-01, not
+    /// at the system's time, so that a scenario sees the same screen every day; from there on it goes
+    /// with [`Self::clock`].
+    pub fn set_wall_ms(&mut self, ms: f64) {
+        self.ui.set_wall_ms(ms);
+        self.frame();
+    }
+
     /// Moves the clock `seconds` forward one frame at a time, as a platform would: animations
     /// run to where they would be by then, and timers that come due fire. Without it, the
     /// session never starts an animation, and what a screen shows "after a moment" never shows.

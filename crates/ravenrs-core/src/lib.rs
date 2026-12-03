@@ -11,6 +11,7 @@
 mod access;
 pub mod cable;
 pub mod civil;
+pub mod clock;
 mod color;
 pub mod csv;
 mod diagnostics;
