@@ -43,6 +43,9 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   servir [--endereco HOST:PORTA] [--executores N]
                           o servidor: HTTP com login, executores e gatilhos
   servir ... --painel PASTA   serve o painel do navegador em /painel/
+  servir ... --redistribute off|suggest|act
+                          a máquina de cada build da fila: não olha, diz onde terminaria antes
+                          (o padrão) ou leva o build para lá
   usuario criar NOME [--papel Executores|Leitores|Administradores]
                           cria quem pode entrar; a senha vem na entrada
   credencial criar NOME --tipo token|user-password|ssh-key|arquivo [--descricao TEXTO]
@@ -50,10 +53,14 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   credencial listar       as credenciais, sem os valores, e quem as usa
   credencial apagar NOME  revoga e apaga
                           (os três vão ao servidor com --servidor URL ou RPW_SERVIDOR)
-  rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--esperar]
+  rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--on MAQUINA]
+            [--placement fastest|local-first|spread|stay] [--esperar]
                           pede um build ao servidor; --objetivo diz para que serve (até 200
-                          caracteres; sem ele, vale o do job); --esperar segue o log até o fim
-  status JOB [NUMERO]     o build (o último, sem número): estado, objetivo, etapas e anexos
+                          caracteres; sem ele, vale o do job); --on, a única máquina onde ele
+                          roda, e --placement, como escolher a máquina; --esperar segue o log
+                          até o fim
+  status JOB [NUMERO]     o build (o último, sem número): estado, objetivo, a máquina e quando
+                          terminaria em cada uma, etapas e anexos
   log JOB NUMERO [--seguir]
                           o log do build; --seguir até ele acabar
   drenar [--prazo 30m] [--local] [--cancelar]

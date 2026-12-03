@@ -10,5 +10,6 @@ mod fleet;
 mod lifecycle;
 mod model;
 mod panel;
+mod placing;
 mod queue;
 mod registry;

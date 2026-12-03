@@ -378,10 +378,15 @@ pub fn server_with(folder: &Path, extra: Vec<Arc<dyn CiPlugin>>) -> Result<(Arc<
     if let Some(problem) = ci.watch_triggers().into_iter().next() {
         return Err(problem);
     }
-    let options = PanelOptions { executors: 2, files: None, version: rpw_core_version(), users_file: None };
-    let service = service_with(ci.clone(), &users, options)?;
-    let client = RemoteClient::new("http://rpw.e2e", NoHttp(Rc::new(RefCell::new(service))));
+    let client = client_of(&ci, folder)?;
     Ok((ci, client))
+}
+
+/// Another client of the core `ci` of the tests in `folder`, signed out.
+pub fn client_of(ci: &Arc<Ci>, folder: &Path) -> Result<RemoteClient, String> {
+    let options = PanelOptions { executors: 2, files: None, version: rpw_core_version(), users_file: None };
+    let service = service_with(ci.clone(), &users_file(folder), options)?;
+    Ok(RemoteClient::new("http://rpw.e2e", NoHttp(Rc::new(RefCell::new(service)))))
 }
 
 /// The version the server of the tests says it has.

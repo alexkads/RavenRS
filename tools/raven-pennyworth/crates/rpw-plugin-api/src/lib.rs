@@ -115,6 +115,7 @@ mod agent;
 mod build;
 mod cli;
 mod command;
+mod condition;
 mod credential;
 mod error;
 mod hook;
@@ -146,6 +147,7 @@ pub use build::{
 };
 pub use cli::CliCommand;
 pub use command::LogCommand;
+pub use condition::{BY_MACHINE_KEY, Condition, WHEN, When};
 pub use credential::CredentialKind;
 pub use error::CiError;
 pub use hook::BuildHook;

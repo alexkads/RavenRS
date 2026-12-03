@@ -206,3 +206,80 @@ fn the_panels_of_a_build_come_back_as_they_were_left_until_restored() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&again);
 }
+
+/// Two machines, `mesa` and `casa`, where the builds of `apps/pesado` took 14 and 6 minutes, and one of
+/// them waiting.
+fn two_machines(ci: &rpw_core::Ci, dir: &std::path::Path) -> u64 {
+    use rpw_core::agents::{Hello, Join};
+    let db = rusqlite::Connection::open(dir.join(rpw_core::DATABASE_FILE)).expect("the file");
+    for (name, minutes) in [("mesa", 14), ("casa", 6)] {
+        let token = ci.agent_token(name, &[], 1).expect("a token");
+        let hello = Hello {
+            executors: 1,
+            free: 1,
+            session: "s1".to_owned(),
+            machine: Some(rpw_core::machines::Machine {
+                load1: Some(0.4),
+                cpus: Some(8),
+                ..rpw_core::machines::Machine::default()
+            }),
+            ..Hello::default()
+        };
+        ci.agent_join(&Join { name: name.to_owned(), token, hello }).expect("in");
+        for n in 0..3 {
+            db.execute(
+                "INSERT INTO ci_past_runs (run_id, job, machine, passed, wait_ms, prep_ms, steps_ms, warm, at_ms)
+                 VALUES (?1, 'apps/pesado', ?2, 1, 0, 0, ?3, 0, ?4)",
+                rusqlite::params![format!("{name}-{n}"), name, minutes * 60_000, n],
+            )
+            .expect("kept");
+        }
+    }
+    let spec =
+        rpw_core::JobSpec::new("apps/pesado", "toml", "[[stages]]\nname = \"Um\"\nsteps = [\"echo um\"]\n");
+    ci.save_job(spec).expect("the job");
+    let asked = rpw_plugin_api::BuildRequest::new("apps/pesado", "teste");
+    let number = ci.request_build(asked).expect("asked").number;
+    ci.tick_agents();
+    number
+}
+
+#[test]
+fn a_build_is_sent_where_it_would_end_sooner_and_says_why() {
+    let dir = folder("colocacao");
+    let (ci, client) = server(&dir).expect("the server of the tests");
+    two_machines(&ci, &dir);
+    let painel = rpw_painel::Painel::new(client, false).abrir(rpw_painel::Pagina::Fila);
+    let mut session =
+        ravenrs_e2e::E2e::new(rpw_painel::app_of(painel), ravenrs::prelude::Theme::raven_dark())
+            .viewport(ravenrs::prelude::Size::new(1440.0, 900.0), 1.0);
+    sign_in_and_see(&mut session, "#panel:esperando");
+    play(
+        &mut session,
+        "mention sugestão: casa, −8 min = casa | A fila diz onde ele terminaria antes\n\
+         click Mandar para casa | Mandar para lá\n\
+         mention mandado por bia = bia | O build vai, e a fila diz quem mandou\n\
+         click Deixar o servidor escolher | Voltar atrás\n\
+         wait Mandar para casa | A sugestão volta\n",
+    );
+    drop(session);
+    // On the page of the build, where it goes and the comparison.
+    let client = rpw_painel::e2e::client_of(&ci, &dir).expect("a client");
+    let page = rpw_painel::Pagina::Build("apps/pesado".to_owned(), 1);
+    let painel = rpw_painel::Painel::new(client, false).abrir(page);
+    let mut session =
+        ravenrs_e2e::E2e::new(rpw_painel::app_of(painel), ravenrs::prelude::Theme::raven_dark())
+            .viewport(ravenrs::prelude::Size::new(1440.0, 900.0), 1.0);
+    sign_in_and_see(&mut session, "Por que aqui?");
+    play(
+        &mut session,
+        "wait a primeira que ficar livre | Ninguém o prendeu a uma máquina\n\
+         wait terminaria antes em casa | E onde terminaria antes\n\
+         click Por que aqui? | Abrir a comparação\n\
+         mention Comparado agora. Quem decidiu: padrão. = padrão | Quem decidiu\n\
+         click Ver a máquina | Ir às máquinas\n\
+         wait #panel:agentes | A página das máquinas abre\n",
+    );
+    drop(session);
+    let _ = std::fs::remove_dir_all(&dir);
+}

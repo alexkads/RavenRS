@@ -1,26 +1,23 @@
 {
-  "versao": "0.1.21",
-  "titulo": "O build vai para a máquina que está ociosa, e um comando mostra a frota inteira.",
+  "versao": "0.1.22",
+  "titulo": "O build da fila vai para a máquina onde ele termina primeiro.",
   "importante": false,
   "novidades": [
-    "Cada agente conta a carga e a memória da máquina dele, e o build é oferecido primeiro à menos carregada. Máquina ocupada com outra coisa não pega build, e volta a pegar sozinha quando a carga cai.",
-    "Um build que espera diz o que espera: \"esperando máquina ociosa: mac carga 4,6/CPU, fedora sem executor livre\".",
-    "A regra é ajustável por máquina, com --max-load e --min-free-memory no rpw-agent ou no modelo de agente.",
-    "Um modelo do agent-remote aceita várias máquinas em hosts: o agente sobe na menos carregada, e a que não responde em 5 segundos fica de fora por 5 minutos sem atrasar ninguém.",
-    "As máquinas podem vir da Tailscale pela tag, e só por ela: máquina sem a tag nunca recebe agente.",
-    "rpw machines mostra carga, memória, executores, versão e o que cada máquina está rodando; rpw machines check experimenta a SSH, o agente e o caminho de volta de cada uma.",
-    "Cada build guarda em que máquina rodou e a carga dela no início e no pico: aparece em rpw status, rpw log e no resumo.",
-    "Um agente que parou de falar aparece como \"sem resposta há N s\", com o build que segurava e o prazo que falta.",
-    "Para as sessões de IA, as ferramentas overview, machines e machine dizem o que roda onde e por que algo espera, sem abrir SSH em cada máquina.",
-    "Com remote_servers no arquivo do servidor, um Raven Pennyworth lê as máquinas e a fila dos outros, sem nunca mexer neles.",
-    "Os modelos de agente também entram no arquivo do servidor, em agent_templates, e rpw validar os confere.",
-    "O rpw-agent diz a versão de verdade; antes dizia sempre 0.1.0."
+    "Para cada build que espera, o servidor calcula quando ele terminaria em cada máquina, pelo histórico do job, pela fila, pela carga, pela memória e pelo cache, e diz onde acabaria antes.",
+    "rpw servir --redistribute escolhe o que fazer com isso: suggest (o padrão) só mostra, act manda o build para lá e off não calcula nada.",
+    "rpw status, GET /api/ci/placement e a ferramenta placement do MCP explicam a escolha: a previsão em cada máquina, as descartadas com o motivo e quem decidiu.",
+    "Cada agente conta o sistema, as ferramentas, os plugins e a velocidade da máquina dele, e o que um job precisa é lido dos passos: um xcodebuild nunca vai para o Linux. O job também pode dizer, com requires e prefers.",
+    "Um parâmetro do tipo checkout deixa o build ir para outra máquina, que traz o mesmo commit. Pasta com mudança não publicada fica onde está, com o motivo.",
+    "A tabela [placement] do .rpw.toml muda a escolha de um job: a estratégia, o ganho mínimo, quanto esperar, o que evitar e um comando que decide.",
+    "rpw rodar --on MÁQUINA manda o build para uma máquina só, e é recusado com o motivo quando ela não serve; --placement troca a estratégia daquele build.",
+    "when aceita uma condição sobre a máquina, num estágio ou num passo: when = \"os == 'linux'\".",
+    "rpw machines mostra o erro médio da previsão de cada máquina; a que erra mais de 50% volta a ser só sugerida."
   ],
-  "por_que_atualizar": "Para parar de esperar numa máquina ocupada enquanto a outra está parada, e saber num lugar só o que cada máquina está fazendo.",
+  "por_que_atualizar": "Para a fila andar sozinha para a máquina certa, e saber por que cada build foi para onde foi.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1215
+    1216
   ]
 }

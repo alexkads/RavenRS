@@ -20,7 +20,7 @@ ravenrs-app-sqlite.workspace = true
 ravenrs-flows.workspace = true
 ravenrs-flows-runtime.workspace = true
 # How busy this machine is, beside the agents that say theirs (#1215).
-ravenrs-metrics = { workspace = true, features = ["machine"] }
+ravenrs-metrics = { workspace = true, features = ["disk", "machine"] }
 ravenrs-process.workspace = true
 # The vault of credentials.
 ravenrs-secrets.workspace = true

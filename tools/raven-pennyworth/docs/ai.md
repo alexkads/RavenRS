@@ -11,7 +11,7 @@ session should use it (#941).
 | Piece | What it does | Where |
 |---|---|---|
 | The summary of a build | status, cause, commit, duration; the stage and the step that failed with their last 30 lines, with no noise (`Compiling …`, `test … ok`, codes of color); the tests that failed with their message; the diagnostics of `cargo` with file and line, each once; what the build kept. Never over 8 KB | `GET /api/ci/build/summary?job=&number=[&format=md]`, `rpw resumo JOB [NUMERO] [--format json]` |
-| The MCP server | 17 tools over standard input: read, act, check pipelines, take evidence, see the machines | `rpw mcp` |
+| The MCP server | 18 tools over standard input: read, act, check pipelines, take evidence, see the machines | `rpw mcp` |
 | The fleet | what runs on each machine, what waits and why, and the other servers this one reads, in one answer (#1215) | `GET /api/ci/fleet`, `rpw machines [--json]`, the tools `overview`, `machines` and `machine` |
 | The schema of the pipeline | the JSON Schema of `.rpw.toml`, made from the same lists of fields the reader takes | `rpw esquema`, the tool `esquema_pipeline` |
 | Checking a file | the errors of a `.rpw.toml`, a `Jenkinsfile` or an `azure-pipelines.yml` with their lines, and the steps no plugin of Raven Pennyworth offers, with no server | `rpw validar ARQUIVO [--format json]`, the tool `validar_pipeline` |
@@ -48,7 +48,8 @@ claude plugin install rpw@ravenrs
 | `overview` | | the fleet: the builds of each machine with their objective, stage and what they do now, the queue with the reasons, and the other servers. It answers with one of them down, saying which |
 | `machines` | | each machine: idle or not and why, its load, memory, executors and version |
 | `machine` | `name` | one of them, with its last hour in parts of five minutes |
-| `rodar` | `job`, `parametros`, `objetivo` (recommended), `esperar`, `prazo_s` | the number, or, with `esperar`, the summary when the build ends |
+| `placement` | `job`, `numero` | where a build goes or went, the end on each machine, the ones ruled out and why, and who decided (#1216) |
+| `rodar` | `job`, `parametros`, `objetivo` (recommended), `on`, `placement`, `esperar`, `prazo_s` | the number, or, with `esperar`, the summary when the build ends |
 | `cancelar`, `repetir` | `job`, `numero` | what the server did |
 | `validar_pipeline` | `texto`, `arquivo` | `{formato, valido, erros: [{linha, mensagem}]}` |
 | `converter_jenkinsfile` | `texto` | the TOML and the notes of what did not convert, with the line |
@@ -71,6 +72,10 @@ A tool that fails answers `{codigo, saida, mensagem}`, with the codes below.
 2. **Read the summary.** It almost always says enough to fix the cause.
    A build that does not start says why in `waiting`: **do not ask for it again**, and look at
    `overview` to see what the machines are doing.
+   Do not send a build to another machine by hand: the server does it, or says where it would end
+   sooner, and `placement` says why. `on` is for when the machine is the point of the build.
+   When writing a pipeline, declare `requires` if a script hides what it needs, and give the type
+   `checkout` to a parameter that is a folder, or the build can never leave that machine.
 3. **Open one step** only when it does not: `log` with `passo` (the `failed.step` of the summary)
    and a small `limite`.
 4. **Check a pipeline** with `validar_pipeline` before applying it.

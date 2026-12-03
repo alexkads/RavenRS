@@ -32,6 +32,8 @@ impl S {
             self.stage_pick.set(FlowSelection::default());
             self.stage_picked.borrow_mut().clear();
             self.build.set(Json::Null);
+            self.placement.set(Json::Null);
+            self.placement_open.set(false);
             self.build_tab.set(0);
             *self.log_of.borrow_mut() = Some(key);
         }
@@ -41,7 +43,19 @@ impl S {
     /// Reads the build again, then the lines of its log after the last one shown.
     pub(super) fn reload_build(self: &Rc<Self>, job: &str, number: u64) {
         let path = format!("/api/ci/build?job={}&number={number}", escaped(job));
+        let goes = format!("/api/ci/placement?job={}&number={number}", escaped(job));
         let (job, wanted) = (job.to_owned(), (job.to_owned(), number));
+        let of = wanted.clone();
+        // An older server does not know: the page goes without the line.
+        self.read_else(
+            &goes,
+            move |s, body| {
+                if s.log_of.borrow().as_ref() == Some(&of) {
+                    s.placement.set(body["placement"].clone());
+                }
+            },
+            |_, _| {},
+        );
         let asked = wanted.clone();
         let missing = move |s: &Rc<S>, body: Json| {
             if s.log_of.borrow().as_ref() != Some(&asked) {
@@ -457,6 +471,8 @@ pub(super) fn page(s: &Rc<S>, job: &str, number: u64) -> AnyView {
         )
     };
 
+    let machine = machine_line(s, &body, &status, now);
+
     let done = stages.iter().filter(|st| st["status"] == "done").count();
     let current = stages
         .iter()
@@ -492,6 +508,7 @@ pub(super) fn page(s: &Rc<S>, job: &str, number: u64) -> AnyView {
             VStack::new((
                 breadcrumb,
                 header,
+                machine,
                 progress,
                 stage_list(s, &body, &stages),
                 explanation(s, job, number),
@@ -507,12 +524,193 @@ pub(super) fn page(s: &Rc<S>, job: &str, number: u64) -> AnyView {
     // center, the details and the explanation at the right, what the build left at the bottom. A
     // person moves, hides and floats them, and the arrangement is kept for the next build.
     Box::new(
-        VStack::new((breadcrumb, header, progress, docked(s, &body, job, number)))
-            .spacing(20.0)
-            .padding(super::PAGE_PADDING)
-            .align(Align::Stretch)
-            .grow(1.0),
+        VStack::new((
+            breadcrumb,
+            VStack::new((header, machine)).spacing(4.0).align(Align::Stretch),
+            progress,
+            docked(s, &body, job, number),
+        ))
+        .spacing(20.0)
+        .padding(super::PAGE_PADDING)
+        .align(Align::Stretch)
+        .grow(1.0),
     )
+}
+
+/// The line "MÁQUINA" (#1216): where the build runs, when it is expected to end, and "Por que aqui?" with
+/// the comparison made when it left the queue.
+fn machine_line(s: &Rc<S>, body: &Json, status: &str, now: i64) -> AnyView {
+    let goes = s.placement.get();
+    let candidates = goes["candidates"].as_array().cloned().unwrap_or_default();
+    // One that waits for no machine in particular goes to the first that is free.
+    let (machine, chosen) = match goes["machine"].as_str() {
+        Some(machine) => (machine.to_owned(), candidates.iter().find(|c| c["machine"] == machine)),
+        None if status == "queued" && !candidates.is_empty() => {
+            ("a primeira que ficar livre".to_owned(), None)
+        }
+        None => return nada(),
+    };
+    let build = &body["build"];
+    let open = s.placement_open.clone();
+    let why = Popover::new(
+        s.placement_open.binding(),
+        Button::new("Por que aqui?")
+            .icon(if open.get() { IconName::ChevronUp } else { IconName::ChevronDown })
+            .style(ButtonStyle::Secondary)
+            .size(ButtonSize::Small)
+            .on_click(move || open.set(!open.get())),
+        comparison(s, &goes, &machine, &candidates),
+    )
+    .min_width(if s.phone() { 320.0 } else { 520.0 });
+    Box::new(
+        HStack::new((
+            Text::new("MÁQUINA").style(TextStyle::Caption).foreground(Semantic::InkMuted),
+            Icon::new(IconName::Server).size(14.0),
+            Text::new(machine.clone()).font_weight(Weight::SEMIBOLD),
+            Text::new(match goes["suggestion"]["machine"].as_str() {
+                Some(sooner) if chosen.is_none() => format!("terminaria antes em {sooner}"),
+                _ => end_words(chosen, status, body["started_ms"].as_i64(), build["ended_ms"].as_i64(), now),
+            }),
+            why,
+        ))
+        .spacing(8.0)
+        .align(Align::Center),
+    )
+}
+
+/// When a build is expected to end where it is, or how far off that was once it ended.
+fn end_words(
+    chosen: Option<&Json>,
+    status: &str,
+    started: Option<i64>,
+    ended: Option<i64>,
+    now: i64,
+) -> String {
+    let known = chosen.filter(|c| c["basis"] != "unknown");
+    let Some(chosen) = known else {
+        return if texto::ended(status) { String::new() } else { "sem previsão ainda".to_owned() };
+    };
+    let of = |key: &str| chosen[key].as_i64().unwrap_or(0);
+    let work = of("prep_ms") + of("steps_ms");
+    match (status, started, ended) {
+        ("queued", ..) => format!("termina em {}", about(of("end_ms"))),
+        (_, Some(started), Some(ended)) if texto::ended(status) => {
+            format!("terminou em {}, previsto {}", about(ended - started), about(work))
+        }
+        (_, Some(started), None) => match work - (now - started) {
+            left if left > 0 => format!("termina em ~{}", about(left)),
+            over => format!("passou {} do previsto", about(-over)),
+        },
+        _ => String::new(),
+    }
+}
+
+/// "40 s", "26 min", "1 h 05 min": a time nobody needs to the second.
+fn about(ms: i64) -> String {
+    if ms < 120_000 {
+        return texto::duration(ms);
+    }
+    match (ms + 30_000) / 60_000 {
+        minutes if minutes < 120 => format!("{minutes} min"),
+        minutes => format!("{} h {:02} min", minutes / 60, minutes % 60),
+    }
+}
+
+/// Every machine a build could go to with when it would end there, and those that cannot take it with
+/// why: what "Por que aqui?" opens.
+fn comparison(s: &Rc<S>, goes: &Json, machine: &str, candidates: &[Json]) -> AnyView {
+    let mut rows: Vec<AnyView> = Vec::new();
+    for c in candidates {
+        let name = c["machine"].as_str().unwrap_or_default();
+        let mut why = Vec::new();
+        let wait = c["wait_ms"].as_i64().unwrap_or(0);
+        if wait > 0 {
+            let of = c["waits_for"].as_str().map(|build| format!(" o {build}")).unwrap_or_default();
+            why.push(format!("espera{of}, ~{}", about(wait)));
+        }
+        why.extend(c["load"].as_str().map(str::to_owned));
+        if c["warm"] == true {
+            why.push("cache quente".to_owned());
+        }
+        why.push(
+            match c["basis"].as_str() {
+                Some("here") => "pelos últimos builds aqui",
+                Some("elsewhere") => "pelos últimos builds em outra máquina",
+                Some("average") => "pela média do job",
+                _ => "sem histórico: 10 min supostos",
+            }
+            .to_owned(),
+        );
+        let tone = if name == machine { Tone::Success } else { Tone::Neutral };
+        let end = format!("~{}", about(c["end_ms"].as_i64().unwrap_or(0)));
+        rows.push(candidate(name, Badge::new(end).tone(tone), &why.join(" · "), name == machine));
+    }
+    for d in goes["discarded"].as_array().into_iter().flatten() {
+        rows.push(candidate(
+            d["machine"].as_str().unwrap_or_default(),
+            Badge::new("descartada").outline(),
+            d["why"].as_str().unwrap_or_default(),
+            false,
+        ));
+    }
+    let verb = if goes["started"] == true { "Foi para" } else { "Vai para" };
+    let when = if goes["started"] == true { "quando ele saiu da fila" } else { "agora" };
+    let by = goes["by"].as_str().filter(|by| !by.is_empty()).unwrap_or("padrão");
+    let mut notes: Vec<String> = goes["moved_from"]
+        .as_str()
+        .map(|from| {
+            let moves = goes["moves"].as_u64().unwrap_or(1).max(1);
+            format!("Movido {moves} {}: saiu de {from}.", if moves == 1 { "vez" } else { "vezes" })
+        })
+        .into_iter()
+        .collect();
+    notes
+        .extend(goes["notes"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(str::to_owned)));
+    let foot: AnyView = if notes.is_empty() {
+        nada()
+    } else {
+        Box::new(Text::new(notes.join(" ")).style(TextStyle::Callout).foreground(Semantic::InkMuted))
+    };
+    let see = {
+        let s = s.clone();
+        move || {
+            s.placement_open.set(false);
+            s.go(Pagina::Fila);
+        }
+    };
+    Box::new(
+        VStack::new((
+            Text::new(format!("{verb} {machine}")).style(TextStyle::Headline),
+            Text::new(format!("Comparado {when}. Quem decidiu: {by}."))
+                .style(TextStyle::Callout)
+                .foreground(Semantic::InkMuted),
+            VStack::new(rows).spacing(4.0).align(Align::Stretch),
+            foot,
+            HStack::new((
+                Spacer::new(),
+                Button::new("Ver a máquina")
+                    .icon(IconName::Server)
+                    .style(ButtonStyle::Secondary)
+                    .size(ButtonSize::Small)
+                    .on_click(see),
+            )),
+        ))
+        .spacing(10.0)
+        .align(Align::Stretch),
+    )
+}
+
+/// A machine of the comparison.
+fn candidate(name: &str, end: Badge, why: &str, chosen: bool) -> AnyView {
+    let row = HStack::new((
+        VStack::new((Text::new(name).font_weight(Weight::SEMIBOLD).truncate(),)).width(96.0),
+        VStack::new((end,)).width(96.0),
+        VStack::new((Text::new(why).style(TextStyle::Callout).foreground(Semantic::InkMuted),)).grow(1.0),
+    ))
+    .spacing(12.0)
+    .align(Align::Start)
+    .padding(Insets::symmetric(8.0, 12.0));
+    if chosen { Box::new(row.background(Semantic::Control).corner_radius(10.0)) } else { Box::new(row) }
 }
 
 /// The panels of the page of a build, in its `DockArea`.

@@ -530,3 +530,172 @@ fn what_a_command_leaves_running_goes_with_its_step_unless_it_keeps_it() {
     assert!(alive(), "keep_daemons keeps it");
     let _ = std::process::Command::new("pkill").args(["-f", &marker]).status();
 }
+
+/// The settings of the agent of `text`, with its id.
+fn agent(text: &str) -> (String, Value) {
+    let pipeline =
+        TomlFormat.read("site", &format!("{text}\n[[stages]]\nname = \"A\"\nsteps = [\"true\"]\n"));
+    let agent = pipeline.expect("reads").agent.expect("an agent");
+    (agent.id, agent.settings)
+}
+
+/// The errors of `text` with one stage after it.
+fn wrong(text: &str) -> Vec<String> {
+    TomlFormat
+        .read("site", &format!("{text}\n[[stages]]\nname = \"A\"\nsteps = [\"true\"]\n"))
+        .expect_err("wrong")
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
+#[test]
+fn the_agent_says_what_the_machine_has_to_have() {
+    assert_eq!(
+        agent("[pipeline]\nagent = { label = \"linux\" }"),
+        ("label".to_owned(), json!({ "label": "linux" }))
+    );
+    let text = r#"
+[pipeline]
+agent = { requires = ["os:linux", "tool:cargo"], prefers = ["host:oficina"], pin = true, redistribute = false }
+"#;
+    let (id, settings) = agent(text);
+    assert_eq!(id, "machine");
+    assert_eq!(
+        settings,
+        json!({
+            "requires": ["os:linux", "tool:cargo"],
+            "prefers": ["host:oficina"],
+            "pin": true,
+            "redistribute": false,
+        })
+    );
+}
+
+#[test]
+fn the_placement_goes_with_the_agent_or_makes_one_that_is_any_machine() {
+    let placement = r#"
+[placement]
+strategy = "local-first"
+min_gain = "35%"
+min_gain_secs = 90
+max_moves = 1
+max_wait = "5m"
+avoid = ["notebook"]
+weights = { memory = 2, warm = 0.5 }
+decide = "./scripts/escolhe"
+"#;
+    let expected = json!({
+        "strategy": "local-first",
+        "min_gain": 0.35,
+        "min_gain_ms": 90_000,
+        "max_moves": 1,
+        "max_wait_ms": 300_000,
+        "avoid": ["notebook"],
+        "weights": { "memory": 2.0, "warm": 0.5 },
+        "decide": "./scripts/escolhe",
+    });
+    assert_eq!(agent(placement), ("machine".to_owned(), json!({ "placement": expected })));
+    let (id, settings) = agent(&format!("[pipeline]\nagent = {{ label = \"linux\" }}\n{placement}"));
+    assert_eq!((id.as_str(), &settings["label"]), ("label", &json!("linux")));
+    assert_eq!(settings["placement"], expected);
+}
+
+#[test]
+fn what_is_wrong_in_where_a_build_runs_is_said_on_its_line() {
+    let cases = [
+        ("[pipeline]\nagent = {}", "linha 2", "label, docker ou kubernetes"),
+        ("[pipeline]\nagent = { label = \"a\", docker = { image = \"b\" } }", "linha 2", "no máximo um"),
+        ("[pipeline]\nagent = { docker = { image = \"b\" }, pin = true }", "linha 2", "agent.pin"),
+        ("[pipeline]\nagent = { requires = [\"\"] }", "linha 2", "item vazio"),
+        ("[placement]\nstrategy = \"mais-rápida\"", "linha 2", "local-first"),
+        ("[placement]\n\nmin_gain = \"100%\"", "linha 3", "\"99%\""),
+        ("[placement]\nmax_moves = -1", "linha 2", "max_moves"),
+        ("[placement]\nmax_wait = \"logo\"", "linha 2", "logo"),
+        ("[placement]\nweights = { cpu = 11 }", "linha 2", "de 0 a 10"),
+        ("[placement]\npressa = true", "linha 2", "pressa"),
+        (
+            "[pipeline]\nagent = { docker = { image = \"b\" } }\n[placement]\nmax_moves = 1",
+            "linha 3",
+            "docker",
+        ),
+    ];
+    for (text, line, what) in cases {
+        let said = wrong(text);
+        assert!(said.iter().any(|e| e.starts_with(line) && e.contains(what)), "{text}\n{said:#?}");
+    }
+}
+
+#[test]
+fn a_parameter_can_be_the_folder_of_a_checkout() {
+    let text = "[[parameters]]\nname = \"PASTA\"\ntype = \"checkout\"\n[[stages]]\nname = \"A\"\nsteps = [\"true\"]\n";
+    let pipeline = TomlFormat.read("site", text).expect("reads");
+    let folder = pipeline.parameters.iter().find(|p| p.name == "PASTA").expect("PASTA");
+    assert!(matches!(folder.kind, FieldKind::Text));
+    assert_eq!(folder.editor.as_deref(), Some("checkout"));
+}
+
+#[test]
+fn a_step_runs_or_not_by_what_its_machine_is() {
+    let here = std::env::consts::OS;
+    let text = format!(
+        r#"
+[[parameters]]
+name = "E2E"
+type = "bool"
+default = false
+
+[[stages]]
+name = "Passos"
+steps = [
+  {{ sh = "echo aqui", when = "os == '{here}' && cpus >= 1" }},
+  {{ sh = "echo longe", when = "os == 'plan9'" }},
+  "echo sempre",
+]
+
+[[stages]]
+name = "Outra"
+when = "machine == 'nenhuma-assim'"
+steps = ["echo outra"]
+
+[[stages]]
+name = "Pedida"
+when = "params.E2E"
+steps = ["echo pedida"]
+
+[[stages]]
+name = "Fim"
+steps = ["echo fim"]
+"#
+    );
+    let ci = ci();
+    let (status, log) = run(&ci, "site", &text, json!({}));
+    assert_eq!(status, BuildStatus::Succeeded, "{log:#?}");
+    let said = |log: &[String], what: &str| log.iter().any(|line| line == what);
+    assert!(said(&log, "aqui") && said(&log, "sempre") && said(&log, "fim"), "{log:#?}");
+    assert!(!said(&log, "longe") && !said(&log, "outra") && !said(&log, "pedida"), "{log:#?}");
+
+    let (status, log) = run(&ci, "site", &text, json!({ "E2E": true }));
+    assert_eq!(status, BuildStatus::Succeeded, "{log:#?}");
+    assert!(said(&log, "pedida") && !said(&log, "outra"), "{log:#?}");
+}
+
+#[test]
+fn only_a_step_by_its_machine_is_marked_as_one() {
+    let text = r#"
+[[stages]]
+name = "Tudo"
+steps = [{ sh = "xcodebuild", when = "os == 'macos'" }, { sh = "npm test", when = "params.E2E" }, "cargo test"]
+"#;
+    let pipeline = TomlFormat.read("site", text).expect("reads");
+    let marked: Vec<&str> = pipeline
+        .flow
+        .nodes
+        .iter()
+        .filter(|n| n.parameters.contains_key(rpw_plugin_api::BY_MACHINE_KEY))
+        .filter_map(|n| n.parameters["script"].as_str())
+        .collect();
+    assert_eq!(marked, ["xcodebuild"]);
+    let errors = TomlFormat.read("site", &text.replace("os ==", "sistema ==")).expect_err("wrong");
+    assert!(errors[0].line.is_some() && errors[0].message.starts_with("when:"), "{errors:?}");
+}

@@ -10,16 +10,20 @@ use ravenrs::prelude::*;
 use serde_json::{Value as Json, json};
 
 use super::paineis::Arranjo;
-use super::{Pagina, S, jobs, nada};
+use super::{Pagina, S, nada};
 use crate::texto;
 
 /// The stretch of time shown: two hours, ending a quarter after now or the newest build.
 const HOURS: u32 = 2;
+/// How many minutes ahead a forecast is drawn.
+const FORECAST: i64 = 60;
 
 /// A row of the line of time: an executor of the server, an agent or a template.
 struct Lane {
     name: String,
     worker: String,
+    /// The machine its builds run on, which the forecasts name (#1216).
+    machine: String,
     subtitle: String,
     away: Option<String>,
 }
@@ -30,10 +34,11 @@ fn lanes(occupancy: &Json, now_ms: i64) -> Vec<Lane> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|e| e["name"].as_str())
-        .map(|name| Lane {
+        .filter_map(|e| Some((e["name"].as_str()?, e["machine"].as_str().unwrap_or_default())))
+        .map(|(name, machine)| Lane {
             name: name.to_owned(),
             worker: name.to_owned(),
+            machine: machine.to_owned(),
             subtitle: "servidor".to_owned(),
             away: None,
         })
@@ -45,7 +50,8 @@ fn lanes(occupancy: &Json, now_ms: i64) -> Vec<Lane> {
             Some(ago) => format!("Desconectado há {}", texto::duration(ago)),
             None => "Desconectado".to_owned(),
         });
-        lanes.push(Lane { worker: format!("agente/{name}"), name, subtitle: how.to_owned(), away });
+        let machine = agent["machine"].as_str().unwrap_or(&name).to_owned();
+        lanes.push(Lane { worker: format!("agente/{name}"), name, machine, subtitle: how.to_owned(), away });
     }
     for template in occupancy["templates"].as_array().into_iter().flatten() {
         let name = template["name"].as_str().unwrap_or_default().to_owned();
@@ -59,6 +65,7 @@ fn lanes(occupancy: &Json, now_ms: i64) -> Vec<Lane> {
         lanes.push(Lane {
             worker: format!("modelo/{name}"),
             name,
+            machine: String::new(),
             subtitle: format!("modelo, até {up}"),
             away,
         });
@@ -126,6 +133,39 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
             )
         })
         .collect();
+    // What waits, where and when it is expected to run (#1216). It stands back: it changes with the
+    // queue.
+    let waiting: Vec<&Json> = builds.iter().filter(|b| b["status"] == "queued").collect();
+    let mut events = events;
+    for (i, b) in waiting.iter().enumerate() {
+        let goes = &b["goes"];
+        let (Some(machine), Some(end)) = (goes["machine"].as_str(), goes["end_ms"].as_i64()) else {
+            continue;
+        };
+        let Some(lane) = rows.iter().position(|lane| lane.machine == machine && lane.away.is_none()) else {
+            continue;
+        };
+        let (job, number) = (b["job"].as_str().unwrap_or_default(), b["number"].as_u64().unwrap_or(0));
+        let start = (now_ms + goes["wait_ms"].as_i64().unwrap_or(0)).div_euclid(60_000);
+        let end = (now_ms + end).div_euclid(60_000).min(now + FORECAST).max(start + 1);
+        if start >= now + FORECAST {
+            continue;
+        }
+        let id = (builds.len() + i) as u64 + 1;
+        opened.push((id, job.to_owned(), number));
+        events.push(
+            SchedulerEvent::new(
+                id,
+                lane as u64 + 1,
+                TimePoint::from_minutes(start),
+                TimePoint::from_minutes(end),
+                format!("previsto: {} #{number}", job.replace('/', " · ")),
+            )
+            .tone(Tone::Neutral)
+            .done(true)
+            .locked(true),
+        );
+    }
     // A click on a build of the line of time opens it, as Enter does.
     if let Some(id) = s.selected_event.get() {
         s.selected_event.set(None);
@@ -171,12 +211,11 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         .read_only(true)
         .resource_width(200.0)
         .compact(true)
-        .legend("A linha vertical é agora")
+        .legend("A linha vertical é agora. O que está previsto muda quando a fila muda.")
         .resources_title("AGENTES")
         .selection(s.selected_event.binding())
         .on_open(open);
 
-    let waiting: Vec<&Json> = builds.iter().filter(|b| b["status"] == "queued").collect();
     let queue: AnyView = if waiting.is_empty() {
         Box::new(Text::new("Ninguém na fila.").foreground(Semantic::InkMuted))
     } else {
@@ -206,11 +245,11 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
     let grid = if s.phone() { grid.height(38.0 + 36.0 * agents as f32 + 1.0) } else { grid };
 
     let header = {
-        let mut header = PageHeader::new("Fila e agentes").description(format!(
-            "Onde cada build roda agora. Contêineres e pods nascem por build e somem no fim. Horário do servidor (UTC), agora {}.",
-            texto::clock(now_ms)
-        ));
+        let running = builds.iter().filter(|b| b["status"] == "running").count();
+        let mut header =
+            PageHeader::new("Fila e agentes").description(description(&waiting, running, now_ms));
         if s.admin() {
+            header = header.action(redistribute_menu(s, &occupancy));
             let add = s.clone();
             header =
                 header.action(Button::new("Adicionar agente").icon(IconName::Plus).on_click(move || {
@@ -271,6 +310,57 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
             .align(Align::Stretch)
             .grow(1.0),
     )
+}
+
+/// How the queue is, in a sentence: how many wait, how many run and when it is expected to be empty.
+fn description(waiting: &[&Json], running: usize, now_ms: i64) -> String {
+    let queue = match waiting.len() {
+        0 => "Ninguém na fila".to_owned(),
+        1 => "1 build na fila".to_owned(),
+        n => format!("{n} builds na fila"),
+    };
+    let last = waiting.iter().map(|b| b["goes"]["end_ms"].as_i64()).collect::<Option<Vec<_>>>();
+    let empty = match last.and_then(|ends| ends.into_iter().max()) {
+        Some(end) => format!(" A fila esvazia por volta das {}.", texto::clock(now_ms + end)),
+        None => String::new(),
+    };
+    format!("{queue}, {running} rodando.{empty} Horário do servidor (UTC), agora {}.", texto::clock(now_ms))
+}
+
+/// What the server does with the machine where each build would end first (#1216), for who
+/// administers: the same three words of `rpw servir --redistribute`, kept when it starts again.
+fn redistribute_menu(s: &Rc<S>, occupancy: &Json) -> AnyView {
+    let now = occupancy["redistribute"].as_str().unwrap_or("suggest").to_owned();
+    let modes = [
+        ("off", "desligado", "Desligado: vai para a menos carregada"),
+        ("suggest", "sugerir", "Sugerir: diz onde terminaria antes"),
+        ("act", "agir", "Agir sozinho: move, no máximo 2 vezes por build"),
+    ];
+    let word = modes.iter().find(|(mode, ..)| *mode == now).map_or("sugerir", |(_, word, _)| word);
+    let mut menu = DropdownMenu::new(format!("Redistribuir: {word}"))
+        .icon(IconName::Route)
+        .style(ButtonStyle::Secondary);
+    if let Some(error) = occupancy["forecast_error"].as_f64() {
+        menu = menu.header(
+            Text::new(format!("A previsão erra em média {:.0}%", error * 100.0))
+                .style(TextStyle::Caption)
+                .foreground(Semantic::InkMuted),
+        );
+    }
+    for (mode, word, words) in modes {
+        let s = s.clone();
+        menu = menu.item(MenuItem::new(words).checked(mode == now).on_select(move || {
+            s.send("/api/ci/redistribute", &json!({ "mode": mode }), move |s, status, body| {
+                s.message.set(if status == 200 {
+                    format!("Redistribuir: {word}.")
+                } else {
+                    super::said(&body)
+                });
+                s.load_occupancy();
+            });
+        }));
+    }
+    Box::new(menu)
 }
 
 /// The rows of the grid of agents: the executors of the server, the agents and the templates.
@@ -480,12 +570,79 @@ fn queued_row(s: &Rc<S>, build: &Json, now_ms: i64) -> AnyView {
         }
         _ => None,
     };
+    let goes = &build["goes"];
+    let end = match (goes["end_ms"].as_i64(), goes["machine"].as_str()) {
+        (Some(end), Some(machine)) => format!("termina ~{} · {machine}", texto::clock(now_ms + end)),
+        (Some(end), None) => format!("termina ~{}", texto::clock(now_ms + end)),
+        (None, _) => String::new(),
+    };
     let mut row = ListItem::new(format!("{} #{number}", job.replace('/', " · ")))
         .icon(if plugin.is_some() { IconName::Plug } else { IconName::Clock })
         .tone(Tone::Warning)
         .subtitle(format!("{}{why} · pedido {since}", objective.unwrap_or_default()));
-    if let Some(action) = action {
-        row = row.action(action);
+    if !end.is_empty() {
+        row = row.trailing(end);
     }
-    Box::new(row)
+    let Some(moved) = move_row(s, &job, number, goes) else {
+        return Box::new(match action {
+            Some(action) => row.action(action),
+            None => row,
+        });
+    };
+    // Under the build, where the side panel has room for both.
+    Box::new(VStack::new((row, moved)).spacing(0.0).align(Align::Stretch))
+}
+
+/// The machine where a build that waits would end sooner, with what sends it there; or, sent there by
+/// somebody, what takes it back (#1216).
+fn move_row(s: &Rc<S>, job: &str, number: u64, goes: &Json) -> Option<AnyView> {
+    let send = |label: String, icon: IconName, machine: Json| -> AnyView {
+        if !s.runs() {
+            return nada();
+        }
+        let (s, body) = (s.clone(), json!({ "job": job, "number": number, "machine": machine }));
+        Box::new(
+            Button::new(label).icon(icon).style(ButtonStyle::Secondary).size(ButtonSize::Small).on_click(
+                move || {
+                    s.send("/api/ci/placement", &body, |s, status, body| {
+                        s.message.set(match (status, body["line"].as_str()) {
+                            (200, Some(line)) => format!("Vai para {line}."),
+                            (200, None) => "O servidor escolhe a máquina.".to_owned(),
+                            _ => super::said(&body),
+                        });
+                        s.load_occupancy();
+                    });
+                },
+            ),
+        )
+    };
+    let (badge, button) = match (goes["suggestion"]["machine"].as_str(), goes["sent"].as_str()) {
+        (Some(machine), _) => {
+            let saves = goes["suggestion"]["saves_ms"].as_i64().unwrap_or(0);
+            let saves = if saves < 120_000 {
+                format!("{} s", saves / 1000)
+            } else {
+                format!("{} min", (saves + 30_000) / 60_000)
+            };
+            (
+                Badge::new(format!("sugestão: {machine}, −{saves}"))
+                    .tone(Tone::Accent)
+                    .icon(IconName::Sparkles),
+                send(format!("Mandar para {machine}"), IconName::ArrowRight, json!(machine)),
+            )
+        }
+        (None, Some(who)) => (
+            Badge::new(format!("mandado por {who}")).outline(),
+            send("Deixar o servidor escolher".to_owned(), IconName::Undo2, Json::Null),
+        ),
+        (None, None) => return None,
+    };
+    Some(Box::new(
+        HStack::new((badge, Spacer::new(), button)).spacing(8.0).align(Align::Center).padding(Insets {
+            top: 0.0,
+            right: 12.0,
+            bottom: 10.0,
+            left: 60.0,
+        }),
+    ))
 }

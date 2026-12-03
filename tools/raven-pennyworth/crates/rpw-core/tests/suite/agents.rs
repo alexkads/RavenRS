@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use ravenrs_app::{Module, ModuleManifest};
+use ravenrs_app::{FieldInfo, FieldKind, Module, ModuleManifest};
 use ravenrs_app_server::ApiRequest;
 use ravenrs_flows::{
     CancelToken, Catalog, FlowDefinition, ManualClock, NodeContext, NodeDef, NodeError, NodeKind, NodeSpec,
@@ -32,7 +32,7 @@ fn counted() -> &'static Mutex<HashMap<String, u32>> {
 }
 
 /// The step `conta`: counts its runs by its `marca` and waits `sleep_ms`.
-struct Conta;
+pub struct Conta;
 
 impl NodeKind for Conta {
     fn spec(&self) -> NodeSpec {
@@ -49,7 +49,8 @@ impl NodeKind for Conta {
     }
 }
 
-/// `{"agent": "linux", "steps": [{"sleep_ms": 10}]}`: one `conta` per step.
+/// `{"agent": "linux", "steps": [{"sleep_ms": 10}]}`: one `conta` per step. An `agent` that is a table
+/// is what `.rpw.toml` gives in it; `checkout` and `text` are the names of parameters of those types.
 struct Format;
 
 impl PipelineFormat for Format {
@@ -80,6 +81,17 @@ impl PipelineFormat for Format {
         if let Some(label) = value["agent"].as_str() {
             pipeline.agent =
                 Some(Use { id: "label".into(), plugin: None, settings: json!({ "label": label }) });
+        }
+        if value["agent"].is_object() {
+            pipeline.agent =
+                Some(Use { id: "machine".into(), plugin: None, settings: value["agent"].clone() });
+        }
+        for kind in ["checkout", "text"] {
+            if let Some(name) = value[kind].as_str() {
+                let mut field = FieldInfo::new(name, FieldKind::Text);
+                field.editor = (kind == "checkout").then(|| kind.to_owned());
+                pipeline.parameters.push(field);
+            }
         }
         if let Some(launcher) = value["launcher"].as_str() {
             pipeline.agent = Some(Use { id: launcher.into(), plugin: None, settings: value["with"].clone() });
@@ -381,7 +393,8 @@ fn a_build_run_on_an_agent_ends_on_the_server_with_its_log_once_and_its_attachme
     assert_eq!(ci.agent_log("linux-1", &batch(0, &["um", "dois", "três"])).expect("kept"), 3);
     let texts: Vec<String> =
         ci.build_log("apps/site", number, 0).expect("log").into_iter().map(|l| l.text).collect();
-    assert_eq!(texts, ["um", "dois", "três"]);
+    assert!(texts[0].starts_with("foi para linux-1"), "where it runs, and why, comes first: {texts:?}");
+    assert_eq!(texts[1..], ["um", "dois", "três"]);
     assert!(ci.agent_log("mac-1", &batch(3, &["x"])).is_err(), "only the agent that holds it writes");
 
     let part = |bytes: &[u8]| Attachment {
@@ -712,5 +725,5 @@ fn lines_sent_again_after_the_server_restarted_are_not_written_twice() {
     assert_eq!(ci.agent_log("linux-1", &again).expect("kept"), 3);
     let texts: Vec<String> =
         ci.build_log("apps/site", number, 0).expect("log").into_iter().map(|l| l.text).collect();
-    assert_eq!(texts, ["um", "dois", "três"], "each line once");
+    assert_eq!(texts[1..], ["um", "dois", "três"], "each line once");
 }

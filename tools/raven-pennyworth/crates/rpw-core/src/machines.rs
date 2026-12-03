@@ -382,6 +382,15 @@ impl Offers {
     }
 }
 
+/// `ms` as people read it: `41 s`, `4 min`, `2 h`.
+pub fn span(ms: u64) -> String {
+    match ms / 1000 {
+        seconds if seconds < 120 => format!("{seconds} s"),
+        seconds if seconds < 2 * 60 * 60 => format!("{} min", seconds / 60),
+        seconds => format!("{} h", seconds / (60 * 60)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]

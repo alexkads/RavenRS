@@ -13,6 +13,7 @@ use std::time::Duration;
 use ravenrs_app_server::ApiOptions;
 use ravenrs_app_server::LiveChannels;
 use rpw_core::agents;
+use rpw_core::placement::Mode;
 use rpw_core::{Ci, Executors, api, panel};
 use rpw_plugin_api::{CiError, ROLE_RUN};
 
@@ -71,9 +72,12 @@ fn stopping() -> Result<impl std::future::Future<Output = ()>, CiError> {
 }
 
 /// `rpw servir [--endereco HOST:PORTA] [--executores N] [--config ARQUIVO] [--painel PASTA]
-/// [--tolerancia-agente SEGUNDOS] [--url-agentes URL] [--prazo-parada 15s]`. With `--executores 0` the server runs no
-/// build itself: agents do. With `--painel`, the panel for the browser (`cargo xtask web
-/// rpw`) is served at `/painel/`.
+/// [--tolerancia-agente SEGUNDOS] [--url-agentes URL] [--prazo-parada 15s]
+/// [--redistribute off|suggest|act]`. With `--executores 0` the server runs no build itself: agents
+/// do. With `--painel`, the panel for the browser (`cargo xtask web rpw`) is served at `/painel/`.
+/// `--redistribute` says what is done with the machine a waiting build would end soonest on
+/// (#1216): nothing, only saying it, which is what is done unless said, or taking the build there. The
+/// mode chosen on the panel is kept, and counts over it.
 pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
     // One server per folder of data, and no restore under it (#917): held until this returns.
     let _lock = rpw_core::backup::ServerLock::take(data)?;
@@ -87,6 +91,13 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
             .parse()
             .map_err(|_| CiError::settings("--tolerancia-agente", "tem que ser um número de segundos"))?;
         ci.set_agent_grace(Duration::from_secs(seconds));
+    }
+    // What an administrator chose on the panel counts over the argument of the service, which nobody
+    // would remember to change too.
+    let kept = ci.kept_redistribute();
+    let asked = flag(args, "--redistribute")?.map(Mode::parse).transpose()?;
+    if let Some(mode) = kept.or(asked) {
+        ci.set_redistribute(mode);
     }
     let agents_url = flag(args, "--url-agentes")?.map(str::to_owned);
     let stop_grace = match flag(args, "--prazo-parada")? {

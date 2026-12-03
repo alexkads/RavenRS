@@ -60,6 +60,8 @@ pub(crate) struct Args {
     kind: Option<String>,
     description: Option<String>,
     objective: Option<String>,
+    on: Option<String>,
+    placement: Option<String>,
 }
 
 impl Args {
@@ -92,6 +94,8 @@ impl Args {
                 "--tipo" => args.kind = Some(value("--tipo")?),
                 "--descricao" => args.description = Some(value("--descricao")?),
                 "--objetivo" => args.objective = Some(value("--objetivo")?),
+                "--on" => args.on = Some(value("--on")?),
+                "--placement" => args.placement = Some(value("--placement")?),
                 flag if flag.starts_with("--") => return Err(format!("opção desconhecida: {flag}")),
                 _ => args.words.push(word.clone()),
             }
@@ -192,8 +196,10 @@ fn write_json(out: &mut dyn Write, value: &Value) -> Result<(), Refused> {
     Ok(())
 }
 
-/// `rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--esperar]`. The
-/// objective (#1214) says what the build is for; the server refuses one past 200 letters.
+/// `rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--on MAQUINA]
+/// [--placement ESTRATEGIA] [--esperar]`. The objective (#1214) says what the build is for; the
+/// server refuses one past 200 letters. `--on` and `--placement` (#1216) say where it runs, over
+/// what the job says, and the server refuses a machine that can never run it.
 fn rodar(server: &Server, job: &str, args: &Args, out: &mut dyn Write) -> Said {
     let parameters: Map<String, Value> =
         args.params.iter().map(|(name, value)| (name.clone(), Value::String(value.clone()))).collect();
@@ -203,6 +209,12 @@ fn rodar(server: &Server, job: &str, args: &Args, out: &mut dyn Write) -> Said {
     }
     if let Some(objective) = &args.objective {
         body["objective"] = json!(objective);
+    }
+    if let Some(machine) = &args.on {
+        body["on"] = json!(machine);
+    }
+    if let Some(placement) = &args.placement {
+        body["placement"] = json!(placement);
     }
     let answer = server.post("/api/ci/run", &body)?;
     let number = answer.get("number").and_then(Value::as_u64).unwrap_or_default();
@@ -319,8 +331,17 @@ fn status(server: &Server, job: &str, number: Option<&&str>, args: &Args, out: &
     if let Some(why) = answer.pointer("/waiting/why").and_then(Value::as_str) {
         writeln!(out, "espera:      {why}")?;
     }
-    if let Some(machine) = crate::machines::of_build(build) {
-        writeln!(out, "máquina:     {}", machine.words())?;
+    // Where it goes and when it would end on each machine (#1216). A server older than that does
+    // not say it, and the rest of the status is worth as much.
+    let query = [("job", job.to_owned()), ("number", number.to_string())];
+    let goes = server.get("/api/ci/placement", &query).unwrap_or_default();
+    match (crate::machines::of_build(build), goes.get("line").and_then(Value::as_str)) {
+        (Some(machine), _) => writeln!(out, "máquina:     {}", machine.words())?,
+        (None, Some(line)) => writeln!(out, "máquina:     {line}")?,
+        (None, None) => {}
+    }
+    for line in goes.get("words").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        writeln!(out, "  {line}")?;
     }
     if let Some(parameters) = build.get("parameters").and_then(Value::as_object).filter(|p| !p.is_empty()) {
         let list: Vec<String> = parameters.iter().map(|(name, value)| format!("{name}={value}")).collect();

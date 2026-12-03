@@ -36,6 +36,8 @@
 pub mod agents;
 pub mod api;
 pub mod backup;
+pub mod capabilities;
+pub mod checkout;
 pub mod config;
 pub mod credentials;
 pub mod external;
@@ -48,6 +50,7 @@ pub mod multibranch;
 pub mod panel;
 mod parameters;
 pub mod people;
+pub mod placement;
 mod registry;
 mod snapshot;
 mod store;
@@ -470,6 +473,7 @@ impl Ci {
         let input = lifecycle::start_item(&job.name, &request.parameters);
         let mut extras = lifecycle::Extras::of(&pipeline);
         extras.pipeline_from = from_scm.map(|(_, _, from, _)| from);
+        extras.asked = self.asked_of(&request, &pipeline, &extras)?;
         let extras = extras.to_value();
         let mut run = Request::new(pipeline.flow.clone())
             .starting(&pipeline.start, vec![input])
@@ -1131,6 +1135,7 @@ impl Executors {
     /// `count` executors on `ci`, looking at the queue every `poll` when it is empty. With none,
     /// the server runs no build itself and leaves every one to its agents.
     pub fn start(ci: Arc<Ci>, count: usize, poll: Duration) -> Self {
+        ci.set_own_executors(count);
         let stop = Arc::new(AtomicBool::new(false));
         let names: Vec<String> = (1..=count).map(|n| format!("executor-{n}")).collect();
         let threads = (1..=count)

@@ -16,7 +16,8 @@
 //!    `POST /api/ci/agentes/entrar` and keeps the key it gets in its folder (`chave`, read only by
 //!    its owner). After that it comes back with the key, even after it falls.
 //! 2. **It says hello** every few seconds: its labels, its executors and how many are free, the
-//!    builds it runs and what their steps are doing, its memory, how busy its machine is ([`load`]).
+//!    builds it runs and what their steps are doing, its memory, how busy its machine is ([`load`]),
+//!    and what its machine can do when that changed ([`able`]).
 //!    With the machine busy it takes no build. The server renews the leases of those builds and says which to
 //!    cancel or forget.
 //! 3. **It hears the doorbell** on the topic `agente-<name>` of the server's live channel (SSE,
@@ -25,6 +26,7 @@
 //!    the one due first that its labels allow. It runs the build's life
 //!    ([`Ci::run_order`](rpw_core::Ci::run_order)) with an [`AgentSite`]: the steps here, from
 //!    the checkpoint of the queue; the log, the steps, the attachments and the end to the server.
+//!    A folder of another machine comes as its commit ([`checkouts`]).
 //!
 //! # How to use it
 //!
@@ -34,6 +36,8 @@
 //!     --nome linux-1 --rotulos linux,x64 --executores 2 --pasta /var/lib/rpw-agente
 //! ```
 
+pub mod able;
+pub mod checkouts;
 mod journal;
 pub mod limits;
 pub mod link;
@@ -48,11 +52,13 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use ravenrs_flows::CancelToken;
-use rpw_core::agents::{HELLO_MS, Hello, HelloAnswer, Join, Joined, Task, topic_of};
+use rpw_core::agents::{HELLO_MS, Hello, HelloAnswer, Join, Joined, Task, home_path, topic_of};
 use rpw_core::{Ci, CiOptions};
 use rpw_plugin_api::{AgentArgs, BuildScope};
 use serde_json::json;
 
+use crate::able::Able;
+use crate::checkouts::{Brought, Checkouts};
 pub use crate::limits::Limits;
 use crate::link::{Answer, Link};
 use crate::load::Gauge;
@@ -91,6 +97,9 @@ pub struct Config {
     /// The settings of plugins that are its own, by plugin (`--plugins JSON`, from its template),
     /// over what the server has for them (#930).
     pub plugins: serde_json::Map<String, serde_json::Value>,
+    /// The folders where it keeps what a build makes faster the next time (`--warm PATH`, once for
+    /// each): a machine with the cache of a job warm ends that job sooner (#1216).
+    pub warm: Vec<PathBuf>,
 }
 
 /// The words of the contract between a launcher and the agent ([`AgentArgs`]); every other word
@@ -109,6 +118,7 @@ impl Config {
     pub fn from_args(args: &[String], env: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
         let (mut contract, mut own) = (Vec::new(), Vec::new());
         let mut plugins = serde_json::Map::new();
+        let mut warm = Vec::new();
         let mut words = args.iter();
         while let Some(word) = words.next() {
             if word == "--plugins" {
@@ -117,6 +127,10 @@ impl Config {
                     Ok(serde_json::Value::Object(map)) => plugins = map,
                     _ => return Err(format!("--plugins é um objeto JSON, por plugin: {text}")),
                 }
+                continue;
+            }
+            if word == "--warm" {
+                warm.push(home_path(words.next().ok_or("--warm precisa de uma pasta")?));
                 continue;
             }
             let to = if CONTRACT.contains(&word.as_str()) { &mut contract } else { &mut own };
@@ -152,6 +166,7 @@ impl Config {
             limits,
             load,
             plugins,
+            warm,
         })
     }
 }
@@ -193,6 +208,8 @@ struct Agent {
     removed: Mutex<Vec<String>>,
     watching: Arc<limits::Watching>,
     gauge: Gauge,
+    able: Able,
+    checkouts: Checkouts,
     doorbell: Arc<Doorbell>,
     stopping: Arc<AtomicBool>,
     /// Set by the first `SIGTERM` (#1153): no build is taken from here, the ones running end and
@@ -253,6 +270,8 @@ impl Agent {
             host: self.config.load.machine.clone(),
             busy_reason: reading.busy,
             activity,
+            capabilities: self.able.news(),
+            paths: self.able.paths(),
             limits: self.config.limits.report(&self.config.dir),
             version: VERSION.to_owned(),
             session: self.link.session.clone(),
@@ -292,9 +311,14 @@ impl Agent {
 
     /// Says hello once and does what the server answers.
     fn say_hello(&self) -> Result<(), String> {
-        match self.link.post("oi", &self.hello()) {
+        let hello = self.hello();
+        match self.link.post("oi", &hello) {
             Answer::Ok(value) => {
                 let answer: HelloAnswer = serde_json::from_value(value).unwrap_or_default();
+                self.able.answered(hello.capabilities.as_ref(), answer.paths);
+                if answer.tell {
+                    self.able.say_again();
+                }
                 let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
                 for cancel in answer.cancel {
                     if let Some(site) = running.get(&cancel.run) {
@@ -372,8 +396,39 @@ impl Agent {
         }
     }
 
-    fn run_task(self: &Arc<Self>, task: Task) {
+    /// What this machine can do, seen again, and the checkouts nobody used for long, gone.
+    fn look(&self) {
+        self.able.look(&self.config.dir, self.plugin_names(), &self.config.warm);
+        self.checkouts.sweep(&self.config.dir);
+    }
+
+    fn plugin_names(&self) -> Vec<String> {
+        let plugins = self.ci.registry().list().unwrap_or_default();
+        plugins.into_iter().map(|plugin| plugin.name).collect()
+    }
+
+    /// Runs the steps of `task`, with its plugins on and the folders it brings in place.
+    fn run_order(&self, task: &Task, brought: &[Brought], site: &AgentSite) -> Result<(), String> {
+        self.plugins.take(&task.plugins).map_err(|e| e.to_string())?;
+        let fetched = brought.iter().try_for_each(|one| {
+            let said = one.fetch().map_err(|e| e.to_string())?;
+            rpw_core::BuildSite::log(site).line("", &said);
+            Ok(())
+        });
+        if fetched.is_ok()
+            && let Err(e) = self.ci.run_order(&task.order, site)
+        {
+            say(&self.config.name, &format!("{} #{}: {e}", task.order.job, task.order.number));
+        }
+        self.plugins.give(&task.plugins);
+        fetched
+    }
+
+    fn run_task(self: &Arc<Self>, mut task: Task) {
         let run = task.lease.id.clone();
+        // Before the queue's side of the build is made: its steps start from the item placed here.
+        let brought = self.checkouts.place(&self.config.dir, &mut task);
+        let task = task;
         self.left.lock().unwrap_or_else(PoisonError::into_inner).remove(&run);
         let token = CancelToken::new();
         let environment = self.config.limits.environment();
@@ -394,19 +449,11 @@ impl Agent {
         );
         let order = &task.order;
         say(&self.config.name, &format!("{} #{}", order.job, order.number));
-        match self.plugins.take(&task.plugins) {
-            Ok(()) => {
-                if let Err(e) = self.ci.run_order(order, site.as_ref()) {
-                    say(&self.config.name, &format!("{} #{}: {e}", order.job, order.number));
-                }
-                self.plugins.give(&task.plugins);
-            }
-            Err(e) => {
-                let reason = e.to_string();
-                rpw_core::BuildSite::log(site.as_ref()).line("", &reason);
-                let _ = rpw_core::BuildSite::fail(site.as_ref(), &reason);
-            }
+        if let Err(reason) = self.run_order(&task, &brought, &site) {
+            rpw_core::BuildSite::log(site.as_ref()).line("", &reason);
+            let _ = rpw_core::BuildSite::fail(site.as_ref(), &reason);
         }
+        self.checkouts.give(&brought);
         drop(watch);
         if site.lost() {
             let workspace = self.ci.workspace(&order.job, order.number);
@@ -539,6 +586,8 @@ pub fn run_finishing(
         removed: Mutex::new(Vec::new()),
         watching: Arc::default(),
         gauge: Gauge::default(),
+        able: Able::default(),
+        checkouts: Checkouts::default(),
         doorbell: Arc::new(Doorbell::default()),
         stopping: stopping.clone(),
         finishing: finishing.clone(),
@@ -546,6 +595,7 @@ pub fn run_finishing(
     for line in limits {
         say(&agent.config.name, &line);
     }
+    agent.able.glance(&agent.config.dir, agent.plugin_names(), &agent.config.warm);
     agent.get_in()?;
     agent.say_hello()?;
     say(&agent.config.name, &format!("pronto, com {} executor(es)", agent.config.executors));
@@ -558,6 +608,13 @@ pub fn run_finishing(
                 say(&hello.config.name, &e);
             }
             hello.doorbell.ring();
+        }
+    }));
+    let looking = agent.clone();
+    threads.push(std::thread::spawn(move || {
+        looking.look();
+        while !looking.link.rest(able::LOOK) {
+            looking.look();
         }
     }));
     let listening = agent.clone();

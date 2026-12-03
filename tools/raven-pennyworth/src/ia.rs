@@ -135,6 +135,23 @@ pub fn warnings(name: &str, text: &str) -> Vec<String> {
     }
 }
 
+/// What a machine has to have to run the pipeline `text`, whose file is called `name`: what it declares, else
+/// what its steps show, said as deduced (#1216). Nothing for a file with an error, which says it already.
+pub fn needs(name: &str, text: &str) -> Result<Vec<rpw_core::placement::Requirement>, CiError> {
+    if format_of(name) != "toml" {
+        return Ok(Vec::new());
+    }
+    let Ok(pipeline) = rpw_plugin_format_toml::TomlFormat.read("validar", text) else {
+        return Ok(Vec::new());
+    };
+    let ci = Ci::in_memory()?;
+    for plugin in crate::plugins::builtin() {
+        ci.add_plugin(plugin);
+    }
+    ci.apply_plugins()?;
+    ci.needs_of_pipeline(&pipeline)
+}
+
 /// The warnings of a file of jobs: each job that says no `description`, and whose pipeline,
 /// when it is in the file, says none either.
 fn jobs_warnings(file: &Path) -> Vec<String> {
@@ -235,14 +252,15 @@ fn validar(file: &Path, json: bool, out: &mut dyn Write) -> Result<i32, CiError>
             return Ok(Exit::Local.code());
         }
     };
-    let ((format, errors), warned) = if is_jobs_file(&text) {
-        (check_jobs(file)?, jobs_warnings(file))
+    let ((format, errors), warned, needed) = if is_jobs_file(&text) {
+        (check_jobs(file)?, jobs_warnings(file), Vec::new())
     } else {
         let name = file.display().to_string();
-        (check(&name, &text)?, warnings(&name, &text))
+        (check(&name, &text)?, warnings(&name, &text), needs(&name, &text)?)
     };
+    let needed: Vec<String> = needed.iter().map(rpw_core::placement::Requirement::words).collect();
     if json {
-        let said = json!({ "arquivo": file.display().to_string(), "formato": format, "valido": errors.is_empty(), "erros": errors, "avisos": warned });
+        let said = json!({ "arquivo": file.display().to_string(), "formato": format, "valido": errors.is_empty(), "erros": errors, "avisos": warned, "requisitos": needed });
         writeln!(out, "{said}").map_err(failed)?;
         return Ok(if errors.is_empty() { Exit::Done.code() } else { Exit::BuildFailed.code() });
     }
@@ -251,6 +269,10 @@ fn validar(file: &Path, json: bool, out: &mut dyn Write) -> Result<i32, CiError>
     }
     if errors.is_empty() {
         writeln!(out, "{}: certo ({format})", file.display()).map_err(failed)?;
+        if !needed.is_empty() {
+            writeln!(out, "{}: a máquina precisa de {}", file.display(), needed.join(", "))
+                .map_err(failed)?;
+        }
     } else {
         for error in &errors {
             let at = error["linha"].as_u64().map(|line| format!("linha {line}: ")).unwrap_or_default();
@@ -353,7 +375,8 @@ fn guia(out: &mut dyn Write) -> Result<i32, CiError> {
          - um passo inteiro: rpw log JOB NUMERO, só quando o resumo não basta\n\
          - as máquinas (carga, executor livre, o que cada uma roda): rpw machines --json; no MCP, machines\n\
          - o que está rodando em todas as máquinas e o que espera, com o porquê: no MCP, overview\n\
-         - antes de aplicar: rpw validar .rpw.toml --format json; rpw esquema\n\
+         - antes de aplicar: rpw validar .rpw.toml --format json (diz também o que a máquina precisa ter); rpw esquema\n\
+         - num pipeline novo: agent = {{ requires = [\"os:macos\", \"tool:cargo\"] }} diz onde ele roda, e um parâmetro de pasta é do tipo checkout, para o código poder ir a outra máquina\n\
          - saída: {}\n",
         codes.join(", ")
     );

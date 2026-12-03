@@ -24,6 +24,13 @@ pub struct BuildRequest {
     /// description stands in when it is not said; at most [`OBJECTIVE_MAX`] letters.
     #[serde(default)]
     pub objective: Option<String>,
+    /// The one machine it may run on (#1216), when whoever asked chose it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
+    /// How its machine is chosen (#1216), over what the job says: `fastest`, `local-first`,
+    /// `spread` or `stay`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<String>,
 }
 
 /// The most letters the objective of a build takes.
@@ -76,6 +83,12 @@ impl BuildRequest {
     pub fn objective(mut self, objective: impl AsRef<str>) -> Self {
         let objective = objective_cut(objective.as_ref());
         self.objective = (!objective.is_empty()).then_some(objective);
+        self
+    }
+
+    /// Running only on `machine`.
+    pub fn on(mut self, machine: impl Into<String>) -> Self {
+        self.on = Some(machine.into());
         self
     }
 

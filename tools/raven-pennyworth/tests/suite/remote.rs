@@ -279,6 +279,17 @@ fn agents_templates_and_people_are_administered_on_the_server_that_is_running() 
     assert!(said(&missing).contains("o job nao-existe não existe"), "{}", said(&missing));
 }
 
+/// A build asked for a machine that cannot run it is refused, saying why, and none is made (#1216).
+#[test]
+fn a_build_asked_for_a_machine_that_is_not_there_is_refused_with_the_reason() {
+    let running = start_with("remoto-on", jobs);
+    let key = token(&running, "ana");
+    let asked = remote(&running, Some(&key), &["rodar", "apps/demo", "--on", "nao-existe"]);
+    assert_eq!(asked.status.code(), Some(5), "{}", said(&asked));
+    assert!(said(&asked).contains("nao-existe"), "{}", said(&asked));
+    assert_ne!(remote(&running, Some(&key), &["status", "apps/demo", "1"]).status.code(), Some(0));
+}
+
 /// A build that ends unstable makes `rodar --esperar` end with 7, and says so (#947).
 #[test]
 fn a_build_that_ends_unstable_ends_the_command_with_seven() {

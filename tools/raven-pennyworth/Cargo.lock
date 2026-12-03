@@ -4915,7 +4915,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",
@@ -5050,6 +5050,7 @@ dependencies = [
  "rpw-plugin-format-toml",
  "rpw-plugin-lock",
  "rpw-plugin-shell",
+ "rusqlite",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -5086,6 +5087,7 @@ dependencies = [
  "base64 0.23.1",
  "ravenrs-app",
  "ravenrs-app-i18n",
+ "ravenrs-criteria",
  "ravenrs-flows",
  "rpw-plugin-api",
  "serde",

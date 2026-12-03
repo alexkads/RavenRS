@@ -105,6 +105,9 @@ fn list(server: &Server, json: bool, out: &mut dyn Write) -> Said {
     write_row(out, &heads, widths)?;
     for (machine, row) in machines.iter().zip(&rows) {
         write_row(out, row, widths)?;
+        if let Some(error) = machine.forecast_error {
+            writeln!(out, "  {}", rpw_core::placement::error_words(error))?;
+        }
         for build in &machine.builds {
             writeln!(out, "  {}", build_words(build))?;
             if let Some(stalled) = &build.stalled {

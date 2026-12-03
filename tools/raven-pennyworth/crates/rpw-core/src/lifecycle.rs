@@ -56,6 +56,9 @@ use crate::{Ci, runtime_error};
 /// The folder, in the folder of data, where each build gets the folder it runs in.
 pub const WORKSPACES_DIR: &str = "espacos";
 
+/// The editor of a parameter that is a folder with a git checkout (`type = "checkout"`).
+pub const CHECKOUT: &str = "checkout";
+
 /// What a pipeline said besides its flow, kept with each build so a rerun does the same.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Extras {
@@ -73,6 +76,12 @@ pub(crate) struct Extras {
     /// The file of the repository the pipeline was read from, when it was (`pipeline_from`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline_from: Option<crate::multibranch::PipelineFrom>,
+    /// The parameters that are a git checkout, so another machine may bring it (#1216).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkouts: Vec<String>,
+    /// Where whoever asked for the build wants it.
+    #[serde(default)]
+    pub asked: crate::placement::Asked,
 }
 
 /// Post steps as kept: the flow in its JSON.
@@ -96,6 +105,13 @@ impl Extras {
             timeout_ms: pipeline.timeout_ms,
             agent: pipeline.agent.clone(),
             pipeline_from: None,
+            checkouts: pipeline
+                .parameters
+                .iter()
+                .filter(|field| field.editor.as_deref() == Some(CHECKOUT))
+                .map(|field| field.name.clone())
+                .collect(),
+            asked: crate::placement::Asked::default(),
         }
     }
 
@@ -254,7 +270,8 @@ impl Ci {
         row: &BuildRow,
         worker: &str,
     ) -> Result<(), CiError> {
-        let order = self.order_of(row);
+        let mut order = self.order_of(row);
+        order.went = self.went_of(&row.run_id).unwrap_or_default();
         let logger = Arc::new(BuildLogger::new(self.store.clone(), &row.job, row.number, self.log.clone())?);
         let site = LocalSite {
             ci: self,
@@ -290,6 +307,7 @@ impl Ci {
             parameters: row.parameters.clone(),
             settings: self.job(&row.job).map(|job| job.settings).unwrap_or(Value::Null),
             extras: row.extras.clone(),
+            went: crate::agents::Went::default(),
         }
     }
 
@@ -393,6 +411,7 @@ impl Ci {
         if let Some(commit) = &commit {
             environment.insert("GIT_COMMIT".to_owned(), commit.clone());
         }
+        environment.extend(machine_environment(&order.went));
         for (name, value) in &order.parameters {
             environment.insert(name.clone(), as_variable(value));
         }
@@ -496,6 +515,9 @@ impl Ci {
             && let Err(e) = crate::model::count_end(&self.db(), &order.job, order.number, &label, seconds)
         {
             log.line("", &format!("o build não entrou nos totais das métricas: {e}"));
+        }
+        if let Err(e) = self.note_past(&order.run, status == BuildStatus::Succeeded, None) {
+            log.line("", &format!("a previsão não aprendeu com este build: {e}"));
         }
         let info = BuildInfo {
             job: order.job.clone(),
@@ -790,6 +812,28 @@ pub struct BuildOrder {
     /// What its pipeline said besides the flow: environment, post steps, publishers, time limit,
     /// agent.
     pub extras: Value,
+    /// The machine it runs on, and what goes with it there (#1216).
+    #[serde(default)]
+    pub went: crate::agents::Went,
+}
+
+/// What the steps know of the machine they run on (#1216), so one script serves them all.
+fn machine_environment(went: &crate::agents::Went) -> BTreeMap<String, String> {
+    let mut said = BTreeMap::from([
+        ("RPW_OS".to_owned(), std::env::consts::OS.to_owned()),
+        ("RPW_ARCH".to_owned(), crate::capabilities::this_arch().to_owned()),
+    ]);
+    // The first seconds of a server, its machine was not looked at yet: what the system says is the same.
+    let here = || std::thread::available_parallelism().map_or(1, |cpus| cpus.get());
+    let cpus = went.cpus.map_or_else(here, |cpus| cpus as usize);
+    let known = [
+        ("RPW_MACHINE", went.machine.clone()),
+        ("RPW_CPUS", Some(cpus.to_string())),
+        ("RPW_MEM_FREE", went.mem_free_bytes.map(|bytes| bytes.to_string())),
+        ("RPW_MOVED_FROM", went.moved_from.clone()),
+    ];
+    said.extend(known.into_iter().filter_map(|(name, value)| Some((name.to_owned(), value?))));
+    said
 }
 
 /// Where the steps of a build run and where what it leaves goes, for [`Ci::run_order`].

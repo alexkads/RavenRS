@@ -15,7 +15,9 @@ use rpw_plugin_api::{CiError, HostCheck};
 use serde::{Deserialize, Serialize};
 
 use crate::agents::AgentView;
+pub use crate::machines::span;
 use crate::machines::{IdleRule, Machine, Slice};
+use crate::placement::Suggestion;
 use crate::{Ci, model};
 
 /// After how long without a hello a machine is said not to answer.
@@ -122,6 +124,10 @@ pub struct FleetMachine {
     /// How long the builds of a machine that went quiet still wait for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grace_ms_left: Option<u64>,
+    /// How far off the forecasts of where its builds end have been: 0.3 is 30% (#1216). `None`
+    /// until there are some to tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forecast_error: Option<f64>,
 }
 
 /// A build that waits, and why.
@@ -140,6 +146,15 @@ pub struct WaitingBuild {
     /// When it was asked for.
     #[serde(default)]
     pub created_ms: i64,
+    /// The machine it goes to, as things are now (#1216).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<String>,
+    /// In how long it would end there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_ms: Option<u64>,
+    /// The machine where it would end sooner, when the server only says it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<Suggestion>,
 }
 
 /// Another server, read and never acted on.
@@ -301,15 +316,6 @@ fn ask(url: &str, key: &str) -> Result<Fleet, NoAnswer> {
     }
 }
 
-/// `ms` as people read it: `41 s`, `4 min`, `2 h`.
-pub fn span(ms: u64) -> String {
-    match ms / 1000 {
-        seconds if seconds < 120 => format!("{seconds} s"),
-        seconds if seconds < 2 * 60 * 60 => format!("{} min", seconds / 60),
-        seconds => format!("{} h", seconds / (60 * 60)),
-    }
-}
-
 impl Ci {
     /// The machines of this server, its own first: those of the agents, and those a template may
     /// bring one up on. `executors` and `version` are this server's.
@@ -352,7 +358,12 @@ impl Ci {
             Some(agents) => together(own, agents),
             None => own,
         };
-        Ok(std::iter::once(own).chain(machines.into_values()).collect())
+        let errors = self.forecast_errors()?;
+        let known = |mut machine: FleetMachine| {
+            machine.forecast_error = errors.get(&machine.name).copied();
+            machine
+        };
+        Ok(std::iter::once(own).chain(machines.into_values()).map(known).collect())
     }
 
     /// The machine `name`, or the one the agent `name` is on, with its last hour.
@@ -390,12 +401,16 @@ impl Ci {
             .into_iter()
             .map(|build| {
                 let why = self.waiting_for(&build.job, build.number).map(|waiting| waiting.why);
+                let goes = self.placement(&build.job, build.number).unwrap_or_default();
                 WaitingBuild {
                     why: why.unwrap_or_default(),
                     job: build.job,
                     number: build.number,
                     objective: build.objective,
                     created_ms: build.created_ms,
+                    end_ms: goes.chosen().map(|chosen| chosen.end_ms),
+                    machine: goes.machine,
+                    suggestion: goes.suggestion,
                 }
             })
             .collect();

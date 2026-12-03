@@ -86,6 +86,9 @@ pub(crate) struct S {
     /// The explanation of a failure asked on the page of a build (#942): `{job, number, state,
     /// texto, modelo, ms, message}`, `state` being `gerando`, `pronta` or `erro`.
     explanation: State<Json>,
+    /// Where the build open runs and why (#1216), as `GET /api/ci/placement` says it.
+    placement: State<Json>,
+    placement_open: State<bool>,
     plugin_data: State<BTreeMap<String, Json>>,
     history: State<Json>,
     // How wide the window is, read at each build: the pages lay out by it (I7).
@@ -207,6 +210,8 @@ impl Painel {
             audit: State::new(json!([])),
             build: State::new(Json::Null),
             explanation: State::new(Json::Null),
+            placement: State::new(Json::Null),
+            placement_open: State::new(false),
             plugin_data: State::new(BTreeMap::new()),
             history: State::new(Json::Null),
             width: Cell::new(1440.0),

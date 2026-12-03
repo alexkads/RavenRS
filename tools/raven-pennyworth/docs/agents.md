@@ -72,6 +72,8 @@ neither a token nor a key refuses to start, saying so. It connects by itself, an
 agent = { label = "linux" }   # or "any", { docker = {} }, { docker = { image = "minha-imagem" } }
 ```
 
+- With `requires`, only a machine that has it all takes the build: see
+  [`agent`](pipeline.md#agent-what-the-machine-has-to-have).
 - With a label, the build leaves the queue only for an agent with that label. The server's own
   executors never take it.
 - With `"any"`, or no `agent`, any agent takes it, or an executor of the server. `rpw servir
@@ -139,6 +141,66 @@ A machine that said nothing for 30 s stays in the list as `sem resposta há 42 s
 held and how much of the [grace time](#when-an-agent-falls) is left. The server keeps the last hour
 of each machine in memory (the tool `machine` of the MCP, `GET /api/ci/machine?name=`), and each build
 keeps the machine it ran on, with its load at the start and at the highest.
+
+## Redistributing the queue
+
+An idle machine is not always the one where a build ends first: a slower one with the cache warm may
+beat it, and a queue may be shorter next door. For each build that waits, the server works out **when it
+would end on each machine** that can run it, and says it or does it (#1216):
+
+```text
+rpw servir --redistribute suggest      # unless said; the mode chosen on the panel is kept and counts over it
+```
+
+| Mode | What it does |
+|---|---|
+| `off` | nothing is worked out; a build goes to the first idle machine that has what its job requires |
+| `suggest` | a build stays where it was asked, and says where it would end sooner: `sugestão: oficina, termina ~6 min antes` |
+| `act` | it goes there |
+
+### How the end is worked out
+
+```text
+end = what is ahead of it + getting ready + its steps × how this machine compares
+```
+
+- **What is ahead** is what the builds there still need, by their own history, and the builds before it
+  in the queue.
+- **Its steps** take what they took in the last builds of the job that passed on that machine. A machine
+  that never ran the job gets the time of the others, corrected by the speed of its CPU, which each agent
+  measures when it starts.
+- **Getting ready** is the folder and the code, and is shorter where the cache is warm. `rpw-agent --warm
+  PATH` says which folders are the cache of a machine; one written in the last day is warm.
+- **The CPU in use** makes it longer, and **memory** can rule a machine out: one with less free than the
+  highest the job ever used and 20% more is left out, as `memória: precisa ~6,0 GB, livre 3,1 GB`.
+
+The server keeps each forecast with how long the build really took. `rpw machines` shows the mean error of
+each machine, and one wrong by more than 50% on average goes back to only being suggested, with a line in
+the log of the server, until it is right again.
+
+### What never happens
+
+- A build that has started is not moved, nor one whose job says `pin`.
+- A build changes machine twice at most, with 60 s between, and only for a gain of 20% **and** a minute.
+  A job changes those numbers in [`[placement]`](pipeline.md#placement).
+- A machine out of the fleet is never a candidate: only agents that came in with a token are.
+- A build with a path of one machine stays there, and says why. A parameter of the type
+  [`checkout`](pipeline.md#parameters) lets it go, when what is in the folder is published.
+
+### Seeing it, and having the last word
+
+`rpw status`, the tool `placement` of the MCP and `GET /api/ci/placement?job=&number=` say where a build
+goes, when it would end on each machine, which were ruled out and why, and who decided: the server
+(`padrão`), the job (`job: local-first`), its script (`gancho decide`) or the request
+(`pedido: --on oficina`).
+
+```text
+rpw rodar ravenrs/pr --param PASTA=/home/eu/ravenrs --on oficina      # that one, and no other
+rpw rodar ravenrs/pr --param PASTA=/home/eu/ravenrs --placement stay  # where it was asked
+```
+
+`--on` is refused with the reason when that machine lacks what the job needs. It works in every mode. Only
+an administrator changes the mode, which is of the server.
 
 ## How an agent gets in
 

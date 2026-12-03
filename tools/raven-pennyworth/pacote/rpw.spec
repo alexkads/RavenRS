@@ -144,6 +144,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.22-1
+- A build that waits goes to the machine where it ends first, and says why
+
 * Wed Dec 02 2026 Alex <alexkads@users.noreply.github.com> - 0.1.21-1
 - A build goes to the machine that is idle, and one command shows the whole fleet
 

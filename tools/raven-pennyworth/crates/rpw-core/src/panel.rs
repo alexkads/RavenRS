@@ -56,6 +56,7 @@ use ravenrs_app_server::{ApiRequest, ApiResponse, Caller};
 use rpw_plugin_api::{BuildRequest, BuildStatus, CiError, ROLE_ADMIN, ROLE_RUN};
 use serde_json::{Value as Json, json};
 
+use crate::placement::Mode;
 use crate::{Ci, JobSpec};
 
 /// The topic of the live channel the panel listens to: `build`, `line` and `plugins` events.
@@ -165,11 +166,13 @@ pub fn answer(
                 "api",
                 "ci",
                 what @ ("screens" | "server" | "overview" | "occupancy" | "attachment" | "history"
-                | "machines" | "machine" | "fleet"),
+                | "machines" | "machine" | "fleet" | "placement"),
             ],
         ) => (Need::SignedIn, *what),
         ("POST", ["api", "ci", "pipeline", "check"]) => (Need::SignedIn, "check"),
         ("POST", ["api", "ci", what @ ("cancel" | "rebuild" | "priority")]) => (Need::Runner, *what),
+        ("POST", ["api", "ci", "placement"]) => (Need::Runner, "send-to"),
+        ("POST", ["api", "ci", "redistribute"]) => (Need::Admin, "redistribute"),
         ("POST", ["api", "ci", "job"]) => (Need::Admin, "job"),
         ("GET", ["api", "ci", what @ ("plugins" | "users" | "audit")]) => (Need::Admin, *what),
         ("POST", ["api", "ci", "plugins", what @ ("enable" | "disable" | "settings")]) => {
@@ -219,6 +222,15 @@ fn act(
         "machines" => to_json(&ci.machines(options.executors, &options.version)?),
         "machine" => to_json(&ci.machine(asked_name(query)?, options.executors, &options.version)?),
         "fleet" => to_json(&ci.fleet(options.executors, &options.version)?),
+        "placement" => {
+            let of = |name: &str| query.get(name).map(String::as_str).filter(|v| !v.is_empty());
+            let job = of("job").ok_or_else(|| CiError::settings("job", "falta na consulta"))?;
+            let number = of("number").and_then(|n| n.parse().ok());
+            let number =
+                number.ok_or_else(|| CiError::settings("number", "falta na consulta, como número"))?;
+            let view = ci.placement(job, number)?;
+            json!({ "job": job, "number": number, "words": view.words(), "line": view.line(), "placement": view })
+        }
         "machines-check" => to_json(&ci.check_machines(&options.version)?),
         "history" => {
             let limit = query.get("limit").and_then(|s| s.parse().ok()).unwrap_or(50).clamp(1, 500);
@@ -282,6 +294,24 @@ fn act(
             let new = ci.rebuild(job, number, Some(&caller.name))?;
             record(ci, &caller.name, &format!("repetiu {job} #{number} como #{new}"));
             json!({ "number": new })
+        }
+        "send-to" => {
+            let (job, number) = (text(&asked, "job")?, whole(&asked, "number")?);
+            let machine = asked.get("machine").and_then(Json::as_str).filter(|m| !m.is_empty());
+            let view = ci.send_to(job, number, machine, &caller.name)?;
+            let words = match machine {
+                Some(machine) => format!("mandou {job} #{number} para {machine}"),
+                None => format!("deixou {job} #{number} onde o servidor escolher"),
+            };
+            record(ci, &caller.name, &words);
+            json!({ "line": view.line(), "placement": view })
+        }
+        "redistribute" => {
+            let (before, mode) = (ci.redistribute(), Mode::parse(text(&asked, "mode")?)?);
+            ci.keep_redistribute(mode)?;
+            let what = format!("mudou a redistribuição da fila de {} para {}", before.word(), mode.word());
+            record(ci, &caller.name, &what);
+            json!({ "mode": mode })
         }
         "priority" => {
             let (job, number) = (text(&asked, "job")?, whole(&asked, "number")?);
@@ -682,6 +712,7 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
             "priority": build.priority,
             "reason": build.reason,
             "waiting": ci.why_waits(&build).map(|waiting| to_json(&waiting)),
+            "goes": goes(ci, &build),
         }));
     }
     let busy: BTreeMap<String, usize> = builds
@@ -693,11 +724,13 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
             busy
         });
     // Every executor of the server is on the same machine (#1215).
-    let own = to_json(&ci.own_machine().machine);
+    let own = ci.own_machine();
+    let (own_name, own) = (own.name, to_json(&own.machine));
     let executors: Vec<Json> = workers
         .iter()
         .map(|name| {
-            json!({ "name": name, "kind": "local", "busy": busy.get(name).copied().unwrap_or(0), "load": own })
+            let busy = busy.get(name).copied().unwrap_or(0);
+            json!({ "name": name, "kind": "local", "machine": own_name, "busy": busy, "load": own })
         })
         .collect();
     let agents: Vec<Json> = ci
@@ -743,6 +776,25 @@ fn occupancy(ci: &Ci, options: &PanelOptions, since_ms: i64) -> Result<Json, CiE
         "agents": agents,
         "templates": templates,
         "builds": builds,
+        "redistribute": ci.redistribute(),
+        "forecast_error": ci.mean_forecast_error()?,
+    }))
+}
+
+/// Where a build that did not end goes and when it would end there (#1216), in a few words: the page
+/// of the queue shows them all at once. `GET /api/ci/placement` has the whole comparison.
+fn goes(ci: &Ci, build: &crate::Build) -> Option<Json> {
+    if !matches!(build.status, BuildStatus::Queued | BuildStatus::Running) {
+        return None;
+    }
+    let view = ci.placement(&build.job, build.number).ok()?;
+    let chosen = view.chosen();
+    Some(json!({
+        "machine": view.machine,
+        "end_ms": chosen.map(|chosen| chosen.end_ms),
+        "wait_ms": chosen.map(|chosen| chosen.wait_ms),
+        "suggestion": view.suggestion,
+        "sent": view.by.strip_prefix("pedido: ").filter(|by| !by.starts_with("--")),
     }))
 }
 

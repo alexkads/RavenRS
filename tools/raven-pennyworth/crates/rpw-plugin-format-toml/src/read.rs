@@ -6,8 +6,8 @@ use std::ops::Range;
 use ravenrs_app::{EnumOption, FieldInfo, FieldKind};
 use ravenrs_flows::{FlowDefinition, NodeDef, Retry};
 use rpw_plugin_api::{
-    DIR_KEY, ENV_KEY, EXPAND_KEY, FormatError, PLUGIN_KEY, Pipeline, PostSteps, PostWhen, STAGE_ENV_KEY,
-    STAGE_KEY, Use,
+    Condition, DIR_KEY, ENV_KEY, EXPAND_KEY, FormatError, PLUGIN_KEY, Pipeline, PostSteps, PostWhen,
+    STAGE_ENV_KEY, STAGE_KEY, Use,
 };
 use serde_json::{Map, Value, json};
 use toml::Spanned;
@@ -15,12 +15,13 @@ use toml::de::{DeTable, DeValue};
 
 use crate::build::{Builder, Start};
 use crate::gate::After;
+use crate::placing;
 
-type Node<'i> = Spanned<DeValue<'i>>;
+pub(crate) type Node<'i> = Spanned<DeValue<'i>>;
 
 /// The keys at the top of the file.
 pub(crate) const TOP: &[&str] =
-    &["pipeline", "environment", "parameters", "stages", "post", "artifacts", "junit"];
+    &["pipeline", "placement", "environment", "parameters", "stages", "post", "artifacts", "junit"];
 pub(crate) const PIPELINE: &[&str] = &["description", "timeout", "keep", "agent"];
 pub(crate) const STAGE: &[&str] = &[
     "name",
@@ -66,7 +67,8 @@ pub(crate) const LOCK: &[&str] = &["name", "path"];
 pub(crate) const PARAMETER: &[&str] = &["name", "type", "default", "description", "choices"];
 pub(crate) const BRANCH: &[&str] = &["name", "steps"];
 pub(crate) const CONTAINER: &[&str] = &["image", "args", "env"];
-pub(crate) const AGENT: &[&str] = &["label", "docker", "kubernetes"];
+/// The type of a parameter that is the folder of a checkout.
+pub(crate) const CHECKOUT: &str = "checkout";
 pub(crate) const POST: &[&str] = &["always", "success", "failure"];
 
 /// What a stage gives each of its steps.
@@ -85,6 +87,8 @@ struct StageOptions {
     /// The variables of every step of the stage.
     env: Map<String, Value>,
     disabled: bool,
+    /// The stage runs or not by its machine (#1216).
+    by_machine: bool,
 }
 
 /// What a `when` says, the parts decided by the head already decided.
@@ -98,11 +102,18 @@ struct When {
     result: Option<(After, Range<usize>)>,
     /// Only what the stages it needs did themselves counts, and where the file says it.
     only_needs: Option<Range<usize>>,
+    /// A text: what the machine and the parameters of the build have to be (#1216).
+    condition: Option<Condition>,
 }
 
 impl When {
     fn after(&self) -> After {
         self.result.as_ref().map(|(after, _)| *after).unwrap_or_default()
+    }
+
+    /// Whether the machine the build is on decides.
+    fn by_machine(&self) -> bool {
+        self.condition.as_ref().is_some_and(Condition::by_machine)
     }
 }
 
@@ -112,7 +123,7 @@ fn is_variable(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-struct Reader<'t> {
+pub(crate) struct Reader<'t> {
     text: &'t str,
     errors: Vec<FormatError>,
 }
@@ -123,13 +134,13 @@ impl Reader<'_> {
         self.text[..end].bytes().filter(|b| *b == b'\n').count() + 1
     }
 
-    fn error(&mut self, span: &Range<usize>, message: impl Into<String>) {
+    pub(crate) fn error(&mut self, span: &Range<usize>, message: impl Into<String>) {
         let line = self.line(span);
         self.errors.push(FormatError::at(line, message));
     }
 
     /// The fields of `table` by name, saying each one not in `allowed`, in `place`.
-    fn fields<'a, 'i>(
+    pub(crate) fn fields<'a, 'i>(
         &mut self,
         table: &'a DeTable<'i>,
         allowed: &[&str],
@@ -148,7 +159,7 @@ impl Reader<'_> {
         fields
     }
 
-    fn text(&mut self, node: &Node<'_>, what: &str) -> Option<String> {
+    pub(crate) fn text(&mut self, node: &Node<'_>, what: &str) -> Option<String> {
         match node.get_ref() {
             DeValue::String(text) => Some(text.to_string()),
             _ => {
@@ -158,7 +169,7 @@ impl Reader<'_> {
         }
     }
 
-    fn integer(&mut self, node: &Node<'_>, what: &str) -> Option<i64> {
+    pub(crate) fn integer(&mut self, node: &Node<'_>, what: &str) -> Option<i64> {
         let parsed = node
             .get_ref()
             .as_integer()
@@ -169,7 +180,7 @@ impl Reader<'_> {
         parsed
     }
 
-    fn boolean(&mut self, node: &Node<'_>, what: &str) -> Option<bool> {
+    pub(crate) fn boolean(&mut self, node: &Node<'_>, what: &str) -> Option<bool> {
         let value = node.get_ref().as_bool();
         if value.is_none() {
             self.error(&node.span(), format!("{what} tem que ser true ou false"));
@@ -177,7 +188,7 @@ impl Reader<'_> {
         value
     }
 
-    fn table<'a, 'i>(&mut self, node: &'a Node<'i>, what: &str) -> Option<&'a DeTable<'i>> {
+    pub(crate) fn table<'a, 'i>(&mut self, node: &'a Node<'i>, what: &str) -> Option<&'a DeTable<'i>> {
         match node.get_ref() {
             DeValue::Table(table) => Some(table),
             _ => {
@@ -239,6 +250,10 @@ impl Reader<'_> {
     /// `when = { … }` of `place`, with the fields of `allowed`, for a build of `head`.
     fn when(&mut self, node: &Node<'_>, allowed: &[&str], place: &str, head: &str) -> When {
         let mut when = When::default();
+        if matches!(node.get_ref(), DeValue::String(_)) {
+            when.condition = placing::condition(self, node);
+            return when;
+        }
         let Some(table) = self.table(node, "when") else { return when };
         let given = self.fields(table, allowed, place);
         if let Some(branch) = given.get("branch") {
@@ -309,7 +324,7 @@ impl Reader<'_> {
         out
     }
 
-    fn duration(&mut self, node: &Node<'_>, what: &str) -> Option<u64> {
+    pub(crate) fn duration(&mut self, node: &Node<'_>, what: &str) -> Option<u64> {
         let text = self.text(node, what)?;
         let parsed = parse_duration(&text);
         if parsed.is_none() {
@@ -322,7 +337,7 @@ impl Reader<'_> {
     }
 
     /// A list of texts, or one text.
-    fn texts(&mut self, node: &Node<'_>, what: &str) -> Vec<String> {
+    pub(crate) fn texts(&mut self, node: &Node<'_>, what: &str) -> Vec<String> {
         match node.get_ref() {
             DeValue::String(text) => vec![text.to_string()],
             DeValue::Array(items) => items.iter().filter_map(|item| self.text(item, what)).collect(),
@@ -342,7 +357,7 @@ fn parse_duration(text: &str) -> Option<u64> {
 }
 
 /// A TOML value as JSON, for the parameters of a step.
-fn json_of(node: &Node<'_>) -> Value {
+pub(crate) fn json_of(node: &Node<'_>) -> Value {
     match node.get_ref() {
         DeValue::String(text) => json!(text.to_string()),
         DeValue::Integer(n) => {
@@ -551,7 +566,7 @@ impl Read<'_> {
             def.retry = options.retry.and_then(|n| retry(i64::from(n)));
         }
         def.disabled = options.disabled || when.off;
-        Some((def, when))
+        Some((placing::marked(def, options.by_machine || when.by_machine()), when))
     }
 
     /// A `sh` (or, in a stage with a container, a step of the plugin docker) running `script`.
@@ -601,9 +616,8 @@ impl Read<'_> {
     /// The steps of `list`, chained in `builder`, ids starting with `prefix`.
     fn steps(&mut self, builder: &mut Builder, list: &[Node<'_>], prefix: &str, options: &StageOptions) {
         for (n, step) in list.iter().enumerate() {
-            let Some((def, when)) = self.step(step, &format!("{prefix}-{}", n + 1), options) else {
-                continue;
-            };
+            let id = format!("{prefix}-{}", n + 1);
+            let Some((def, when)) = self.step(step, &id, options) else { continue };
             let after = when.after();
             if let Some((_, span)) = &when.result {
                 if !builder.follows_failures() {
@@ -618,7 +632,15 @@ impl Read<'_> {
                     );
                 }
             }
+            let Some(condition) = &when.condition else {
+                builder.push(def, after);
+                continue;
+            };
+            let gate = format!("quando-{id}");
+            builder.push(placing::gate(&gate, condition, &options.name), after);
+            builder.leave_by("true");
             builder.push(def, after);
+            builder.pass((gate, "false".to_owned()));
         }
     }
 
@@ -749,6 +771,7 @@ impl Read<'_> {
             None => When::default(),
         };
         options.disabled = when.off;
+        options.by_machine = when.by_machine();
         if needs.is_empty() {
             let said = [
                 ("result", when.result.as_ref().map(|(_, span)| span)),
@@ -778,6 +801,11 @@ impl Read<'_> {
             );
             builder.leave_by("true");
             skip = Some((id, "false".to_owned()));
+        } else if let Some(condition) = &when.condition {
+            let id = format!("quando-{}", index + 1);
+            builder.push(placing::gate(&id, condition, &name), After::Success);
+            builder.leave_by("true");
+            skip = Some((id, "false".to_owned()));
         }
 
         let lock = fields.get("lock").and_then(|l| self.lock(l));
@@ -792,7 +820,7 @@ impl Read<'_> {
                 def = def.parameter("path", json!(path));
             }
             def.disabled = options.disabled;
-            builder.push(def, After::Success);
+            builder.push(placing::marked(def, options.by_machine), After::Success);
         }
 
         let prefix = format!("e{}", index + 1);
@@ -850,7 +878,7 @@ impl Read<'_> {
                 .parameter(STAGE_KEY, json!(name))
                 .parameter(PLUGIN_KEY, json!("lock"));
             def.disabled = options.disabled;
-            builder.push(def, After::Always);
+            builder.push(placing::marked(def, options.by_machine), After::Always);
         }
         builder.end(index, skip);
     }
@@ -866,7 +894,8 @@ impl Read<'_> {
             fields.get("type").and_then(|t| self.reader.text(t, "type")).unwrap_or_else(|| "text".to_owned());
         let kind = match kind_name.as_str() {
             "bool" => FieldKind::Boolean,
-            "text" => FieldKind::Text,
+            // A folder of a checkout, which another machine can bring from its repository (#1216).
+            "text" | CHECKOUT => FieldKind::Text,
             "choice" => {
                 let choices =
                     fields.get("choices").map(|c| self.reader.texts(c, "choices")).unwrap_or_default();
@@ -888,12 +917,17 @@ impl Read<'_> {
             }
             other => {
                 let at = fields.get("type").map_or_else(|| node.span(), |t| t.span());
-                self.reader
-                    .error(&at, format!("o tipo {other} não existe; use bool, text, choice ou choices"));
+                self.reader.error(
+                    &at,
+                    format!("o tipo {other} não existe; use bool, text, choice, choices ou checkout"),
+                );
                 FieldKind::Text
             }
         };
         let mut field = FieldInfo::new(&name, kind);
+        if kind_name == CHECKOUT {
+            field.editor = Some(CHECKOUT.to_owned());
+        }
         if let Some(default) = fields.get("default") {
             field.default_value = match (&field.kind, json_of(default)) {
                 // A value of the app is not a list: the default of several choices is kept as
@@ -977,6 +1011,7 @@ pub(crate) fn read(job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> 
     let mut builder = Builder::new(job);
     let mut pipeline = Pipeline::new(FlowDefinition::new(job, job), "start");
 
+    let mut agent = None;
     if let Some(options) = top.get("pipeline").and_then(|p| read.reader.table(p, "pipeline")) {
         let fields = read.reader.fields(options, PIPELINE, "pipeline");
         pipeline.description = fields
@@ -989,10 +1024,9 @@ pub(crate) fn read(job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> 
             .get("keep")
             .and_then(|k| read.reader.integer(k, "keep"))
             .and_then(|k| u32::try_from(k).ok());
-        if let Some(agent) = fields.get("agent") {
-            pipeline.agent = agent_of(&mut read.reader, agent);
-        }
+        agent = fields.get("agent").copied();
     }
+    pipeline.agent = placing::agent_of(&mut read.reader, agent, top.get("placement").copied());
     if let Some(environment) = top.get("environment").and_then(|e| read.reader.table(e, "environment")) {
         for (key, value) in environment.iter() {
             let name = key.get_ref().to_string();
@@ -1054,31 +1088,6 @@ pub(crate) fn read(job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> 
     } else {
         read.reader.errors.sort_by_key(|e| e.line.unwrap_or(0));
         Err(read.reader.errors)
-    }
-}
-
-fn agent_of(reader: &mut Reader<'_>, node: &Node<'_>) -> Option<Use> {
-    match node.get_ref() {
-        DeValue::String(text) if text.as_ref() == "any" => None,
-        DeValue::Table(table) => {
-            let fields = reader.fields(table, AGENT, "agent");
-            if fields.len() != 1 {
-                reader.error(&node.span(), "agent diz um, e só um, de label, docker ou kubernetes");
-                return None;
-            }
-            let (kind, value) = fields.into_iter().next()?;
-            match kind.as_str() {
-                "label" => {
-                    let label = reader.text(value, "agent.label")?;
-                    Some(Use { id: "label".to_owned(), plugin: None, settings: json!({ "label": label }) })
-                }
-                other => Some(Use::new(other, other, json_of(value))),
-            }
-        }
-        _ => {
-            reader.error(&node.span(), "agent é \"any\" ou uma tabela, como { label = \"linux\" }");
-            None
-        }
     }
 }
 

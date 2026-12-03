@@ -93,7 +93,69 @@ failure = ["./avisa.sh"]
 | `description` | a text | what the job is for, in one sentence. The panel shows it under the job's name, and `rpw resumo` and the MCP give it; a build asked with no objective takes it as its own (#1214). The `description` of the job in the server's `rpw.toml` (`[[jobs]]`) wins over it. With neither, they show "sem objetivo escrito", and `rpw validar` warns, without refusing the file |
 | `timeout` | a period: `30s`, `10m`, `1h30m`, `500ms` | the whole build; when it passes, the build is cancelled, saying why |
 | `keep` | a number | how many builds of the job are kept; the older ones go, with their logs and attachments |
-| `agent` | `"any"`, `{ label = "linux" }`, `{ docker = { … } }`, `{ kubernetes = { … } }` | where the build runs. `any` (the default) is any executor of the server or agent. A label waits for an agent with it, and a template of agents brings one up when none is connected ([Build agents](agents.md)). `docker` and `kubernetes` bring an agent up in a container or a pod for this build |
+| `agent` | `"any"`, `{ label = "linux" }`, `{ requires = ["os:linux"] }`, `{ docker = { … } }`, `{ kubernetes = { … } }` | where the build runs. `any` (the default) is any executor of the server or agent. A label waits for an agent with it, and a template of agents brings one up when none is connected ([Build agents](agents.md)). `docker` and `kubernetes` bring an agent up in a container or a pod for this build. The rest is in [`agent`](#agent-what-the-machine-has-to-have) |
+
+### `agent`: what the machine has to have
+
+```toml
+[pipeline]
+agent = { requires = ["os:linux", "tool:cargo"], prefers = ["host:oficina"] }
+```
+
+| Field | Value | What it does |
+|---|---|---|
+| `label` | a label | only an agent with it; the same as one more item of `requires` |
+| `requires` | a list of tags | the machine has to have them all |
+| `prefers` | a list of tags | a machine with one of them looks better when the end it promises is close |
+| `pin` | `true` or `false` (unless said) | the build stays on the first machine it was given |
+| `redistribute` | `true` (unless said) or `false` | `false` leaves the job out of the redistribution |
+
+A tag is a label somebody gave the agent, or what the machine says of itself: `os:linux`,
+`os:macos`, `os:windows`, `arch:arm64`, `arch:x86_64`, `tool:cargo` (also `rustc`, `node`, `pnpm`,
+`docker`, `podman`, `xcodebuild`, `xcrun`, `git`, `java`, `flutter`), `plugin:docker`, `host:NAME`.
+
+**A job that says nothing is read from its steps**: a step `cargo` needs `tool:cargo`, a script that
+calls `xcodebuild` or `xcrun` needs `os:macos`, one that calls `docker` needs `tool:docker`, and a step
+of a plugin needs that plugin. What was read this way is said as "deduzido". `requires`, even `requires = []`,
+switches the reading off.
+
+## `[placement]`
+
+How to choose among the machines that can run the build. Nothing here is needed: what each field does
+when it is not there is in the table, and [Where a build goes](agents.md#redistributing-the-queue)
+says how the end on each machine is worked out.
+
+```toml
+[placement]
+strategy = "local-first"
+max_wait = "5m"
+```
+
+| Field | Value | What it does |
+|---|---|---|
+| `strategy` | `fastest` (unless said), `local-first`, `spread`, `stay` | the machine where it ends sooner; the machine it was asked on, until `max_wait`; the least loaded of those that end about the same; never another machine |
+| `min_gain` | `"20%"` | how much sooner it has to end to leave the machine it is on |
+| `min_gain_secs` | `60` | and how many seconds sooner, both |
+| `max_moves` | `2` | how many times a build that waits changes machine |
+| `max_wait` | a period | after it, the build goes to the machine that starts it first, even when it ends later there. `local-first` waits 5 minutes unless said |
+| `avoid` | a list of tags | machines to take only when there is no other |
+| `weights` | `{ memory = 1, cpu = 1, warm = 1 }` | how much each part of the forecast counts, from 0 to 10: the memory missing, the CPU in use, the cache still warm |
+| `decide` | a command | [the job chooses](#decide) |
+
+### `decide`
+
+A command that gets in its input one JSON with the machines that can run the build, `{job, number,
+machine, candidates: [{machine, end_ms, …}]}`, and writes one of three answers:
+
+```text
+{"machine": "oficina"}      this one
+{"stay": true}              where it is
+{"veto": ["notebook"]}      any but these
+```
+
+It runs on the server's machine, in the checkout of the build when there is one, with no network, for
+2 s at most, and not more than once a minute for each build. An answer that is late, broken, or names a
+machine that is not a candidate is said in the notes of the build, and the usual decision stands.
 
 ## `[environment]`
 
@@ -116,7 +178,7 @@ needs it reads it by name. Every log hides each secret read.
 | Field | Value |
 |---|---|
 | `name` | the name, which is also the variable the steps read |
-| `type` | `bool`, `text` (the default), `choice` (one of a list) or `choices` (several of a list) |
+| `type` | `bool`, `text` (the default), `choice` (one of a list), `choices` (several of a list) or `checkout` (the folder of a repository) |
 | `default` | the value when none is given; for `choices`, a list: `["pedidos"]` |
 | `choices` | for `choice` and `choices`, the values a person picks from |
 | `description` | what the panel says beside it |
@@ -132,6 +194,11 @@ and `não` for a `bool`, a number for a number, and values split by commas for `
 build keeps the list, and a step reads it as one variable with the values joined by commas,
 `SUITES=pedidos,pagamentos`. A value not in `choices` is refused before the build.
 
+`checkout` is the folder of a git checkout on the machine of whoever asks (#1216). A step reads it as
+any text, and the build can still go to another machine: when the folder has nothing to commit and its
+commit is on the remote, that machine brings the same commit and the parameter holds its folder there.
+A `text` with a path keeps the build on the machine where the path is, and the build says so.
+
 A parameter can also name what the job fetches: `scm = { …, reference = { branch = "${BRANCH}" } }`
 in the job's settings fetches the branch the person asked for.
 
@@ -143,7 +210,7 @@ in the job's settings fetches the branch the person asked for.
 | `steps` | a list of steps | what the stage does, in order |
 | `parallel` | a list of `{ name, steps }` | branches instead of `steps` (one or the other) |
 | `needs` | a stage's name, or a list | the stages that have to end before this one. Not said, the stage above it; `[]`, none, so it starts at once ([The order of the stages](#the-order-of-the-stages)) |
-| `when` | `{ branch = …, pull_request = …, parameter = …, result = …, only_needs = … }` | when it runs; every condition given must hold |
+| `when` | `{ branch = …, pull_request = …, parameter = …, result = …, only_needs = … }`, or a text, `"os == 'linux'"` | when it runs; every condition given must hold |
 | `env` | `{ NOME = "valor", … }` | variables of every step of the stage; they win over `[environment]` |
 | `timeout` | a period | the limit of **each** step of the stage |
 | `retry` | a number | how many more times each step is tried when it fails |
@@ -231,6 +298,24 @@ steps = ["./avisa.sh"]
 - A build that is cancelled, or passes its `timeout`, stops: not even `always` runs. For what has
   to run then, use `post`.
 
+**A `when` of text** is a condition on the machine the build is on, decided there (#1216). It goes in a
+stage or in one step, which the others do not wait for:
+
+```toml
+[[stages]]
+name = "Testes"
+steps = [
+  "cargo nextest run",
+  { sh = "./so-no-linux.sh", when = "os == 'linux'" },
+  { sh = "xcodebuild test", when = "os == 'macos' && params.E2E" },
+]
+```
+
+It knows `os` (`linux`, `macos`, `windows`), `arch` (`arm64`, `x86_64`), `machine`, `cpus` and
+`params.NAME`; it compares with `==`, `!=`, `<`, `<=`, `>` and `>=`, joins with `&&` and `||`, and takes
+texts between single quotes. A name it does not know is an error of the file. A step under a condition
+on the machine asks nothing of it: the `xcodebuild` above does not keep the build off Linux.
+
 ## Steps
 
 | Form | What it is | Plugin |
@@ -241,6 +326,7 @@ steps = ["./avisa.sh"]
 | `{ sh = "./servico.sh &", keep_daemons = true }` | what the command leaves running stays after the step; without it, it is stopped when the command ends and the log names it | `shell` |
 | `{ sh = "xcodebuild …", activity_dir = "build/rpw-dd" }` | the folder whose files the step's activity counts (the workspace when not given): while a step runs, every 5 s the panel, `rpw status`, `rpw resumo` and the MCP show its processes (with the descendants that left its group, as the `SWBBuildService` of `xcodebuild` and its compilers), CPU, memory, the time since its last line, the files written in the last minute and the file it holds open for writing ("escrevendo em build/rpw-xcodebuild.log", for a step that sends its output to a file). "parado há X min, sem CPU" comes only with proof: 5 min without a line nor CPU, no file written in the folder in the last minute and none open for writing written lately; without that proof the flow says only "sem saída há X min"; a folder out of the workspace and of the temporary folder is not read, and the activity says why. The CPU and memory of each sample stay with the build, as a series per step, with the peak and the average (#1208) | `shell` |
 | `{ sh = "./faxina.sh", unstable = [3] }` | ending with 3 leaves the build **unstable** (yellow) and the next steps run; another code that is not 0 fails it | `shell` |
+| `{ sh = "./so-no-linux.sh", when = "os == 'linux'" }` | any step, run only when the [condition](#when) holds | |
 | `{ sh = "npm ci", dir = "site" }` | the command runs in that folder of the build's; one that leaves it, or is not there, fails the step | `shell` |
 | `{ sh = "./testa.sh", env = { CI = "1" } }` | variables of this step alone; they win over the stage's and the build's | `shell` (and any other step) |
 | `{ sh = "…", shell = "bash" }` | who reads the command: `sh` (the default), `bash`, `pwsh`, `powershell` or `cmd`. All but `cmd` stop at the first command that fails; one that is not on the machine fails the step saying so. In a stage with `container`, `sh` or `bash` | `shell` |

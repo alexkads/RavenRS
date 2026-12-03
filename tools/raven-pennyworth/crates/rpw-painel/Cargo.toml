@@ -53,6 +53,8 @@ web-sys = { workspace = true, features = ["console", "EventTarget", "Window", "L
 [dev-dependencies]
 image.workspace = true
 pollster.workspace = true
+# The past of a job, which a forecast needs, put straight in the file of the core of the tests.
+rusqlite.workspace = true
 
 # The house follows its own rules: `cargo run -p ravenrs-lint -- --manifest-path tools/raven-pennyworth/Cargo.toml -p rpw-painel` (cargo xtask pr runs it).
 [package.metadata.ravenrs-lint]

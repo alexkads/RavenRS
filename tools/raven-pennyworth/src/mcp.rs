@@ -15,8 +15,8 @@
 //! - **The tools** (see [`RpwServer`]): to read, `resumo_geral`, `build` (the summary of
 //!   [`rpw_core::summary`]), `log` (only a step, or the lines after one, with a ceiling),
 //!   `fila_e_agentes`, `historico`, and of the fleet (#1215) `machines`, `machine` (one, with its
-//!   last hour) and `overview` (what runs on each machine, what waits and why, and the other
-//!   servers this one reads); to act, `rodar` (with `esperar`, which answers the summary
+//!   last hour), `overview` (what runs on each machine, what waits and why, and the other servers
+//!   this one reads) and `placement` (where a build goes or went, and why, #1216); to act, `rodar` (with `esperar`, which answers the summary
 //!   at the end), `cancelar` and `repetir`; for pipelines, with no server, `validar_pipeline`,
 //!   `converter_jenkinsfile`, `converter_azure_pipelines` and `esquema_pipeline`; and `evidencia`,
 //!   which downloads what a build kept, its log and its `resumo.md` to a folder.
@@ -103,6 +103,10 @@ struct RunOf {
     /// Recomendado: para que serve este build, em uma frase de até 200 caracteres ("confere a
     /// correção do login"). O painel, o status e o resumo mostram; sem ele, vale o objetivo do job.
     objetivo: Option<String>,
+    /// A única máquina onde ele pode rodar, pelo nome que machines diz. Sem ela, o servidor escolhe.
+    on: Option<String>,
+    /// Como escolher a máquina, no lugar do que o job diz: fastest, local-first, spread ou stay.
+    placement: Option<String>,
     /// Espera o build acabar e responde o resumo dele.
     esperar: Option<bool>,
     /// Quanto esperar, em segundos; 1800 quando não dito.
@@ -294,7 +298,22 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Tudo de uma vez, para saber o que está rodando em todas as máquinas: cada máquina com os builds dela (objetivo, etapa, o que faz agora e a carga), os builds na fila com o motivo da espera (queue), e as máquinas e a fila dos outros servidores que este lê (servers). Uma máquina ou um servidor fora do ar aparece como sem resposta, com o último estado conhecido.",
+        description = "Para onde vai um build que espera, ou para onde foi o que já começou, e por quê: quando terminaria em cada máquina que pode rodá-lo, as descartadas com o motivo, quem decidiu, a sugestão de outra máquina e quantas vezes ele mudou.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn placement(&self, Parameters(input): Parameters<BuildOf>) -> CallToolResult {
+        blocking(move |server| {
+            let number = match input.numero {
+                Some(number) => number,
+                None => last(server, &input.job)?,
+            };
+            server.get("/api/ci/placement", &[("job", input.job), ("number", number.to_string())])
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Tudo de uma vez, para saber o que está rodando em todas as máquinas: cada máquina com os builds dela (objetivo, etapa, o que faz agora e a carga), os builds na fila com o motivo da espera, a máquina de cada um, em quanto tempo terminaria lá e a sugestão de outra (queue), e as máquinas e a fila dos outros servidores que este lê (servers). Uma máquina ou um servidor fora do ar aparece como sem resposta, com o último estado conhecido.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn overview(&self, Parameters(_): Parameters<Nothing>) -> CallToolResult {
@@ -322,6 +341,11 @@ impl RpwServer {
             let mut body = json!({ "job": input.job, "parameters": input.parametros.unwrap_or_default() });
             if let Some(objective) = &input.objetivo {
                 body["objective"] = json!(objective);
+            }
+            for (field, value) in [("on", &input.on), ("placement", &input.placement)] {
+                if let Some(value) = value {
+                    body[field] = json!(value);
+                }
             }
             let asked = server.post("/api/ci/run", &body)?;
             let number = asked.get("number").and_then(Value::as_u64).unwrap_or_default();
@@ -384,14 +408,18 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Confere um pipeline (.rpw.toml, ou Jenkinsfile e azure-pipelines.yml pelo nome do arquivo) sem servidor: os erros com a linha, e os passos que nenhum plugin do Raven Pennyworth oferece.",
+        description = "Confere um pipeline (.rpw.toml, ou Jenkinsfile e azure-pipelines.yml pelo nome do arquivo) sem servidor: os erros com a linha, os passos que nenhum plugin do Raven Pennyworth oferece e o que a máquina precisa ter.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     fn validar_pipeline(&self, Parameters(input): Parameters<PipelineText>) -> CallToolResult {
         let name = input.arquivo.unwrap_or_else(|| rpw_plugin_format_toml::FILE_NAME.to_owned());
         answer(
             crate::ia::check(&name, &input.texto)
-                .map(|(format, errors)| json!({ "formato": format, "valido": errors.is_empty(), "erros": errors }))
+                .and_then(|(format, errors)| {
+                    let needed = crate::ia::needs(&name, &input.texto)?;
+                    let needed: Vec<String> = needed.iter().map(|one| one.words()).collect();
+                    Ok(json!({ "formato": format, "valido": errors.is_empty(), "erros": errors, "requisitos": needed }))
+                })
                 .map_err(|e: CiError| Refused::local(e.to_string())),
         )
     }
@@ -494,9 +522,9 @@ mod tests {
         for tool in ACTING {
             assert!(all.iter().any(|name| name == tool), "{tool} in {all:?}");
         }
-        assert_eq!(all.len(), 17, "{all:?}");
+        assert_eq!(all.len(), 18, "{all:?}");
         let read = names(&RpwServer::new(true));
-        assert_eq!(read.len(), 13, "{read:?}");
+        assert_eq!(read.len(), 14, "{read:?}");
         assert!(!read.iter().any(|name| ACTING.contains(&name.as_str())), "{read:?}");
     }
 }

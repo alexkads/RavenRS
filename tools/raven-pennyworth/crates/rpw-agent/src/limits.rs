@@ -160,6 +160,7 @@ impl Limits {
             "memoria_bytes": self.memory_bytes,
             "disco_bytes": self.disk_bytes,
             "disco_livre_bytes": ravenrs_metrics::free_disk_bytes(dir),
+            "disco_minimo_bytes": self.min_free_bytes,
             "cgroup": self.confined.load(Ordering::SeqCst),
         })
     }

@@ -650,12 +650,16 @@ pub(crate) fn delete_build(conn: &Connection, job: &str, number: u64) -> Result<
         .map_err(db)?;
     conn.execute("DELETE FROM ci_log WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
     conn.execute("DELETE FROM ci_usage WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
-    conn.execute(
-        "DELETE FROM ci_build_machines WHERE run_id IN
-             (SELECT run_id FROM ci_builds WHERE job = ?1 AND number = ?2)",
-        params![job, number],
-    )
-    .map_err(db)?;
+    for table in ["ci_build_machines", "ci_placement"] {
+        conn.execute(
+            &format!(
+                "DELETE FROM {table} WHERE run_id IN
+                     (SELECT run_id FROM ci_builds WHERE job = ?1 AND number = ?2)"
+            ),
+            params![job, number],
+        )
+        .map_err(db)?;
+    }
     conn.execute("DELETE FROM ci_builds WHERE job = ?1 AND number = ?2", params![job, number]).map_err(db)?;
     Ok(())
 }

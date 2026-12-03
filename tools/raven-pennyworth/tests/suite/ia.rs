@@ -128,6 +128,7 @@ fn a_session_of_ai_runs_waits_and_reads_why_a_build_failed_through_mcp() {
         "machines",
         "machine",
         "overview",
+        "placement",
     ] {
         assert!(tools.iter().any(|t| t == tool), "{tool} in {tools:?}");
     }
@@ -214,7 +215,7 @@ fn a_key_of_a_reader_sees_no_tool_that_acts_and_cannot_run_one() {
     for acting in ["rodar", "cancelar", "repetir", "explicar"] {
         assert!(!tools.iter().any(|t| t == acting), "{acting} in {tools:?}");
     }
-    for reading in ["build", "machines", "machine", "overview"] {
+    for reading in ["build", "machines", "machine", "overview", "placement"] {
         assert!(tools.iter().any(|t| t == reading), "{reading} in {tools:?}");
     }
     let (error, overview) = session.call("overview", json!({}));
@@ -246,6 +247,9 @@ fn the_schema_the_check_and_the_installation_need_no_server() {
     let said: Value = serde_json::from_slice(&checked.stdout).expect("json");
     assert_eq!(said["valido"], true, "{said}");
     assert!(said["avisos"][0].as_str().unwrap_or_default().contains("description"), "{said}");
+    // What the machine has to have, as its steps show (#1216).
+    let needed = said["requisitos"].as_array().expect("what it needs");
+    assert!(needed.contains(&json!("tool:cargo (deduzido de um passo do cargo)")), "{said}");
     std::fs::write(
         &good,
         "[pipeline]\ndescription = \"Testa o site\"\n\n[[stages]]\nname = \"a\"\nsteps = [\"echo x\"]\n",
