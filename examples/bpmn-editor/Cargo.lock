@@ -3359,6 +3359,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tiny-skia",
+ "tracing",
 ]
 
 [[package]]
@@ -3376,6 +3377,14 @@ dependencies = [
  "image",
  "ravenrs-core",
  "serde_json",
+]
+
+[[package]]
+name = "ravenrs-macos-quit"
+version = "27.1.28"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
 ]
 
 [[package]]
@@ -3415,6 +3424,7 @@ dependencies = [
  "cpal",
  "pollster",
  "ravenrs-core",
+ "ravenrs-macos-quit",
  "ravenrs-render",
  "ravenrs-style",
  "ravenrs-wayland-gestures",
@@ -3597,6 +3607,7 @@ dependencies = [
 name = "ravenrs-widgets-dock"
 version = "27.1.28"
 dependencies = [
+ "ravenrs-animation",
  "ravenrs-core",
  "ravenrs-layout",
  "ravenrs-reactive",

@@ -19,6 +19,7 @@ ravenrs-core.workspace = true
 ravenrs-style.workspace = true
 ravenrs-widgets.workspace = true
 ravenrs-render.workspace = true
+ravenrs-macos-quit.workspace = true
 ravenrs-wayland-gestures.workspace = true
 winit.workspace = true
 accesskit.workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "ravenrs-macos-quit"
+workspace = "../../camadas/plataforma"
+description = "Lets a RavenRS app answer when macOS asks it to quit, until winit does."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/ravenrs-macos-quit"
+keywords = ["macos", "quit", "winit", "gui"]
+categories = ["gui"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSResponder"] }
+
+# Not the workspace's lints: they forbid unsafe code, and this crate exists for one call.
+[lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+
+[lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
