@@ -1538,7 +1538,6 @@ name = "lista-fixa-cockpit"
 version = "0.2.0"
 dependencies = [
  "console_error_panic_hook",
- "js-sys",
  "ravenrs",
  "ravenrs-app-update",
  "ravenrs-e2e",
@@ -2557,6 +2556,9 @@ dependencies = [
 [[package]]
 name = "ravenrs-core"
 version = "27.1.28"
+dependencies = [
+ "js-sys",
+]
 
 [[package]]
 name = "ravenrs-criteria"
@@ -2592,6 +2594,7 @@ version = "27.1.28"
 dependencies = [
  "ravenrs-barcode",
  "ravenrs-core",
+ "ravenrs-criteria",
  "serde",
  "serde_json",
  "tiny-skia",
@@ -2781,6 +2784,7 @@ dependencies = [
 name = "ravenrs-widgets-dock"
 version = "27.1.28"
 dependencies = [
+ "ravenrs-animation",
  "ravenrs-core",
  "ravenrs-layout",
  "ravenrs-reactive",

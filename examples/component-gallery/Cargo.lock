@@ -2865,6 +2865,7 @@ dependencies = [
 name = "ravenrs-core"
 version = "27.1.28"
 dependencies = [
+ "js-sys",
  "ravenrs-live",
 ]
 
@@ -2903,10 +2904,12 @@ version = "27.1.28"
 dependencies = [
  "ravenrs-barcode",
  "ravenrs-core",
+ "ravenrs-criteria",
  "ravenrs-live",
  "serde",
  "serde_json",
  "tiny-skia",
+ "tracing",
 ]
 
 [[package]]
@@ -3187,6 +3190,7 @@ dependencies = [
 name = "ravenrs-widgets-dock"
 version = "27.1.28"
 dependencies = [
+ "ravenrs-animation",
  "ravenrs-core",
  "ravenrs-layout",
  "ravenrs-live",

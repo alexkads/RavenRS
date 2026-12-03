@@ -1234,6 +1234,9 @@ dependencies = [
 [[package]]
 name = "ravenrs-core"
 version = "27.1.28"
+dependencies = [
+ "js-sys",
+]
 
 [[package]]
 name = "ravenrs-criteria"
@@ -1284,7 +1287,7 @@ dependencies = [
 name = "ravenrs-flows"
 version = "27.1.28"
 dependencies = [
- "js-sys",
+ "ravenrs-core",
  "ravenrs-criteria",
  "ravenrs-graphics",
  "serde",
@@ -1297,6 +1300,7 @@ version = "27.1.28"
 dependencies = [
  "ravenrs-barcode",
  "ravenrs-core",
+ "ravenrs-criteria",
  "serde",
  "serde_json",
  "tiny-skia",

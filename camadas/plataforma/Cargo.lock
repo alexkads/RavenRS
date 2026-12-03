@@ -2633,6 +2633,7 @@ dependencies = [
 name = "ravenrs-core"
 version = "27.1.28"
 dependencies = [
+ "js-sys",
  "ravenrs-live",
 ]
 
@@ -2670,6 +2671,7 @@ version = "27.1.28"
 dependencies = [
  "ravenrs-barcode",
  "ravenrs-core",
+ "ravenrs-criteria",
  "ravenrs-live",
  "serde",
  "serde_json",
