@@ -10,13 +10,23 @@ use std::rc::Rc;
 use ravenrs::prelude::*;
 use serde_json::{Value as Json, json};
 
-use super::S;
+use super::paineis::Arranjo;
+use super::{S, nada};
 
 /// The format the converter of Jenkinsfiles brings.
 const JENKINSFILE: &str = "jenkinsfile";
 
 /// The pipeline a new job starts with.
 const NEW_PIPELINE: &str = "[[stages]]\nname = \"Build\"\nsteps = [\"echo olá\"]\n";
+
+impl S {
+    /// Whether the page of the pipeline shows Converter Jenkinsfile: the plugin is on and its tab
+    /// is chosen.
+    pub(super) fn converting(&self) -> bool {
+        self.config_tab.get() == 1
+            && self.server.get()["formats"].as_array().is_some_and(|f| f.iter().any(|x| x == JENKINSFILE))
+    }
+}
 
 /// The page of the pipeline.
 pub(super) fn page(s: &Rc<S>) -> AnyView {
@@ -65,8 +75,7 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
     let editor = CodeEditor::new(s.config_text.binding())
         .language(if format == "toml" { CodeLanguage::Toml } else { CodeLanguage::Plain })
         .line_numbers(true)
-        .diagnostics(diagnostics)
-        .rows(20);
+        .diagnostics(diagnostics);
     let verdict: AnyView = if errors.is_empty() {
         Box::new(
             Alert::message(format!("O pipeline é lido sem erros pelo formato {format}."))
@@ -132,25 +141,87 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
             .align(Align::Center),
         )
     };
-    let edit = VStack::new((chooser, editor, verdict)).spacing(16.0).align(Align::Stretch);
     let converter = s.server.get()["formats"].as_array().is_some_and(|f| f.iter().any(|x| x == JENKINSFILE));
-    let body: AnyView = if converter {
-        Box::new(
-            Tabs::new(s.config_tab.binding())
-                .variant(TabsVariant::Segmented)
-                .tab("Editar", edit)
-                .tab("Converter Jenkinsfile", convert_view(s)),
-        )
-    } else {
-        Box::new(
-            VStack::new((
-                edit,
+    let body: AnyView = if !s.phone() {
+        // Wider, the page is panels (#1225, D-02): the text is the document, the problems a panel
+        // at the bottom; Converter Jenkinsfile has its two texts side by side and what was not
+        // converted below them.
+        let switch: AnyView = if converter {
+            Box::new(
+                Tabs::new(s.config_tab.binding())
+                    .variant(TabsVariant::Segmented)
+                    .item("Editar")
+                    .item("Converter Jenkinsfile"),
+            )
+        } else {
+            Box::new(
                 Text::new("O conversor de Jenkinsfile chega com o plugin format-jenkinsfile.")
                     .foreground(Semantic::InkMuted),
+            )
+        };
+        let dock: AnyView = if s.converting() {
+            convert_dock(s)
+        } else {
+            // Each panel is asked for once a build: the parts made above go to it.
+            let editor = std::cell::RefCell::new(Some(editor));
+            let verdict = Rc::new(std::cell::RefCell::new(Some(verdict)));
+            let panels = vec![
+                DockPanel::new("editor", ".rpw.toml")
+                    .icon(IconName::FileText)
+                    .kind(DockPanelKind::Document)
+                    .closable(false),
+                DockPanel::new("problemas", problems_title(&errors)).icon(IconName::CircleAlert),
+            ];
+            Box::new(s.doca(
+                Arranjo::Pipeline,
+                panels,
+                move |id| -> AnyView {
+                    match id {
+                        "editor" => editor.borrow_mut().take().map_or_else(nada, |editor| -> AnyView {
+                            Box::new(
+                                VStack::new((editor.fill(),)).padding(12.0).align(Align::Stretch).grow(1.0),
+                            )
+                        }),
+                        "problemas" => verdict.borrow_mut().take().map_or_else(nada, panel),
+                        _ => nada(),
+                    }
+                },
+                "Painéis do pipeline",
             ))
-            .spacing(12.0)
-            .align(Align::Stretch),
+        };
+        Box::new(
+            // The switch takes the rest of the row: Tabs fits its tabs to the width it gets, and in a
+            // row by itself it would only get the width of those it already shows.
+            VStack::new((
+                HStack::new((chooser, VStack::new((switch,)).align(Align::Stretch).grow(1.0)))
+                    .spacing(16.0)
+                    .align(Align::Center),
+                dock,
+            ))
+            .spacing(16.0)
+            .align(Align::Stretch)
+            .grow(1.0),
         )
+    } else {
+        let edit = VStack::new((chooser, editor.rows(20), verdict)).spacing(16.0).align(Align::Stretch);
+        if converter {
+            Box::new(
+                Tabs::new(s.config_tab.binding())
+                    .variant(TabsVariant::Segmented)
+                    .tab("Editar", edit)
+                    .tab("Converter Jenkinsfile", convert_view(s)),
+            )
+        } else {
+            Box::new(
+                VStack::new((
+                    edit,
+                    Text::new("O conversor de Jenkinsfile chega com o plugin format-jenkinsfile.")
+                        .foreground(Semantic::InkMuted),
+                ))
+                .spacing(12.0)
+                .align(Align::Stretch),
+            )
+        }
     };
     let description = if converter && s.config_tab.get() == 1 {
         "Cole um Jenkinsfile à esquerda. O que não puder ser convertido aparece com a linha, e nada é adivinhado.".to_owned()
@@ -161,13 +232,98 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         VStack::new((PageHeader::new(title).description(description).action(save), body))
             .spacing(24.0)
             .padding(super::PAGE_PADDING)
-            .align(Align::Stretch),
+            .align(Align::Stretch)
+            .grow(1.0),
     )
+}
+
+/// The title of the panel of problems: how many there are.
+fn problems_title(errors: &[(usize, String)]) -> String {
+    match errors.len() {
+        0 => "Problemas".to_owned(),
+        n => format!("Problemas · {n}"),
+    }
+}
+
+/// What a panel shows, with room around it, scrolling when it is taller than the panel.
+fn panel(content: AnyView) -> AnyView {
+    Box::new(ScrollView::new((VStack::new((content,)).padding(16.0).align(Align::Stretch),)).grow(1.0))
+}
+
+/// Converter Jenkinsfile in panels (#1225): the `Jenkinsfile` and the TOML it makes as two
+/// documents side by side, what was not converted in a panel below them.
+fn convert_dock(s: &Rc<S>) -> AnyView {
+    let (source, made, verdict) = convert_parts(s);
+    let pending = s.conversion.get()["notes"]
+        .as_array()
+        .map_or(0, |notes| notes.iter().filter(|n| n["kind"] == "não convertido").count());
+    let panels = vec![
+        DockPanel::new("jenkinsfile", "Jenkinsfile")
+            .icon(IconName::FileText)
+            .kind(DockPanelKind::Document)
+            .closable(false),
+        DockPanel::new("gerado", ".rpw.toml · gerado")
+            .icon(IconName::FileText)
+            .kind(DockPanelKind::Document)
+            .closable(false),
+        DockPanel::new(
+            "pendencias",
+            if pending == 0 { "Não convertido".to_owned() } else { format!("Não convertido · {pending}") },
+        )
+        .icon(IconName::CircleAlert),
+    ];
+    let parts = std::cell::RefCell::new((Some(source), Some(made), Some(verdict)));
+    Box::new(s.doca(
+        Arranjo::Conversor,
+        panels,
+        move |id| -> AnyView {
+            let mut parts = parts.borrow_mut();
+            let filled = |editor: Option<CodeEditor>| -> AnyView {
+                editor.map_or_else(nada, |editor| {
+                    Box::new(VStack::new((editor.fill(),)).padding(12.0).align(Align::Stretch).grow(1.0))
+                })
+            };
+            match id {
+                "jenkinsfile" => filled(parts.0.take()),
+                "gerado" => filled(parts.1.take()),
+                "pendencias" => parts.2.take().map_or_else(nada, panel),
+                _ => nada(),
+            }
+        },
+        "Painéis do conversor",
+    ))
 }
 
 /// Converter Jenkinsfile: the `Jenkinsfile` on the left, the TOML it makes on the right, the parts
 /// not converted marked on their lines and listed, with "Ir para a linha" (I6).
 fn convert_view(s: &Rc<S>) -> AnyView {
+    let (source, made, verdict) = convert_parts(s);
+    let column = |caption: &str, editor: CodeEditor| -> AnyView {
+        Box::new(
+            VStack::new((
+                Text::new(caption.to_owned()).style(TextStyle::Caption).foreground(Semantic::InkMuted),
+                editor.rows(18),
+            ))
+            .spacing(8.0)
+            .align(Align::Stretch)
+            .grow(1.0),
+        )
+    };
+    Box::new(
+        VStack::new((
+            VStack::new((column("JENKINSFILE", source), column(".RPW.TOML · GERADO", made)))
+                .spacing(16.0)
+                .align(Align::Stretch),
+            verdict,
+        ))
+        .spacing(16.0)
+        .align(Align::Stretch),
+    )
+}
+
+/// The parts of Converter Jenkinsfile: the editor of the `Jenkinsfile`, the TOML it makes, and
+/// what was not converted with "Ir para a linha" and the note on the plugins it needs.
+fn convert_parts(s: &Rc<S>) -> (CodeEditor, CodeEditor, AnyView) {
     convert_when_changed(s);
     let conversion = s.conversion.get();
     let notes: Vec<Json> = conversion["notes"].as_array().cloned().unwrap_or_default();
@@ -194,37 +350,10 @@ fn convert_view(s: &Rc<S>) -> AnyView {
         .line_numbers(true)
         .diagnostics(diagnostics)
         .caret(s.jenkinsfile_caret.clone())
-        .focus_request(s.jenkinsfile_focus.clone())
-        .rows(18);
+        .focus_request(s.jenkinsfile_focus.clone());
     let toml = State::new(conversion["toml"].as_str().unwrap_or_default().to_owned());
-    let made = CodeEditor::new(toml.binding())
-        .language(CodeLanguage::Toml)
-        .line_numbers(true)
-        .read_only(true)
-        .rows(18);
-    let column = |caption: &str, editor: CodeEditor| -> AnyView {
-        Box::new(
-            VStack::new((
-                Text::new(caption.to_owned()).style(TextStyle::Caption).foreground(Semantic::InkMuted),
-                editor,
-            ))
-            .spacing(8.0)
-            .align(Align::Stretch)
-            .grow(1.0),
-        )
-    };
-    let sides: AnyView = if s.narrow() {
-        Box::new(
-            VStack::new((column("JENKINSFILE", source), column(".RPW.TOML · GERADO", made)))
-                .spacing(16.0)
-                .align(Align::Stretch),
-        )
-    } else {
-        // Two equal halves, as T5 draws them.
-        Box::new(
-            Grid::new(2, (column("JENKINSFILE", source), column(".RPW.TOML · GERADO", made))).spacing(24.0),
-        )
-    };
+    let made =
+        CodeEditor::new(toml.binding()).language(CodeLanguage::Toml).line_numbers(true).read_only(true);
     let verdict: AnyView = match pending.first() {
         Some(first) => {
             let line = first["line"].as_u64().unwrap_or(1) as usize;
@@ -269,16 +398,19 @@ fn convert_view(s: &Rc<S>) -> AnyView {
                 .compact(),
         ),
     };
-    Box::new(
-        VStack::new((
-            sides,
-            verdict,
-            Alert::message("Os campos junit e lock só valem com os plugins junit e lock ligados. Sem eles, o erro diz qual plugin falta.")
+    (
+        source,
+        made,
+        Box::new(
+            VStack::new((
+                verdict,
+                Alert::message("Os campos junit e lock só valem com os plugins junit e lock ligados. Sem eles, o erro diz qual plugin falta.")
                 .tone(Tone::Neutral)
                 .compact(),
-        ))
-        .spacing(16.0)
-        .align(Align::Stretch),
+            ))
+            .spacing(16.0)
+            .align(Align::Stretch),
+        ),
     )
 }
 

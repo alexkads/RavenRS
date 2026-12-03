@@ -8,10 +8,13 @@
 #![allow(clippy::print_stdout, clippy::print_stderr, reason = "a tool run from the terminal")]
 
 /// Where the panel looks for the server unless told.
+#[cfg(not(target_arch = "wasm32"))]
 const DEFAULT_SERVER: &str = "http://127.0.0.1:8080";
 /// Where the server serves the panel, in a pasted address.
+#[cfg(not(target_arch = "wasm32"))]
 const PANEL: &str = "/painel";
 
+#[cfg(not(target_arch = "wasm32"))]
 fn main() -> Result<(), ravenrs::native::PlatformError> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     // The installer proves a new binary opens with this, before any window.
@@ -48,7 +51,11 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
         Some(key) => rpw_painel::RemoteClient::http(server).with_token(key.trim()),
         None => rpw_painel::RemoteClient::http(server),
     };
-    let mut painel = rpw_painel::Painel::new(client, true).bandeja(bandeja);
+    // The arrangement of the panels of each page is kept in ~/.rpw/painel, between runs (#1225).
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
+    let folder = rpw_plugin_api::legado::home_data(std::path::Path::new(&home)).join("painel");
+    let storage = std::rc::Rc::new(ravenrs::core::FileStorage::new(folder));
+    let mut painel = rpw_painel::Painel::new(client, true).guardando(storage).bandeja(bandeja);
     if key.is_some() {
         painel = painel.com_chave();
     }
@@ -72,8 +79,13 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
     ravenrs::native::run_as(rpw_painel::app_of(painel), options, identity)
 }
 
+/// The browser starts from `lib.rs`.
+#[cfg(target_arch = "wasm32")]
+fn main() {}
+
 /// The link between the panel and the icon beside the clock, with the system's notices: a click
 /// on one, or on its "Ver", opens the task; "Repetir" runs it again.
+#[cfg(not(target_arch = "wasm32"))]
 fn bandeja() -> rpw_painel::Bandeja {
     use rpw_painel::bandeja::{self as tray, Aviso};
     let link = rpw_painel::Bandeja::new(ravenrs::core::TrayMenu::default());

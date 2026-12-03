@@ -181,14 +181,15 @@ impl View for Toggle {
             (!on).then(|| Border { width: 1.0, color: state.ink(theme.color(Semantic::ControlBorder)) });
         let (track_width, track_height, knob, inset) =
             if self.small { (32.0, 18.0, 14.0, 2.0) } else { (40.0, 24.0, 18.0, 3.0) };
-        // The thumb stretches while held and is kept apart from the track so it
-        // can glide from one end to the other.
+        // The thumb stretches while held and glides from one end to the other. Only its place
+        // inside the track eases, never its place on the screen: a switch that a grid or a page
+        // lays out again (a column that settles, a row that comes into view) stays where it is
+        // instead of sliding in from where the layout first put it.
+        let thumb_width = if cx.is_pressed() && state.accepts_input() { knob + 4.0 } else { knob };
+        let travel = track_width - 2.0 * inset - thumb_width;
+        let offset = cx.animated(if on { travel } else { 0.0 }, theme.motion.snappy).clamp(0.0, travel);
         let thumb = cx.container(
-            LayoutStyle {
-                width: Some(if cx.is_pressed() && state.accepts_input() { knob + 4.0 } else { knob }),
-                height: Some(knob),
-                ..LayoutStyle::leaf()
-            },
+            LayoutStyle { width: Some(thumb_width), height: Some(knob), ..LayoutStyle::leaf() },
             &[],
             Paint::Quad(QuadPaint {
                 corner_radius: knob / 2.0,
@@ -204,14 +205,13 @@ impl View for Toggle {
             LayoutStyle {
                 width: Some(track_width),
                 height: Some(track_height),
-                padding: Insets::uniform(inset),
-                justify: if on { Justify::End } else { Justify::Start },
+                padding: Insets { left: inset + offset, ..Insets::uniform(inset) },
+                justify: Justify::Start,
                 ..LayoutStyle::stack(Axis::Horizontal)
             },
             &[thumb],
             Paint::Quad(QuadPaint { corner_radius: track_height / 2.0, border, ..QuadPaint::new(track) }),
         );
-        cx.motion(thumb, Motion::new().layout(theme.motion.snappy));
         motion::control(cx, switch);
         let mut children = vec![switch];
         if let Some(label) = &self.label {

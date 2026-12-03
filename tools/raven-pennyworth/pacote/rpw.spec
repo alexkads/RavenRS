@@ -144,6 +144,15 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Tue Dec 01 2026 Alex <alexkads@users.noreply.github.com> - 0.1.19-1
+- A review of the panel: grids fill the window and the noise is gone
+
+* Tue Dec 01 2026 Alex <alexkads@users.noreply.github.com> - 0.1.18-1
+- The build, pipeline and queue pages are panels in a DockArea, and each keeps its arrangement
+
+* Tue Dec 01 2026 Alex <alexkads@users.noreply.github.com> - 0.1.17-1
+- The browser panel builds again, and the pull request check builds it for wasm32
+
 * Mon Nov 30 2026 Alex <alexkads@users.noreply.github.com> - 0.1.16-1
 - Each job says what it is for and each build says why it was asked
 

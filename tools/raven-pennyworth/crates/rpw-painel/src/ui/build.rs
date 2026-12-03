@@ -1,16 +1,17 @@
-//! The page of a build (P-02, #886; page T2 and interactions I2, I3 and I5, as #919 draws them):
-//! its stages on a read-only `FlowCanvas` whose cards say how each went and how long it took (a
-//! click shows only that stage's log), the log as it comes in a `LogView` with a section per stage
-//! that says its kind and time, the tones of `PASS`, `SLOW` and `FAIL`, "Seguir o fim" and "Baixar
-//! log", the tabs of tests, artifacts, parameters and the plugins of the build, the details beside
-//! the log (under it in a narrow window), Repetir and Cancelar, and the stages as a list on a phone
-//! (T7).
+//! The page of a build (P-02, #886; page T2 and interactions I2, I3 and I5, as #919 draws them;
+//! panels of D-02, #1225): its stages on a read-only `FlowCanvas` whose cards say how each went
+//! and how long it took (a click shows only that stage's log), the log as it comes in a `LogView`
+//! with a section per stage that says its kind and time, the tones of `PASS`, `SLOW` and `FAIL`,
+//! "Seguir o fim" and "Baixar log", the tests, artifacts, parameters and the plugins of the build,
+//! the details and the explanation of a failure, each in a panel of a `DockArea` a person arranges,
+//! Repetir and Cancelar, and the stages as a list with the log in tabs on a phone (T7).
 
 use std::rc::Rc;
 
 use ravenrs::prelude::*;
 use serde_json::{Value as Json, json};
 
+use super::paineis::Arranjo;
 use super::{Pagina, S, escaped, jobs, nada, plugin};
 use crate::texto;
 
@@ -308,7 +309,7 @@ fn usage_view(body: &Json) -> AnyView {
                     "CPU {}% · média {}% · {}",
                     step["cpu_peak"].as_u64().unwrap_or(0),
                     step["cpu_avg"].as_u64().unwrap_or(0),
-                    rpw_plugin_api::memory_words(step["rss_peak"].as_u64().unwrap_or(0))
+                    crate::texto::bytes(step["rss_peak"].as_u64().unwrap_or(0))
                 ),
             )
         })
@@ -423,9 +424,9 @@ pub(super) fn page(s: &Rc<S>, job: &str, number: u64) -> AnyView {
     };
 
     // What the build is for comes first, then why it ran (#1214).
-    let objective =
-        build["objective"].as_str().filter(|o| !o.trim().is_empty()).unwrap_or("sem objetivo escrito");
-    let mut said = vec![objective.to_owned(), build["cause"].as_str().unwrap_or_default().to_owned()];
+    let mut said: Vec<String> =
+        build["objective"].as_str().filter(|o| !o.trim().is_empty()).map(str::to_owned).into_iter().collect();
+    said.push(build["cause"].as_str().unwrap_or_default().to_owned());
     if let Some(commit) = build["commit"].as_str() {
         said.push(format!("commit {}", commit.chars().take(7).collect::<String>()));
     }
@@ -483,45 +484,108 @@ pub(super) fn page(s: &Rc<S>, job: &str, number: u64) -> AnyView {
         progress = progress.detail(tests).detail_inline(true);
     }
 
-    let reason = build["reason"].as_str();
-    let diagram: AnyView = if s.phone() {
-        stage_list(s, &body, &stages)
-    } else {
-        let mut canvas = FlowCanvas::new(s.graph.binding())
-            .execution(run_view(&stages, reason, status == "running"))
-            .status_icons(true)
-            .selection(s.stage_pick.binding())
-            .read_only(true)
-            .controls(true)
-            .minimap(false)
-            .label("Estágios do pipeline");
-        for (i, stage) in stages.iter().enumerate() {
-            let kinds = kinds_of(stage);
-            canvas = canvas.kind(format!("estagio-{i}"), FlowKind::new(kind_icon(&kinds), kinds));
-        }
-        // A strip of 198 as wide as the page leaves it, with what a click does beside the zoom.
-        Box::new(canvas.height(198.0).hint("Clique num estágio para ver só o log dele"))
-    };
-
-    let main = VStack::new((tabs(s, &body, job, number),)).align(Align::Stretch).grow(1.0);
-    let aside = details(&body);
-    let lower: AnyView = if s.phone() {
-        // On a phone the log is the page; the details stay for a wider window (T7).
-        Box::new(main)
-    } else if s.narrow() {
-        // In a narrow window the details go under the log (I7).
-        Box::new(VStack::new((main, aside)).spacing(24.0).align(Align::Stretch))
-    } else {
-        Box::new(HStack::new((main, aside)).spacing(24.0).align(Align::Start))
-    };
-    let foot: AnyView = if s.phone() { actions(s, job, number, running, true) } else { nada() };
-    let explained = explanation(s, job, number);
-    Box::new(
-        VStack::new((breadcrumb, header, progress, diagram, explained, lower, foot))
+    if s.phone() {
+        // On a phone the stages are a list and the log is the page; the details stay for a wider
+        // window (T7), and the buttons go to its foot.
+        let main = VStack::new((tabs(s, &body, job, number),)).align(Align::Stretch).grow(1.0);
+        return Box::new(
+            VStack::new((
+                breadcrumb,
+                header,
+                progress,
+                stage_list(s, &body, &stages),
+                explanation(s, job, number),
+                main,
+                actions(s, job, number, running, true),
+            ))
             .spacing(20.0)
-            .padding(if s.phone() { Insets::uniform(16.0) } else { super::PAGE_PADDING })
+            .padding(Insets::uniform(16.0))
             .align(Align::Stretch),
+        );
+    }
+    // Wider, the rest of the page is panels (#1225, D-02): the stages on top, the log in the
+    // center, the details and the explanation at the right, what the build left at the bottom. A
+    // person moves, hides and floats them, and the arrangement is kept for the next build.
+    Box::new(
+        VStack::new((breadcrumb, header, progress, docked(s, &body, job, number)))
+            .spacing(20.0)
+            .padding(super::PAGE_PADDING)
+            .align(Align::Stretch)
+            .grow(1.0),
     )
+}
+
+/// The panels of the page of a build, in its `DockArea`.
+fn docked(s: &Rc<S>, body: &Json, job: &str, number: u64) -> AnyView {
+    let build = &body["build"];
+    let attachments = body["attachments"].as_array().cloned().unwrap_or_default();
+    let tests = attachments.iter().filter(|a| a["kind"] == "junit").count();
+    let artifacts = attachments.iter().filter(|a| a["kind"] != "junit").count();
+    let plugins = body["plugins"].as_array().map_or(0, Vec::len);
+    let asked = s.explanation.get();
+    let explained = asked["job"] == job && asked["number"] == number;
+    let mut panels = vec![
+        DockPanel::new("estagios", "Estágios").icon(IconName::Workflow),
+        DockPanel::new("log", "Log").icon(IconName::Terminal).kind(DockPanelKind::Document).closable(false),
+        DockPanel::new("detalhes", "Detalhes").icon(IconName::Info),
+    ];
+    // The explanation is there for a failure the plugin explain can read, or once it was asked.
+    if explained || (build["status"] == "failed" && explains(s)) {
+        panels.push(DockPanel::new("explicar", "Por que falhou").icon(IconName::Sparkles));
+    }
+    panels.extend([
+        DockPanel::new("testes", format!("Testes · {tests}")).icon(IconName::CircleCheck),
+        DockPanel::new("artefatos", format!("Artefatos · {artifacts}")).icon(IconName::Package),
+        DockPanel::new("parametros", "Parâmetros").icon(IconName::SlidersHorizontal),
+        DockPanel::new("plugins", format!("Plugins · {plugins}")).icon(IconName::Plug),
+    ]);
+    let content = {
+        let (s, body, job) = (s.clone(), body.clone(), job.to_owned());
+        move |id: &str| -> AnyView {
+            match id {
+                "estagios" => stages_canvas(&s, &body),
+                "log" => Box::new(
+                    VStack::new((log_view(&s, &job, number).fill(),))
+                        .padding(12.0)
+                        .align(Align::Stretch)
+                        .grow(1.0),
+                ),
+                "detalhes" => panel(details(&body)),
+                "explicar" => panel(explanation_or_hint(&s, &job, number)),
+                "testes" => panel(tests_grid(&s, &body)),
+                "artefatos" => panel(artifacts_grid(&s, &body, &job, number)),
+                "parametros" => panel(parameters(&body["build"]["parameters"])),
+                "plugins" => panel(plugins_view(&s, &body, &job, number)),
+                _ => nada(),
+            }
+        }
+    };
+    Box::new(s.doca(Arranjo::Build, panels, content, "Painéis do build"))
+}
+
+/// What a panel shows, with room around it, scrolling when it is taller than the panel.
+fn panel(content: AnyView) -> AnyView {
+    Box::new(ScrollView::new((VStack::new((content,)).padding(16.0).align(Align::Stretch),)).grow(1.0))
+}
+
+/// The stages on a read-only `FlowCanvas` whose cards say how each went: a click shows only that
+/// stage's log.
+fn stages_canvas(s: &Rc<S>, body: &Json) -> AnyView {
+    let stages = body["stages"].as_array().cloned().unwrap_or_default();
+    let status = body["build"]["status"].as_str().unwrap_or_default();
+    let mut canvas = FlowCanvas::new(s.graph.binding())
+        .execution(run_view(&stages, body["build"]["reason"].as_str(), status == "running"))
+        .status_icons(true)
+        .selection(s.stage_pick.binding())
+        .read_only(true)
+        .controls(true)
+        .minimap(false)
+        .label("Estágios do pipeline");
+    for (i, stage) in stages.iter().enumerate() {
+        let kinds = kinds_of(stage);
+        canvas = canvas.kind(format!("estagio-{i}"), FlowKind::new(kind_icon(&kinds), kinds));
+    }
+    Box::new(canvas.hint("Clique num estágio para ver só o log dele"))
 }
 
 /// What the tests of the build say, for the bar: `812 de 1.360 testes` while they run, the
@@ -582,6 +646,10 @@ fn explains(s: &Rc<S>) -> bool {
 /// ask gives the one kept at once.
 fn explain(s: &Rc<S>, job: &str, number: u64) {
     s.explanation.set(json!({ "job": job, "number": number, "state": "gerando" }));
+    // The panel of the explanation comes forward, where it is (#1225).
+    s.arranjo(Arranjo::Build).update(|layout| {
+        layout.activate("explicar");
+    });
     let path = format!("/api/ci/build/explain?job={}&number={number}", encode(job));
     let (job, kept) = (job.to_owned(), s.explanation.clone());
     s.send(&path, &json!({}), move |_, status, body| {
@@ -661,6 +729,19 @@ fn explanation(s: &Rc<S>, job: &str, number: u64) -> AnyView {
         .spacing(10.0)
         .align(Align::Stretch),
     ))
+}
+
+/// The panel of the explanation: the explanation once asked, else what the button does.
+fn explanation_or_hint(s: &Rc<S>, job: &str, number: u64) -> AnyView {
+    let asked = s.explanation.get();
+    if asked["job"] == job && asked["number"] == number {
+        return explanation(s, job, number);
+    }
+    Box::new(
+        Text::new("Explicar a falha, no alto da página, pede à IA local o porquê deste build ter falhado.")
+            .style(TextStyle::Callout)
+            .foreground(Semantic::InkMuted),
+    )
 }
 
 /// Repetir (R) and, while it runs, Cancelar (⌘ .), for those who may act on builds. On a phone
@@ -755,21 +836,9 @@ fn actions(s: &Rc<S>, job: &str, number: u64, running: bool, phone: bool) -> Any
     }
 }
 
-/// The tabs: the log, the tests, the artifacts, the parameters, and the plugins of the build with
-/// what each puts on the page.
-fn tabs(s: &Rc<S>, body: &Json, job: &str, number: u64) -> AnyView {
-    let attachments = body["attachments"].as_array().cloned().unwrap_or_default();
-    let tests: Vec<&Json> = attachments.iter().filter(|a| a["kind"] == "junit").collect();
-    // The summary of the build for sessions of AI (#941), first among what the build left.
-    let summary_row = json!({
-        "name": "resumo.md (para IA)",
-        "mime": "text/markdown",
-        "summary": "o que falhou, as últimas linhas, os testes e os diagnósticos; rpw resumo JOB NUMERO",
-        "url": s.client.url_of(&format!("/api/ci/build/summary?job={}&number={number}&format=md", escaped(job))),
-    });
-    let mut artifacts: Vec<&Json> = vec![&summary_row];
-    artifacts.extend(attachments.iter().filter(|a| a["kind"] != "junit"));
-    let log = LogView::new(s.log.clone())
+/// The log of the build as it comes, with the tones of `PASS`, `SLOW`, `FAIL` and `RUN`.
+fn log_view(s: &Rc<S>, job: &str, number: u64) -> LogView {
+    LogView::new(s.log.clone())
         .follow_end(true)
         .searchable(true)
         .keyword("PASS", Tone::Success)
@@ -782,44 +851,65 @@ fn tabs(s: &Rc<S>, body: &Json, job: &str, number: u64) -> AnyView {
         // On a phone only the lines, as T7 draws them.
         .controls(!s.phone())
         .line_numbers(!s.phone())
-        .height(if s.phone() { 326.0 } else { 268.0 });
+}
+
+/// The results of the tests the build left.
+fn tests_grid(s: &Rc<S>, body: &Json) -> AnyView {
+    let attachments = body["attachments"].as_array().cloned().unwrap_or_default();
+    let tests: Vec<&Json> = attachments.iter().filter(|a| a["kind"] == "junit").collect();
+    attachment_grid(s, &tests, "Nenhum resultado de teste. O plugin junit põe os seus aqui.")
+}
+
+/// What the build left, the summary for sessions of AI (#941) first.
+fn artifacts_grid(s: &Rc<S>, body: &Json, job: &str, number: u64) -> AnyView {
+    let attachments = body["attachments"].as_array().cloned().unwrap_or_default();
+    let summary_row = json!({
+        "name": "resumo.md (para IA)",
+        "mime": "text/markdown",
+        "summary": "o que falhou, as últimas linhas, os testes e os diagnósticos; rpw resumo JOB NUMERO",
+        "url": s.client.url_of(&format!("/api/ci/build/summary?job={}&number={number}&format=md", escaped(job))),
+    });
+    let mut artifacts: Vec<&Json> = vec![&summary_row];
+    artifacts.extend(attachments.iter().filter(|a| a["kind"] != "junit"));
+    attachment_grid(s, &artifacts, "Nenhum artefato. O plugin artifacts põe os seus aqui.")
+}
+
+/// The plugins of the build, with what each puts on the page.
+fn plugins_view(s: &Rc<S>, body: &Json, job: &str, number: u64) -> AnyView {
     let plugins: Vec<String> = body["plugins"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|p| p.as_str().map(str::to_owned))
         .collect();
-    let mut plugin_parts: Vec<AnyView> = vec![Box::new(
+    let mut parts: Vec<AnyView> = vec![Box::new(
         HStack::new(plugins.iter().map(|p| Badge::new(p.clone())).collect::<Vec<_>>()).spacing(8.0).wrap(),
     )];
     for screen in s.screens.get().as_array().into_iter().flatten().filter(|sc| sc["kind"] == "build_tab") {
         let caption = screen["caption"].as_str().unwrap_or_default().to_owned();
-        plugin_parts.push(Box::new(Text::new(caption).style(TextStyle::Headline)));
-        plugin_parts.push(plugin::screen_view(s, screen, Some((job, number))));
+        parts.push(Box::new(Text::new(caption).style(TextStyle::Headline)));
+        parts.push(plugin::screen_view(s, screen, Some((job, number))));
     }
-    let tabs = Tabs::new(s.build_tab.binding())
-        .tab("Log", log)
-        .tab(
-            if s.phone() { "Testes".to_owned() } else { format!("Testes · {}", tests.len()) },
-            attachment_grid(s, &tests, "Nenhum resultado de teste. O plugin junit põe os seus aqui."),
-        )
-        .tab(
-            if s.phone() { "Artefatos".to_owned() } else { format!("Artefatos · {}", artifacts.len() - 1) },
-            attachment_grid(s, &artifacts, "Nenhum artefato. O plugin artifacts põe os seus aqui."),
-        )
-        .tab("Parâmetros", parameters(&body["build"]["parameters"]));
-    // A phone has room for four tabs on a line (T7); the plugins' tab is for a wider window.
-    if s.phone() {
-        return Box::new(tabs);
-    }
-    Box::new(tabs.tab(
-        format!("Plugins · {}", plugins.len()),
-        VStack::new(plugin_parts).spacing(12.0).align(Align::Stretch),
-    ))
+    Box::new(VStack::new(parts).spacing(12.0).align(Align::Stretch))
+}
+
+/// The tabs of a phone (T7): the log, the tests, the artifacts and the parameters.
+fn tabs(s: &Rc<S>, body: &Json, job: &str, number: u64) -> AnyView {
+    Box::new(
+        Tabs::new(s.build_tab.binding())
+            .tab("Log", log_view(s, job, number).height(326.0))
+            .tab("Testes", tests_grid(s, body))
+            .tab("Artefatos", artifacts_grid(s, body, job, number))
+            .tab("Parâmetros", parameters(&body["build"]["parameters"])),
+    )
 }
 
 /// What a build left, in a grid, with the address that downloads each.
 fn attachment_grid(s: &S, attachments: &[&Json], empty: &str) -> AnyView {
+    if attachments.is_empty() {
+        let (title, why) = empty.split_once(". ").unwrap_or((empty, ""));
+        return Box::new(EmptyState::new(title.to_owned()).icon(IconName::Inbox).description(why.to_owned()));
+    }
     let rows: Vec<Vec<ravenrs::prelude::Value>> = attachments
         .iter()
         .map(|a| {
@@ -836,20 +926,19 @@ fn attachment_grid(s: &S, attachments: &[&Json], empty: &str) -> AnyView {
             ]
         })
         .collect();
-    Box::new(
-        DataGrid::new(
-            GridData::new(rows),
-            [
-                GridColumn::text("Nome").fill(),
-                GridColumn::text("Tipo").width(150.0),
-                GridColumn::text("Tamanho").width(100.0),
-                GridColumn::text("Resumo").width(220.0),
-                GridColumn::text("Endereço").width(260.0),
-            ],
-        )
-        .empty_text(empty)
-        .height(260.0),
+    let grid = DataGrid::new(
+        GridData::new(rows),
+        [
+            GridColumn::text("Nome").fill(),
+            GridColumn::text("Tipo").width(150.0),
+            GridColumn::text("Tamanho").width(100.0),
+            GridColumn::text("Resumo").width(220.0),
+            GridColumn::text("Endereço").width(260.0),
+        ],
     )
+    .empty_text(empty);
+    // In a panel of the DockArea the grid takes the panel; on a phone it has a height of its own.
+    Box::new(if s.phone() { grid.height(260.0) } else { grid })
 }
 
 /// A summary of an attachment in one line: `tests: 812 · failures: 0`.
@@ -884,7 +973,7 @@ fn parameters(values: &Json) -> AnyView {
     Box::new(VStack::new(rows).spacing(4.0).align(Align::Stretch))
 }
 
-/// The details beside the log: the agent, the lock, the folder, the status on the pull request,
+/// The details of the build, in their panel: the agent, the lock, the folder, the status on the pull request,
 /// how it went and why it did not pass, and the plugins of the build.
 fn details(body: &Json) -> AnyView {
     let build = &body["build"];
@@ -921,27 +1010,13 @@ fn details(body: &Json) -> AnyView {
         None => nada(),
     };
     Box::new(
-        VStack::new((Card::new(
-            VStack::new((
-                Text::new("Detalhes").style(TextStyle::Headline),
-                VStack::new(rows).spacing(12.0).align(Align::Stretch),
-                VStack::new(activity_rows(body)).spacing(12.0).align(Align::Stretch),
-                reason,
-                usage_view(body),
-                Divider::horizontal(),
-                Text::new("PLUGINS NESTE BUILD").style(TextStyle::Caption).foreground(Semantic::InkMuted),
-                HStack::new(plugins.iter().map(|p| Badge::new(p.clone()).tone(Tone::Neutral)).collect::<Vec<_>>())
-                    .spacing(6.0)
-                    .wrap(),
-                Text::new("Cada plugin pode pôr uma aba nesta página. O junit põe a aba Testes; o artifacts, a aba Artefatos.")
-                    .style(TextStyle::Callout)
-                    .foreground(Semantic::InkMuted),
-            ))
-            .spacing(12.0)
-            .align(Align::Stretch),
-        )
-        .padding(24.0),))
-        .width(300.0)
+        VStack::new((
+            VStack::new(rows).spacing(12.0).align(Align::Stretch),
+            VStack::new(activity_rows(body)).spacing(12.0).align(Align::Stretch),
+            reason,
+            usage_view(body),
+        ))
+        .spacing(12.0)
         .align(Align::Stretch),
     )
 }

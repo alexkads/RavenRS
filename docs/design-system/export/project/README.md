@@ -202,7 +202,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Data | `Table` | Simple table with a header, hover rows and numeric columns | 1 |
 | Data | `Chronology` | Moments down a line: a date, a mark joined to the next, a title, a detail and a badge | 6 |
 | Data | `DataInspector` | JSON items as a table, a tree, the JSON and a schema, with the field chosen kept between them | 1 |
-| Data | `LogView` | A build log as it comes: ANSI colors, follows the end, search, sections that fold and lines pointed at by number | 7 |
+| Data | `LogView` | A build log as it comes: ANSI colors, follows the end, search, sections that fold and lines pointed at by number | 8 |
 | Data | `SortableList` | Rows put in order by a drag or with Alt and the arrows | 2 |
 | Data | `TreeView` | Items inside items: opens, selects, checks and filters | 1 |
 | Data | `VirtualList` | A list of any length with rows of any height, which jumps to a row and stays at the end | 2 |

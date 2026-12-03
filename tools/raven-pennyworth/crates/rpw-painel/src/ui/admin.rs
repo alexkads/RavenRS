@@ -114,9 +114,9 @@ pub(super) fn plugins(s: &Rc<S>) -> AnyView {
     .filter_row(false)
     // A double click or Enter on the row opens its sheet (I4).
     .on_row_open(open)
-    .empty_text("Nenhum plugin neste filtro.")
-    // As tall as its rows: the titles (38) and 36 a row; past twelve rows it scrolls.
-    .height(38.0 + 36.0 * row_count.clamp(1, 12) as f32 + 1.0);
+    .empty_text("Nenhum plugin neste filtro.");
+    // The rest of the page in the window (#1230); on a phone, as tall as its rows, up to twelve.
+    let grid = if s.phone() { grid.height(38.0 + 36.0 * row_count.clamp(1, 12) as f32 + 1.0) } else { grid };
     let refused: Vec<AnyView> = all
         .iter()
         .filter(|p| p["state"]["state"] == "refused")
@@ -135,39 +135,46 @@ pub(super) fn plugins(s: &Rc<S>) -> AnyView {
         })
         .collect();
     let add = s.clone();
-    let main = VStack::new((
-        HStack::new((
-            TextField::new(s.plugin_query.binding())
-                .placeholder("Buscar plugins")
-                .icon(IconName::Search)
-                .width(240.0),
-            SegmentedControl::new(s.plugin_filter.binding(), ["Todos", "Ligados", "Desligados"])
-                .label("Mostrar"),
-            Spacer::new(),
-            Text::new(format!("{on} ligados · {} desligados ou recusados", all.len() - on))
-                .foreground(Semantic::InkMuted),
-        ))
-        .spacing(12.0)
-        .align(Align::Center),
-        grid,
-        VStack::new(refused).spacing(8.0).align(Align::Stretch),
+    let off = all.len() - on;
+    let count = format!(
+        "{on} {} · {off} {}",
+        if on == 1 { "ligado" } else { "ligados" },
+        if off == 1 { "desligado ou recusado" } else { "desligados ou recusados" }
+    );
+    let bar = HStack::new((
+        TextField::new(s.plugin_query.binding())
+            .placeholder("Buscar plugins")
+            .icon(IconName::Search)
+            .width(240.0),
+        SegmentedControl::new(s.plugin_filter.binding(), ["Todos", "Ligados", "Desligados"]).label("Mostrar"),
+        Spacer::new(),
+        Text::new(count).foreground(Semantic::InkMuted),
     ))
-    .spacing(16.0)
+    .spacing(12.0)
+    .align(Align::Center);
+    // The grid takes what is left of the window (#1230): the refusals come under it only when
+    // there are any, and the closed sheet and dialog stay out of the stack, where their spacing
+    // would leave a band empty under the last row.
+    let mut main: Vec<AnyView> = vec![Box::new(bar), Box::new(grid)];
+    if !refused.is_empty() {
+        main.push(Box::new(VStack::new(refused).spacing(8.0).align(Align::Stretch)));
+    }
+    let page = VStack::new((
+        PageHeader::new("Plugins")
+            .description("Tudo o que o servidor faz vem de um plugin. Desligado, ele não ocupa memória nem aparece nas telas.")
+            .badge(Badge::new(all.len().to_string()))
+            .action(Button::new("Adicionar plugin").icon(IconName::Plus).on_click(move || add.add_plugin_open.set(true))),
+        VStack::new(main).spacing(16.0).align(Align::Stretch).grow(1.0),
+    ))
+    .spacing(24.0)
     .align(Align::Stretch)
     .grow(1.0);
     Box::new(
-        VStack::new((
-            PageHeader::new("Plugins")
-                .description("Tudo o que o servidor faz vem de um plugin. Desligado, ele não ocupa memória nem aparece nas telas.")
-                .badge(Badge::new(all.len().to_string()))
-                .action(Button::new("Adicionar plugin").icon(IconName::Plus).on_click(move || add.add_plugin_open.set(true))),
-            main,
-            sheet(s, &all),
-            add_plugin_dialog(s),
-        ))
-        .spacing(24.0)
-        .padding(super::PAGE_PADDING)
-        .align(Align::Stretch),
+        VStack::new((page, sheet(s, &all), add_plugin_dialog(s)))
+            .spacing(0.0)
+            .padding(super::PAGE_PADDING)
+            .align(Align::Stretch)
+            .grow(1.0),
     )
 }
 
@@ -340,44 +347,51 @@ fn sheet(s: &Rc<S>, all: &[Json]) -> AnyView {
         ))
         .spacing(8.0),
         caption("AUDITORIA DESTE PLUGIN"),
-        audit_grid(&s.audit.get(), 200.0),
+        audit_grid(&s.audit.get(), Some(220.0), true),
     ))
     .spacing(12.0)
     .align(Align::Stretch);
-    Box::new(Sheet::new(s.sheet_open.binding(), name).content(content).width(320.0))
+    Box::new(Sheet::new(s.sheet_open.binding(), name).content(content).width(400.0))
 }
 
 /// The audit, the newest first.
-fn audit_grid(audit: &Json, height: f32) -> AnyView {
+///
+/// `height` fixes it; without one it fills its parent. In the sheet of one plugin (`of_plugin`)
+/// "Quem" is that plugin on every line, so it goes, and the rest fits the sheet.
+fn audit_grid(audit: &Json, height: Option<f32>, of_plugin: bool) -> AnyView {
     let rows: Vec<Vec<Cell>> = audit
         .as_array()
         .into_iter()
         .flatten()
         .map(|line| {
-            vec![
-                texto::clock(line["at_ms"].as_i64().unwrap_or(0)).into(),
-                line["who"].as_str().unwrap_or_default().to_owned().into(),
+            let mut row: Vec<Cell> = vec![texto::clock(line["at_ms"].as_i64().unwrap_or(0)).into()];
+            if !of_plugin {
+                row.push(line["who"].as_str().unwrap_or_default().to_owned().into());
+            }
+            row.extend([
                 line["permission"].as_str().unwrap_or_default().to_owned().into(),
                 line["what"].as_str().unwrap_or_default().to_owned().into(),
                 (if line["granted"] == true { "sim" } else { "não" }).to_owned().into(),
-            ]
+            ]);
+            row
         })
         .collect();
-    Box::new(
-        DataGrid::new(
-            GridData::new(rows),
-            [
-                GridColumn::text("Hora (UTC)").width(100.0),
-                GridColumn::text("Quem").width(140.0),
-                GridColumn::text("Permissão").width(120.0),
-                GridColumn::text("O quê").fill(),
-                GridColumn::text("Aceito").width(80.0),
-            ],
-        )
-        .toolbar(false)
-        .empty_text("Nada na auditoria ainda.")
-        .height(height),
-    )
+    let mut columns = vec![GridColumn::text("Hora (UTC)").width(if of_plugin { 70.0 } else { 100.0 })];
+    if !of_plugin {
+        columns.push(GridColumn::text("Quem").width(140.0));
+    }
+    columns.extend([
+        GridColumn::text("Permissão").width(if of_plugin { 90.0 } else { 120.0 }),
+        GridColumn::text("O quê").fill(),
+        GridColumn::text("Aceito").width(if of_plugin { 64.0 } else { 80.0 }),
+    ]);
+    let grid =
+        DataGrid::new(GridData::new(rows), columns).toolbar(false).empty_text("Nada na auditoria ainda.");
+    let grid = if of_plugin { grid.filter_row(false) } else { grid };
+    match height {
+        Some(height) => Box::new(grid.height(height)),
+        None => Box::new(grid),
+    }
 }
 
 /// The kinds of credential the form offers, in its order: the id, what people read, and the
@@ -432,8 +446,8 @@ pub(super) fn credentials(s: &Rc<S>) -> AnyView {
             GridColumn::text("Mudou").width(110.0),
         ],
     )
-    .empty_text("Nenhuma credencial. Crie ao lado, ou com rpw credencial criar.")
-    .height(360.0);
+    .empty_text("Nenhuma credencial. Crie ao lado, ou com rpw credencial criar.");
+    let grid = if s.phone() { grid.height(360.0) } else { grid };
     let kind = KINDS[s.cred_kind.get().min(KINDS.len() - 1)];
     let mut fields: Vec<AnyView> = Vec::new();
     for (n, (_, label, secret, long)) in kind.2.iter().enumerate() {
@@ -509,6 +523,9 @@ pub(super) fn credentials(s: &Rc<S>) -> AnyView {
         }
     };
     let captions: Vec<&str> = KINDS.iter().map(|k| k.1).collect();
+    let typed = s.cred_name.get();
+    let exists =
+        list.as_array().into_iter().flatten().any(|c| c["name"] == typed.trim() && !typed.trim().is_empty());
     let form = Card::new(
         VStack::new((
             Text::new("Nova credencial").style(TextStyle::Headline),
@@ -519,9 +536,22 @@ pub(super) fn credentials(s: &Rc<S>) -> AnyView {
             Select::new(s.cred_kind.binding(), captions).label("Tipo"),
             TextField::new(s.cred_description.binding()).placeholder("Para quê (opcional)"),
             VStack::new(fields).spacing(12.0).align(Align::Stretch),
+            // Apagar only for a credential that is there: with the form empty it would be the
+            // red button beside the one people came for (#1230).
             HStack::new((
-                Button::new("Guardar no cofre").icon(IconName::Key).on_click(save),
-                Button::new("Apagar").icon(IconName::Trash2).style(ButtonStyle::Danger).on_click(delete),
+                Button::new(if exists { "Girar o valor" } else { "Guardar no cofre" })
+                    .icon(IconName::Key)
+                    .on_click(save),
+                if exists {
+                    Box::new(
+                        Button::new("Apagar")
+                            .icon(IconName::Trash2)
+                            .style(ButtonStyle::Danger)
+                            .on_click(delete),
+                    ) as AnyView
+                } else {
+                    nada()
+                },
             ))
             .spacing(8.0)
             .wrap(),
@@ -535,17 +565,12 @@ pub(super) fn credentials(s: &Rc<S>) -> AnyView {
             PageHeader::new("Credenciais")
                 .description("Os segredos que os jobs usam, cifrados no cofre do servidor. O valor nunca sai do servidor: um passo o recebe com credentials, e o log o esconde.")
                 .badge(Badge::new(count.to_string())),
-            HStack::new((
-                VStack::new((grid,)).align(Align::Stretch).grow(1.0),
-                VStack::new((form,)).width(340.0),
-            ))
-            .spacing(16.0)
-            .align(Align::Start)
-            .wrap(),
+            beside(s, grid, form, 340.0),
         ))
-        .spacing(16.0)
-        .padding(24.0)
-        .align(Align::Stretch),
+        .spacing(24.0)
+        .padding(super::PAGE_PADDING)
+        .align(Align::Stretch)
+        .grow(1.0),
     )
 }
 
@@ -585,8 +610,8 @@ pub(super) fn users(s: &Rc<S>) -> AnyView {
         GridData::new(rows),
         [GridColumn::text("Usuário").width(220.0), GridColumn::text("Papéis").fill()],
     )
-    .empty_text("Ninguém ainda.")
-    .height(260.0);
+    .empty_text("Ninguém ainda.");
+    let people = if s.phone() { people.height(38.0 + 50.0 + 38.0 + 36.0 * 6.0) } else { people };
     let form = Card::new(
         VStack::new((
             Text::new("Novo usuário").style(TextStyle::Headline),
@@ -599,27 +624,42 @@ pub(super) fn users(s: &Rc<S>) -> AnyView {
         .align(Align::Stretch),
     )
     .padding(16.0);
-    let tabs = Tabs::new(s.admin_tab.binding())
-        .tab(
-            "Usuários",
-            HStack::new((
-                VStack::new((people,)).align(Align::Stretch).grow(1.0),
-                VStack::new((form,)).width(320.0),
-            ))
-            .spacing(16.0)
-            .align(Align::Start)
-            .wrap(),
-        )
-        .tab("Auditoria", audit_grid(&s.audit.get(), 360.0));
+    // The tabs are the bar alone and the page shows the one chosen below it, so the grid takes
+    // the rest of the window (#1230).
+    let tabs = Tabs::new(s.admin_tab.binding()).item("Usuários").item("Auditoria");
+    let shown: AnyView = if s.admin_tab.get() == 1 {
+        audit_grid(&s.audit.get(), s.phone().then_some(360.0), false)
+    } else {
+        beside(s, people, form, 320.0)
+    };
     Box::new(
         VStack::new((
             PageHeader::new("Usuários e papéis").description(
                 "Administradores cuidam do servidor; Executores disparam, repetem e cancelam; Leitores só leem.",
             ),
             tabs,
+            VStack::new((shown,)).align(Align::Stretch).grow(1.0),
         ))
         .spacing(16.0)
-        .padding(24.0)
-        .align(Align::Stretch),
+        .padding(super::PAGE_PADDING)
+        .align(Align::Stretch)
+        .grow(1.0),
+    )
+}
+
+/// A grid with its form at the right, the grid taking the rest of the page and the form at the
+/// top; on a phone the form goes under the grid.
+fn beside(s: &Rc<S>, grid: impl View + 'static, form: impl View + 'static, form_width: f32) -> AnyView {
+    if s.phone() {
+        return Box::new(VStack::new((grid, form)).spacing(16.0).align(Align::Stretch));
+    }
+    Box::new(
+        HStack::new((
+            VStack::new((grid,)).align(Align::Stretch).grow(1.0),
+            VStack::new((form, Spacer::new())).width(form_width),
+        ))
+        .spacing(16.0)
+        .align(Align::Stretch)
+        .grow(1.0),
     )
 }

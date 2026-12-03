@@ -62,9 +62,17 @@ pub fn stage_words(status: &str) -> &'static str {
     }
 }
 
-/// A duration: "48 s", "3 min 40 s", "1 h 05 min".
+/// A duration: "340 ms", "48 s", "3 min 40 s", "1 h 05 min". Never "0 s": what took less than
+/// a second says its milliseconds, and less than one says "< 1 ms".
 pub fn duration(ms: i64) -> String {
-    let seconds = (ms.max(0) + 500) / 1000;
+    let ms = ms.max(0);
+    if ms < 1 {
+        return "< 1 ms".to_owned();
+    }
+    if ms < 1000 {
+        return format!("{ms} ms");
+    }
+    let seconds = (ms + 500) / 1000;
     if seconds < 60 {
         return format!("{seconds} s");
     }
@@ -135,6 +143,10 @@ mod tests {
     #[test]
     fn durations_and_times_are_said_as_people_read_them() {
         assert_eq!(duration(48_000), "48 s");
+        assert_eq!(duration(340), "340 ms");
+        assert_eq!(duration(0), "< 1 ms");
+        assert_eq!(duration(999), "999 ms");
+        assert_eq!(duration(1_000), "1 s");
         assert_eq!(duration(220_000), "3 min 40 s");
         assert_eq!(duration(3_900_000), "1 h 05 min");
         assert_eq!(ago(0, 30_000), "agora");

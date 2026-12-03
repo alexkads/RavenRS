@@ -395,6 +395,7 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- `TrackMap`: a stretch that ends right on a sample of the track lets the next one start there on every system. The last bits of the sine decided it, so its marks and its marker were half a point apart on a Mac and on Linux. The design system compares the last decimal of a measure with that margin (#1207).
 - `ravenrs-e2e`: `press_with` lets the modifiers go with the key. They stayed held for what came next, so a drag after a shortcut was a drag with Command or Ctrl ([#1235](https://github.com/alexkads/RavenRS/issues/1235)).
 - `DockLayout`: the order of the places a floating panel can go back to changed on saving and reading the arrangement ([#1235](https://github.com/alexkads/RavenRS/issues/1235)).
 - A stacked `RadialBar` with a `value_domain` fills the ring by the domain, not by the sum of its series: 3 done and 1 running of 6 cover a half and a sixth of the ring, with no "remaining" series made up. What adds up past the domain stops at the ring's end (and says so at the debug level); without a domain nothing changes. The component book has *Stacked progress (3 + 1 of 6)* ([#1118](https://github.com/alexkads/RavenRS/issues/1118)).

@@ -14,7 +14,7 @@ click Guardar no cofre                                 | Guardar no cofre
 mention Credencial deploy-loja guardada no cofre. = guardada | O aviso diz que guardou
 mention deploy da loja = deploy da loja                | A grade mostra a nova
 fill Valor do token = outro-token-654321                        | Escrever um token novo para o mesmo nome
-click Guardar no cofre                                 | Guardar de novo
+click Girar o valor                                    | Girar o valor do mesmo nome
 mention Credencial deploy-loja girada. = girada        | O aviso diz que o valor foi girado
 fill Nome da credencial = deploy-loja                              | Escolher a credencial a apagar
 click Apagar                                           | Pedir para apagar
