@@ -176,3 +176,46 @@ fn a_tilt_of_zero_lays_the_pages_flat() {
     settle(&mut ui);
     assert!(sheet_turns(&ui).iter().all(|t| t.1.abs() < 1e-4));
 }
+
+/// Where the accent ring of the page in front is, if a page is in front.
+fn ring_center(ui: &Ui) -> Option<f32> {
+    ui.scene().primitives().iter().find_map(|p| match p {
+        Primitive::Quad(q) if q.border.is_some_and(|b| (1.9..2.4).contains(&b.width) && b.color.r < 0.45) => {
+            Some(q.rect.center().x)
+        }
+        _ => None,
+    })
+}
+
+#[test]
+fn sweeping_right_brings_every_page_forward_in_turn() {
+    let mut engine = ReportEngine::new();
+    let invoice = engine.render(&samples::invoice(), &samples::invoice_data());
+    let mut fan = PageFan::new();
+    for name in ["A", "B", "C", "D", "E"] {
+        fan = fan.page(&invoice, 0, name, "designer/");
+    }
+    let mut ui = Ui::new(VStack::new((fan,)), Theme::raven_dark());
+    ui.set_viewport(Size::new(900.0, 700.0), 1.0);
+    ui.set_time(0.0);
+    ui.update();
+    settle(&mut ui);
+    let (left, right) =
+        (bounds(&mut ui, "A. Open in the designer"), bounds(&mut ui, "E. Open in the designer"));
+    let y = left.center().y;
+    let mut seen: Vec<f32> = Vec::new();
+    let mut x = left.x() + 4.0;
+    while x < right.max_x() - 4.0 {
+        ui.handle_event(&Event::PointerMove { position: Point::new(x, y) });
+        ui.update();
+        settle(&mut ui);
+        if let Some(c) = ring_center(&ui)
+            && seen.last().is_none_or(|last| (last - c).abs() > 1.0)
+        {
+            seen.push(c);
+        }
+        x += 6.0;
+    }
+    assert_eq!(seen.len(), 5, "each page comes forward once, left to right: {seen:?}");
+    assert!(seen.windows(2).all(|w| w[0] < w[1]), "in order: {seen:?}");
+}

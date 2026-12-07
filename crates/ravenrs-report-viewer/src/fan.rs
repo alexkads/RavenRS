@@ -138,6 +138,11 @@ impl View for PageFan {
         let total = Rect::new(0.0, 0.0, x1 - x0 + 2.0 * pad_x, caption_y + 30.0);
         let mut order: Vec<usize> = (0..count).filter(|i| Some(*i) != lifted).collect();
         order.extend(lifted);
+        // The pointer picks a page by where it is along the fan, not by which page lies on
+        // top there: each page owns the strip of it that shows, from its left edge to the
+        // next page's, so sweeping right brings every page forward in turn instead of
+        // jumping from the one in front to the last of the pile.
+        let lefts: Rc<[f32]> = arcs.iter().map(|a| a.x - x0 + pad_x).collect();
         let mut children = Vec::with_capacity(count);
         for i in order {
             let page = &self.pages[i];
@@ -153,6 +158,7 @@ impl View for PageFan {
                 front: front.clone(),
                 hint: self.hint.clone(),
                 cache: cache.clone(),
+                lefts: lefts.clone(),
             };
             // Closed, the pages sit in a pile in the middle, barely turned; they open into
             // the arc as the fan comes in.
@@ -187,6 +193,11 @@ impl View for PageFan {
             Paint::None,
         )
     }
+}
+
+/// The page whose strip holds `x`: the last page whose left edge is at or before it.
+fn page_at(lefts: &[f32], x: f32) -> usize {
+    lefts.iter().rposition(|left| *left <= x).unwrap_or(0)
 }
 
 /// A child placed at `(x, y)` inside its parent, out of the flow.
@@ -317,6 +328,8 @@ struct Card {
     front: ravenrs_reactive::State<Option<(usize, bool)>>,
     hint: String,
     cache: Rc<RefCell<Pictures>>,
+    /// Where each page's left edge lies in the fan, for picking a page by its strip.
+    lefts: Rc<[f32]>,
 }
 
 impl View for Card {
@@ -354,12 +367,15 @@ impl View for Card {
         cx.motion(node, Motion::new().effect(lift, theme.motion.snappy));
         let (links, url) = (cx.links(), self.page.url.clone());
         cx.on_click(node, Rc::new(move || links.open(&url)));
-        let (front, index) = (self.front.clone(), self.index);
+        let (front, index, lefts) = (self.front.clone(), self.index, self.lefts.clone());
         cx.on_pointer_move(
             node,
-            Rc::new(move |_, _| {
-                if front.get() != Some((index, false)) {
-                    front.set(Some((index, false)));
+            Rc::new(move |at: Point, frame: Rect| {
+                // Layout frames ignore the turn and the lift, so the fan's left edge is exact.
+                let fan_x = frame.x() - lefts[index];
+                let pick = page_at(&lefts, at.x - fan_x);
+                if front.get() != Some((pick, false)) {
+                    front.set(Some((pick, false)));
                 }
             }),
         );
