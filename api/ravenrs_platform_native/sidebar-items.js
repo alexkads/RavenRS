@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MOST_ACTIONS"],"enum":["PlatformError","ScreenEdge","TrayEntry"],"fn":["diagnose","open_url","open_with_system","run","run_as","run_driven","run_with_icon"],"struct":["AppIdentity","NoticeChoice","OpenDialog","SaveDialog","SystemNotice","SystemNotifier","SystemTray","TrayMenu","WindowOptions"]};

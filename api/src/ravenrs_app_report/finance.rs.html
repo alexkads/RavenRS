@@ -1,0 +1,116 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><title>finance.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="ravenrs_app_report" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js"><script src="../../static.files/storage-41dd4d93.js"></script><script defer="" src="../../static.files/src-script-813739b1.js"></script><script defer="" src="../../src-files.js"></script><script defer="" src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"><meta name="description" content="Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-app-report/src/finance.rs`."><link rel="canonical" href="https://alexkads.github.io/RavenRS/api/src/ravenrs_app_report/finance.rs.html"><meta property="og:title" content="finance.rs - source"><meta property="og:description" content="Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-app-report/src/finance.rs`."><meta property="og:type" content="article"><meta property="og:url" content="https://alexkads.github.io/RavenRS/api/src/ravenrs_app_report/finance.rs.html"><meta property="og:site_name" content="RavenRS"><meta property="og:locale" content="en_US"><meta property="og:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:secure_url" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Rust API reference — RavenRS Rust GUI framework"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="finance.rs - source"><meta name="twitter:description" content="Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-app-report/src/finance.rs`."><meta name="twitter:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta name="twitter:image:alt" content="Rust API reference — RavenRS"><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"finance.rs - source","description":"Source of the Rust file `/Users/alexkads/Projects/RavenRS/.claude/worktrees/site-astro-pages/crates/ravenrs-app-report/src/finance.rs`.","url":"https://alexkads.github.io/RavenRS/api/src/ravenrs_app_report/finance.rs.html","version":"27.1.28","about":{"@id":"https://alexkads.github.io/RavenRS/#source"}},{"@type":"SoftwareSourceCode","@id":"https://alexkads.github.io/RavenRS/#source","name":"RavenRS","description":"Build declarative Rust interfaces for Windows, macOS, Linux and WebAssembly. Explore 198 components, reactive state, business apps and reporting.","programmingLanguage":"Rust","codeRepository":"https://github.com/alexkads/RavenRS","version":"27.1.28","license":["https://github.com/alexkads/RavenRS/blob/master/LICENSE-MIT","https://github.com/alexkads/RavenRS/blob/master/LICENSE-APACHE"],"url":"https://alexkads.github.io/RavenRS/"}]}</script></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">ravenrs_app_report/</div>finance.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href="#1" id="1" data-nosnippet="">1</a><span class="doccomment">//! The finance reports as documents, to print or keep as PDF: the statement of the cash book, the
+<a href="#2" id="2" data-nosnippet="">2</a>//! totals of a year, the position of what is open and the forecast of a month (#859).
+<a href="#3" id="3" data-nosnippet="">3</a>//!
+<a href="#4" id="4" data-nosnippet="">4</a>//! Each takes what `ravenrs_app_library::finance` read through the person's space, so whoever
+<a href="#5" id="5" data-nosnippet="">5</a>//! cannot read the cash book prints nothing of it, and writes money and dates in `culture`.
+<a href="#6" id="6" data-nosnippet="">6</a>
+<a href="#7" id="7" data-nosnippet="">7</a></span><span class="kw">use </span>ravenrs_app_library::finance::{Forecast, MonthTotals, Position, Statement};
+<a href="#8" id="8" data-nosnippet="">8</a><span class="kw">use </span>ravenrs_criteria::{Culture, DateTime, Value};
+<a href="#9" id="9" data-nosnippet="">9</a><span class="kw">use </span>ravenrs_grid_export::document_of;
+<a href="#10" id="10" data-nosnippet="">10</a><span class="kw">use </span>ravenrs_report::Document;
+<a href="#11" id="11" data-nosnippet="">11</a><span class="kw">use </span>ravenrs_widgets::grid::{GridColumn, GridQuery, Value <span class="kw">as </span>Cell, to_table};
+<a href="#12" id="12" data-nosnippet="">12</a>
+<a href="#13" id="13" data-nosnippet="">13</a><span class="kw">use </span><span class="kw">crate</span>::ReportWords;
+<a href="#14" id="14" data-nosnippet="">14</a>
+<a href="#15" id="15" data-nosnippet="">15</a><span class="kw">fn </span>table(title: <span class="kw-2">&amp;</span>str, columns: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>String], rows: Vec&lt;Vec&lt;String&gt;&gt;) -&gt; Document {
+<a href="#16" id="16" data-nosnippet="">16</a>    <span class="kw">let </span>columns: Vec&lt;GridColumn&gt; = columns.iter().map(|title| GridColumn::text((<span class="kw-2">*</span>title).clone())).collect();
+<a href="#17" id="17" data-nosnippet="">17</a>    <span class="kw">let </span>rows: Vec&lt;Vec&lt;Cell&gt;&gt; =
+<a href="#18" id="18" data-nosnippet="">18</a>        rows.into_iter().map(|row| row.into_iter().map(Cell::Text).collect()).collect();
+<a href="#19" id="19" data-nosnippet="">19</a>    <span class="kw">let </span>every: Vec&lt;usize&gt; = (<span class="number">0</span>..rows.len()).collect();
+<a href="#20" id="20" data-nosnippet="">20</a>    document_of(<span class="kw-2">&amp;</span>to_table(title, <span class="string">""</span>, <span class="kw-2">&amp;</span>columns, <span class="kw-2">&amp;</span>rows, <span class="kw-2">&amp;</span>GridQuery::default(), <span class="kw-2">&amp;</span>every))
+<a href="#21" id="21" data-nosnippet="">21</a>}
+<a href="#22" id="22" data-nosnippet="">22</a>
+<a href="#23" id="23" data-nosnippet="">23</a><span class="kw">fn </span>day(on: DateTime, culture: <span class="kw-2">&amp;</span>Culture) -&gt; String {
+<a href="#24" id="24" data-nosnippet="">24</a>    ravenrs_criteria::format_value(<span class="kw-2">&amp;</span>Value::Date(on), <span class="string">"d"</span>, culture)
+<a href="#25" id="25" data-nosnippet="">25</a>}
+<a href="#26" id="26" data-nosnippet="">26</a>
+<a href="#27" id="27" data-nosnippet="">27</a><span class="doccomment">/// The statement of the cash book: the balance before, each entry with the balance after it, and
+<a href="#28" id="28" data-nosnippet="">28</a>/// the balance at the end.
+<a href="#29" id="29" data-nosnippet="">29</a></span><span class="kw">pub fn </span>statement_document(statement: <span class="kw-2">&amp;</span>Statement, culture: <span class="kw-2">&amp;</span>Culture, words: <span class="kw-2">&amp;</span>ReportWords) -&gt; Document {
+<a href="#30" id="30" data-nosnippet="">30</a>    <span class="kw">let </span>money = |cents: i64| culture.format_cents(cents);
+<a href="#31" id="31" data-nosnippet="">31</a>    <span class="kw">let </span><span class="kw-2">mut </span>rows =
+<a href="#32" id="32" data-nosnippet="">32</a>        <span class="macro">vec!</span>[<span class="macro">vec!</span>[String::new(), words.finance_opening.clone(), String::new(), money(statement.opening)]];
+<a href="#33" id="33" data-nosnippet="">33</a>    rows.extend(statement.lines.iter().map(|line| {
+<a href="#34" id="34" data-nosnippet="">34</a>        <span class="macro">vec!</span>[day(line.on, culture), line.description.clone(), money(line.amount), money(line.balance)]
+<a href="#35" id="35" data-nosnippet="">35</a>    }));
+<a href="#36" id="36" data-nosnippet="">36</a>    rows.push(<span class="macro">vec!</span>[String::new(), words.finance_closing.clone(), String::new(), money(statement.closing)]);
+<a href="#37" id="37" data-nosnippet="">37</a>    <span class="kw">let </span>columns =
+<a href="#38" id="38" data-nosnippet="">38</a>        [<span class="kw-2">&amp;</span>words.finance_date, <span class="kw-2">&amp;</span>words.finance_description, <span class="kw-2">&amp;</span>words.finance_amount, <span class="kw-2">&amp;</span>words.finance_balance];
+<a href="#39" id="39" data-nosnippet="">39</a>    table(<span class="kw-2">&amp;</span>words.finance_statement, <span class="kw-2">&amp;</span>columns, rows)
+<a href="#40" id="40" data-nosnippet="">40</a>}
+<a href="#41" id="41" data-nosnippet="">41</a>
+<a href="#42" id="42" data-nosnippet="">42</a><span class="doccomment">/// What came in, what went out and what was left, month by month, with the year's total last.
+<a href="#43" id="43" data-nosnippet="">43</a></span><span class="kw">pub fn </span>annual_document(
+<a href="#44" id="44" data-nosnippet="">44</a>    year: i32,
+<a href="#45" id="45" data-nosnippet="">45</a>    months: <span class="kw-2">&amp;</span>[MonthTotals],
+<a href="#46" id="46" data-nosnippet="">46</a>    culture: <span class="kw-2">&amp;</span>Culture,
+<a href="#47" id="47" data-nosnippet="">47</a>    words: <span class="kw-2">&amp;</span>ReportWords,
+<a href="#48" id="48" data-nosnippet="">48</a>) -&gt; Document {
+<a href="#49" id="49" data-nosnippet="">49</a>    <span class="kw">let </span>money = |cents: i64| culture.format_cents(cents);
+<a href="#50" id="50" data-nosnippet="">50</a>    <span class="kw">let </span><span class="kw-2">mut </span>rows: Vec&lt;Vec&lt;String&gt;&gt; = months
+<a href="#51" id="51" data-nosnippet="">51</a>        .iter()
+<a href="#52" id="52" data-nosnippet="">52</a>        .map(|month| {
+<a href="#53" id="53" data-nosnippet="">53</a>            <span class="macro">vec!</span>[
+<a href="#54" id="54" data-nosnippet="">54</a>                <span class="macro">format!</span>(<span class="string">"{:02}/{year}"</span>, month.month),
+<a href="#55" id="55" data-nosnippet="">55</a>                money(month.income),
+<a href="#56" id="56" data-nosnippet="">56</a>                money(month.expense),
+<a href="#57" id="57" data-nosnippet="">57</a>                money(month.income - month.expense),
+<a href="#58" id="58" data-nosnippet="">58</a>            ]
+<a href="#59" id="59" data-nosnippet="">59</a>        })
+<a href="#60" id="60" data-nosnippet="">60</a>        .collect();
+<a href="#61" id="61" data-nosnippet="">61</a>    <span class="kw">let </span>(income, expense) = months
+<a href="#62" id="62" data-nosnippet="">62</a>        .iter()
+<a href="#63" id="63" data-nosnippet="">63</a>        .fold((<span class="number">0</span>, <span class="number">0</span>), |(income, expense), month| (income + month.income, expense + month.expense));
+<a href="#64" id="64" data-nosnippet="">64</a>    rows.push(<span class="macro">vec!</span>[year.to_string(), money(income), money(expense), money(income - expense)]);
+<a href="#65" id="65" data-nosnippet="">65</a>    <span class="kw">let </span>columns = [<span class="kw-2">&amp;</span>words.finance_month, <span class="kw-2">&amp;</span>words.finance_income, <span class="kw-2">&amp;</span>words.finance_expense, <span class="kw-2">&amp;</span>words.finance_net];
+<a href="#66" id="66" data-nosnippet="">66</a>    table(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{} {year}"</span>, words.finance_annual), <span class="kw-2">&amp;</span>columns, rows)
+<a href="#67" id="67" data-nosnippet="">67</a>}
+<a href="#68" id="68" data-nosnippet="">68</a>
+<a href="#69" id="69" data-nosnippet="">69</a><span class="doccomment">/// What is open to pay and to receive, and how much of it was due before the day.
+<a href="#70" id="70" data-nosnippet="">70</a></span><span class="kw">pub fn </span>position_document(position: <span class="kw-2">&amp;</span>Position, culture: <span class="kw-2">&amp;</span>Culture, words: <span class="kw-2">&amp;</span>ReportWords) -&gt; Document {
+<a href="#71" id="71" data-nosnippet="">71</a>    <span class="kw">let </span>money = |cents: i64| culture.format_cents(cents);
+<a href="#72" id="72" data-nosnippet="">72</a>    <span class="kw">let </span>rows = <span class="macro">vec!</span>[
+<a href="#73" id="73" data-nosnippet="">73</a>        <span class="macro">vec!</span>[words.finance_payable.clone(), money(position.payable), money(position.overdue_payable)],
+<a href="#74" id="74" data-nosnippet="">74</a>        <span class="macro">vec!</span>[
+<a href="#75" id="75" data-nosnippet="">75</a>            words.finance_receivable.clone(),
+<a href="#76" id="76" data-nosnippet="">76</a>            money(position.receivable),
+<a href="#77" id="77" data-nosnippet="">77</a>            money(position.overdue_receivable),
+<a href="#78" id="78" data-nosnippet="">78</a>        ],
+<a href="#79" id="79" data-nosnippet="">79</a>    ];
+<a href="#80" id="80" data-nosnippet="">80</a>    <span class="kw">let </span>columns = [<span class="kw-2">&amp;</span>words.finance_position, <span class="kw-2">&amp;</span>words.finance_open, <span class="kw-2">&amp;</span>words.finance_overdue];
+<a href="#81" id="81" data-nosnippet="">81</a>    table(<span class="kw-2">&amp;</span>words.finance_position, <span class="kw-2">&amp;</span>columns, rows)
+<a href="#82" id="82" data-nosnippet="">82</a>}
+<a href="#83" id="83" data-nosnippet="">83</a>
+<a href="#84" id="84" data-nosnippet="">84</a><span class="doccomment">/// The open bills due in a month, by due date, with what is left of each, and the totals to pay
+<a href="#85" id="85" data-nosnippet="">85</a>/// and to receive.
+<a href="#86" id="86" data-nosnippet="">86</a></span><span class="kw">pub fn </span>forecast_document(forecast: <span class="kw-2">&amp;</span>Forecast, culture: <span class="kw-2">&amp;</span>Culture, words: <span class="kw-2">&amp;</span>ReportWords) -&gt; Document {
+<a href="#87" id="87" data-nosnippet="">87</a>    <span class="kw">let </span>money = |cents: i64| culture.format_cents(cents);
+<a href="#88" id="88" data-nosnippet="">88</a>    <span class="kw">let </span><span class="kw-2">mut </span>rows: Vec&lt;Vec&lt;String&gt;&gt; = forecast
+<a href="#89" id="89" data-nosnippet="">89</a>        .due
+<a href="#90" id="90" data-nosnippet="">90</a>        .iter()
+<a href="#91" id="91" data-nosnippet="">91</a>        .map(|bill| {
+<a href="#92" id="92" data-nosnippet="">92</a>            <span class="kw">let </span>due = <span class="kw">match </span>bill.get(<span class="string">"due_on"</span>) {
+<a href="#93" id="93" data-nosnippet="">93</a>                Value::Date(on) =&gt; day(on, culture),
+<a href="#94" id="94" data-nosnippet="">94</a>                <span class="kw">_ </span>=&gt; String::new(),
+<a href="#95" id="95" data-nosnippet="">95</a>            };
+<a href="#96" id="96" data-nosnippet="">96</a>            <span class="kw">let </span>left = bill.cents(<span class="string">"amount"</span>).unwrap_or(<span class="number">0</span>) - bill.cents(<span class="string">"settled"</span>).unwrap_or(<span class="number">0</span>);
+<a href="#97" id="97" data-nosnippet="">97</a>            <span class="kw">let </span>kind = <span class="kw">if </span>bill.text(<span class="string">"kind"</span>) == <span class="string">"receivable" </span>{
+<a href="#98" id="98" data-nosnippet="">98</a>                <span class="kw-2">&amp;</span>words.finance_receivable
+<a href="#99" id="99" data-nosnippet="">99</a>            } <span class="kw">else </span>{
+<a href="#100" id="100" data-nosnippet="">100</a>                <span class="kw-2">&amp;</span>words.finance_payable
+<a href="#101" id="101" data-nosnippet="">101</a>            };
+<a href="#102" id="102" data-nosnippet="">102</a>            <span class="macro">vec!</span>[due, bill.text(<span class="string">"description"</span>), kind.clone(), money(left)]
+<a href="#103" id="103" data-nosnippet="">103</a>        })
+<a href="#104" id="104" data-nosnippet="">104</a>        .collect();
+<a href="#105" id="105" data-nosnippet="">105</a>    rows.push(<span class="macro">vec!</span>[String::new(), words.finance_payable.clone(), String::new(), money(forecast.payable)]);
+<a href="#106" id="106" data-nosnippet="">106</a>    rows.push(<span class="macro">vec!</span>[
+<a href="#107" id="107" data-nosnippet="">107</a>        String::new(),
+<a href="#108" id="108" data-nosnippet="">108</a>        words.finance_receivable.clone(),
+<a href="#109" id="109" data-nosnippet="">109</a>        String::new(),
+<a href="#110" id="110" data-nosnippet="">110</a>        money(forecast.receivable),
+<a href="#111" id="111" data-nosnippet="">111</a>    ]);
+<a href="#112" id="112" data-nosnippet="">112</a>    <span class="kw">let </span>columns =
+<a href="#113" id="113" data-nosnippet="">113</a>        [<span class="kw-2">&amp;</span>words.finance_due, <span class="kw-2">&amp;</span>words.finance_description, <span class="kw-2">&amp;</span>words.finance_position, <span class="kw-2">&amp;</span>words.finance_open];
+<a href="#114" id="114" data-nosnippet="">114</a>    table(<span class="kw-2">&amp;</span>words.finance_forecast, <span class="kw-2">&amp;</span>columns, rows)
+<a href="#115" id="115" data-nosnippet="">115</a>}
+</code></pre></div></section></main></body></html>

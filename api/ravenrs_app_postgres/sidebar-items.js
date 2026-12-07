@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ConnectError","MigrationError","Statements"],"struct":["BackupStamp","BrokenReference","MigrationReport","PostgresAttachmentStore","PostgresBackend","PostgresOptions","SqlWords","TableCheck","TableMap","TenantExport","TenantImport"],"type":["PostgresBuilder","PostgresDatabase","PostgresObjectSpace"]};

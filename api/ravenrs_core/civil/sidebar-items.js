@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["civil_from_days","civil_from_days_wide","days_from_civil","days_in_month","is_leap_year","weekday"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["CalendarView","Hemisphere","TimeScale","TimeUnit","TimelineEdit"],"struct":["CalendarEvent","DayMark","EventCalendar","RecurrenceEditor","Resource","Scheduler","SchedulerChange","SchedulerEvent","SchedulerRange","TimeAxis","TimePoint","Timeline","TimelineItem","TimelineMarker","TimelineRange","TimelineTrack","YearView"]};

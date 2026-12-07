@@ -1,0 +1,193 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><title>ravenrs_render - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="ravenrs_render" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js"><script src="../static.files/storage-41dd4d93.js"></script><script defer="" src="../crates.js"></script><script defer="" src="../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"><meta name="description" content="ravenrs-render"><link rel="canonical" href="https://alexkads.github.io/RavenRS/api/ravenrs_render/"><meta property="og:title" content="ravenrs_render - Rust"><meta property="og:description" content="ravenrs-render"><meta property="og:type" content="article"><meta property="og:url" content="https://alexkads.github.io/RavenRS/api/ravenrs_render/"><meta property="og:site_name" content="RavenRS"><meta property="og:locale" content="en_US"><meta property="og:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:secure_url" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Rust API reference — RavenRS Rust GUI framework"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="ravenrs_render - Rust"><meta name="twitter:description" content="ravenrs-render"><meta name="twitter:image" content="https://alexkads.github.io/RavenRS/assets/social/api.png"><meta name="twitter:image:alt" content="Rust API reference — RavenRS"><script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"TechArticle","headline":"ravenrs_render - Rust","description":"ravenrs-render","url":"https://alexkads.github.io/RavenRS/api/ravenrs_render/","version":"27.1.28","about":{"@id":"https://alexkads.github.io/RavenRS/#source"}},{"@type":"SoftwareSourceCode","@id":"https://alexkads.github.io/RavenRS/#source","name":"RavenRS","description":"Build declarative Rust interfaces for Windows, macOS, Linux and WebAssembly. Explore 198 components, reactive state, business apps and reporting.","programmingLanguage":"Rust","codeRepository":"https://github.com/alexkads/RavenRS","version":"27.1.28","license":["https://github.com/alexkads/RavenRS/blob/master/LICENSE-MIT","https://github.com/alexkads/RavenRS/blob/master/LICENSE-APACHE"],"url":"https://alexkads.github.io/RavenRS/"}]}</script></head><body class="rustdoc mod crate"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Crate ravenrs_render</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../ravenrs_render/index.html">ravenrs_<wbr>render</a><span class="version">27.1.28</span></h2></div><div class="sidebar-elems"><ul class="block"><li><a id="all-types" href="all.html">All Items</a></li></ul><section id="rustdoc-toc"><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#ravenrs-render" title="ravenrs-render">ravenrs-render</a><ul><li><a href="#who-should-use-it-directly" title="Who should use it directly">Who should use it directly</a></li><li><a href="#draw-a-scene-with-no-window" title="Draw a scene with no window">Draw a scene with no window</a></li><li><a href="#draw-into-a-surface-you-own" title="Draw into a surface you own">Draw into a surface you own</a></li><li><a href="#how-it-works" title="How it works">How it works</a></li><li><a href="#what-comes-for-free" title="What comes for free">What comes for free</a></li><li><a href="#per-platform" title="Per platform">Per platform</a></li><li><a href="#when-something-goes-wrong" title="When something goes wrong">When something goes wrong</a></li><li><a href="#license" title="License">License</a></li></ul></li></ul><h3><a href="#reexports">Crate Items</a></h3><ul class="block"><li><a href="#reexports" title="Re-exports">Re-exports</a></li><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#enums" title="Enums">Enums</a></li><li><a href="#functions" title="Functions">Functions</a></li></ul></section><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1>Crate <span>ravenrs_<wbr>render</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/ravenrs_render/lib.rs.html#1-16">Source</a> </span></div><details class="toggle top-doc" open=""><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><h2 id="ravenrs-render"><a class="doc-anchor" href="#ravenrs-render">§</a>ravenrs-render</h2>
+<p>The RavenRS GPU renderer. It takes a <code>Scene</code>, the display list that RavenRS views paint into, and draws it on a wgpu texture: rounded rectangles with borders, gradients and soft shadows, images, shapes made of curves, and text.</p>
+<p>This crate is part of <a href="https://github.com/alexkads/RavenRS">RavenRS</a>.</p>
+<h3 id="who-should-use-it-directly"><a class="doc-anchor" href="#who-should-use-it-directly">§</a>Who should use it directly</h3>
+<p>Almost nobody. An app built with RavenRS depends on the <a href="https://crates.io/crates/ravenrs"><code>ravenrs</code></a> facade and runs on a platform crate, <a href="https://crates.io/crates/ravenrs-platform-native"><code>ravenrs-platform-native</code></a> for desktop windows or <a href="https://crates.io/crates/ravenrs-platform-web"><code>ravenrs-platform-web</code></a> for a browser canvas. The platform creates the GPU device, the window surface and one <code>Renderer</code>, and calls it every frame. The app never sees it. The facade re-exports this crate as <code>ravenrs::render</code> for the few who need it.</p>
+<p>Reach for it directly when you:</p>
+<ul>
+<li>draw RavenRS scenes into a surface you own: an engine, an editor or a game that already has a wgpu device and wants a RavenRS panel inside it;</li>
+<li>draw without any window: golden-image tests, thumbnails, documentation pictures, a server that renders a page to PNG;</li>
+<li>write a new platform crate.</li>
+</ul>
+<p>Where it sits:</p>
+<ul>
+<li><code>ravenrs-core</code> defines <code>Scene</code> and its primitives (<code>Quad</code>, <code>GlyphRun</code>, <code>ImageQuad</code>, <code>PathFill</code>, clips). It knows nothing of the GPU.</li>
+<li><code>ravenrs-text</code> shapes and lays out text and paints it into a <code>Scene</code> as glyph runs. This crate only rasterizes the glyphs those runs name.</li>
+<li><code>ravenrs-render</code>, this crate, turns the <code>Scene</code> into GPU work. It owns no window, no surface and no event loop.</li>
+<li>The platform crates own the window or canvas, configure the surface, track size and scale, and present the frame.</li>
+</ul>
+<h3 id="draw-a-scene-with-no-window"><a class="doc-anchor" href="#draw-a-scene-with-no-window">§</a>Draw a scene with no window</h3>
+<p>This renders a card with a shadow and a clipped image into memory and reads the pixels back. It needs a GPU adapter, so the doctest is compiled but not run; the tests of this crate (<code>tests/offscreen.rs</code>) and the golden-image tests of the facade (<code>crates/ravenrs/tests/suite/visual.rs</code>) do the same thing on every check.</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>ravenrs_core::{Color, ImageData, ImageQuad, Quad, Rect, Scene, Shadow};
+<span class="kw">use </span>ravenrs_render::{GpuContext, render_to_rgba, wgpu};
+
+<span class="kw">fn </span>main() -&gt; <span class="prelude-ty">Result</span>&lt;(), Box&lt;<span class="kw">dyn </span>std::error::Error&gt;&gt; {
+    <span class="comment">// `_from_env` lets WGPU_BACKEND and the other wgpu variables pick the backend.
+    </span><span class="kw">let </span>instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    <span class="comment">// No surface, so any adapter will do. `GpuContext::new` is async; block on it outside an executor.
+    </span><span class="kw">let </span>gpu = pollster::block_on(GpuContext::new(<span class="kw-2">&amp;</span>instance, <span class="prelude-val">None</span>))<span class="question-mark">?</span>;
+
+    <span class="comment">// Coordinates are logical pixels; `render_to_rgba` draws at scale 1.0.
+    </span><span class="kw">let </span><span class="kw-2">mut </span>scene = Scene::new();
+    scene.set_clear_color(Color::hex(<span class="number">0x0b0d12</span>));
+    scene.push_quad(
+        Quad::new(Rect::new(<span class="number">20.0</span>, <span class="number">20.0</span>, <span class="number">160.0</span>, <span class="number">60.0</span>), Color::hex(<span class="number">0x3b82f6</span>))
+            .radius(<span class="number">12.0</span>)
+            .border(<span class="number">2.0</span>, Color::WHITE)
+            .shadow(Shadow::soft()),
+    );
+    <span class="kw">let </span>checker = ImageData::from_fn(<span class="number">8</span>, <span class="number">8</span>, |x, y| <span class="kw">if </span>(x + y) % <span class="number">2 </span>== <span class="number">0 </span>{ Color::WHITE } <span class="kw">else </span>{ Color::BLACK })
+        .ok_or(<span class="string">"the image size does not match its pixels"</span>)<span class="question-mark">?</span>;
+    <span class="comment">// Everything between push_clip and pop_clip is cut to the rectangle.
+    </span>scene.push_clip(Rect::new(<span class="number">30.0</span>, <span class="number">30.0</span>, <span class="number">20.0</span>, <span class="number">20.0</span>));
+    scene.push_image(ImageQuad::new(Rect::new(<span class="number">30.0</span>, <span class="number">30.0</span>, <span class="number">40.0</span>, <span class="number">40.0</span>), checker).radius(<span class="number">4.0</span>));
+    scene.pop_clip();
+
+    <span class="kw">let </span>(width, height) = (<span class="number">200</span>, <span class="number">100</span>);
+    <span class="kw">let </span>pixels = render_to_rgba(<span class="kw-2">&amp;</span>gpu, <span class="kw-2">&amp;</span>scene, width, height)<span class="question-mark">?</span>;
+    <span class="macro">assert_eq!</span>(pixels.len(), (width * height * <span class="number">4</span>) <span class="kw">as </span>usize);
+    <span class="comment">// Row by row, 4 bytes per pixel: R, G, B, A.
+    </span><span class="kw">let </span>at = |x: u32, y: u32| <span class="kw-2">&amp;</span>pixels[((y * width + x) * <span class="number">4</span>) <span class="kw">as </span>usize..][..<span class="number">4</span>];
+    <span class="macro">println!</span>(<span class="string">"card center: {:?}, corner: {:?}"</span>, at(<span class="number">100</span>, <span class="number">50</span>), at(<span class="number">1</span>, <span class="number">1</span>));
+    <span class="prelude-val">Ok</span>(())
+}</code></pre></div>
+<p><code>render_to_rgba</code> builds a new <code>Renderer</code> on each call, so it compiles the shaders and rasterizes every glyph again each time. It is right for one picture. To draw many, keep one <code>Renderer</code> and render into a texture of your own, as the next section does, then copy the texture to a buffer the way <code>render_to_rgba</code> does in <code>src/offscreen.rs</code>.</p>
+<p>The pixels are <code>Rgba8Unorm</code>, in sRGB, with premultiplied alpha: wherever the clear color is opaque the image is opaque, and a transparent clear color leaves premultiplied edges.</p>
+<p>Text needs <code>ravenrs-text</code>: lay the string out with its <code>TextSystem</code>, call <code>paint</code> on the layout with the scene, and the glyph runs land in the scene like any other primitive. A whole interface works the same way through the facade: <code>Ui::new(view, theme)</code> from <code>ravenrs::prelude</code>, then <code>set_viewport</code> and <code>update</code>, then render <code>ui.scene()</code>. That is what the golden-image tests do.</p>
+<h3 id="draw-into-a-surface-you-own"><a class="doc-anchor" href="#draw-into-a-surface-you-own">§</a>Draw into a surface you own</h3>
+<p>A <code>Renderer</code> belongs to one wgpu device and one target format. Create it once and call <code>render</code> every frame; it keeps its pipelines, glyph atlas, image textures and instance buffers between frames.</p>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>ravenrs_core::Scene;
+<span class="kw">use </span>ravenrs_render::{GpuContext, GpuError, Renderer, preferred_surface_format, wgpu};
+
+<span class="doccomment">/// What a platform keeps for one window.
+</span><span class="kw">struct </span>Target&lt;<span class="lifetime">'w</span>&gt; {
+    surface: wgpu::Surface&lt;<span class="lifetime">'w</span>&gt;,
+    config: wgpu::SurfaceConfiguration,
+    gpu: GpuContext,
+    renderer: Renderer,
+}
+
+<span class="doccomment">/// `surface` comes from `instance.create_surface(window)`; `width` and `height` are device pixels.
+</span><span class="kw">fn </span>create&lt;<span class="lifetime">'w</span>&gt;(
+    instance: <span class="kw-2">&amp;</span>wgpu::Instance,
+    surface: wgpu::Surface&lt;<span class="lifetime">'w</span>&gt;,
+    width: u32,
+    height: u32,
+) -&gt; <span class="prelude-ty">Result</span>&lt;Target&lt;<span class="lifetime">'w</span>&gt;, GpuError&gt; {
+    <span class="comment">// Passing the surface makes sure the adapter can present to it.
+    </span><span class="kw">let </span>gpu = pollster::block_on(GpuContext::new(instance, <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>surface)))<span class="question-mark">?</span>;
+    <span class="kw">let </span>caps = surface.get_capabilities(<span class="kw-2">&amp;</span>gpu.adapter);
+    <span class="kw">let </span>format = preferred_surface_format(<span class="kw-2">&amp;</span>caps.formats)
+        .ok_or_else(|| GpuError::Surface(<span class="string">"the surface reports no formats"</span>.into()))<span class="question-mark">?</span>;
+    <span class="kw">let </span>config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        width: width.max(<span class="number">1</span>),
+        height: height.max(<span class="number">1</span>),
+        present_mode: wgpu::PresentMode::AutoVsync,
+        desired_maximum_frame_latency: <span class="number">2</span>,
+        alpha_mode: caps.alpha_modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Auto),
+        view_formats: <span class="macro">vec!</span>[],
+        color_space: wgpu::SurfaceColorSpace::Auto,
+    };
+    surface.configure(<span class="kw-2">&amp;</span>gpu.device, <span class="kw-2">&amp;</span>config);
+    <span class="comment">// The renderer is built for the format the surface was configured with.
+    </span><span class="kw">let </span>renderer = Renderer::new(<span class="kw-2">&amp;</span>gpu.device, <span class="kw-2">&amp;</span>gpu.queue, format);
+    <span class="prelude-val">Ok</span>(Target { surface, config, gpu, renderer })
+}
+
+<span class="doccomment">/// Call when the window's size in device pixels changes, which includes a change of scale factor.
+</span><span class="kw">fn </span>resize(target: <span class="kw-2">&amp;mut </span>Target&lt;<span class="lifetime">'_</span>&gt;, width: u32, height: u32) {
+    target.config.width = width.max(<span class="number">1</span>);
+    target.config.height = height.max(<span class="number">1</span>);
+    target.surface.configure(<span class="kw-2">&amp;</span>target.gpu.device, <span class="kw-2">&amp;</span>target.config);
+}
+
+<span class="doccomment">/// `scale` is device pixels per logical pixel: 2.0 on most high-density screens.
+</span><span class="kw">fn </span>draw(target: <span class="kw-2">&amp;mut </span>Target&lt;<span class="lifetime">'_</span>&gt;, scene: <span class="kw-2">&amp;</span>Scene, scale: f32) {
+    <span class="kw">let </span>frame = <span class="kw">match </span>target.surface.get_current_texture() {
+        wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) =&gt; frame,
+        <span class="comment">// The window changed under the surface: configure it again and draw on the next frame.
+        </span>wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost =&gt; {
+            target.surface.configure(<span class="kw-2">&amp;</span>target.gpu.device, <span class="kw-2">&amp;</span>target.config);
+            <span class="kw">return</span>;
+        }
+        <span class="comment">// Hidden, occluded or timed out: skip this frame.
+        </span><span class="kw">_ </span>=&gt; <span class="kw">return</span>,
+    };
+    <span class="kw">let </span>view = frame.texture.create_view(<span class="kw-2">&amp;</span>wgpu::TextureViewDescriptor::default());
+    <span class="kw">let </span>size = (target.config.width, target.config.height);
+    <span class="kw">let </span>stats = target.renderer.render(scene, <span class="kw-2">&amp;</span>view, size, scale);
+    target.gpu.queue.present(frame);
+    <span class="macro">println!</span>(<span class="string">"{} draw calls, {} glyphs"</span>, stats.draw_calls, stats.glyphs);
+}</code></pre></div><h4 id="the-contract-with-the-platform"><a class="doc-anchor" href="#the-contract-with-the-platform">§</a>The contract with the platform</h4>
+<ul>
+<li><strong>Device and queue.</strong> <code>GpuContext::new</code> picks the adapter and creates the device and queue. You may bring your own instead: <code>Renderer::new</code> takes any <code>wgpu::Device</code> and <code>wgpu::Queue</code>. It needs only the default limits (WebGL2’s on WebGL2) and uses two optional features when the device has them: <code>FLOAT32_BLENDABLE</code>, for exact coverage of curved shapes, and <code>TIMESTAMP_QUERY</code>, for GPU timing. A device without them still draws everything.</li>
+<li><strong>Format.</strong> Use <code>preferred_surface_format</code>. It prefers a format that is not sRGB, so colors blend in sRGB space as browsers and design tools do. An <code>*Srgb</code> format works too: the renderer sees it in the format given to <code>Renderer::new</code> and converts colors in the shaders. The texture passed to <code>render</code> must have the format the renderer was built for, or wgpu reports a validation error; another format needs another <code>Renderer</code>.</li>
+<li><strong>Scale.</strong> The scene is in logical pixels. <code>render</code> takes the target size in device pixels and <code>scale</code>, the device pixels per logical pixel, and works out the logical viewport as size divided by scale. Edges, borders and text are rasterized at device resolution, so a scale change needs no new renderer: glyphs at the new size enter the atlas as they are first drawn.</li>
+<li><strong>When to resize.</strong> Configure the surface again whenever its size in device pixels changes (a resize, or a move to a screen with another scale) and pass the new size to <code>render</code> in the same frame. A size of 0 or a scale of 0 or less draws nothing and returns empty stats, so a minimized window is safe; the surface itself must stay configured at 1×1 or more.</li>
+<li><strong>Threads and blocking.</strong> <code>render</code> records one command buffer and submits it. It does not wait for the GPU or read anything back; only <code>render_to_rgba</code> waits, for its copy. Glyph rasterization and image uploads happen inside <code>render</code>, on the calling thread. The platforms keep the renderer on the thread that runs the event loop.</li>
+</ul>
+<h3 id="how-it-works"><a class="doc-anchor" href="#how-it-works">§</a>How it works</h3>
+<p>Each call to <code>render</code> walks the scene once, in painter’s order:</p>
+<ul>
+<li><strong>Quads</strong> (rounded rectangles, borders, linear gradients, soft shadows) are instances shaded with a signed-distance function (<code>shaders/quad.wgsl</code>), so edges are anti-aliased analytically at any scale factor. A shadow is one more instance under its quad.</li>
+<li><strong>Images</strong> are uploaded once, with a full mip chain, and cached by the image’s id. They are drawn with the same rounded-corner mask as quads (<code>shaders/image.wgsl</code>). An image larger than the device allows starts at the first mip level that fits.</li>
+<li><strong>Text</strong> is rasterized once per glyph, size and subpixel offset (four positions per pixel) with <code>swash</code> into an R8 atlas, and drawn as textured quads (<code>shaders/glyph.wgsl</code>).</li>
+<li><strong>Shapes made of curves</strong> (<code>PathFill</code>) are cut into straight pieces and drawn first into a coverage atlas, where each pixel gets the exact area its edges cover (<code>shaders/path_coverage.wgsl</code>). The main pass then paints them from that atlas (<code>shaders/path.wgsl</code>). A frame with more shapes than one page of the atlas holds is split into more passes, still in order.</li>
+<li><strong>Cables</strong> are simulated by a compute shader (<code>shaders/cable_sim.wgsl</code>) in a <code>GpuCables</code> world and drawn straight from its buffer (<code>shaders/cable.wgsl</code>); only four bytes of movement and the points come back, a frame late.</li>
+<li><strong>Clips</strong> become scissor rectangles in device pixels, each cut to the one around it. A primitive whose clip is empty is not drawn at all.</li>
+</ul>
+<p>Consecutive primitives of the same kind, image and clip share one draw call. Instance buffers are reused and only grow.</p>
+<div class="table"><table><thead><tr><th>Kept between frames</th><th>Rebuilt every frame</th></tr></thead><tbody>
+<tr><td>Pipelines, for the renderer’s lifetime</td><td>Instance lists and batches</td></tr>
+<tr><td>The glyph atlas, until it fills</td><td>The coverage atlas of curved shapes</td></tr>
+<tr><td>Image textures, until unused for 240 frames</td><td>Scissor rectangles</td></tr>
+<tr><td>Instance buffers, which only grow</td><td></td></tr>
+</tbody></table>
+</div><h3 id="what-comes-for-free"><a class="doc-anchor" href="#what-comes-for-free">§</a>What comes for free</h3>
+<ul>
+<li><strong>Images update by identity.</strong> The texture is keyed by <code>ImageData::id</code>, and every new <code>ImageData</code> gets a new id. Cloning an <code>ImageData</code> is cheap and reuses the texture; new pixels need a new <code>ImageData</code>. A texture not drawn for 240 frames is released.</li>
+<li><strong>The glyph atlas grows by itself.</strong> It starts at 1024×1024 and doubles when full, up to the device limit or 8192. At the limit it is cleared and the frame built again; text that still does not fit in that frame is skipped, with a warning in the log.</li>
+<li><strong>Newer primitives do not break an older renderer.</strong> A primitive from a newer <code>ravenrs-core</code> that this renderer does not know is skipped, and an unknown brush is drawn transparent, rather than drawn wrong.</li>
+<li><strong>Adapter choice.</strong> <code>GpuContext::new</code> asks for the GPU that spends the least power, which is all an interface needs. Without a preference wgpu takes the first adapter it finds, which on Linux can be Vulkan on the CPU while the real GPU is reachable through GL. When the chosen adapter refuses the device, the others are tried, CPU adapters last.</li>
+<li><strong>Counters.</strong> <code>render</code> returns <code>RenderStats</code>: quads, glyphs, images, curved shapes, draw calls and why each extra one was needed, bytes uploaded, atlas use and resets. <code>Renderer::set_gpu_timing(true)</code> adds how long the GPU took, in <code>RenderStats::gpu_time</code>. That answer arrives some frames late, never makes a frame wait, and stays <code>None</code> on a GPU that cannot tell the time.</li>
+</ul>
+<h3 id="per-platform"><a class="doc-anchor" href="#per-platform">§</a>Per platform</h3><div class="table"><table><thead><tr><th></th><th>Desktop (<code>ravenrs-platform-native</code>)</th><th>Browser (<code>ravenrs-platform-web</code>)</th></tr></thead><tbody>
+<tr><td>Backends</td><td>Whatever wgpu offers: Metal on macOS, Vulkan or GL on Linux, DX12 or Vulkan on Windows</td><td>WebGPU, then WebGL2 when WebGPU is missing or fails to start</td></tr>
+<tr><td>Environment variables</td><td>Read, through <code>InstanceDescriptor::*_from_env</code></td><td>Not read; the backend comes from the platform’s options</td></tr>
+<tr><td>Limits</td><td>wgpu’s defaults</td><td>WebGPU’s defaults or WebGL2’s, raised to the adapter’s texture size</td></tr>
+<tr><td>Device loss</td><td>Device, surface and renderer rebuilt on the next frame</td><td>Rebuilt with the same backends on the next frame</td></tr>
+</tbody></table>
+</div>
+<p>The crate has no Cargo features. <code>render_to_rgba</code> waits on the GPU with <code>device.poll</code>, which a browser does not allow; on the web, read pixels back asynchronously yourself.</p>
+<h3 id="when-something-goes-wrong"><a class="doc-anchor" href="#when-something-goes-wrong">§</a>When something goes wrong</h3>
+<p><code>GpuContext::new</code> returns a <code>GpuError</code>, and the platforms hand it to the app inside their own GPU error. <code>render</code> itself returns no error.</p>
+<ul>
+<li><strong><code>GpuError::NoAdapter</code></strong>: no adapter matched. The usual causes are a missing or old driver, a virtual machine without 3D acceleration, or, in a browser, WebGPU and WebGL2 both unavailable. On Linux, <code>WGPU_BACKEND=gl</code> tries OpenGL instead of Vulkan, and adding <code>LIBGL_ALWAYS_SOFTWARE=1</code> draws on the CPU: slowly, but it draws.</li>
+<li><strong><code>GpuError::Device</code></strong>: adapters were found but every one refused the device, usually because none offers the default limits. The message is the first adapter’s refusal. An old GPU may do better with <code>WGPU_BACKEND=gl</code>.</li>
+<li><strong><code>GpuError::Surface</code></strong>: the window or canvas surface could not be created, or reports no formats. This crate creates no surface itself; the variant is there for the caller, as in the example above.</li>
+</ul>
+<p>Variables that change the GPU, when the instance was built with a <code>_from_env</code> descriptor as the desktop platform does:</p>
+<ul>
+<li><code>WGPU_BACKEND</code>: a comma list of backends to try, such as <code>vulkan</code>, <code>gl</code>, <code>metal</code>, <code>dx12</code>.</li>
+<li><code>WGPU_POWER_PREF</code>: <code>low</code> (the default here), <code>high</code> for the discrete GPU, or <code>none</code>. <code>GpuContext::new</code> reads this one itself, whatever the instance.</li>
+<li><code>WGPU_ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER=1</code>: also accept drivers that are not conformant.</li>
+<li><code>WGPU_VALIDATION</code> and <code>WGPU_DEBUG</code>: turn on wgpu’s validation and debug labels.</li>
+</ul>
+<p><code>WGPU_ADAPTER_NAME</code> is not read: <code>GpuContext::new</code> ranks adapters by power preference, not by name. To force one adapter, create the device yourself and pass it to <code>Renderer::new</code>.</p>
+<p><strong>Device loss</strong> (a driver reset, a GPU removed, a browser that reclaimed the context) is not reported by <code>render</code>. Register <code>device.set_device_lost_callback</code>, and when it fires drop the <code>Renderer</code>, create a new <code>GpuContext</code> and a new <code>Renderer</code>, configure the surface on the new device, and draw again. Every texture the renderer held belonged to the old device; images and glyphs are uploaded again from the next scene.</p>
+<p><strong>Rendering on the CPU.</strong> When the adapter in use is a software one, the log says so with a warning; the interface works, slowly. The desktop platform’s diagnostics report lists the adapter in use, the alternatives (the non-conformant ones too) and the variables set. That report is what to attach to a bug.</p>
+<p><strong>Logs.</strong> The crate logs through <code>tracing</code>, so the app must install a subscriber to see anything: the adapter at <code>info</code> when the GPU is ready, a refused device, software rendering and a full glyph atlas at <code>warn</code>, atlas growth at <code>debug</code>, and a <code>ravenrs::render</code> span per frame at <code>trace</code>. With <code>tracing-subscriber</code>, <code>RUST_LOG=ravenrs_render=debug</code> shows them.</p>
+<p><strong>Wrong pixels.</strong> The golden-image tests compare scenes drawn on your GPU with references, allowing 24/255 per channel on at most 0.4% of pixels, and a failing run writes <code>*.actual.png</code> beside the reference. In a bug report, send the scene (<code>Scene</code> prints with <code>Debug</code>), the size and scale passed to <code>render</code>, the surface format, and the adapter name, backend and driver from the diagnostics report.</p>
+<h3 id="license"><a class="doc-anchor" href="#license">§</a>License</h3>
+<p>MIT OR Apache-2.0.</p>
+</div></details><h2 id="reexports" class="section-header">Re-exports<a href="#reexports" class="anchor">§</a></h2><dl class="item-table reexports"><dt id="reexport.wgpu"><code>pub use wgpu;</code></dt></dl><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.CableDrawer.html" title="struct ravenrs_render::CableDrawer">Cable<wbr>Drawer</a></dt><dd>What the renderer needs to draw the cables of a <a href="struct.GpuCables.html" title="struct ravenrs_render::GpuCables"><code>GpuCables</code></a>.</dd><dt><a class="struct" href="struct.GpuCables.html" title="struct ravenrs_render::GpuCables">GpuCables</a></dt><dd>The cables of a window, simulated on the GPU. Give it to the <code>Ui</code> with
+<code>set_cable_world</code> and its <a href="struct.GpuCables.html#method.drawer" title="method ravenrs_render::GpuCables::drawer"><code>drawer</code></a> to the <a href="struct.Renderer.html" title="struct ravenrs_render::Renderer"><code>Renderer</code></a>.</dd><dt><a class="struct" href="struct.GpuContext.html" title="struct ravenrs_render::GpuContext">GpuContext</a></dt><dd>A device and queue ready for rendering.</dd><dt><a class="struct" href="struct.RenderStats.html" title="struct ravenrs_render::RenderStats">Render<wbr>Stats</a></dt><dd>Counters for profiling and tests.</dd><dt><a class="struct" href="struct.Renderer.html" title="struct ravenrs_render::Renderer">Renderer</a></dt><dd>Draws <a href="../ravenrs_core/scene/struct.Scene.html" title="struct ravenrs_core::scene::Scene"><code>Scene</code></a>s with wgpu. Create one per device; it is reused every frame.</dd></dl><h2 id="enums" class="section-header">Enums<a href="#enums" class="anchor">§</a></h2><dl class="item-table"><dt><a class="enum" href="enum.GpuError.html" title="enum ravenrs_render::GpuError">GpuError</a></dt><dd>Failure to set up the GPU for rendering.</dd></dl><h2 id="functions" class="section-header">Functions<a href="#functions" class="anchor">§</a></h2><dl class="item-table"><dt><a class="fn" href="fn.gpu_report.html" title="fn ravenrs_render::gpu_report">gpu_<wbr>report</a></dt><dd>Describes the adapter in use and the alternatives. <code>permissive</code> is an instance
+that also accepts non-conformant drivers, since <code>instance</code> never shows those.</dd><dt><a class="fn" href="fn.preferred_surface_format.html" title="fn ravenrs_render::preferred_surface_format">preferred_<wbr>surface_<wbr>format</a></dt><dd>Picks the surface format. Non-sRGB formats are preferred so blending happens
+in sRGB space, matching browsers and design tools; <code>*Srgb</code> formats still work
+because the shaders linearize colors when told to.</dd><dt><a class="fn" href="fn.render_to_rgba.html" title="fn ravenrs_render::render_to_rgba">render_<wbr>to_<wbr>rgba</a></dt><dd>Draws a scene at this size, and gives its pixels as RGBA, row by row. Fails when the GPU cannot
+give the pixels back.</dd><dt><a class="fn" href="fn.render_with.html" title="fn ravenrs_render::render_with">render_<wbr>with</a></dt><dd>Like <a href="fn.render_to_rgba.html" title="fn ravenrs_render::render_to_rgba"><code>render_to_rgba</code></a>, with a renderer of the caller’s, made for
+<code>Rgba8Unorm</code>: one that draws the cables of a <a href="struct.GpuCables.html" title="struct ravenrs_render::GpuCables"><code>GpuCables</code></a> world, say.</dd><dt><a class="fn" href="fn.surface_report.html" title="fn ravenrs_render::surface_report">surface_<wbr>report</a></dt><dd>Describes <code>format</code> and <code>present_mode</code> on a surface with these capabilities.</dd></dl></section></div></main></body></html>
