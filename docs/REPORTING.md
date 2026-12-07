@@ -142,4 +142,4 @@ The output was read back by a parser and by a separate barcode decoder, and has 
 
 ## Showing pages elsewhere
 
-`PageFan` (in `ravenrs-report-viewer`) shows real pages of rendered documents spread like a hand of cards, for pages that present reporting: each page is painted once with `paint_page` and reused, opens as the fan scrolls into view, comes forward under the pointer or keyboard focus, and opens its address when clicked.
+`PageFan` (in `ravenrs-report-viewer`) shows real pages of rendered documents spread like a hand of cards, for pages that present reporting: each page is painted once with `paint_page` and reused, opens into an arc as the fan scrolls into view (`spread` sets how far apart the pages lie, `tilt` how far each turns), comes forward under the pointer or keyboard focus with its name in a caption under the fan, and opens its address when clicked.

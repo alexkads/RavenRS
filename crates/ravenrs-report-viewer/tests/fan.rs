@@ -137,3 +137,42 @@ fn the_caption_sits_under_every_page() {
     let lowest = invoice.max_y().max(customers.max_y());
     assert!(caption.y() >= lowest, "caption {caption:?} overlaps a page ending at {lowest}");
 }
+
+/// The turns of the white sheets under each page, left to right.
+fn sheet_turns(ui: &Ui) -> Vec<(f32, f32)> {
+    let mut turns: Vec<(f32, f32)> = ui
+        .scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Quad(q) if q.shadow.is_some() => Some((q.rect.center().x, q.rotation)),
+            _ => None,
+        })
+        .collect();
+    turns.sort_by(|a, b| a.0.total_cmp(&b.0));
+    turns
+}
+
+#[test]
+fn the_open_pages_turn_into_an_arc() {
+    let mut ui = ui();
+    settle(&mut ui);
+    let turns = sheet_turns(&ui);
+    // The report page paints its own paper too: compare the outermost sheets.
+    let (left, right) = (turns.first().expect("a left page").1, turns.last().expect("a right page").1);
+    assert!(left < -0.05 && right > 0.05, "the left page leans left, the right one right: {turns:?}");
+    assert!((left + right).abs() < 1e-3, "the arc is even: {turns:?}");
+}
+
+#[test]
+fn a_tilt_of_zero_lays_the_pages_flat() {
+    let mut engine = ReportEngine::new();
+    let invoice = engine.render(&samples::invoice(), &samples::invoice_data());
+    let fan = PageFan::new().tilt(0.0).page(&invoice, 0, "A", "a/").page(&invoice, 0, "B", "b/");
+    let mut ui = Ui::new(VStack::new((fan,)), Theme::raven_dark());
+    ui.set_viewport(Size::new(900.0, 700.0), 1.0);
+    ui.set_time(0.0);
+    ui.update();
+    settle(&mut ui);
+    assert!(sheet_turns(&ui).iter().all(|t| t.1.abs() < 1e-4));
+}
