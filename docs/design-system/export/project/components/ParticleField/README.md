@@ -74,4 +74,17 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `bloom`, `camera`, `color`, `count`, `depth_of_field`, `drift`, `flow`, `fog`, `glow`, `gradient`, `height`, `intensity`, `label`, `lane`, `marker`, `morph_progress`, `morph_to`, `new`, `padding`, `palette`, `physics`, `scatter`, `seed`, `segments`, `size`, `spread`, `stagger`, `swell`, `trail`, `twinkle`, `width`.
 
+## Example
+
+```rust
+fn particle_field() -> impl View {
+    ParticleField::new(ParticleShape::cloud())
+        .morph_to(ParticleShape::text("RAVEN"), None)
+        .count(2_000)
+        .bloom(0.6)
+        .height(260.0)
+        .label("Points of light that form the word RAVEN")
+}
+```
+
 Every number above is in `ParticleField.json` beside this card.

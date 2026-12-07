@@ -51,7 +51,7 @@ fn lifted(ui: &Ui) -> (usize, usize) {
     let rings = quads()
         .filter(|q| q.border.is_some_and(|b| (1.9..2.4).contains(&b.width) && b.color.r < 0.45))
         .count();
-    let dims = quads().filter(|q| matches!(q.fill, Brush::Solid(c) if (c.a - 0.38).abs() < 0.01)).count();
+    let dims = quads().filter(|q| matches!(q.fill, Brush::Solid(c) if (c.a - 0.22).abs() < 0.01)).count();
     (rings, dims)
 }
 
@@ -94,4 +94,46 @@ fn keyboard_focus_brings_a_page_forward() {
     ui.update();
     ui.update();
     assert_eq!(lifted(&ui), (1, 1), "the focused page comes forward");
+}
+
+#[test]
+fn shadows_lie_under_opaque_sheets_never_over_a_page() {
+    let mut ui = ui();
+    let page = bounds(&mut ui, "Invoice. Open in the designer");
+    ui.handle_event(&Event::PointerMove { position: Point::new(page.max_x() - 20.0, page.center().y) });
+    ui.update();
+    settle(&mut ui);
+    let shadowed: Vec<_> = ui
+        .scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Quad(q) if q.shadow.is_some() => Some(*q),
+            _ => None,
+        })
+        .collect();
+    assert!(shadowed.len() >= 2, "every page casts a shadow: {}", shadowed.len());
+    assert!(
+        shadowed.iter().all(|q| matches!(q.fill, Brush::Solid(c) if c.a > 0.99)),
+        "a shadow on a see-through quad would grey the page under it"
+    );
+}
+
+#[test]
+fn the_caption_sits_under_every_page() {
+    let mut ui = ui();
+    let invoice = bounds(&mut ui, "Invoice. Open in the designer");
+    let customers = bounds(&mut ui, "Customer list. Open in the designer");
+    ui.handle_event(&Event::PointerMove { position: Point::new(invoice.max_x() - 20.0, invoice.center().y) });
+    ui.update();
+    settle(&mut ui);
+    let tree: AccessTree = ui.access_tree();
+    let caption = tree
+        .nodes
+        .iter()
+        .find(|n| n.name.as_deref().is_some_and(|s| s.contains("Invoice · Open in the designer")))
+        .map(|n| n.bounds)
+        .expect("the caption names the page in front");
+    let lowest = invoice.max_y().max(customers.max_y());
+    assert!(caption.y() >= lowest, "caption {caption:?} overlaps a page ending at {lowest}");
 }

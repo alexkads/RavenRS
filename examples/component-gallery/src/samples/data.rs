@@ -5,7 +5,7 @@ use ravenrs::prelude::*;
 samples! {
     "TreeView" => tree_view, "DataInspector" => data_inspector, "TileLayout" => tile_layout, "CardView" => card_view, "DataGrid" => data_grid,
     "Table" => table, "List" => list, "Stat" => stat, "Chart" => chart, "ChartReference" => chart_reference,
-    "SankeyChart" => sankey_chart, "FlowCanvas" => flow_canvas, "PatchPanel" => patch_panel, "ChartCard" => chart_card, "BarChart" => bar_chart,
+    "SankeyChart" => sankey_chart, "TrackMap" => track_map, "ParticleField" => particle_field, "FlowCanvas" => flow_canvas, "PatchPanel" => patch_panel, "ChartCard" => chart_card, "BarChart" => bar_chart,
     "AreaChart" => area_chart, "Barcode" => barcode, "Timeline" => timeline, "PropertyRow" => property_row,
     "VirtualList" => virtual_list, "LogView" => log_view, "PagedDocumentView" => paged_document_view,
     "FileBrowser" => file_browser, "SortableList" => sortable_list, "Receipt" => receipt,
@@ -304,6 +304,31 @@ fn chart_card() -> impl View {
     .description("January to June")
     .trend("Up by 5.2% this month", IconName::TrendingUp)
     .note("All channels")
+}
+// end
+
+// sample: TrackMap, 340
+fn track_map() -> impl View {
+    TrackMap::new(vec![
+        TrackSegment::new(12.0).label("Read").tone(Tone::Success).state(SegmentState::Done),
+        TrackSegment::new(19.0).difficulty(0.8).label("Build").tone(Tone::Warning).state(SegmentState::Done),
+        TrackSegment::new(8.0).label("Test").tone(Tone::Accent).state(SegmentState::Current),
+        TrackSegment::new(10.0).difficulty(0.4).label("Ship"),
+    ])
+    .marker(2, 0.4)
+    .height(300.0)
+    .label("Release")
+}
+// end
+
+// sample: ParticleField, 300
+fn particle_field() -> impl View {
+    ParticleField::new(ParticleShape::cloud())
+        .morph_to(ParticleShape::text("RAVEN"), None)
+        .count(2_000)
+        .bloom(0.6)
+        .height(260.0)
+        .label("Points of light that form the word RAVEN")
 }
 // end
 

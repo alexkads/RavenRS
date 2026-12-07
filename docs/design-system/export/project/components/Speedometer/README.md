@@ -58,4 +58,12 @@ Builder methods: `color`, `format`, `label`, `new`, `peak`, `range`, `redline`, 
 
 `SpeedometerStyle`: `Arc`, `Classic`, `Digital`, `Racing`.
 
+## Example
+
+```rust
+fn speedometer() -> impl View {
+    Speedometer::new(142.0).range(0.0, 240.0).unit("km/h").redline(200.0).label("Speed").size(220.0)
+}
+```
+
 Every number above is in `Speedometer.json` beside this card.

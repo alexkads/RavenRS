@@ -399,6 +399,10 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 - `cargo ravenrs doctor` reads RavenRS versions inherited from the workspace (`ravenrs.workspace = true`), renamed dependencies and tables per target, and every member at a virtual workspace root, without changing any manifest. ([#209](https://github.com/alexkads/RavenRS/issues/209))
 - `create-ravenrs`: a guide for machines with little memory (LLD, two jobs, no debug info), and `npm run test:e2e:linux` takes `--memory`, `--jobs`, `--logs` and `--case`, building `hello`, `app-sqlite` and `relatorios` in a container of 4 GB. ([#220](https://github.com/alexkads/RavenRS/issues/220))
 
+### Changed
+
+- The guides of the site are built with Astro and Starlight, with a sidebar, search and `llms.txt` files; the home page stays the app on its canvas. The site is published on GitHub Pages only, at <https://alexkads.github.io/RavenRS/>, which is its canonical address: `scripts/deploy-vercel.sh` is gone, and `scripts/deploy-pages.sh <folder>` publishes a build already tested. `LedBar`, `Speedometer`, `TrackMap` and `ParticleField` have their pages. `site/tests/navigation.mjs` walks a built site on a desktop and at 375 px. ([#284](https://github.com/alexkads/RavenRS/issues/284))
+
 ### Fixed
 
 - `CommandPalette` has the margins and the rhythm of the other panels: the search is on a strip of its own with a line under it, the headings of the groups start where the options' content does, with room above them, and the list scrolls, where it stopped at 12 commands, keeping the one the keys are on in sight. The row under the pointer is lit, a search starts at its first result, and a palette opened by the app no longer comes with the last search. Two palettes of a window no longer share Cmd/Ctrl+K: see `hotkey`. ([#1233](https://github.com/alexkads/RavenRS/issues/1233))

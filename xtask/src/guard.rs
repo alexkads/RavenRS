@@ -17,13 +17,8 @@ const REPLACED: [(&str, &str); 2] =
 
 /// The `*.sh` in `scripts/` when this step was written. A new one is not allowed: automation is Rust
 /// (`cargo xtask`), so it runs the same on macOS, Linux and Windows.
-const KNOWN_SCRIPTS: [&str; 5] = [
-    "scripts/build-site.sh",
-    "scripts/deploy-pages.sh",
-    "scripts/deploy-vercel.sh",
-    "scripts/perf-time.sh",
-    "scripts/vm-linux.sh",
-];
+const KNOWN_SCRIPTS: [&str; 4] =
+    ["scripts/build-site.sh", "scripts/deploy-pages.sh", "scripts/perf-time.sh", "scripts/vm-linux.sh"];
 
 /// File names that are history: what each release changed, citations included.
 fn is_history(path: &str) -> bool {

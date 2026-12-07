@@ -20,10 +20,11 @@ struct FanPage {
     url: String,
 }
 
-/// Pages of rendered reports spread like a hand of cards. They open as the fan
-/// scrolls into view; the page under the pointer (or keyboard focus) comes to the front
-/// and lifts with an accent ring while the others step back, and a click opens its
-/// address through [`ravenrs_widgets::Links`]. Each page is painted once at its size and
+/// Pages of rendered reports spread like a hand of cards, each a sheet of paper with
+/// its own soft shadow. They open as the fan scrolls into view; the page under the
+/// pointer (or keyboard focus) comes to the front and lifts with an accent ring and a
+/// deeper shadow while the others step back, its name and hint show in a caption under
+/// the fan, and a click opens its address through [`ravenrs_widgets::Links`]. Each page is painted once at its size and
 /// reused, so scrolling and hovering repaint nothing but positions.
 ///
 /// ```
@@ -105,7 +106,10 @@ impl View for PageFan {
         let cache = cx.use_state(|| Rc::new(RefCell::new(Pictures::default()))).get();
         let (width, height) = (self.width, self.height());
         let span = self.spread * count.saturating_sub(1) as f32;
-        let total = Rect::new(0.0, 0.0, width + span, height + 64.0);
+        // The lowest page sits this far down; the caption goes under it, clear of every page.
+        let lowest = 24.0 + (count.saturating_sub(1) as f32 / 2.0) * 6.0;
+        let caption_y = lowest + height + 14.0;
+        let total = Rect::new(0.0, 0.0, width + span, caption_y + 30.0);
         let mut order: Vec<usize> = (0..count).filter(|i| Some(*i) != lifted).collect();
         order.extend(lifted);
         let mut children = Vec::with_capacity(count);
@@ -133,6 +137,19 @@ impl View for PageFan {
                 content: ScrollLinked::new(card, link),
             };
             children.push(cx.keyed_child(i as u64, &placed));
+        }
+        // The caption lives under the fan, on the page background, so it never covers
+        // or hides behind a page.
+        if let Some(i) = lifted {
+            let caption = Placed {
+                x: 0.0,
+                y: caption_y,
+                content: Caption {
+                    width: total.width(),
+                    text: format!("{} · {}", self.pages[i].label, self.hint),
+                },
+            };
+            children.push(cx.keyed_child(u64::MAX, &caption));
         }
         cx.container(
             LayoutStyle {
@@ -163,6 +180,30 @@ impl<C: View> View for Placed<C> {
         )
     }
 }
+
+/// The name and hint of the page in front, centered under the fan.
+struct Caption {
+    width: f32,
+    text: String,
+}
+
+impl View for Caption {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let badge = cx.child(&Badge::new(self.text.clone()));
+        cx.container(
+            LayoutStyle {
+                width: Some(self.width),
+                align: ravenrs_layout::Align::Center,
+                ..LayoutStyle::stack(Axis::Vertical)
+            },
+            &[badge],
+            Paint::None,
+        )
+    }
+}
+
+/// How much the pages behind the one in front step back.
+const DIM: Color = Color::rgba(0.04, 0.05, 0.07, 0.22);
 
 /// Page pictures painted once, by page and width.
 #[derive(Default)]
@@ -210,19 +251,18 @@ impl View for Card {
         let (lifted, dimmed) = (self.lifted, self.dimmed);
         let ring = theme.color(Semantic::Accent);
         let paint = Paint::Custom(Rc::new(move |frame: Rect, scene: &mut Scene| {
+            // The sheet and its shadow go first, under the page: a shadow drawn on top
+            // would grey the page itself.
+            let shadow = if lifted { Shadow::raised() } else { Shadow::soft() };
+            scene.push_quad(Quad::new(frame, Color::WHITE).shadow(shadow));
             let start = scene.len();
             scene.extend_from_slice(picture.primitives());
             scene.apply_effect(start..scene.len(), Effect::moved(frame.x(), frame.y()), Point::ZERO);
             if dimmed {
-                scene.push_quad(Quad::new(frame, Color::rgba(0.04, 0.05, 0.07, 0.38)));
+                scene.push_quad(Quad::new(frame, DIM));
             }
             if lifted {
-                let shadowed = Quad::new(frame, Color::TRANSPARENT).border(2.0, ring).shadow(Shadow {
-                    offset: Point::new(0.0, 16.0),
-                    blur: 36.0,
-                    color: Color::rgba(0.0, 0.0, 0.0, 0.45),
-                });
-                scene.push_quad(shadowed);
+                scene.push_quad(Quad::new(frame, Color::TRANSPARENT).border(2.0, ring));
             }
         }));
         let page = cx.container(
@@ -234,20 +274,7 @@ impl View for Card {
             &[],
             paint,
         );
-        let mut parts = vec![page];
-        if lifted {
-            let label = format!("{} · {}", self.page.label, self.hint);
-            parts.push(cx.child(&Badge::new(label)));
-        }
-        let node = cx.container(
-            LayoutStyle {
-                spacing: 8.0,
-                align: ravenrs_layout::Align::Center,
-                ..LayoutStyle::stack(Axis::Vertical)
-            },
-            &parts,
-            Paint::None,
-        );
+        let node = cx.container(LayoutStyle::stack(Axis::Vertical), &[page], Paint::None);
         let lift = if lifted { Effect::moved(0.0, -22.0).with_scale(1.06) } else { Effect::IDENTITY };
         cx.motion(node, Motion::new().effect(lift, theme.motion.snappy));
         let (links, url) = (cx.links(), self.page.url.clone());
