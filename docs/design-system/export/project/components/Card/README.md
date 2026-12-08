@@ -11,19 +11,21 @@ A grouped surface lifted off the page by its fill and a soft shadow.
 | `title` | text | `Quarterly report` |  |
 | `text` | text | `A grouped surface, lifted off the page.` |  |
 | `padding` | number 0–48 by 4 | `24` | Inside space, in points; space-6 by default. |
+| `compact` | on/off | `false` | Padded by 10, for a dense panel. |
 | `selected` | on/off | `false` | The chosen card of a group. |
 | `no_shadow` | on/off | `false` | Flat, for a card inside another surface. |
 | `tone` | Neutral · Accent · Success · Warning · Danger | `Neutral` | What the card is about, by color: a tint of the tone and a hairline of it. |
 
 ## Stories
 
-- **Default**: 319 × 98 pt, settings `{"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Neutral"}`
-- **Selected**: 319 × 98 pt, settings `{"no_shadow":false,"padding":24.0,"selected":true,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Neutral"}`
-- **Flat**: 319 × 98 pt, settings `{"no_shadow":true,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Neutral"}`
-- **Tone: Accent**: 319 × 98 pt, settings `{"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Accent"}`
-- **Tone: Success**: 319 × 98 pt, settings `{"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Success"}`
-- **Tone: Warning**: 319 × 98 pt, settings `{"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Warning"}`
-- **Tone: Danger**: 319 × 98 pt, settings `{"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Danger"}`
+- **Default**: 319 × 98 pt, settings `{"compact":false,"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Neutral"}`
+- **Compact**: 291 × 70 pt, settings `{"compact":true,"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Neutral"}`
+- **Selected**: 319 × 98 pt, settings `{"compact":false,"no_shadow":false,"padding":24.0,"selected":true,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Neutral"}`
+- **Flat**: 319 × 98 pt, settings `{"compact":false,"no_shadow":true,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Neutral"}`
+- **Tone: Accent**: 319 × 98 pt, settings `{"compact":false,"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Accent"}`
+- **Tone: Success**: 319 × 98 pt, settings `{"compact":false,"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Success"}`
+- **Tone: Warning**: 319 × 98 pt, settings `{"compact":false,"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Warning"}`
+- **Tone: Danger**: 319 × 98 pt, settings `{"compact":false,"no_shadow":false,"padding":24.0,"selected":false,"text":"A grouped surface, lifted off the page.","title":"Quarterly report","tone":"Danger"}`
 
 ## Sizing
 
@@ -45,7 +47,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 ## API
 
-Builder methods: `border`, `corner_radius`, `fill`, `new`, `no_shadow`, `on_click`, `padding`, `selected`, `shadow`, `tone`.
+Builder methods: `border`, `compact`, `corner_radius`, `fill`, `new`, `no_shadow`, `on_click`, `padding`, `selected`, `shadow`, `tone`.
 
 ## Example
 

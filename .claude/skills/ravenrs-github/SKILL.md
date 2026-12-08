@@ -25,6 +25,7 @@ O corpo diz **o que** e **por quê**, e lista o que fazer como caixas de marcar 
 - Commits no padrão da casa: `<tempo> - <tipo>(<escopo>): <descrição>`, em pt-BR.
 - A descrição do PR segue `.github/PULL_REQUEST_TEMPLATE.md`: o que muda e por quê, como foi testado e as limitações. Ela cita `Closes #N` para o GitHub fechar a issue no merge.
 - Componente criado ou alterado (widget, motor com tela, tipo de `ravenrs-app*`) entra no `tools/raven-feature-center` com todos os recursos no mesmo PR, e o PR cita a saída do `scripts/feature-center-coverage.py`. A regra está na skill `ravenrs-feature-center`.
+- A mudança é contada em `changelog.d/<issue>.md`, um arquivo por PR, em inglês (formato em `changelog.d/README.md`). Ninguém edita `## [Unreleased]` do `CHANGELOG.md`: o `cargo xtask pr` recusa. Um PR aberto que já editou move a sua linha para lá no próximo `chore(merge)`.
 - Explique o motivo de cada dependência nova ou atualizada (falha de segurança, plataforma, licença). Quem revisa precisa entender sem perguntar.
 
 ```bash
@@ -68,4 +69,4 @@ gh issue list --state closed --search "closed:>=<data da versão anterior>" --js
 
 ## 7. Versão
 
-A publicação segue `docs/VERSIONING.md`. O commit da versão do app é o último, num PR de versão próprio, e a tag anotada `vYY.R.P` fica nesse commit. A publicação vai camada por camada, na ordem do `camadas.toml` (#1087): `python3 scripts/camadas.py publicacao` lista um `cargo publish --workspace` por workspace, do núcleo à infra da raiz, e quem mantém o projeto os roda nessa ordem.
+A publicação segue `docs/VERSIONING.md`. No PR de versão, o `cargo xtask changelog` junta as notas de `changelog.d/` no `CHANGELOG.md` antes de a seção ganhar o número. O commit da versão do app é o último, num PR de versão próprio, e a tag anotada `vYY.R.P` fica nesse commit. A publicação vai camada por camada, na ordem do `camadas.toml` (#1087): `python3 scripts/camadas.py publicacao` lista um `cargo publish --workspace` por workspace, do núcleo à infra da raiz, e quem mantém o projeto os roda nessa ordem.

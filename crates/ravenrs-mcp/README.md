@@ -56,9 +56,27 @@ Any other MCP client needs the same command:
 | `validate_expression` | Syntax and schema check of a `ravenrs-criteria` expression; never evaluates it | `expression`, `schema` |
 | `expression_functions` | Functions and aggregates of the expression language | `category`, `query` |
 | `report_layout_format` | The `.rvreport.json` format: bands, each control with a JSON example, styles, data sources and a complete layout, all produced by `ravenrs-report` itself | |
-| `create_report_layout` | A table layout from sample rows, or from fields and a data URL for the report server: title, columns with captions and formats, grouping, totals, culture, landscape, accent color, checked before it is returned | `title`, `data`, `fields`, `data_url`, `data_member`, `columns`, `group_by`, `totals`, `culture`, `landscape`, `accent`, `source_name` |
+| `create_report_layout` | A layout from sample rows, or from fields and a data URL for the report server, checked before it is returned. `kind` says which: a table, a sheet of labels, master-detail or a chart ([below](#kinds-of-layout)) | `kind`, `title`, `data`, `fields`, `data_url`, `data_member`, `columns`, `group_by`, `totals`, `culture`, `landscape`, `accent`, `source_name` and those of each kind |
 | `check_report_layout` | JSON errors with line and column, every expression checked against fields, calculated fields and parameters, and a render that reports pages and expression errors | `layout`, `data`, `parameters` |
 | `report_layout_templates` | The ready layouts (invoice, sales by region, sales dashboard, customer list), or the JSON of one | `name` |
+
+## Kinds of layout
+
+`create_report_layout` makes one of four, by `kind`. A parameter of another kind is refused, and so
+is a field that is not in the data.
+
+| `kind` | What comes out | Its own parameters |
+|---|---|---|
+| `table` (the default) | Title, columns with captions and formats, zebra rows, grouping, totals and page numbers | `columns`, `group_by`, `totals`, `landscape`, `accent` |
+| `labels` | A label per row on sheets of A4, with the fields of `columns` one under the other. The sizes are in millimeters; with no margins the labels are centered on the sheet | `label_width`, `label_height`, `label_columns`, `label_margin_left`, `label_margin_top`, `label_gap_across`, `label_gap_down`, `columns` |
+| `master_detail` | The table of the rows, each followed by a table of the list inside it, with its subtotals | `detail_member`, `detail_columns`, `detail_totals`, `detail_fields` (with no `data`), and those of `table` |
+| `chart` | One chart of `value` added up by `argument` | `argument`, `value`, `chart_kind` (bar, line, area, pie or doughnut), `landscape` |
+
+```json
+{ "kind": "labels", "title": "Products", "data": [{ "Name": "Coffee", "Price": 18.9 }],
+  "label_width": 60, "label_height": 30, "label_columns": 3,
+  "columns": [{ "field": "Name" }, { "field": "Price", "caption": "Price", "format": "C2" }] }
+```
 
 ## Making a report with an assistant
 

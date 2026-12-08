@@ -125,19 +125,34 @@ fn digest_and_signature_verify_with_xmllint_and_openssl() {
     let certificado_der = SandboxSigner::new().expect("signer");
     assert_eq!(STANDARD.decode(certificado_xml).expect("base64"), certificado_der.certificate_der());
 
+    // NF-e signs with SHA-1 by its standard, and Fedora's policy refuses `openssl dgst -sha1 -verify`.
+    // openssl makes the hash and checks the RSA signature over its DigestInfo in two commands, which
+    // is the same check and works on every system.
+    let digest_info = pasta.join("digestinfo.der");
     let verificar = |arquivo: &Path| {
-        Command::new(&openssl)
-            .args(["dgst", "-sha1", "-verify"])
-            .arg(&chave_publica)
-            .arg("-signature")
-            .arg(&assinatura)
+        let hash = Command::new(&openssl)
+            .args(["dgst", "-sha1", "-binary"])
             .arg(arquivo)
+            .output()
+            .expect("openssl")
+            .stdout;
+        assert_eq!(hash.len(), 20, "a SHA-1 hash");
+        let mut der = b"\x30\x21\x30\x09\x06\x05\x2b\x0e\x03\x02\x1a\x05\x00\x04\x14".to_vec();
+        der.extend(hash);
+        std::fs::write(&digest_info, der).expect("write");
+        Command::new(&openssl)
+            .args(["pkeyutl", "-verify", "-pubin", "-inkey"])
+            .arg(&chave_publica)
+            .arg("-sigfile")
+            .arg(&assinatura)
+            .arg("-in")
+            .arg(&digest_info)
             .output()
             .expect("openssl")
     };
     let saida = verificar(&info);
     assert!(saida.status.success(), "{}", String::from_utf8_lossy(&saida.stderr));
-    assert!(String::from_utf8_lossy(&saida.stdout).contains("Verified OK"));
+    assert!(String::from_utf8_lossy(&saida.stdout).contains("Signature Verified Successfully"));
 
     // One changed byte must fail in openssl too, so the check above means something.
     let alterado = pasta.join("alterado.c14n");

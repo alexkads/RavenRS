@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::FlowGraph;
+use super::{FlowGraph, FlowTemplate};
 
 /// A diagram with a name, as a library keeps it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -16,12 +16,15 @@ pub struct FlowDocument {
     pub graph: FlowGraph,
 }
 
-/// Every document a library keeps, in the order they were made.
+/// Every document a library keeps, in the order they were made, and the templates kept with them.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct FlowShelf {
     /// The documents.
     pub documents: Vec<FlowDocument>,
+    /// The templates of the app and of the person. Shelves written before there were any have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub templates: Vec<FlowTemplate>,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]

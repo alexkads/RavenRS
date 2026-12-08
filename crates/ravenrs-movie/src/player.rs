@@ -17,7 +17,8 @@ use ravenrs_widgets::{
 use crate::composition::{Composition, camera_at};
 use crate::movie::{FilmSound, Hotspot, HotspotKind, Movie};
 use crate::narration::Narration;
-use crate::project::{CardLook, ClipKind, Place, Region};
+use crate::project::Region;
+use crate::spoken::{Said, said_at, shown_at, title_and_text, words_of};
 
 /// The film offered at the end: its name and what opening it does.
 type NextFilm = (String, Rc<dyn Fn()>);
@@ -193,7 +194,7 @@ struct Playhead {
     /// The note someone clicked, shown until the film moves on.
     opened: Cell<Option<usize>>,
     /// What the voice last started saying, so that it says each thing once.
-    spoken: Cell<Option<usize>>,
+    spoken: Cell<Option<Said>>,
     /// The film jumped: what the voice was saying no longer applies.
     jumped: Cell<bool>,
     /// Which of the speeds it plays at.
@@ -436,12 +437,6 @@ fn explanation(
     )
 }
 
-/// What a film that does not stop at its steps explains at `at`: the most recent
-/// spot that is on.
-pub(crate) fn shown_at(movie: &Movie, at: u64) -> Option<usize> {
-    movie.hotspots().iter().rposition(|spot| spot.from_ms <= at && at < spot.until_ms)
-}
-
 /// One moment of a film as someone who does not stop at the steps sees it: the
 /// edited film, the mark of what it explains and the box with the words. Nothing on
 /// it answers clicks, so it is what a video made from the film shows.
@@ -486,7 +481,7 @@ impl View for MovieFrame {
         let at = self.at_ms;
         let film = cx.child(&Composition::new(self.movie.clone(), at).width(self.width));
         let mut children = vec![film];
-        let spot = shown_at(&self.movie, at).and_then(|i| self.movie.hotspots().get(i)).cloned();
+        let spot = shown_at(&self.movie, at, false).and_then(|i| self.movie.hotspots().get(i)).cloned();
         if let Some(spot) = spot {
             if !spot.is_general() {
                 let camera = camera_at(&self.movie, at, self.width, false);
@@ -751,23 +746,6 @@ impl MoviePlayer {
         self
     }
 
-    /// What an opening or a farewell card says at `at`, once its words are coming
-    /// in: told apart from the boxes by a number of its own. Only a recording says
-    /// it, since the system's voice would be a second voice in the film.
-    fn card_said(&self, at: u64) -> Option<(usize, String)> {
-        let project = self.movie.project();
-        let Some(Place::Title(index)) = project.place_at(at) else {
-            return None;
-        };
-        let Some(ClipKind::Title { title, subtitle, look, .. }) = project.clips.get(index).map(|c| &c.kind)
-        else {
-            return None;
-        };
-        let inside = at.saturating_sub(project.clip_start_ms(index));
-        (*look != CardLook::Plain && inside >= look.speaks_from_ms())
-            .then(|| (usize::MAX - index, format!("{title}. {subtitle}")))
-    }
-
     /// The words it shows.
     pub fn labels(mut self, labels: MovieLabels) -> Self {
         self.labels = labels;
@@ -967,7 +945,7 @@ impl MoviePlayer {
         clips: &FilmSounds,
         playhead: &Rc<Playhead>,
         before: u64,
-        explaining: Option<(usize, &Hotspot)>,
+        saying: Option<Said>,
         audio: (bool, bool),
     ) {
         let at = playhead.position_ms.get();
@@ -984,21 +962,18 @@ impl MoviePlayer {
         if (playhead.jumped.take() || !speaking) && playhead.spoken.take().is_some() {
             sound.stop_speaking();
         }
-        if let Some((index, spot)) = explaining.filter(|_| speaking)
-            && playhead.spoken.get() != Some(index)
+        if let Some(said) = saying.filter(|_| speaking)
+            && playhead.spoken.get() != Some(said)
+            && let Some((title, text)) = title_and_text(&self.movie, said)
         {
-            playhead.spoken.set(Some(index));
-            let said = format!("{}. {}", spot.title, spot.text);
-            match self.narration.as_ref().and_then(|narration| narration.clip(&said)) {
+            playhead.spoken.set(Some(said));
+            let words = words_of(title, text);
+            match self.narration.as_ref().and_then(|narration| narration.clip(&words)) {
                 Some(clip) => sound.speak_clip(&clip),
-                None => sound.speak(&said, &self.labels.language),
-            }
-        } else if let Some((index, said)) = self.card_said(at).filter(|_| speaking && explaining.is_none())
-            && playhead.spoken.get() != Some(index)
-        {
-            playhead.spoken.set(Some(index));
-            if let Some(clip) = self.narration.as_ref().and_then(|narration| narration.clip(&said)) {
-                sound.speak_clip(&clip);
+                // Only a recording says a card: the system's voice would be a second voice in
+                // the film.
+                None if matches!(said, Said::Card(_)) => {}
+                None => sound.speak(&words, &self.labels.language),
             }
         }
     }
@@ -1083,22 +1058,16 @@ impl View for MoviePlayer {
             })
             .map(|(_, spot)| spot.clone())
             .collect();
-        // What the film is explaining now: the step it waits at, then the note
-        // someone clicked, then whatever is on, the most recent first.
-        let spots = movie.hotspots();
-        let explaining = waiting
-            .or(playhead.opened.get())
-            .or_else(|| {
-                spots.iter().enumerate().rev().find_map(|(i, spot)| {
-                    let shown = spot.from_ms <= at && at < spot.until_ms;
-                    let stops_instead = spot.kind == HotspotKind::Stop && guided.get();
-                    (shown && !stops_instead).then_some(i)
-                })
-            })
-            .and_then(|i| spots.get(i).map(|spot| (i, spot)));
-        self.make_sound(&sound, &clips, &playhead, before, explaining, (sound_on.get(), narration_on.get()));
+        // What the film is saying now: the step it waits at, then the note someone
+        // clicked, then whatever is on, the most recent first.
+        let saying =
+            waiting.or(playhead.opened.get()).map(Said::Box).or_else(|| said_at(movie, at, guided.get()));
+        self.make_sound(&sound, &clips, &playhead, before, saying, (sound_on.get(), narration_on.get()));
         let boxes = film_width >= BOX_FROM;
-        let explained = explaining.map(|(_, spot)| spot.clone());
+        let explained = match saying {
+            Some(Said::Box(index)) => movie.hotspots().get(index).cloned(),
+            _ => None,
+        };
 
         let stage = Stage {
             movie,

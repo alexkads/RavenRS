@@ -20,6 +20,7 @@ mod search;
 mod session_film;
 mod social;
 mod soundtrack;
+mod spoken;
 // What the generated registrations name views as.
 #[cfg(feature = "live")]
 #[allow(unused_imports)]
@@ -32,7 +33,7 @@ pub use editor::{EditorLabels, EditorState, MovieEditor};
 pub use errors::RecentErrors;
 pub use flight::{BugLabels, BugReport, BugReporter, FlightRecorder};
 pub use movie::{Chapter, FilmBuilder, Hotspot, HotspotKind, Movie, MovieError, PointerKey};
-pub use narration::Narration;
+pub use narration::{Narration, NarrationError};
 pub use player::{MovieCue, MovieFrame, MovieLabels, MoviePlayer};
 pub use project::{
     CalloutStyle, CardLook, Clip, ClipKind, Marker, Overlay, OverlayKind, Place, Project, Region,
@@ -42,6 +43,7 @@ pub use search::{Answer, Moment, MomentKind, MovieLibrary};
 pub use session_film::{ChannelFilm, Pace, SessionFilm};
 pub use social::SocialFrame;
 pub use soundtrack::Soundtrack;
+pub use spoken::SpokenLine;
 
 /// Registers this crate's types with a playground's interpreter (feature `live`).
 #[cfg(feature = "live")]

@@ -46,6 +46,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Movie::__live_expose(registry);
     crate::FilmBuilder::__live_expose_fields(registry);
     crate::FilmBuilder::__live_expose(registry);
+    crate::NarrationError::__live_expose_variants(registry);
     crate::Narration::__live_expose_fields(registry);
     crate::Narration::__live_expose(registry);
     crate::MovieLabels::__live_expose_fields(registry);
@@ -88,6 +89,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Movie::__live_expose_part1(registry);
     crate::Soundtrack::__live_expose_fields(registry);
     crate::Soundtrack::__live_expose(registry);
+    crate::SpokenLine::__live_expose_fields(registry);
+    crate::SpokenLine::__live_expose(registry);
     registry.conversion::<crate::MovieError, crate::RecordError>("MovieError", crate::RecordError::from);
     ravenrs_widgets::__live_view::<crate::BugReporter>(registry);
     ravenrs_widgets::__live_view::<crate::Composition>(registry);

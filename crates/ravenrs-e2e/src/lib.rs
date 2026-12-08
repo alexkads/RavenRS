@@ -64,6 +64,8 @@ pub use query::Query;
 
 /// The window size a session starts with, a common laptop screen.
 const DEFAULT_VIEWPORT: Size = Size::new(1280.0, 800.0);
+/// The time on the wall a session starts at: 2026-01-01 at noon, in UTC.
+const DEFAULT_WALL_MS: f64 = 1_767_268_800_000.0;
 /// Lines of the screen a failure keeps, so a large screen does not drown the message.
 const SCREEN_LINES: usize = 80;
 /// Pointer moves on the way of a drag, so drag handlers see it travel.
@@ -110,6 +112,7 @@ impl E2e {
     pub fn new(view: impl View + 'static, theme: Theme) -> Self {
         let mut ui = Ui::new(view, theme);
         ui.set_viewport(DEFAULT_VIEWPORT, 1.0);
+        ui.set_wall_ms(DEFAULT_WALL_MS);
         let mut session = Self {
             ui,
             tree: AccessTree::default(),

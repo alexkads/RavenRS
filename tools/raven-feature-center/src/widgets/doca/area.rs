@@ -13,6 +13,9 @@ pub const PAGE: &str = "Doca";
 /// The uses, in the order of the tabs.
 pub const USES: [&str; 3] = ["Editor", "Livre", "Fixo"];
 
+/// Narrower than this, the sides of the editor are rails.
+const SLIM: f32 = 700.0;
+
 /// The document that has changes not saved, which the editor does not let close.
 pub const UNSAVED: &str = "vendas.rs";
 
@@ -38,7 +41,7 @@ fn editor_panels(unsaved: bool) -> Vec<DockPanel> {
         DockPanel::new("arquivos", "Arquivos").icon(IconName::Folder).closable(false),
         DockPanel::new("busca", "Busca").icon(IconName::Search),
         DockPanel::new("propriedades", "Propriedades").icon(IconName::Layers),
-        DockPanel::new("saida", "Saída").icon(IconName::Rows3),
+        DockPanel::new("saida", "Saída").icon(IconName::Rows3).badge("2", Tone::Warning),
         DockPanel::new("terminal", "Terminal").icon(IconName::Terminal),
     ]
 }
@@ -95,7 +98,7 @@ fn content(id: &str) -> AnyView {
         "arquivos" => ("Arquivos", "src/ · vendas.rs · leia-me.md"),
         "busca" => ("Busca", "Nada procurado ainda"),
         "propriedades" => ("Propriedades", "Linhas: 42 · UTF-8"),
-        "saida" => ("Saída", "Compilado em 1,2 s"),
+        "saida" => ("Saída", "Compilado em 1,2 s, com 2 avisos"),
         "terminal" => ("Terminal", "$ cargo run"),
         "foto" => ("Foto", "praia.jpg · 4032 × 3024"),
         "pastas" => ("Pastas", "Viagens · Família · Trabalho"),
@@ -136,7 +139,8 @@ impl View for DockAreaPage {
         let tab = cx.use_state(|| 0_usize);
         let said = cx.use_state(|| "Arraste uma aba, feche um painel ou mexa numa barra.".to_string());
         let narrow = cx.viewport().width < 720.0;
-        // On a phone the side docks start collapsed, so the center has room; their strips open them.
+        // On a phone the side docks of the desk start collapsed, so the center has room; their strips
+        // open them. Those of the editor are rails there, by its width.
         let roomy = |mut layout: DockLayout| {
             if narrow {
                 layout.set_open(DockSide::Left, false);
@@ -144,7 +148,8 @@ impl View for DockAreaPage {
             }
             layout
         };
-        let editor = cx.use_state(|| roomy(editor_start()));
+        let editor = cx.use_state(editor_start);
+        let slim = cx.use_state(|| false);
         let desk = cx.use_state(|| roomy(desk_start()));
         let fixed = cx.use_state(fixed_start);
         let unsaved = cx.use_state(|| true);
@@ -158,6 +163,7 @@ impl View for DockAreaPage {
                 let (keep, keeping, kept_layout) = (kept.clone(), said.clone(), editor.clone());
                 let (back, backing, back_layout) = (kept.clone(), said.clone(), editor.clone());
                 let again = editor.clone();
+                let (forget, forgetting) = (kept.clone(), said.clone());
                 let area = DockArea::new(editor.binding(), editor_panels(unsaved.get()), content)
                     .height(height)
                     .label("Editor de código")
@@ -174,6 +180,12 @@ impl View for DockAreaPage {
                         _ => Ok(()),
                     })
                     .on_end(move |now| ended.set(format!("Arranjo salvo: {}", count(now))))
+                    .collapse_below(SLIM, [DockSide::Left, DockSide::Right])
+                    .default_layout(editor_start)
+                    .on_restore(move || {
+                        forget.set(None);
+                        forgetting.set("Arranjo inicial de volta: o guardado foi esquecido".to_string());
+                    })
                     .on_documents_empty(move || {
                         let again = again.clone();
                         Box::new(
@@ -208,10 +220,15 @@ impl View for DockAreaPage {
                             None => backing.set("Guarde um arranjo antes".to_string()),
                         }
                     }),
+                    Toggle::new(slim.binding()).label("Área estreita"),
                 ))
                 .spacing(8.0)
                 .wrap();
-                Box::new(VStack::new((actions, area)).spacing(8.0).align(Align::Stretch))
+                let mut room = VStack::new((area,)).align(Align::Stretch);
+                if slim.get() {
+                    room = room.max_width(SLIM - 60.0);
+                }
+                Box::new(VStack::new((actions, room)).spacing(8.0).align(Align::Stretch))
             }
             1 => Box::new(
                 DockArea::new(desk.binding(), desk_panels(), content)

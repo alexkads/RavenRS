@@ -148,6 +148,9 @@ pub enum DockChange {
         /// Whether it shows after the change.
         open: bool,
     },
+    /// Everything goes back to the arrangement given to
+    /// [`default_layout`](crate::DockArea::default_layout).
+    Restore,
 }
 
 /// A part of the tree: tabs, or parts side by side or stacked.
@@ -320,7 +323,7 @@ impl DockNode {
     }
 
     /// The panel that shows first under this node.
-    fn front(&self) -> Option<&str> {
+    pub(super) fn front(&self) -> Option<&str> {
         match self {
             Self::Tabs { panels, active } => panels.get(*active).or(panels.first()).map(String::as_str),
             Self::Split { children, .. } => children.iter().find_map(|c| c.node.front()),
@@ -1247,6 +1250,22 @@ impl DockLayout {
         }
     }
 
+    /// The same arrangement with all that is in these docks hidden at their edges, as an area too
+    /// narrow for them shows it.
+    pub(super) fn collapsed(&self, sides: &[DockSide]) -> Self {
+        let mut shown = self.clone();
+        for side in sides {
+            let mut ids = Vec::new();
+            if let Some(node) = self.node(*side) {
+                node.collect_ids(&mut ids);
+            }
+            for id in ids {
+                shown.auto_hide(id);
+            }
+        }
+        shown
+    }
+
     fn take_hidden(&mut self, id: &str) -> Option<Hidden> {
         let at = self.auto_hidden.iter().position(|hidden| hidden.panel == id)?;
         Some(self.auto_hidden.remove(at))
@@ -1446,6 +1465,18 @@ mod tests {
             .center(DockNode::horizontal([DockNode::tabs(["a", "b"]), DockNode::tabs(["c"])]))
             .left(DockNode::tabs(["d", "e"]), 240.0)
             .bottom(DockNode::tabs(["f"]), 180.0)
+    }
+
+    #[test]
+    fn collapsed_docks_show_as_rails_and_the_rest_is_the_same() {
+        let layout = sample();
+        let shown = layout.collapsed(&[DockSide::Left, DockSide::Center]);
+        assert_eq!(shown.auto_hidden_panels(DockSide::Left), ["d", "e"], "in the order of the tabs");
+        assert_eq!(shown.auto_hidden_size("d"), Some(240.0), "they open as wide as the dock");
+        assert_eq!(shown.node(DockSide::Left), None);
+        assert_eq!(shown.node(DockSide::Center), layout.node(DockSide::Center), "the center has no edge");
+        assert_eq!(shown.node(DockSide::Bottom), layout.node(DockSide::Bottom));
+        assert_eq!(layout, sample(), "and the arrangement itself does not change");
     }
 
     #[test]

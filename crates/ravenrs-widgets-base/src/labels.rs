@@ -141,6 +141,8 @@ pub struct Labels {
     pub chat_photo_loading: String,
     /// Opens a file in a `Chat`, with `{what}` for what it is.
     pub chat_open: String,
+    /// The button of a `Chat` that interrupts the answer on its way.
+    pub chat_stop: String,
     /// The column of dates of a `FileBrowser`.
     pub file_modified: String,
     /// What a `FileBrowser` says of a folder.
@@ -262,6 +264,10 @@ pub struct Labels {
     pub dock_close: String,
     /// The item of a `DockArea`'s menu that lists closed panels.
     pub dock_reopen: String,
+    /// The menu item that puts a `DockArea` back in the arrangement it starts with.
+    pub dock_restore: String,
+    /// What is announced after a `DockArea` went back to that arrangement.
+    pub dock_restored: String,
     /// The button that closes a panel, with `{title}`.
     pub dock_close_panel: String,
     /// The button with a panel's menu, with `{title}`.
@@ -867,6 +873,10 @@ pub struct Labels {
     pub flow_library_saved: String,
     /// How many nodes a `FlowLibrary` diagram has, with `{0}` the number.
     pub flow_library_count: String,
+    /// The heading of the templates of a `FlowLibrary`.
+    pub flow_library_templates: String,
+    /// Makes a template of the open diagram of a `FlowLibrary`.
+    pub flow_library_save_template: String,
     /// A `FlowCanvas` node running now, for screen readers.
     pub flow_running: String,
     /// What screen readers call a `TrackMap` with no label of its own.
@@ -1329,6 +1339,10 @@ pub struct Labels {
     pub code_find: String,
     /// The list of suggestions a `CodeEditor` shows under the caret.
     pub code_suggestions: String,
+    /// The last line of that list, when more fit than it shows: `{count}` is replaced.
+    pub code_more_suggestions: String,
+    /// What a `CodeEditor` says of text that is not JSON: `{line}` and `{column}` are replaced.
+    pub code_json_error: String,
     /// The field and the button that replace what a `CodeEditor` found.
     pub code_replace: String,
     /// The button that replaces everything a `CodeEditor` found.
@@ -1467,6 +1481,7 @@ impl Labels {
             chat_photo: texts.get("widgets.chat_photo"),
             chat_photo_loading: texts.get("widgets.chat_photo_loading"),
             chat_open: texts.get("widgets.chat_open"),
+            chat_stop: texts.get("widgets.chat_stop"),
             file_modified: texts.get("widgets.file_modified"),
             folder_word: texts.get("widgets.folder_word"),
             folder_empty: texts.get("widgets.folder_empty"),
@@ -1527,6 +1542,8 @@ impl Labels {
             dock_and_more: texts.get("widgets.dock_and_more"),
             dock_close: texts.get("widgets.dock_close"),
             dock_reopen: texts.get("widgets.dock_reopen"),
+            dock_restore: texts.get("widgets.dock_restore"),
+            dock_restored: texts.get("widgets.dock_restored"),
             dock_close_panel: texts.get("widgets.dock_close_panel"),
             dock_options: texts.get("widgets.dock_options"),
             dock_hide: texts.get("widgets.dock_hide"),
@@ -1823,6 +1840,8 @@ impl Labels {
             flow_library_unsaved: texts.get("widgets.flow_library_unsaved"),
             flow_library_saved: texts.get("widgets.flow_library_saved"),
             flow_library_count: texts.get("widgets.flow_library_count"),
+            flow_library_templates: texts.get("widgets.flow_library_templates"),
+            flow_library_save_template: texts.get("widgets.flow_library_save_template"),
             flow_running: texts.get("widgets.flow_running"),
             track: texts.get("widgets.track"),
             track_sector: texts.get("widgets.track_sector"),
@@ -2049,6 +2068,8 @@ impl Labels {
             playground_output: texts.get("widgets.playground_output"),
             code_find: texts.get("widgets.code_find"),
             code_suggestions: texts.get("widgets.code_suggestions"),
+            code_more_suggestions: texts.get("widgets.code_more_suggestions"),
+            code_json_error: texts.get("widgets.code_json_error"),
             code_replace: texts.get("widgets.code_replace"),
             code_replace_all: texts.get("widgets.code_replace_all"),
             code_find_previous: texts.get("widgets.code_find_previous"),

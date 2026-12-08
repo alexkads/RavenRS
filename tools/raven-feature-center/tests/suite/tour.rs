@@ -1338,6 +1338,45 @@ fn the_expression_editor_previews_the_result_and_tells_a_failure_apart() {
 }
 
 #[test]
+fn the_flow_library_keeps_diagrams_and_starts_new_ones_from_templates() {
+    let mut c = Center::memory("ana");
+    c.press("Biblioteca de fluxos");
+    assert!(c.says("Meus fluxos") && c.says("Pedido simples"), "the sample it starts with: {:?}", c.texts());
+    assert!(c.says("No quadro: Pedido chegou → Separar na Padaria Corvo"), "{:?}", c.texts());
+    assert!(c.says("Modelos") && c.says("Recebe quem escreve pela primeira vez"), "{:?}", c.texts());
+    // Its file formats: the one of the notation and one of its own.
+    c.activate("Salvar em arquivo");
+    assert!(c.says("Lista de títulos") && c.says("Cópia do fluxo"), "{:?}", c.texts());
+    c.key(ravenrs_core::Key::Escape);
+
+    // A template asks for its parameters, and the preview follows what is typed.
+    c.press("Boas-vindas");
+    assert!(c.says("Modelo escolhido: Boas-vindas"), "{:?}", c.texts());
+    assert!(c.says("Aparece como {{loja}}. Textos: 2. Vazio: Minha loja"), "{:?}", c.texts());
+    let preview = "Prévia: Bem-vindo à Minha loja, {{ item.nome }} → Use o cupom BEMVINDO10 na Minha loja";
+    assert!(c.says(preview), "the defaults: {:?}", c.texts());
+    c.type_into("Nome da loja", "Padaria Corvo");
+    let typed = "Bem-vindo à Padaria Corvo, {{ item.nome }} → Use o cupom BEMVINDO10 na Padaria Corvo";
+    assert!(c.says(&format!("Prévia: {typed}")), "{:?}", c.texts());
+    c.press("Criar fluxo");
+    assert!(!c.says("Prévia:"), "the form closes");
+    assert!(c.says(&format!("No quadro: {typed}")), "and the new diagram opens: {:?}", c.texts());
+    c.press("Pedido simples");
+    assert!(c.says("No quadro: Pedido chegou"), "the one open before is still there: {:?}", c.texts());
+
+    // The open diagram becomes a template, with the words marked as a parameter.
+    c.press("Salvar como modelo");
+    assert!(c.says("Fluxo a virar modelo: Pedido simples"), "{:?}", c.texts());
+    c.type_into("Texto que muda", "Padaria Corvo");
+    c.type_into("Chave do campo", "loja");
+    c.press("Guardar modelo");
+    assert!(c.says("Modelo guardado: loja. Textos: 1"), "{:?}", c.texts());
+    c.press("Modelo de Pedido simples");
+    assert!(c.says("Aparece como {{loja}}. Textos: 1. Vazio: Padaria Corvo"), "{:?}", c.texts());
+    assert!(c.says("Prévia: Pedido chegou → Separar na Padaria Corvo"), "{:?}", c.texts());
+}
+
+#[test]
 fn the_parameter_form_builds_from_a_schema_and_gives_back_only_on_apply() {
     let mut c = Center::memory("ana");
     c.press("Formulário de parâmetros");
@@ -1413,6 +1452,26 @@ fn the_dock_refuses_to_close_unsaved_work_keeps_its_arrangement_and_takes_three_
     c.press("Restaurar o guardado");
     assert!(c.says("Arranjo restaurado"));
     assert!(c.has_name("Busca"), "the tool is back: {:?}", c.texts());
+    // The badge of a tool is heard after its name.
+    let tree = c.ui.access_tree();
+    let output = tree.find(Role::Tab, "Saída").expect("the output");
+    assert_eq!(output.description.as_deref(), Some("2"));
+    // The menu of a panel goes back to the first arrangement, and the app forgets what it kept.
+    c.press("Fechar Busca");
+    c.press("Opções de Arquivos");
+    c.activate("Restaurar arranjo");
+    assert!(c.has_name("Busca"), "the first arrangement: {:?}", c.texts());
+    assert!(c.says("Arranjo inicial de volta"), "on_restore: {:?}", c.texts());
+    // A narrow area shows its sides as rails, and nothing is saved by that.
+    c.activate("Área estreita");
+    assert!(c.has_name("Arquivos, oculto na doca esquerda"), "the left rail: {:?}", c.texts());
+    c.press("Propriedades, oculto na doca direita");
+    assert!(c.says("Linhas: 42"), "it opens over the rest: {:?}", c.texts());
+    c.press("Ocultar doca direita");
+    assert!(!c.says("Linhas: 42"), "and goes back: {:?}", c.texts());
+    c.activate("Área estreita");
+    assert!(c.bounds(Role::Tab, "Propriedades").width() > 0.0, "back with the room");
+    assert!(c.says("Arranjo inicial de volta"), "no arrangement was saved: {:?}", c.texts());
     // Once saved, it closes.
     c.press(&format!("Salvar {UNSAVED}"));
     c.press(&format!("Fechar {UNSAVED}"));
@@ -1703,6 +1762,7 @@ fn cards_are_clicked_chosen_and_toned_and_take_every_shape() {
     for said in [
         "Padrão",
         "Compacto",
+        "Denso",
         "Plano",
         "Elevado",
         "Sem filete",
@@ -2131,6 +2191,108 @@ fn the_build_log_shows_colors_folds_its_stages_searches_and_points_at_a_line() {
 }
 
 #[test]
+fn the_chat_sends_interrupts_an_answer_and_shows_one_with_a_link_and_a_document() {
+    use ravenrs_core::Key;
+    let mut c = Center::memory("ana");
+    c.press("Conversa");
+    assert!(c.says("Quem responde é o aplicativo"), "before the first message: {:?}", c.texts());
+
+    // An example is sent, and the button that sends becomes the one that interrupts.
+    c.press("Como eu começo?");
+    assert!(c.says("Enviado: Como eu começo?"), "{:?}", c.texts());
+    assert!(c.has_name("Interromper a resposta") && !c.has_name("Enviar"), "{:?}", c.texts());
+    c.press("Interromper a resposta");
+    assert!(c.says("Respostas interrompidas: 1"), "{:?}", c.texts());
+    assert!(c.has_name("Enviar") && !c.has_name("Interromper a resposta"), "{:?}", c.texts());
+
+    // Written and sent with Enter, and interrupted with Escape.
+    c.type_into("Pergunte algo", "oi");
+    c.key(Key::Enter);
+    assert!(c.says("Enviado: oi"), "{:?}", c.texts());
+    c.key(Key::Escape);
+    assert!(c.says("Respostas interrompidas: 2"), "{:?}", c.texts());
+
+    // An answer arrives: it can be heard, its link followed and its document opened.
+    c.press("Chegar a resposta");
+    c.press("Ouvir");
+    assert!(c.says("Ouvir: Está em"), "{:?}", c.texts());
+    c.activate(raven_feature_center::widgets::conversa::chat::ADDRESS);
+    assert!(c.says("Link: https://"), "{:?}", c.texts());
+    assert!(c.says("contrato.pdf"), "{:?}", c.texts());
+
+    // With nobody to tell, the button that sends only waits.
+    c.activate("Pode interromper");
+    c.type_into("Pergunte algo", "mais");
+    c.press("Enviar");
+    assert!(c.says("Enviado: mais"), "{:?}", c.texts());
+    assert!(c.has_name("Enviar") && !c.has_name("Interromper a resposta"), "{:?}", c.texts());
+}
+
+#[test]
+fn the_code_editor_colors_languages_marks_bad_json_and_searches_a_large_catalog() {
+    use ravenrs_core::{Key, Modifiers};
+    let mut c = Center::memory("ana");
+    c.press("Código-fonte");
+    let editor = |c: &mut Center, name: &str| c.ui.access_tree().find(Role::TextInput, name).cloned();
+    assert!(editor(&mut c, "Código em Rust").is_some(), "{:?}", c.texts());
+
+    // The caret goes where the app says, with the focus, and undo comes from a button.
+    c.press("Ir para a linha 2");
+    assert!(c.says("Linha 2, coluna 1"), "{:?}", c.texts());
+    c.key(Key::Character("x".into()));
+    assert!(c.says("Linha 2, coluna 2"), "{:?}", c.texts());
+    c.press("Desfazer");
+    assert!(c.says("Linha 2, coluna 1"), "{:?}", c.texts());
+    c.key(Key::Function(12));
+    assert!(c.says("Ir à definição do que está na posição"), "{:?}", c.texts());
+
+    // JSON says by itself where it stops being JSON.
+    c.activate("JSON");
+    assert!(!c.says("JSON inválido"), "the sample is good: {:?}", c.texts());
+    c.press("Ir para a linha 2");
+    c.key(Key::Character(",".into()));
+    assert!(c.says("JSON inválido na linha 2, coluna 1"), "{:?}", c.texts());
+    c.press("Desfazer");
+    assert!(!c.says("JSON inválido"), "{:?}", c.texts());
+    c.activate("Só leitura");
+    assert!(editor(&mut c, "Código em JSON").is_some_and(|node| node.read_only), "{:?}", c.texts());
+    c.activate("Números das linhas");
+    c.activate("Shell");
+    assert!(editor(&mut c, "Código em Shell").is_some(), "{:?}", c.texts());
+
+    // Twenty thousand names, by their start, by any part and by the parts of the name.
+    let options = |c: &mut Center| -> Vec<String> {
+        c.settle();
+        let tree = c.ui.access_tree();
+        tree.nodes.iter().filter(|n| n.role == Role::ListBoxOption).filter_map(|n| n.name.clone()).collect()
+    };
+    c.type_into("Consulta", "lines");
+    let held = Modifiers { ctrl: true, ..Modifiers::default() };
+    c.ui.handle_event(&Event::KeyDown { key: Key::Space, modifiers: held });
+    assert!(options(&mut c).is_empty(), "no name starts with it");
+    c.activate("Contém");
+    assert!(options(&mut c).contains(&"AP_LINES_001".to_owned()), "{:?}", c.texts());
+    assert!(c.has_name("mais 1950"), "2,000 fit and 50 are listed: {:?}", c.texts());
+    c.activate("No máximo 10");
+    assert_eq!(options(&mut c).len(), 10);
+    assert!(c.has_name("mais 1990"), "{:?}", c.texts());
+    for _ in 0.."lines".len() {
+        c.key(Key::Backspace);
+    }
+    c.activate("Partes do nome");
+    for letter in "pol001".chars() {
+        c.key(Key::Character(letter.to_string()));
+    }
+    assert_eq!(options(&mut c), ["PO_LINES_001"]);
+    c.key(Key::Enter);
+    assert!(c.says("SELECT * FROM PO_LINES_001"), "{:?}", c.texts());
+
+    // The output keeps what came.
+    c.press("Chegar linha");
+    assert!(c.says("linha 41"), "{:?}", c.texts());
+}
+
+#[test]
 fn the_stats_say_their_number_with_a_caption_and_the_change_since_before() {
     let mut c = Center::memory("ana");
     c.press("Indicadores");
@@ -2167,6 +2329,42 @@ fn the_stats_say_their_number_with_a_caption_and_the_change_since_before() {
         assert!(colors.contains(&toned), "a value in {tone:?}: {colors:?}");
     }
     assert!(colors.contains(&ink), "and the plain value stays in ink");
+    // compact: the numbers of a narrow panel, side by side.
+    assert!(c.says("CONTEXTO") && c.says("310 GB") && c.says("US$ 12,40"), "{:?}", c.texts());
+    let tree = c.ui.access_tree();
+    let line = |text: &str| {
+        let found = tree.nodes.iter().find(|n| n.name.as_deref() == Some(text));
+        found.unwrap_or_else(|| panic!("{text}")).bounds.height()
+    };
+    assert!(line("310 GB") < line("R$ 1.240"), "a smaller value than the usual one");
+}
+
+#[test]
+fn the_canvas_draws_still_and_live_in_the_colors_of_the_theme() {
+    let mut c = Center::memory("ana");
+    c.press("Tela de desenho");
+    let widths = |c: &mut Center, color: ravenrs_core::Color| -> Vec<f32> {
+        c.settle();
+        let quads = c.ui.scene().primitives().iter();
+        quads
+            .filter_map(|p| match p {
+                Primitive::Quad(q) if q.fill == color.into() => Some(q.rect.width()),
+                _ => None,
+            })
+            .collect()
+    };
+    let (dark, light) = (Theme::raven_dark(), Theme::raven_light());
+    // new, size and grow: five bars each, wider in the canvas that takes what is left of the row.
+    let fixed = widths(&mut c, dark.color(Semantic::Chart2));
+    let grown = widths(&mut c, dark.color(Semantic::Chart3));
+    assert_eq!((fixed.len(), grown.len()), (5, 5));
+    assert!(grown[0] > fixed[0], "{grown:?} over {fixed:?}");
+    // live: the track and the light that runs along it, in the theme that is on.
+    assert!(widths(&mut c, dark.color(Semantic::Track)).contains(&240.0));
+    assert!(widths(&mut c, dark.color(Semantic::Highlight)).contains(&48.0));
+    c.ui.set_theme(light);
+    assert!(widths(&mut c, light.color(Semantic::Highlight)).contains(&48.0), "the new theme's highlight");
+    assert!(!widths(&mut c, dark.color(Semantic::Highlight)).contains(&48.0));
 }
 
 #[test]
@@ -2192,6 +2390,11 @@ fn the_list_packs_its_rows_tells_their_state_and_runs_their_action() {
     assert_eq!(lint.description.as_deref(), Some("cargo clippy · 1 min 40 s"));
     c.activate("Compacta");
     assert!(height(&mut c, "Checkout") > compact, "two lines when not compact");
+    // dense: the same rows, 32 tall.
+    c.activate("Densa");
+    let dense = height(&mut c, "Checkout");
+    assert!((dense - 32.0).abs() < 0.5, "{dense}");
+    c.activate("Densa");
     // on_click and selected: a click opens the row.
     c.press("Lint");
     assert!(c.says("Aberto: Lint"), "{:?}", c.texts());

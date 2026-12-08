@@ -73,6 +73,12 @@ fn the_start_screen_and_the_themes_pass_the_audit() {
     audit().screen(&mut signed_in(), "start").assert_clean();
 }
 
+/// The same for this demonstration. In code Tab indents, as in any editor, so the walk with Tab
+/// would stay in the first one; Escape leaves it.
+fn audit_of(name: &str) -> Audit {
+    if name == "Código-fonte" { audit().without_focus() } else { audit() }
+}
+
 /// One test per demonstration, so they run in parallel: walked one after another in a single test,
 /// they took 30 s, and the quick check waited for that test alone (#347).
 macro_rules! demonstrations {
@@ -83,7 +89,7 @@ macro_rules! demonstrations {
         $(
             #[test]
             fn $test() {
-                audit().item(&mut signed_in(), $name).assert_clean();
+                audit_of($name).item(&mut signed_in(), $name).assert_clean();
             }
         )*
     };
@@ -95,7 +101,10 @@ demonstrations! {
     texto => "Texto",
     novidades_da_versao => "Novidades da versão",
     servico_do_sistema => "Serviço do sistema",
+    conversa => "Conversa",
+    codigo_fonte => "Código-fonte",
     diagrama_de_fluxo => "Diagrama de fluxo",
+    biblioteca_de_fluxos => "Biblioteca de fluxos",
     cabos => "Cabos",
     painel_de_tomadas => "Painel de tomadas",
     zoom_e_panoramica => "Zoom e panorâmica",
@@ -173,6 +182,7 @@ demonstrations! {
     caixas_de_selecao => "Caixas de seleção",
     avatares => "Avatar",
     cartoes => "Cartões",
+    tela_de_desenho => "Tela de desenho",
     listas_de_escolha => "Listas de escolha",
     menus => "Menus",
     paleta_de_comandos => "Paleta de comandos",

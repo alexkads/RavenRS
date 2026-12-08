@@ -107,14 +107,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// Seconds since the Unix epoch: the system clock, or the browser's on wasm (which has no `SystemTime`).
 fn now_secs() -> u64 {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        (js_sys::Date::now() / 1000.0).max(0.0) as u64
-    }
+    (ravenrs_core::clock::wall_ms() / 1000.0).max(0.0) as u64
 }
 
 /// A UTC timestamp as saved on comments: `2026-10-10T13:10:35Z`.

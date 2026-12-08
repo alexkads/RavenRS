@@ -8,17 +8,24 @@ Edits code with colors, line numbers, completions and the problems marked where 
 
 | Setting | Control | Default | What it does |
 |---|---|---|---|
-| `language` | Rust · TOML · Plain | `Rust` |  |
+| `language` | Rust · TOML · JSON · Shell · Plain | `Rust` |  |
 | `line_numbers` | on/off | `true` |  |
 | `rows` | number 3–40 by 1 | `12` |  |
 | `read_only` | on/off | `false` |  |
+| `suggestions` | on/off | `false` | Offers 20,000 names under the caret, on Ctrl+Space. |
+| `completion_match` | Prefix · Contains · Words | `Prefix` | Which suggestions fit the word being typed. |
+| `completion_limit` | number 1–200 by 1 | `50` | How many the list goes through before it says how many more fit. |
 
 ## Stories
 
-- **Rust**: 395 × 276 pt, settings `{"language":"Rust","line_numbers":true,"read_only":false,"rows":12.0}`
-- **TOML**: 554 × 276 pt, settings `{"language":"TOML","line_numbers":true,"read_only":false,"rows":12.0}`
-- **Plain**: 395 × 276 pt, settings `{"language":"Plain","line_numbers":true,"read_only":false,"rows":12.0}`
-- **Read only, no numbers**: 362 × 276 pt, settings `{"language":"Rust","line_numbers":false,"read_only":true,"rows":12.0}`
+- **Rust**: 395 × 276 pt, settings `{"completion_limit":50.0,"completion_match":"Prefix","language":"Rust","line_numbers":true,"read_only":false,"rows":12.0,"suggestions":false}`
+- **TOML**: 554 × 276 pt, settings `{"completion_limit":50.0,"completion_match":"Prefix","language":"TOML","line_numbers":true,"read_only":false,"rows":12.0,"suggestions":false}`
+- **JSON**: 286 × 276 pt, settings `{"completion_limit":50.0,"completion_match":"Prefix","language":"JSON","line_numbers":true,"read_only":false,"rows":12.0,"suggestions":false}`
+- **Shell**: 428 × 276 pt, settings `{"completion_limit":50.0,"completion_match":"Prefix","language":"Shell","line_numbers":true,"read_only":false,"rows":12.0,"suggestions":false}`
+- **Plain**: 395 × 276 pt, settings `{"completion_limit":50.0,"completion_match":"Prefix","language":"Plain","line_numbers":true,"read_only":false,"rows":12.0,"suggestions":false}`
+- **Read only, no numbers**: 362 × 276 pt, settings `{"completion_limit":50.0,"completion_match":"Prefix","language":"Rust","line_numbers":false,"read_only":true,"rows":12.0,"suggestions":false}`
+- **Large catalog**: 395 × 276 pt, settings `{"completion_limit":10.0,"completion_match":"Contains","language":"Plain","line_numbers":true,"read_only":false,"rows":12.0,"suggestions":true}`
+- **Large catalog, by the parts of a name**: 395 × 276 pt, settings `{"completion_limit":50.0,"completion_match":"Words","language":"Plain","line_numbers":true,"read_only":false,"rows":12.0,"suggestions":true}`
 
 ## Sizing
 
@@ -47,12 +54,12 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 |---|---|---|---|---|---|---|---|---|
 | Rust | TextInput | 395.0 × 276.0 | radius-md | bg-100 | 1.0 control-border | Fira 500 14.0px focus-ring | — | 45.0 |
 | TOML | TextInput | 554.0 × 276.0 | radius-md | bg-100 | 1.0 control-border | Fira 500 14.0px ink-muted | — | 45.0 |
-| Plain | TextInput | 395.0 × 276.0 | radius-md | bg-100 | 1.0 control-border | Fira 500 14.0px ink | — | 45.0 |
+| JSON | TextInput | 286.0 × 276.0 | radius-md | bg-100 | 1.0 control-border | Fira 500 14.0px ink | — | 45.0 |
 | Read only, no numbers | TextInput | 362.0 × 276.0 | radius-md | bg-100@50 | 1.0 control-border | Fira 500 14.0px focus-ring | — | space-3 |
 
 ## API
 
-Builder methods: `caret`, `completions`, `diagnostics`, `fill`, `focus_request`, `follow_end`, `history`, `hover`, `indent`, `language`, `line_numbers`, `new`, `on_complete`, `on_go_to`, `on_hover`, `read_only`, `rows`.
+Builder methods: `caret`, `completion_limit`, `completion_match`, `completions`, `completions_shared`, `diagnostics`, `fill`, `focus_request`, `follow_end`, `history`, `hover`, `indent`, `label`, `language`, `line_numbers`, `new`, `on_complete`, `on_go_to`, `on_hover`, `read_only`, `rows`.
 
 ## Example
 

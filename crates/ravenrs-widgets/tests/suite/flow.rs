@@ -1701,6 +1701,142 @@ fn starters_show_only_while_nothing_is_kept() {
     assert!(starting(&mut again, "Vazio").is_none(), "the deleted starter does not come back");
 }
 
+/// Keeps a diagram under each of `names` in `storage`, as an earlier run of the app would have.
+fn keep(storage: &ravenrs_core::MemoryStorage, names: &[&str]) {
+    let mut shelf = FlowShelf::default();
+    for name in names {
+        let id = shelf.fresh_id();
+        shelf.put(FlowDocument { id, name: (*name).to_owned(), graph: graph() });
+    }
+    ravenrs_core::Storage::write(storage, "flows", shelf.to_json().as_bytes()).expect("kept");
+}
+
+fn kept(storage: &ravenrs_core::MemoryStorage) -> FlowShelf {
+    let bytes = ravenrs_core::Storage::read(storage, "flows").expect("readable").expect("kept");
+    FlowShelf::from_json(&String::from_utf8_lossy(&bytes)).expect("a shelf")
+}
+
+fn greeting(name: &str) -> FlowTemplate {
+    let hello = FlowNode::new("hello", "message", "Welcome to {{ store }}", 0.0, 0.0);
+    FlowTemplate::new(name, FlowGraph::new().node(hello)).param("store", "Store", "My store")
+}
+
+/// Clicks the part of the screen with this test id.
+fn press_id(ui: &mut Ui, id: &str) {
+    let node = ui.access_tree().by_test_id(id).unwrap_or_else(|| panic!("no {id}")).id;
+    ui.perform_action(node, ravenrs_core::AccessAction::Click);
+    settle(ui);
+}
+
+fn shown(library: FlowLibrary) -> Ui {
+    let mut ui = Ui::new(library, Theme::raven_dark());
+    ui.set_viewport(Size::new(300.0, 1000.0), 1.0);
+    settle(&mut ui);
+    ui
+}
+
+#[test]
+fn templates_show_beside_the_diagrams_kept_and_the_one_chosen_is_handed_over() {
+    let storage = std::rc::Rc::new(ravenrs_core::MemoryStorage::default());
+    keep(&storage, &["Orders", "Returns", "Billing"]);
+    let graph = State::new(graph());
+    let used = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let heard = used.clone();
+    let mut ui = shown(
+        FlowLibrary::new(graph.binding())
+            .storage(storage.clone())
+            .starter("Sample", FlowGraph::new())
+            .templates([greeting("Welcome"), greeting("Coupon").describe("For who comes back")])
+            .on_use(move |template| heard.borrow_mut().push(template.clone())),
+    );
+    let tree = ui.access_tree();
+    let section = tree.nodes.iter().find(|n| n.role == Role::Group && n.name.as_deref() == Some("Templates"));
+    assert!(section.is_some(), "the templates have a section");
+    for id in
+        ["document:Orders", "document:Returns", "document:Billing", "template:Welcome", "template:Coupon"]
+    {
+        assert!(tree.by_test_id(id).is_some(), "{id}");
+    }
+    assert!(tree.by_test_id("document:Sample").is_none(), "a starter is gone once something is kept");
+
+    let before = graph.get();
+    press_id(&mut ui, "template:Coupon");
+    assert_eq!(*used.borrow(), [greeting("Coupon").describe("For who comes back")]);
+    assert_eq!(graph.get(), before, "what opens is up to the app");
+}
+
+#[test]
+fn without_on_use_a_template_opens_as_a_new_diagram_with_its_defaults() {
+    let storage = std::rc::Rc::new(ravenrs_core::MemoryStorage::default());
+    keep(&storage, &["Welcome"]);
+    let graph = State::new(graph());
+    let mut ui =
+        shown(FlowLibrary::new(graph.binding()).storage(storage.clone()).templates([greeting("Welcome")]));
+    graph.update(|g| g.nodes[0].title = "Changed".into());
+    settle(&mut ui);
+    press_id(&mut ui, "template:Welcome");
+    assert_eq!(graph.get().nodes[0].title, "Welcome to My store");
+    let shelf = kept(&storage);
+    let names: Vec<&str> = shelf.documents.iter().map(|d| d.name.as_str()).collect();
+    assert_eq!(names, ["Welcome", "Welcome 2"], "beside the one that had its name");
+    assert_eq!(shelf.documents[0].graph.nodes[0].title, "Changed", "which was kept first");
+}
+
+#[test]
+fn a_diagram_that_arrives_opens_as_a_new_one_and_leaves_the_open_one_as_it_was() {
+    let storage = std::rc::Rc::new(ravenrs_core::MemoryStorage::default());
+    keep(&storage, &["Orders"]);
+    let (graph, arrivals) = (State::new(graph()), State::new(None::<FlowDocument>));
+    let mut ui =
+        shown(FlowLibrary::new(graph.binding()).storage(storage.clone()).arrivals(arrivals.binding()));
+    let values = std::collections::BTreeMap::from([("store".to_owned(), "Raven Bakery".to_owned())]);
+    let made = greeting("Welcome").instantiate(&values).expect("a diagram");
+    arrivals.set(Some(FlowDocument { id: "d1".into(), name: "Welcome".into(), graph: made.clone() }));
+    settle(&mut ui);
+    assert!(arrivals.get().is_none(), "taken once");
+    assert_eq!(graph.get(), made);
+    let shelf = kept(&storage);
+    assert_eq!(shelf.documents.len(), 2, "its id was another diagram's: it gets one of its own");
+    assert_eq!((shelf.documents[0].name.as_str(), shelf.documents[1].name.as_str()), ("Orders", "Welcome"));
+    assert_eq!(shelf.documents[0].graph, super::flow::graph());
+}
+
+#[test]
+fn the_open_diagram_is_handed_over_to_become_a_template_and_saving_keeps_the_templates() {
+    let storage = std::rc::Rc::new(ravenrs_core::MemoryStorage::default());
+    keep(&storage, &["Orders"]);
+    let graph = State::new(graph());
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let heard = asked.clone();
+    let mut ui = shown(
+        FlowLibrary::new(graph.binding())
+            .storage(storage.clone())
+            .on_save_template(move |document| heard.borrow_mut().push(document.clone())),
+    );
+    graph.update(|g| g.nodes[0].title = "Not saved yet".into());
+    settle(&mut ui);
+    press(&mut ui, "Save as template");
+    assert_eq!(asked.borrow().len(), 1);
+    assert_eq!(asked.borrow()[0].name, "Orders");
+    assert_eq!(asked.borrow()[0].graph, graph.get(), "as it is on the canvas");
+
+    // The app keeps its templates in the library's own shelf, and the library leaves them there.
+    let mut shelf = kept(&storage);
+    shelf.templates.push(greeting("Welcome"));
+    ravenrs_core::Storage::write(&*storage, "flows", shelf.to_json().as_bytes()).expect("kept");
+    press(&mut ui, "Save");
+    let shelf = kept(&storage);
+    assert_eq!(shelf.templates, [greeting("Welcome")]);
+    assert_eq!(shelf.documents[0].graph.nodes[0].title, "Not saved yet");
+}
+
+#[test]
+fn without_templates_the_library_has_no_section_for_them() {
+    let graph = State::new(graph());
+    let mut ui = shown(FlowLibrary::new(graph.binding()));
+    assert!(named(&mut ui, "Templates").is_none() && named(&mut ui, "Save as template").is_none());
+}
+
 mod cables {
     use super::*;
 

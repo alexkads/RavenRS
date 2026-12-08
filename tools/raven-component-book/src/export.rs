@@ -1090,19 +1090,13 @@ pub fn compare(published: &Path, fresh: &Path, written: &[String]) -> std::io::R
 
 /// The time now, as ISO-8601 in UTC, for the index's `lastChange`.
 fn now_utc() -> String {
-    let secs =
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) as i64;
-    let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Days to a civil date (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    iso_utc((ravenrs::core::clock::wall_ms() / 1000.0).floor() as i64)
+}
+
+/// An instant, in seconds since 1970-01-01, as `2026-11-23T16:15:02Z`.
+fn iso_utc(seconds: i64) -> String {
+    let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
+    let (year, month, day) = ravenrs::core::civil::civil_from_days(days);
     format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", rest / 3600, rest % 3600 / 60, rest % 60)
 }
 
@@ -1278,6 +1272,12 @@ pub fn write_claude_design(dir: &Path, sha: &str) -> std::io::Result<Vec<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_time_of_the_index_is_iso_8601_in_utc() {
+        assert_eq!(iso_utc(1_795_450_502), "2026-11-23T16:15:02Z");
+        assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
+    }
 
     /// What the sine of another system rounds the other way passes; anything a person would see does
     /// not.

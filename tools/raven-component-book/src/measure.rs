@@ -88,8 +88,14 @@ pub fn token_of(c: Color, theme: &Theme) -> String {
 /// Every color the design system publishes in `tokens.css`, in the order a match is tried: the
 /// ones a theme chooses first, so the accent is named `accent` and not `chart-1`.
 pub fn published_roles() -> Vec<Semantic> {
-    let derived = [Semantic::Scrim, Semantic::Chart1, Semantic::ChartGrid, Semantic::Guide];
-    Semantic::TOKENS.iter().chain(Semantic::CHART_TOKENS.iter()).chain(derived.iter()).copied().collect()
+    let derived =
+        [Semantic::Scrim, Semantic::Chart1, Semantic::ChartGrid, Semantic::Guide, Semantic::AccentSoft];
+    Semantic::TOKENS
+        .into_iter()
+        .chain(Semantic::CHART_TOKENS)
+        .chain(derived)
+        .chain(Semantic::MARK_TOKENS)
+        .collect()
 }
 
 /// A color between two tokens, as a hover that moves a border toward the ink: `mix(ink, border,
@@ -99,7 +105,9 @@ fn mix_of(c: Color, theme: &Theme) -> Option<String> {
     if c.a < 0.995 {
         return None;
     }
-    let roles = published_roles();
+    // These two are mixes themselves: a color is named by what it is made of.
+    let mut roles = published_roles();
+    roles.retain(|role| !matches!(role, Semantic::AccentSoft | Semantic::Track));
     let channels = |x: Color| [x.r, x.g, x.b];
     let mut best: Option<(f32, String)> = None;
     for a in &roles {

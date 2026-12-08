@@ -1431,7 +1431,7 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "family-finance"
-version = "0.1.44"
+version = "0.1.45"
 dependencies = [
  "jiff",
  "ogg",
@@ -4053,6 +4053,7 @@ dependencies = [
 name = "ravenrs-core"
 version = "27.1.28"
 dependencies = [
+ "js-sys",
  "ravenrs-live",
 ]
 
@@ -4091,6 +4092,7 @@ version = "27.1.28"
 dependencies = [
  "ravenrs-barcode",
  "ravenrs-core",
+ "ravenrs-criteria",
  "ravenrs-live",
  "serde",
  "serde_json",
@@ -4423,6 +4425,7 @@ dependencies = [
 name = "ravenrs-widgets-dock"
 version = "27.1.28"
 dependencies = [
+ "ravenrs-animation",
  "ravenrs-core",
  "ravenrs-layout",
  "ravenrs-live",

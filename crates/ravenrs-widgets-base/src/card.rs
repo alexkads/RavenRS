@@ -3,19 +3,21 @@ use std::rc::Rc;
 
 use ravenrs_core::{Border, Color, CursorIcon, Insets, Role, Shadow};
 use ravenrs_layout::{Align, Axis, LayoutStyle};
-use ravenrs_style::Semantic;
+use ravenrs_style::{Density, Semantic};
 
 use crate::context::{BuildCx, NodeId, Paint, QuadPaint, Semantics};
 use crate::{Fill, Tone, View};
 
 /// A grouped surface lifted off the canvas: `bg-200` fill, `radius-xl` corners,
-/// `shadow-soft` and a hairline border, padded by `space-6`.
+/// `shadow-soft` and a hairline border, padded by `space-6`, or by 10 in a theme with
+/// [`Density::Compact`].
 pub struct Card<V> {
     content: V,
     fill: Fill,
     corner_radius: Option<f32>,
     shadow: Option<Option<Shadow>>,
     padding: Option<Insets>,
+    compact: bool,
     border: bool,
     spacing: Option<f32>,
     on_click: Option<Rc<dyn Fn()>>,
@@ -39,6 +41,7 @@ impl<V: View> Card<V> {
             corner_radius: None,
             shadow: None,
             padding: None,
+            compact: false,
             border: true,
             spacing: None,
             on_click: None,
@@ -68,6 +71,13 @@ impl<V: View> Card<V> {
     /// Replaces the theme's card padding.
     pub fn padding(mut self, padding: impl Into<Insets>) -> Self {
         self.padding = Some(padding.into());
+        self
+    }
+
+    /// Pads the content by 10, for a dense panel in a theme that is not: what every card does in
+    /// one with [`Density::Compact`]. [`Self::padding`] still wins.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
         self
     }
 
@@ -140,7 +150,10 @@ impl<V: View> Card<V> {
     fn build_with(&self, cx: &mut BuildCx<'_>, fill: Color) -> NodeId {
         let paint = self.paint(cx, fill);
         let style = LayoutStyle {
-            padding: self.padding.unwrap_or_else(|| cx.theme().card_padding()),
+            padding: self.padding.unwrap_or_else(|| {
+                let density = if self.compact { Density::Compact } else { cx.theme().density };
+                cx.theme().card_padding_at(density)
+            }),
             spacing: self.spacing.unwrap_or(cx.theme().spacing.s2),
             align: Align::Stretch,
             ..LayoutStyle::stack(Axis::Vertical)

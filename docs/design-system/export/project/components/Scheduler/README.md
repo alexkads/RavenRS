@@ -67,7 +67,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Label "Ana" | 180.0 × 18.0 | — | — | — | Inter 400 13.0px ink | — | 0.0 |
 | Example | Row "Bruno" | 200.0 × 38.0 | — | — | — | Inter 400 13.0px ink | — | 10.0 |
 | Example | Button "Vacation" | 160.0 × 26.0 | radius-sm | success@80 | — | Inter 600 12.0px on-accent | — | space-2 |
-| Example | Button "Workshop" | 200.0 × 26.0 | radius-sm | #8196f9cc | — | Inter 600 12.0px on-accent | — | space-2 |
+| Example | Button "Workshop" | 200.0 × 26.0 | radius-sm | accent-soft@80 | — | Inter 600 12.0px on-accent | — | space-2 |
 | Example | Button "On call" | 160.0 × 26.0 | radius-sm | warning@80 | — | Inter 600 12.0px on-accent | — | space-2 |
 | Agents at a glance | Label "The vertical line is now" | 141.0 × 18.0 | — | — | — | Inter 400 13.0px ink-muted | — | 0.0 |
 | Agents at a glance | Button "site #56" | 68.0 × 26.0 | radius-sm | ink-muted@16 | — | Inter 600 12.0px ink | check 12.0px ink-muted | space-2 |

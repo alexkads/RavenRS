@@ -829,6 +829,7 @@ pub struct TrackMap {
     animated: bool,
     width: Option<f32>,
     height: f32,
+    grow: f32,
     label: String,
     on_segment_click: Option<SegmentHandler>,
     on_segment_hover: Option<Rc<dyn Fn(Option<usize>)>>,
@@ -879,6 +880,7 @@ impl TrackMap {
             animated: true,
             width: None,
             height: 220.0,
+            grow: 0.0,
             label: String::new(),
             on_segment_click: None,
             on_segment_hover: None,
@@ -1059,6 +1061,13 @@ impl TrackMap {
         self
     }
 
+    /// How much of the free height of the column it is in it takes (none by default): as tall as
+    /// its parent lets it, and never less than its [`height`](Self::height).
+    pub fn grow(mut self, grow: f32) -> Self {
+        self.grow = if grow.is_finite() { grow.max(0.0) } else { 0.0 };
+        self
+    }
+
     /// Its name for screen readers ("Session").
     pub fn label(mut self, label: impl Into<String>) -> Self {
         self.label = label.into();
@@ -1196,8 +1205,11 @@ impl View for TrackMap {
         let wide = self
             .width
             .unwrap_or_else(|| seen.borrow().lens.map_or(cx.viewport().width, |lens| lens.frame.width()));
+        // As tall as it ended up, when its parent decides.
+        let follows = self.grow > 0.0 && (self.celebrate || self.weather == Weather::Rain);
+        let tall = cx.scroll_viewport().filter(|_| follows).map_or(self.height, |size| size.height);
         let over = |cx: &mut BuildCx<'_>, field: ParticleField| {
-            let field = cx.child(&field.width(wide).height(self.height));
+            let field = cx.child(&field.width(wide).height(tall));
             cx.container(
                 LayoutStyle { absolute: Some((0.0, 0.0)), ..LayoutStyle::leaf() },
                 &[field],
@@ -1254,6 +1266,7 @@ impl View for TrackMap {
             LayoutStyle {
                 width: self.width,
                 height: Some(self.height),
+                grow: self.grow,
                 align_self: self.width.is_none().then_some(Align::Stretch),
                 ..LayoutStyle::stack(ravenrs_layout::Axis::Vertical)
             },
@@ -1262,6 +1275,9 @@ impl View for TrackMap {
                 paint_track(&painted, &mut seen_paint.borrow_mut(), frame, time, scene);
             })),
         );
+        if follows {
+            cx.report_frame(node);
+        }
 
         // The pointer: which stretch, for the tooltip and the click.
         let pointer = cx.use_state(|| Rc::new(Cell::new(None::<Point>))).peek().clone();

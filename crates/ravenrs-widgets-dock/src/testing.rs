@@ -2,8 +2,8 @@
 //! the panels' ids, never by pixels or by reading the layout.
 //!
 //! It only uses `ravenrs-e2e`'s public locators and actions on the ids the area gives a test:
-//! `panel:<id>` on each tab, `floating:<id>` on a floating panel and `floating-move:<id>` on
-//! its bar.
+//! `panel:<id>` on each tab, `rail:<id>` on the tab of a hidden panel, `floating:<id>` on a floating
+//! panel and `floating-move:<id>` on its bar.
 //!
 //! ```no_run
 //! use ravenrs_e2e::E2e;

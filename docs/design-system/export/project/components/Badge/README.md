@@ -9,7 +9,7 @@ Short label for a state or a count, in a tone that says what it means.
 | Setting | Control | Default | What it does |
 |---|---|---|---|
 | `text` | text | `New` |  |
-| `tone` | Neutral · Accent · Success · Warning · Danger | `Accent` |  |
+| `tone` | Neutral · Accent · Success · Warning · Danger · Ink | `Accent` |  |
 | `icon` | none · plus · check · trash-2 · pencil · search · settings · download | `none` |  |
 | `outline` | on/off | `false` | Only the edge, for a draft or a quiet tag. |
 
@@ -21,6 +21,7 @@ Short label for a state or a count, in a tone that says what it means.
 - **Danger**: 71 × 22 pt, settings `{"icon":"none","outline":false,"text":"Overdue","tone":"Danger"}`
 - **Outline**: 49 × 22 pt, settings `{"icon":"none","outline":true,"text":"Draft","tone":"Neutral"}`
 - **Warning**: 69 × 22 pt, settings `{"icon":"none","outline":false,"text":"Pending","tone":"Warning"}`
+- **Ink**: 69 × 22 pt, settings `{"icon":"none","outline":false,"text":"Running","tone":"Ink"}`
 
 ## Sizing
 
@@ -41,6 +42,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Success with icon | Label "Paid" | 27.0 × 16.0 | — | — | — | Inter 600 12.0px mix(success, ink, 70) | — | 0.0 |
 | Danger | Label "Overdue" | 53.0 × 16.0 | — | — | — | Inter 600 12.0px mix(ink, danger, 30) | — | 0.0 |
 | Warning | Label "Pending" | 51.0 × 16.0 | — | — | — | Inter 600 12.0px mix(ink, warning, 30) | — | 0.0 |
+| Ink | Label "Running" | 51.0 × 16.0 | — | — | — | Inter 600 12.0px ink | — | 0.0 |
 
 ## API
 
