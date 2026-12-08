@@ -604,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "argon2",
  "jiff",
@@ -627,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-derive"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -637,14 +637,14 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-i18n"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "ravenrs-app-requests"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-app",
  "ravenrs-app-testkit",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-spec"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proc-macro2",
  "ravenrs-app",
@@ -664,7 +664,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-sql"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-app",
  "ravenrs-app-i18n",
@@ -673,7 +673,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-sqlite"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-app",
  "ravenrs-app-i18n",
@@ -685,7 +685,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-testkit"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-app",
  "ravenrs-app-sqlite",
@@ -695,11 +695,11 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-core"
-version = "27.1.28"
+version = "27.1.29"
 
 [[package]]
 name = "ravenrs-criteria"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "js-sys",
  "ravenrs-core",
@@ -707,7 +707,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-live"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proc-macro2",
  "ravenrs-live-derive",
@@ -717,7 +717,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-live-derive"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-reactive"
-version = "27.1.28"
+version = "27.1.29"
 
 [[package]]
 name = "regex-lite"

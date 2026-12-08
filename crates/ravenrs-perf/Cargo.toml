@@ -38,7 +38,7 @@ resolver = "3"
 members = []
 
 [workspace.package]
-version = "27.1.28"
+version = "27.1.29"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
@@ -47,88 +47,88 @@ homepage = "https://alexkads.github.io/RavenRS/"
 authors = ["Alex S S Fonseca <alexkads@gmail.com>"]
 
 [workspace.dependencies]
-ravenrs = { version = "27.1.28", path = "../ravenrs" }
-ravenrs-core = { version = "27.1.28", path = "../ravenrs-core" }
-ravenrs-animation = { version = "27.1.28", path = "../ravenrs-animation" }
-ravenrs-reactive = { version = "27.1.28", path = "../ravenrs-reactive" }
-ravenrs-layout = { version = "27.1.28", path = "../ravenrs-layout" }
-ravenrs-text = { version = "27.1.28", path = "../ravenrs-text" }
-ravenrs-style = { version = "27.1.28", path = "../ravenrs-style" }
-ravenrs-render = { version = "27.1.28", path = "../ravenrs-render" }
-ravenrs-widgets = { version = "27.1.28", path = "../ravenrs-widgets", default-features = false }
-ravenrs-widgets-base = { version = "27.1.28", path = "../ravenrs-widgets-base", default-features = false }
-ravenrs-widgets-kit = { version = "27.1.28", path = "../ravenrs-widgets-kit", default-features = false }
-ravenrs-widgets-chat = { version = "27.1.28", path = "../ravenrs-widgets-chat", default-features = false }
-ravenrs-widgets-charts = { version = "27.1.28", path = "../ravenrs-widgets-charts", default-features = false }
-ravenrs-widgets-imaging = { version = "27.1.28", path = "../ravenrs-widgets-imaging", default-features = false }
-ravenrs-widgets-dock = { version = "27.1.28", path = "../ravenrs-widgets-dock", default-features = false }
-ravenrs-widgets-scheduler = { version = "27.1.28", path = "../ravenrs-widgets-scheduler", default-features = false }
-ravenrs-widgets-lists = { version = "27.1.28", path = "../ravenrs-widgets-lists", default-features = false }
-ravenrs-widgets-grid = { version = "27.1.28", path = "../ravenrs-widgets-grid", default-features = false }
-ravenrs-wayland-gestures = { version = "27.1.28", path = "../ravenrs-wayland-gestures" }
-ravenrs-platform-native = { version = "27.1.28", path = "../ravenrs-platform-native" }
-ravenrs-platform-web = { version = "27.1.28", path = "../ravenrs-platform-web" }
-ravenrs-barcode = { version = "27.1.28", path = "../ravenrs-barcode" }
-ravenrs-graphics = { version = "27.1.28", path = "../ravenrs-graphics" }
-ravenrs-nfe = { version = "27.1.28", path = "../ravenrs-nfe" }
-ravenrs-dfe = { version = "27.1.28", path = "../ravenrs-dfe" }
-ravenrs-nfse = { version = "27.1.28", path = "../ravenrs-nfse" }
-ravenrs-pagamento = { version = "27.1.28", path = "../ravenrs-pagamento" }
-ravenrs-report = { version = "27.1.28", path = "../ravenrs-report" }
-ravenrs-report-export = { version = "27.1.28", path = "../ravenrs-report-export" }
-ravenrs-report-label = { version = "27.1.28", path = "../ravenrs-report-label" }
-ravenrs-perifericos = { version = "27.1.28", path = "../ravenrs-perifericos" }
-ravenrs-grid-export = { version = "27.1.28", path = "../ravenrs-grid-export" }
-ravenrs-flow-export = { version = "27.1.28", path = "../ravenrs-flow-export" }
-ravenrs-flows = { version = "27.1.28", path = "../ravenrs-flows" }
-ravenrs-flows-runtime = { version = "27.1.28", path = "../ravenrs-flows-runtime" }
-ravenrs-process = { version = "27.1.28", path = "../ravenrs-process" }
-ravenrs-agent-cli = { version = "27.1.28", path = "../ravenrs-agent-cli" }
-ravenrs-flow-bpmn = { version = "27.1.28", path = "../ravenrs-flow-bpmn" }
-ravenrs-app = { version = "27.1.28", path = "../ravenrs-app" }
-ravenrs-app-a11y = { version = "27.1.28", path = "../ravenrs-app-a11y" }
-ravenrs-app-ui = { version = "27.1.28", path = "../ravenrs-app-ui" }
-ravenrs-app-i18n = { version = "27.1.28", path = "../ravenrs-app-i18n" }
-ravenrs-app-derive = { version = "27.1.28", path = "../ravenrs-app-derive" }
-ravenrs-live = { version = "27.1.28", path = "../ravenrs-live" }
-ravenrs-live-derive = { version = "27.1.28", path = "../ravenrs-live-derive" }
-ravenrs-app-sqlite = { version = "27.1.28", path = "../ravenrs-app-sqlite" }
-ravenrs-app-sql = { version = "27.1.28", path = "../ravenrs-app-sql" }
-ravenrs-app-postgres = { version = "27.1.28", path = "../ravenrs-app-postgres" }
-ravenrs-app-postgrest = { version = "27.1.28", path = "../ravenrs-app-postgrest" }
-ravenrs-app-server = { version = "27.1.28", path = "../ravenrs-app-server" }
-ravenrs-app-remote = { version = "27.1.28", path = "../ravenrs-app-remote" }
-ravenrs-app-testkit = { version = "27.1.28", path = "../ravenrs-app-testkit" }
-ravenrs-e2e = { version = "27.1.28", path = "../ravenrs-e2e" }
-ravenrs-e2e-wire = { version = "27.1.28", path = "../ravenrs-e2e-wire" }
-ravenrs-e2e-runner = { version = "27.1.28", path = "../ravenrs-e2e-runner" }
-ravenrs-app-requests = { version = "27.1.28", path = "../ravenrs-app-requests" }
-ravenrs-app-library = { version = "27.1.28", path = "../ravenrs-app-library" }
-ravenrs-app-nfe = { version = "27.1.28", path = "../ravenrs-app-nfe" }
-ravenrs-pos = { version = "27.1.28", path = "../ravenrs-pos" }
-ravenrs-app-pos = { version = "27.1.28", path = "../ravenrs-app-pos" }
-ravenrs-app-report = { version = "27.1.28", path = "../ravenrs-app-report" }
-ravenrs-app-update = { version = "27.1.28", path = "../ravenrs-app-update" }
-ravenrs-report-pdf = { version = "27.1.28", path = "../ravenrs-report-pdf" }
-ravenrs-report-xlsx = { version = "27.1.28", path = "../ravenrs-report-xlsx" }
-ravenrs-sheet = { version = "27.1.28", path = "../ravenrs-sheet" }
-ravenrs-spreadsheet = { version = "27.1.28", path = "../ravenrs-spreadsheet" }
-ravenrs-report-server = { version = "27.1.28", path = "../ravenrs-report-server" }
-ravenrs-metrics = { version = "27.1.28", path = "../ravenrs-metrics" }
-ravenrs-mail = { version = "27.1.28", path = "../ravenrs-mail" }
-ravenrs-git = { version = "27.1.28", path = "../ravenrs-git" }
-ravenrs-junit = { version = "27.1.28", path = "../ravenrs-junit" }
-ravenrs-schedule = { version = "27.1.28", path = "../ravenrs-schedule" }
-ravenrs-secrets = { version = "27.1.28", path = "../ravenrs-secrets" }
-ravenrs-report-viewer = { version = "27.1.28", path = "../ravenrs-report-viewer" }
-ravenrs-report-designer = { version = "27.1.28", path = "../ravenrs-report-designer" }
-ravenrs-criteria = { version = "27.1.28", path = "../ravenrs-criteria", default-features = false }
-ravenrs-ai = { version = "27.1.28", path = "../ravenrs-ai" }
-ravenrs-lottie = { version = "27.1.28", path = "../ravenrs-lottie" }
-ravenrs-movie = { version = "27.1.28", path = "../ravenrs-movie" }
-ravenrs-movie-video = { version = "27.1.28", path = "../ravenrs-movie-video" }
-ravenrs-app-spec = { version = "27.1.28", path = "../ravenrs-app-spec" }
-ravenrs-project = { version = "27.1.28", path = "../ravenrs-project" }
+ravenrs = { version = "27.1.29", path = "../ravenrs" }
+ravenrs-core = { version = "27.1.29", path = "../ravenrs-core" }
+ravenrs-animation = { version = "27.1.29", path = "../ravenrs-animation" }
+ravenrs-reactive = { version = "27.1.29", path = "../ravenrs-reactive" }
+ravenrs-layout = { version = "27.1.29", path = "../ravenrs-layout" }
+ravenrs-text = { version = "27.1.29", path = "../ravenrs-text" }
+ravenrs-style = { version = "27.1.29", path = "../ravenrs-style" }
+ravenrs-render = { version = "27.1.29", path = "../ravenrs-render" }
+ravenrs-widgets = { version = "27.1.29", path = "../ravenrs-widgets", default-features = false }
+ravenrs-widgets-base = { version = "27.1.29", path = "../ravenrs-widgets-base", default-features = false }
+ravenrs-widgets-kit = { version = "27.1.29", path = "../ravenrs-widgets-kit", default-features = false }
+ravenrs-widgets-chat = { version = "27.1.29", path = "../ravenrs-widgets-chat", default-features = false }
+ravenrs-widgets-charts = { version = "27.1.29", path = "../ravenrs-widgets-charts", default-features = false }
+ravenrs-widgets-imaging = { version = "27.1.29", path = "../ravenrs-widgets-imaging", default-features = false }
+ravenrs-widgets-dock = { version = "27.1.29", path = "../ravenrs-widgets-dock", default-features = false }
+ravenrs-widgets-scheduler = { version = "27.1.29", path = "../ravenrs-widgets-scheduler", default-features = false }
+ravenrs-widgets-lists = { version = "27.1.29", path = "../ravenrs-widgets-lists", default-features = false }
+ravenrs-widgets-grid = { version = "27.1.29", path = "../ravenrs-widgets-grid", default-features = false }
+ravenrs-wayland-gestures = { version = "27.1.29", path = "../ravenrs-wayland-gestures" }
+ravenrs-platform-native = { version = "27.1.29", path = "../ravenrs-platform-native" }
+ravenrs-platform-web = { version = "27.1.29", path = "../ravenrs-platform-web" }
+ravenrs-barcode = { version = "27.1.29", path = "../ravenrs-barcode" }
+ravenrs-graphics = { version = "27.1.29", path = "../ravenrs-graphics" }
+ravenrs-nfe = { version = "27.1.29", path = "../ravenrs-nfe" }
+ravenrs-dfe = { version = "27.1.29", path = "../ravenrs-dfe" }
+ravenrs-nfse = { version = "27.1.29", path = "../ravenrs-nfse" }
+ravenrs-pagamento = { version = "27.1.29", path = "../ravenrs-pagamento" }
+ravenrs-report = { version = "27.1.29", path = "../ravenrs-report" }
+ravenrs-report-export = { version = "27.1.29", path = "../ravenrs-report-export" }
+ravenrs-report-label = { version = "27.1.29", path = "../ravenrs-report-label" }
+ravenrs-perifericos = { version = "27.1.29", path = "../ravenrs-perifericos" }
+ravenrs-grid-export = { version = "27.1.29", path = "../ravenrs-grid-export" }
+ravenrs-flow-export = { version = "27.1.29", path = "../ravenrs-flow-export" }
+ravenrs-flows = { version = "27.1.29", path = "../ravenrs-flows" }
+ravenrs-flows-runtime = { version = "27.1.29", path = "../ravenrs-flows-runtime" }
+ravenrs-process = { version = "27.1.29", path = "../ravenrs-process" }
+ravenrs-agent-cli = { version = "27.1.29", path = "../ravenrs-agent-cli" }
+ravenrs-flow-bpmn = { version = "27.1.29", path = "../ravenrs-flow-bpmn" }
+ravenrs-app = { version = "27.1.29", path = "../ravenrs-app" }
+ravenrs-app-a11y = { version = "27.1.29", path = "../ravenrs-app-a11y" }
+ravenrs-app-ui = { version = "27.1.29", path = "../ravenrs-app-ui" }
+ravenrs-app-i18n = { version = "27.1.29", path = "../ravenrs-app-i18n" }
+ravenrs-app-derive = { version = "27.1.29", path = "../ravenrs-app-derive" }
+ravenrs-live = { version = "27.1.29", path = "../ravenrs-live" }
+ravenrs-live-derive = { version = "27.1.29", path = "../ravenrs-live-derive" }
+ravenrs-app-sqlite = { version = "27.1.29", path = "../ravenrs-app-sqlite" }
+ravenrs-app-sql = { version = "27.1.29", path = "../ravenrs-app-sql" }
+ravenrs-app-postgres = { version = "27.1.29", path = "../ravenrs-app-postgres" }
+ravenrs-app-postgrest = { version = "27.1.29", path = "../ravenrs-app-postgrest" }
+ravenrs-app-server = { version = "27.1.29", path = "../ravenrs-app-server" }
+ravenrs-app-remote = { version = "27.1.29", path = "../ravenrs-app-remote" }
+ravenrs-app-testkit = { version = "27.1.29", path = "../ravenrs-app-testkit" }
+ravenrs-e2e = { version = "27.1.29", path = "../ravenrs-e2e" }
+ravenrs-e2e-wire = { version = "27.1.29", path = "../ravenrs-e2e-wire" }
+ravenrs-e2e-runner = { version = "27.1.29", path = "../ravenrs-e2e-runner" }
+ravenrs-app-requests = { version = "27.1.29", path = "../ravenrs-app-requests" }
+ravenrs-app-library = { version = "27.1.29", path = "../ravenrs-app-library" }
+ravenrs-app-nfe = { version = "27.1.29", path = "../ravenrs-app-nfe" }
+ravenrs-pos = { version = "27.1.29", path = "../ravenrs-pos" }
+ravenrs-app-pos = { version = "27.1.29", path = "../ravenrs-app-pos" }
+ravenrs-app-report = { version = "27.1.29", path = "../ravenrs-app-report" }
+ravenrs-app-update = { version = "27.1.29", path = "../ravenrs-app-update" }
+ravenrs-report-pdf = { version = "27.1.29", path = "../ravenrs-report-pdf" }
+ravenrs-report-xlsx = { version = "27.1.29", path = "../ravenrs-report-xlsx" }
+ravenrs-sheet = { version = "27.1.29", path = "../ravenrs-sheet" }
+ravenrs-spreadsheet = { version = "27.1.29", path = "../ravenrs-spreadsheet" }
+ravenrs-report-server = { version = "27.1.29", path = "../ravenrs-report-server" }
+ravenrs-metrics = { version = "27.1.29", path = "../ravenrs-metrics" }
+ravenrs-mail = { version = "27.1.29", path = "../ravenrs-mail" }
+ravenrs-git = { version = "27.1.29", path = "../ravenrs-git" }
+ravenrs-junit = { version = "27.1.29", path = "../ravenrs-junit" }
+ravenrs-schedule = { version = "27.1.29", path = "../ravenrs-schedule" }
+ravenrs-secrets = { version = "27.1.29", path = "../ravenrs-secrets" }
+ravenrs-report-viewer = { version = "27.1.29", path = "../ravenrs-report-viewer" }
+ravenrs-report-designer = { version = "27.1.29", path = "../ravenrs-report-designer" }
+ravenrs-criteria = { version = "27.1.29", path = "../ravenrs-criteria", default-features = false }
+ravenrs-ai = { version = "27.1.29", path = "../ravenrs-ai" }
+ravenrs-lottie = { version = "27.1.29", path = "../ravenrs-lottie" }
+ravenrs-movie = { version = "27.1.29", path = "../ravenrs-movie" }
+ravenrs-movie-video = { version = "27.1.29", path = "../ravenrs-movie-video" }
+ravenrs-app-spec = { version = "27.1.29", path = "../ravenrs-app-spec" }
+ravenrs-project = { version = "27.1.29", path = "../ravenrs-project" }
 
 wgpu = "30.0.1"
 # Without "wayland-csd-adwaita": its font stack (ttf-parser) is unmaintained (RUSTSEC-2026-0192);

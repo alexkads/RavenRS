@@ -9,7 +9,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-ravenrs-mcp = { path = "../ravenrs-mcp", version = "27.1.28" }
+ravenrs-mcp = { path = "../ravenrs-mcp", version = "27.1.29" }
 ravenrs-project.workspace = true
 # `cargo ravenrs e2e`: runs a project's .raventest scenarios with the engine of Raven Test Studio.
 ravenrs-e2e-runner.workspace = true

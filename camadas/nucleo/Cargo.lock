@@ -1008,7 +1008,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-animation"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proptest",
  "ravenrs-core",
@@ -1016,14 +1016,14 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-app-i18n"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "ravenrs-barcode"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "qrcodegen",
  "ravenrs-live",
@@ -1032,7 +1032,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-core"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proptest",
  "ravenrs-live",
@@ -1040,7 +1040,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-criteria"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "js-sys",
  "proptest",
@@ -1050,7 +1050,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-graphics"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-barcode",
  "ravenrs-core",
@@ -1063,7 +1063,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-layout"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proptest",
  "ravenrs-core",
@@ -1073,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-live"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proc-macro2",
  "ravenrs-live-derive",
@@ -1083,7 +1083,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-live-derive"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1092,7 +1092,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-lottie"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "image",
  "ravenrs-core",
@@ -1102,7 +1102,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-perifericos"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ed25519-dalek",
  "ravenrs-core",
@@ -1114,18 +1114,18 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-process"
-version = "27.1.28"
+version = "27.1.29"
 
 [[package]]
 name = "ravenrs-reactive"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "ravenrs-style"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "ravenrs-animation",
  "ravenrs-core",
@@ -1135,7 +1135,7 @@ dependencies = [
 
 [[package]]
 name = "ravenrs-text"
-version = "27.1.28"
+version = "27.1.29"
 dependencies = [
  "criterion",
  "parley",
