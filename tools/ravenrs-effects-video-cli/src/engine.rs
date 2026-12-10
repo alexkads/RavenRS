@@ -459,6 +459,16 @@ impl Session {
         if let Some(comp) = comp {
             add["comp"] = json!(comp);
         }
+        self.render_watching(add, watch)
+    }
+
+    /// Adds one item to the render queue with the engine's `renderQueue.add` parameters `add`
+    /// and renders it, watched as [`Self::render_mp4_watching`] says.
+    pub fn render_watching(
+        &mut self,
+        add: Value,
+        watch: Option<&mut Watch<'_>>,
+    ) -> Result<Value, EngineError> {
         self.command("renderQueue.add", add)?;
         let rendered = self
             .call_watching("command_run", json!({ "id": "renderQueue.render", "params": {} }), watch)?

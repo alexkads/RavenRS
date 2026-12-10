@@ -58,9 +58,13 @@ claude mcp add ravenrs-effects -- ravenrs-effects-video-cli mcp --workdir ~/Vide
 | Kind | Names |
 |---|---|
 | Tools of the engine, passed through as they are | the 28 of `effectcraft-cli mcp`: `command_list`, `describe_command`, `command_run`, `command_batch`, `batch` (with `$N` and one undo), `get_layer`, `get_property`, `set_property`, `add_keyframe`, `add_effect`, `list_effects`, `list_fonts`, `render_frame`, `render_preview`, `save_project`, `undo`, `history`… |
-| Tools of this crate | `title`, `projector_gallery`, `projector_style`, `projector_burn`, `export`, `check_video`, `make_video` |
-| Prompts | `projetor_vintage` (pasta, estilo, segundos), `ajustar_estilo` (estilo), `trocar_trilha` (arquivo) |
-| Resources | `ravenrs-effects://receitas` (recipes and pitfalls of the engine), `ravenrs-effects://projeto` (the open project), `ravenrs-effects://previa` (the last preview drawn) |
+| Tools of this crate | `title`, `projector_gallery`, `projector_style`, `projector_burn`, `export`, `check_video`, `make_video`, `brand`, `lower_third`, `logo_reveal` |
+| Prompts | `projetor_vintage` (pasta, estilo, segundos), `ajustar_estilo` (estilo), `trocar_trilha` (arquivo), `terco_inferior` (nome, funcao, video), `abertura_de_canal` (canal, cor), `slideshow` (pasta, legendas) |
+| Resources | `ravenrs-effects://receitas` (recipes and pitfalls of the engine), `ravenrs-effects://projeto` (the open project), `ravenrs-effects://previa` (the last preview drawn), `ravenrs-effects://efeitos` (every effect with its parameters, 308 in v0.26.0), `ravenrs-effects://comandos` (every command with its parameters) |
+
+**Ready pieces.** `lower_third` and `logo_reveal` start a new project from the engine's own templates (`lower-third`, `logo-reveal`; this replaces the open project, as New Project from Template does) and fill their fields in one call; with `over`, the piece goes over a video or photo of the folder and the template's preview background goes away. With a logo picture, the picture takes the place of the template's shape and follows its animation as its child. `brand {colors, font, logo}` keeps the brand in `marca.json` in the working folder (the logo relative to it); the pieces use it when the request does not say.
+
+**Formats.** `export {out, format}` writes `mp4` (H.264 with sound, the default), `prores` (MOV), `webm`, `gif`, `png` (a folder with `quadro_00000.png`…) or `lottie` (vector JSON; what is not vector is left out with a warning).
 
 `command_list` through this server gives every command of the engine in use (768 in v0.26.0); a test fails if one is missing.
 
@@ -147,6 +151,7 @@ A request that does not finish (cancelled, out of turns, over budget, failed) le
 - the MCP server: the same commands as `effectcraft-cli` (all of them), the prompts with their arguments, the resources, and a path outside the folder refused;
 - the Claude brain through `fake/claude.rs`, a CLI that reads `--mcp-config` and calls the real server as the real one does: the steps as they happen, the cost, the video checked; refused before running when logged out or missing; stopped past the budget with no MP4;
 - `doctor` and `prompt` without the engine: the places tried and exit code 2;
+- the pieces: a colour that is not `#rrggbb` refused; the brand kept and given back; the lower third with its name, line and the brand's colour over a photo, the preview background gone; the logo reveal with the brand's picture, which follows the hidden shape and shows above the name at the end; every format of `export` written; the resources with every effect and command of the engine; the new prompts;
 - long renders: through `mcp`, an `export` with a progress token gets growing `notifications/progress` and then its answer; one cancelled mid-render gets no answer, leaves no MP4, and a `ping` sent after it is answered; through the library, `render_mp4_watching` cancelled gives `Cancelled`, leaves no file, and the same session renders again.
 
 The real Claude runs only when asked: `RAVENRS_EFFECTS_CLAUDE=1 cargo nextest run`, logged in.

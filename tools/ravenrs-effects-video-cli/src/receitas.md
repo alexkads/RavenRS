@@ -25,6 +25,10 @@ Resumo de `docs/agents.md` e `docs/mcp.md` do EffectCraft, para errar menos.
 | Salvar | `save_project {path}` (dentro da pasta de trabalho) |
 | Galeria de fotos | `projector_gallery {folder, style, seconds}`; depois `projector_style`, `projector_burn` |
 | Vídeo final | `export {out}` e `check_video {path}` antes de dizer pronto |
+| Outros formatos | `export {out, format: prores\|webm\|gif\|png\|lottie}` (png: `out` é uma pasta) |
+| Terço inferior | `lower_third {name, title, over?}` (projeto novo do modelo do motor, na cor da marca) |
+| Abertura com logo | `logo_reveal {name, logo?, over?}`; a marca fica em `brand {colors, font, logo}` |
+| Efeitos e comandos | os recursos `ravenrs-effects://efeitos` e `ravenrs-effects://comandos` trazem todos, com os parâmetros |
 
 ## Armadilhas
 - Arquivos só dentro da pasta de trabalho (`agent_folders`): fora dela o motor recusa. Não tente outro caminho.

@@ -809,3 +809,144 @@ fn the_music_ducks_under_each_clack_and_the_lens_goes_on_the_light() {
         .json();
     assert!(light.to_string().contains("Optics Compensation"), "the lens is on the light: {light}");
 }
+
+/// The text of a `tools/call` answer, failing the test when the tool failed.
+fn called(server: &mut Server, id: u64, name: &str, arguments: Value) -> Value {
+    let answer = rpc(server, id, "tools/call", json!({ "name": name, "arguments": arguments }));
+    assert_eq!(answer["result"]["isError"], false, "{name}: {answer}");
+    serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap_or(Value::Null)
+}
+
+#[test]
+fn the_brand_colours_the_lower_third_over_a_photo_and_the_logo_picture_follows_the_reveal() {
+    let Some(program) = engine_or_skip("peças") else { return };
+    let dir = folder("pecas");
+    photo(1280, 720, 5).save(dir.join("fundo.png")).unwrap();
+    RgbImage::from_pixel(400, 200, Rgb([250, 250, 250])).save(dir.join("logo.png")).unwrap();
+    let options = ServerOptions { engine: program, workdir: dir.clone(), project: None, autosave: false };
+    let mut server = Server::start(options).unwrap();
+    rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
+
+    // The brand is kept in the folder and given back.
+    let refused =
+        rpc(&mut server, 2, "tools/call", json!({ "name": "brand", "arguments": { "colors": ["laranja"] } }));
+    assert_eq!(refused["result"]["isError"], true, "a colour that is not #rrggbb is refused");
+    called(&mut server, 3, "brand", json!({ "colors": ["#d97757", "#141413"], "logo": "logo.png" }));
+    let kept = called(&mut server, 4, "brand", json!({}));
+    assert_eq!(kept["brand"]["colors"][0], "#d97757");
+    assert!(dir.join("marca.json").is_file());
+
+    // The lower third: the name and the line in their layers, the bar in the brand's colour,
+    // over the photo, with the template's preview background gone.
+    called(
+        &mut server,
+        5,
+        "lower_third",
+        json!({ "name": "Maria Souza", "title": "Fotógrafa", "over": "fundo.png" }),
+    );
+    let controls = server.session().command("essential.list", json!({})).unwrap();
+    let value = |name: &str| {
+        controls["controls"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap()["value"].clone()
+    };
+    assert_eq!(value("Name"), "Maria Souza");
+    assert_eq!(value("Title"), "Fotógrafa");
+    let bar = value("Bar Color");
+    assert!((bar[0].as_f64().unwrap() - 0xd9 as f64 / 255.0).abs() < 0.01, "the brand's colour: {bar}");
+    let comp = server.session().call("get_comp", json!({})).unwrap().json();
+    let names: Vec<&str> =
+        comp["layers"].as_array().unwrap().iter().filter_map(|l| l["name"].as_str()).collect();
+    assert!(
+        names.contains(&"fundo.png") && !names.iter().any(|n| n.starts_with("Preview Background")),
+        "{names:?}"
+    );
+
+    // The logo reveal with the brand's picture: the picture shows at the end, the shape does not.
+    called(&mut server, 6, "logo_reveal", json!({ "name": "Recordar" }));
+    let comp = server.session().call("get_comp", json!({})).unwrap().json();
+    let layers = comp["layers"].as_array().unwrap();
+    let picture = layers.iter().find(|l| l["name"] == "logo.png").expect("the logo picture is in");
+    let shape = layers.iter().find(|l| l["name"].as_str().is_some_and(|n| n.starts_with("Logo"))).unwrap();
+    assert_eq!(picture["parent"], shape["id"], "it follows the shape's animation");
+    assert_eq!(shape["switches"]["video"], false, "the shape is hidden");
+    let end = comp["duration"].as_f64().unwrap() - 0.1;
+    let png = server.session().frame_png(end, 640).unwrap();
+    let gray = image::load_from_memory(&png).unwrap().to_luma8();
+    // Above the name, where the shape was: the white picture.
+    let (w, h) = gray.dimensions();
+    let mut white = 0;
+    for y in h / 4..h * 55 / 100 {
+        for x in 0..w {
+            white += usize::from(gray.get_pixel(x, y).0[0] > 240);
+        }
+    }
+    assert!(white > 3000, "the white logo shows above the name at the end ({white} white pixels)");
+    let kept: Value = serde_json::from_slice(&std::fs::read(dir.join("marca.json")).unwrap()).unwrap();
+    assert_eq!(kept["logo"], "logo.png", "kept relative to the folder");
+}
+
+#[test]
+fn export_writes_each_format_and_the_resources_list_every_effect_and_command() {
+    let Some(program) = engine_or_skip("formatos") else { return };
+    let dir = folder("formatos");
+    let options =
+        ServerOptions { engine: program.clone(), workdir: dir.clone(), project: None, autosave: false };
+    let mut server = Server::start(options).unwrap();
+    rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
+    called(&mut server, 2, "title", json!({ "text": "Olá", "seconds": 1, "width": 320, "height": 180 }));
+    for (id, (format, out)) in [
+        ("mp4", "v.mp4"),
+        ("prores", "v.mov"),
+        ("webm", "v.webm"),
+        ("gif", "v.gif"),
+        ("png", "quadros"),
+        ("lottie", "v.json"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        called(&mut server, 10 + id as u64, "export", json!({ "out": out, "format": format }));
+        let path = dir.join(out);
+        if format == "png" {
+            let frames = std::fs::read_dir(&path).unwrap().count();
+            assert!(frames >= 30, "one PNG a frame: {frames}");
+        } else {
+            assert!(std::fs::metadata(&path).unwrap().len() > 100, "{format}: {}", path.display());
+        }
+    }
+    let refused = rpc(
+        &mut server,
+        20,
+        "tools/call",
+        json!({ "name": "export", "arguments": { "out": "v.avi", "format": "avi" } }),
+    );
+    assert!(refused["result"]["content"][0]["text"].as_str().unwrap().contains("prores"), "{refused}");
+
+    let info = engine::info(&program).unwrap();
+    let effects = rpc(&mut server, 21, "resources/read", json!({ "uri": "ravenrs-effects://efeitos" }));
+    let effects: Value =
+        serde_json::from_str(effects["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(effects.as_array().unwrap().len() as u64, info.effects, "all {} effects", info.effects);
+    assert!(effects[0]["params"].is_array(), "with their parameters");
+    let commands = rpc(&mut server, 22, "resources/read", json!({ "uri": "ravenrs-effects://comandos" }));
+    let commands: Value =
+        serde_json::from_str(commands["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(commands.as_array().unwrap().len() as u64, info.commands);
+
+    let prompts = rpc(&mut server, 23, "prompts/list", json!({}));
+    let names: Vec<&str> =
+        prompts["result"]["prompts"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+    for name in ["terco_inferior", "abertura_de_canal", "slideshow"] {
+        assert!(names.contains(&name), "{name} in {names:?}");
+    }
+    let used = rpc(
+        &mut server,
+        24,
+        "prompts/get",
+        json!({ "name": "abertura_de_canal", "arguments": { "canal": "Recordar", "cor": "#d97757" } }),
+    );
+    let text = used["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(
+        text.contains("logo_reveal") && text.contains("#d97757") && text.contains("check_video"),
+        "{text}"
+    );
+}

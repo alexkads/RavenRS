@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::agent::{Agent, Brain, Cancel};
 use crate::engine::{self, Advance, EngineError, Reply, Session, Watch};
+use crate::pieces::{self, Brand, ExportFormat, LogoReveal, LowerThird};
 use crate::pipeline::{self, VideoRequest};
 use crate::projector::{self, Format, Options, Order, Style};
 use crate::templates::{self, Entry, TitleCard};
@@ -72,8 +73,25 @@ fn own_tools() -> Vec<Value> {
             "annotations": { "readOnlyHint": false },
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["path"], "properties": { "path": text("o MP4") } } }),
         json!({ "name": "export", "title": "Renderizar",
-            "description": "Salva o projeto aberto ao lado do MP4 e renderiza a composição ativa em H.264 com som; depois chame check_video.",
-            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["out"], "properties": { "out": text("o MP4, dentro da pasta de trabalho"), "comp": text("a composição (padrão a ativa)") } } }),
+            "description": "Salva o projeto aberto ao lado da saída e renderiza a composição ativa: mp4 (H.264 com som, o padrão; depois chame check_video), prores (MOV para edição), webm, gif, png (uma pasta com um PNG por quadro) ou lottie (JSON vetorial; avisa o que fica de fora).",
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["out"], "properties": {
+                "out": text("o arquivo (ou a pasta, para png), dentro da pasta de trabalho"),
+                "format": { "type": "string", "enum": ExportFormat::NAMES },
+                "comp": text("a composição (padrão a ativa)") } } }),
+        json!({ "name": "brand", "title": "Marca",
+            "description": "Guarda a marca na pasta de trabalho (marca.json): cores (#rrggbb, a principal primeiro), fonte (de list_fonts) e logo (uma imagem da pasta). lower_third e logo_reveal a usam quando o pedido não diz. Sem argumentos, devolve a marca guardada.",
+            "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
+                "colors": { "type": "array", "items": { "type": "string" } }, "font": text("família da fonte"), "logo": text("imagem do logo, dentro da pasta de trabalho") } } }),
+        json!({ "name": "lower_third", "title": "Terço inferior",
+            "description": "Numa chamada, um projeto novo do modelo lower-third do motor (substitui o projeto aberto): nome, linha de baixo e barra na cor da marca; com over, sobre um vídeo ou foto da pasta.",
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": {
+                "name": text("o nome, em cima"), "title": text("a linha de baixo"), "color": text("cor da barra, #rrggbb (padrão a da marca)"),
+                "over": text("vídeo ou foto por baixo, dentro da pasta de trabalho") } } }),
+        json!({ "name": "logo_reveal", "title": "Revelação de logo",
+            "description": "Numa chamada, um projeto novo do modelo logo-reveal do motor (substitui o projeto aberto): o nome da marca e o logo (a forma na cor da marca, ou a imagem do logo, que segue a animação da forma); com over, sobre um vídeo ou foto.",
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": {
+                "name": text("o nome da marca"), "color": text("cor do logo, #rrggbb (padrão a da marca)"),
+                "logo": text("imagem do logo, dentro da pasta de trabalho (padrão a da marca)"), "over": text("vídeo ou foto por baixo") } } }),
         json!({ "name": "title", "title": "Vídeo de título",
             "description": "Numa chamada (um undo): composição nova Título, fundo, título entrando com easy ease, efeito nele e subtítulo aparecendo em 1,5 s.",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["text"], "properties": {
@@ -102,6 +120,15 @@ fn prompts() -> Vec<Value> {
         json!({ "name": "trocar_trilha", "title": "Trocar a trilha",
             "description": "Põe outra música sob o projetor, abaixo do clack.",
             "arguments": [ arg("arquivo", "o arquivo de áudio, dentro da pasta de trabalho", true) ] }),
+        json!({ "name": "terco_inferior", "title": "Terço inferior",
+            "description": "O nome e a função de quem fala, na barra de baixo, na cor da marca.",
+            "arguments": [ arg("nome", "o nome", true), arg("funcao", "a linha de baixo", false), arg("video", "vídeo por baixo, na pasta de trabalho", false) ] }),
+        json!({ "name": "abertura_de_canal", "title": "Abertura de canal",
+            "description": "A vinheta de abertura de um canal: o logo se revela com o nome, nas cores da marca, e sai em MP4.",
+            "arguments": [ arg("canal", "o nome do canal", true), arg("cor", "a cor principal, #rrggbb", false) ] }),
+        json!({ "name": "slideshow", "title": "Apresentação de fotos",
+            "description": "Uma pasta de fotos vira uma apresentação com legenda em cada foto.",
+            "arguments": [ arg("pasta", "a pasta das fotos", true), arg("legendas", "CSV foto,legenda na pasta de trabalho", false) ] }),
     ]
 }
 
@@ -126,6 +153,37 @@ pub fn prompt_text(name: &str, args: &Value) -> Option<String> {
              abaixe com set_property audio/levels [-12, -12] e apague a trilha anterior (não o som do projetor, projetor.wav) com command_run edit.clear. \
              Confira o projeto com get_comp.",
             arquivo = get("arquivo", "trilha.mp3")
+        ),
+        "terco_inferior" => format!(
+            "Faça um terço inferior com lower_third: name \"{nome}\", title \"{funcao}\"{video}. \
+             Confira com render_preview (times: 1, 3, 5) que o nome e a linha aparecem inteiros. Depois export {{out: \"terco.mp4\"}} e check_video.",
+            nome = get("nome", "Nome"),
+            funcao = get("funcao", ""),
+            video = args["video"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .map(|v| format!(", over \"{v}\""))
+                .unwrap_or_default(),
+        ),
+        "abertura_de_canal" => format!(
+            "Faça a abertura do canal {canal}: {marca}chame logo_reveal com name \"{canal}\". Confira com render_preview (times: 0.5, 2.5, 4.5), \
+             depois export {{out: \"abertura.mp4\"}} e check_video antes de dizer que está pronto.",
+            canal = get("canal", "Canal"),
+            marca = args["cor"]
+                .as_str()
+                .filter(|c| !c.is_empty())
+                .map(|c| format!("guarde a cor com brand {{colors: [\"{c}\"]}}, então "))
+                .unwrap_or_default(),
+        ),
+        "slideshow" => format!(
+            "Faça uma apresentação das fotos de {pasta}: projector_gallery com folder \"{pasta}\"{legendas}, style \"quente\" e seconds 4. \
+             Confira com render_preview no meio de dois slides. Depois export {{out: \"apresentacao.mp4\"}} e check_video.",
+            pasta = get("pasta", "fotos"),
+            legendas = args["legendas"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .map(|v| format!(", captions \"{v}\""))
+                .unwrap_or_default(),
         ),
         _ => return None,
     })
@@ -290,6 +348,8 @@ impl Server {
                 { "uri": "ravenrs-effects://receitas", "name": "receitas", "title": "Receitas e armadilhas do motor", "mimeType": "text/markdown" },
                 { "uri": "ravenrs-effects://projeto", "name": "projeto", "title": "O projeto aberto", "mimeType": "application/json" },
                 { "uri": "ravenrs-effects://previa", "name": "previa", "title": "A última prévia renderizada", "mimeType": "image/png" },
+                { "uri": "ravenrs-effects://efeitos", "name": "efeitos", "title": "Os efeitos do motor, com os parâmetros", "mimeType": "application/json" },
+                { "uri": "ravenrs-effects://comandos", "name": "comandos", "title": "Os comandos do motor, com os parâmetros", "mimeType": "application/json" },
             ] })),
             "resources/read" => {
                 let uri = params["uri"].as_str().unwrap_or_default();
@@ -313,6 +373,15 @@ impl Server {
                             ));
                         }
                     },
+                    "ravenrs-effects://efeitos" | "ravenrs-effects://comandos" => {
+                        let tool = if uri.ends_with("efeitos") { "list_effects" } else { "command_list" };
+                        let list = self
+                            .session
+                            .call(tool, json!({}))
+                            .and_then(Reply::ok)
+                            .map_err(|e| rpc_error(-32603, e.to_string()))?;
+                        json!({ "uri": uri, "mimeType": "application/json", "text": list.text() })
+                    }
                     _ => return Err(rpc_error(-32002, format!("recurso desconhecido: {uri}"))),
                 };
                 Ok(json!({ "contents": [contents] }))
@@ -392,12 +461,43 @@ impl Server {
             },
             "export" => own((|| {
                 let out = self.path_arg(args, "out")?;
+                let format = match args["format"].as_str() {
+                    Some(name) => ExportFormat::parse(name)
+                        .ok_or_else(|| format!("format: {}", ExportFormat::NAMES.join(", ")))?,
+                    None => ExportFormat::Mp4,
+                };
                 self.session.save(&out.with_extension("ecproj")).map_err(|e| e.to_string())?;
+                if format != ExportFormat::Mp4 {
+                    return pieces::export(&mut self.session, format, args["comp"].as_str(), &out, watch)
+                        .map(|done| json!({ "out": out, "format": args["format"], "engine": done }))
+                        .map_err(|e| e.to_string());
+                }
                 self.session
                     .render_mp4_watching(args["comp"].as_str(), &out, watch)
                     .map_err(|e| e.to_string())
             })()),
             "make_video" => own(self.make_video(args)),
+            "brand" => own(self.brand(args)),
+            "lower_third" => own((|| {
+                let brand = Brand::load(self.session.workdir())?;
+                let piece = LowerThird {
+                    name: args["name"].as_str().unwrap_or_default().to_owned(),
+                    title: args["title"].as_str().map(str::to_owned),
+                    color: args["color"].as_str().map(str::to_owned),
+                    over: if args["over"].is_string() { Some(self.path_arg(args, "over")?) } else { None },
+                };
+                pieces::lower_third(&mut self.session, &piece, brand.as_ref()).map_err(|e| e.to_string())
+            })()),
+            "logo_reveal" => own((|| {
+                let brand = Brand::load(self.session.workdir())?;
+                let piece = LogoReveal {
+                    name: args["name"].as_str().unwrap_or_default().to_owned(),
+                    color: args["color"].as_str().map(str::to_owned),
+                    logo: if args["logo"].is_string() { Some(self.path_arg(args, "logo")?) } else { None },
+                    over: if args["over"].is_string() { Some(self.path_arg(args, "over")?) } else { None },
+                };
+                pieces::logo_reveal(&mut self.session, &piece, brand.as_ref()).map_err(|e| e.to_string())
+            })()),
             "title" => own({
                 let card = TitleCard {
                     title: args["text"].as_str().unwrap_or_default().to_owned(),
@@ -461,6 +561,28 @@ impl Server {
             said["out"] = json!(out);
         }
         Ok(said)
+    }
+
+    fn brand(&mut self, args: &Value) -> Result<Value, String> {
+        let workdir = self.session.workdir().to_path_buf();
+        let given = ["colors", "font", "logo"].iter().any(|k| !args[*k].is_null());
+        if !given {
+            return Ok(json!({ "brand": Brand::load(&workdir)? }));
+        }
+        let mut brand = Brand::load(&workdir)?.unwrap_or_default();
+        if let Some(colors) = args["colors"].as_array() {
+            brand.colors = colors.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+        }
+        if let Some(font) = args["font"].as_str() {
+            brand.font = Some(font.to_owned());
+        }
+        if args["logo"].is_string() {
+            // Kept relative to the folder, so the folder can move.
+            let logo = self.path_arg(args, "logo")?;
+            brand.logo = Some(logo.strip_prefix(&workdir).map(Path::to_path_buf).unwrap_or(logo));
+        }
+        let file = brand.save(&workdir)?;
+        Ok(json!({ "brand": brand, "file": file }))
     }
 
     fn make_video(&mut self, args: &Value) -> Result<Value, String> {
