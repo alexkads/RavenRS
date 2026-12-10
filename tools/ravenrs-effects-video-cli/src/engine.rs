@@ -1,0 +1,454 @@
+//! The video engine: the `effectcraft-cli` of the fork (alexkads/effectcraft), found on the
+//! computer and driven over its MCP server (JSON-RPC by lines on stdin and stdout), confined to
+//! one working folder.
+
+use std::ffi::OsString;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+/// The variable that names the engine's program, ahead of every other place.
+pub const ENGINE_VAR: &str = "RAVENRS_EFFECTCRAFT_CLI";
+
+/// The program's name.
+const PROGRAM: &str = if cfg!(windows) { "effectcraft-cli.exe" } else { "effectcraft-cli" };
+
+/// Where the engine is looked for, in order: the variable [`ENGINE_VAR`], each folder of
+/// `PATH`, the build of the fork in `~/Projects/effectcraft` and the installed app.
+pub fn candidates(var: Option<OsString>, path: Option<OsString>, home: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut places = Vec::new();
+    if let Some(var) = var.filter(|v| !v.is_empty()) {
+        places.push(PathBuf::from(var));
+    }
+    if let Some(path) = path {
+        places.extend(std::env::split_paths(&path).map(|dir| dir.join(PROGRAM)));
+    }
+    if let Some(home) = home {
+        places.push(home.join("Projects/effectcraft/target/release").join(PROGRAM));
+    }
+    if cfg!(target_os = "macos") {
+        places.push(PathBuf::from("/Applications/EffectCraft.app/Contents/MacOS").join(PROGRAM));
+    }
+    places
+}
+
+/// The engine was not found: where it was looked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotFound {
+    /// Every place tried, in order.
+    pub searched: Vec<PathBuf>,
+}
+
+impl std::fmt::Display for NotFound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        writeln!(f, "o effectcraft-cli não foi encontrado. Procurei em:")?;
+        for place in &self.searched {
+            writeln!(f, "  {}", place.display())?;
+        }
+        write!(
+            f,
+            "Para instalar: git clone https://github.com/alexkads/effectcraft ~/Projects/effectcraft && \
+             cargo build --release -p effectcraft-cli --manifest-path ~/Projects/effectcraft/Cargo.toml, \
+             ou aponte {ENGINE_VAR} para o binário."
+        )
+    }
+}
+
+impl std::error::Error for NotFound {}
+
+/// The person's home folder.
+pub fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
+}
+
+/// The engine of this computer, from [`candidates`].
+pub fn locate() -> Result<PathBuf, NotFound> {
+    let searched = candidates(std::env::var_os(ENGINE_VAR), std::env::var_os("PATH"), home());
+    searched.iter().find(|place| place.is_file()).cloned().ok_or(NotFound { searched })
+}
+
+/// What `effectcraft-cli info` says of itself: its version and how many commands and effects
+/// it has.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineInfo {
+    /// The version, as `0.26.0`.
+    pub version: String,
+    /// How many engine commands.
+    pub commands: u64,
+    /// How many effects.
+    pub effects: u64,
+}
+
+/// Asks the engine at `program` who it is.
+pub fn info(program: &Path) -> Result<EngineInfo, EngineError> {
+    let out = Command::new(program)
+        .args(["info", "--empty", "--json"])
+        .output()
+        .map_err(|e| EngineError::Start(e.to_string()))?;
+    let value: Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| EngineError::Protocol(format!("info: {e}")))?;
+    Ok(EngineInfo {
+        version: value["version"].as_str().unwrap_or_default().to_owned(),
+        commands: value["commands"].as_u64().unwrap_or_default(),
+        effects: value["effects"].as_u64().unwrap_or_default(),
+    })
+}
+
+/// Why a call to the engine failed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EngineError {
+    /// The engine could not start.
+    Start(String),
+    /// It answered something that is not JSON-RPC, or stopped answering.
+    Protocol(String),
+    /// It answered with a JSON-RPC error.
+    Rpc {
+        /// The JSON-RPC code.
+        code: i64,
+        /// What it said.
+        message: String,
+    },
+    /// A tool ran and failed (`isError`), with what it said.
+    Tool(String),
+}
+
+impl std::fmt::Display for EngineError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Start(why) => write!(f, "o motor não abriu: {why}"),
+            Self::Protocol(why) => write!(f, "o motor respondeu fora do protocolo: {why}"),
+            Self::Rpc { code, message } => write!(f, "o motor recusou ({code}): {message}"),
+            Self::Tool(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+impl std::error::Error for EngineError {}
+
+/// What a tool answered: its MCP content (text and images) and whether it failed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reply {
+    /// The MCP `content` array.
+    pub content: Vec<Value>,
+    /// Whether the tool said it failed.
+    pub is_error: bool,
+}
+
+impl Reply {
+    /// All the text parts, joined.
+    pub fn text(&self) -> String {
+        self.content.iter().filter_map(|c| c["text"].as_str()).collect::<Vec<_>>().join("\n")
+    }
+
+    /// The first text part read as JSON, or `Null`.
+    pub fn json(&self) -> Value {
+        self.content
+            .iter()
+            .find_map(|c| c["text"].as_str().and_then(|t| serde_json::from_str(t).ok()))
+            .unwrap_or(Value::Null)
+    }
+
+    /// The first image, as its base64 data and MIME type.
+    pub fn image(&self) -> Option<(String, String)> {
+        self.content.iter().find(|c| c["type"] == "image").map(|c| {
+            (
+                c["data"].as_str().unwrap_or_default().to_owned(),
+                c["mimeType"].as_str().unwrap_or("image/png").to_owned(),
+            )
+        })
+    }
+
+    /// `Ok(self)` when it did not fail, else its text as the error.
+    pub fn ok(self) -> Result<Self, EngineError> {
+        if self.is_error { Err(EngineError::Tool(self.text())) } else { Ok(self) }
+    }
+
+    /// The reply as the JSON-RPC result of `tools/call`.
+    pub fn to_result(&self) -> Value {
+        json!({ "content": self.content, "isError": self.is_error })
+    }
+
+    /// A reply of ours, of one text.
+    pub fn text_reply(text: impl Into<String>, is_error: bool) -> Self {
+        Self { content: vec![json!({ "type": "text", "text": text.into() })], is_error }
+    }
+}
+
+/// How long one request may take: a render of a long gallery takes minutes.
+const REQUEST_LIMIT: Duration = Duration::from_secs(60 * 60);
+
+/// A headless session of the engine, confined to one folder: it reads and writes only there.
+#[derive(Debug)]
+pub struct Session {
+    child: Child,
+    stdin: ChildStdin,
+    lines: Receiver<String>,
+    next_id: u64,
+    workdir: PathBuf,
+    instructions: String,
+}
+
+impl Session {
+    /// Starts `program`'s MCP server with no window, confined to `workdir` (created when it is
+    /// not there), with auto-save when `autosave`.
+    pub fn start(program: &Path, workdir: &Path, autosave: bool) -> Result<Self, EngineError> {
+        std::fs::create_dir_all(workdir).map_err(|e| EngineError::Start(e.to_string()))?;
+        let workdir = workdir.canonicalize().map_err(|e| EngineError::Start(e.to_string()))?;
+        let root = workdir.to_string_lossy().into_owned();
+        let mut command = Command::new(program);
+        command.args([
+            "mcp",
+            "--headless",
+            "--empty",
+            "--automation-read-root",
+            &root,
+            "--automation-write-root",
+            &root,
+        ]);
+        if autosave {
+            command.arg("--autosave");
+        }
+        let mut child = command
+            .current_dir(&workdir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| EngineError::Start(format!("{}: {e}", program.display())))?;
+        let stdin = child.stdin.take().ok_or_else(|| EngineError::Start("sem stdin".into()))?;
+        let stdout = child.stdout.take().ok_or_else(|| EngineError::Start("sem stdout".into()))?;
+        let (send, lines) = channel();
+        std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut session = Self { child, stdin, lines, next_id: 0, workdir, instructions: String::new() };
+        let hello = session.request(
+            "initialize",
+            json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "ravenrs-effects-video-cli", "version": env!("CARGO_PKG_VERSION") } }),
+        )?;
+        session.instructions = hello["instructions"].as_str().unwrap_or_default().to_owned();
+        session.notify("notifications/initialized", json!({}))?;
+        Ok(session)
+    }
+
+    /// The folder it is confined to, as the engine sees it (symbolic links resolved).
+    pub fn workdir(&self) -> &Path {
+        &self.workdir
+    }
+
+    /// What the engine tells a model about itself when it starts.
+    pub fn instructions(&self) -> &str {
+        &self.instructions
+    }
+
+    fn write(&mut self, message: &Value) -> Result<(), EngineError> {
+        writeln!(self.stdin, "{message}")
+            .and_then(|()| self.stdin.flush())
+            .map_err(|e| EngineError::Protocol(e.to_string()))
+    }
+
+    /// Sends a notification, which has no answer.
+    pub fn notify(&mut self, method: &str, params: Value) -> Result<(), EngineError> {
+        self.write(&json!({ "jsonrpc": "2.0", "method": method, "params": params }))
+    }
+
+    /// Sends a request and waits for its result.
+    pub fn request(&mut self, method: &str, params: Value) -> Result<Value, EngineError> {
+        self.next_id += 1;
+        let id = self.next_id;
+        self.write(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
+        loop {
+            let line = match self.lines.recv_timeout(REQUEST_LIMIT) {
+                Ok(line) => line,
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(EngineError::Protocol(format!("{method}: sem resposta")));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(EngineError::Protocol(format!("{method}: o motor fechou")));
+                }
+            };
+            let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
+            // Notifications (progress) and answers to other ids are not this answer.
+            if value.get("id").and_then(Value::as_u64) != Some(id) {
+                continue;
+            }
+            if let Some(error) = value.get("error") {
+                return Err(EngineError::Rpc {
+                    code: error["code"].as_i64().unwrap_or_default(),
+                    message: error["message"].as_str().unwrap_or_default().to_owned(),
+                });
+            }
+            return Ok(value.get("result").cloned().unwrap_or(Value::Null));
+        }
+    }
+
+    /// Calls a tool of the engine.
+    pub fn call(&mut self, tool: &str, arguments: Value) -> Result<Reply, EngineError> {
+        let result = self.request("tools/call", json!({ "name": tool, "arguments": arguments }))?;
+        Ok(Reply {
+            content: result["content"].as_array().cloned().unwrap_or_default(),
+            is_error: result["isError"].as_bool().unwrap_or(false),
+        })
+    }
+
+    /// Runs one engine command and gives its JSON answer; a failure is an error.
+    pub fn command(&mut self, id: &str, params: Value) -> Result<Value, EngineError> {
+        Ok(self.call("command_run", json!({ "id": id, "params": params }))?.ok()?.json())
+    }
+
+    /// The engine's tools, as `tools/list` gives them.
+    pub fn tools(&mut self) -> Result<Vec<Value>, EngineError> {
+        Ok(self.request("tools/list", json!({}))?["tools"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// Opens a project file of the folder.
+    pub fn open(&mut self, project: &Path) -> Result<(), EngineError> {
+        self.call("open_project", json!({ "path": project }))?.ok().map(drop)
+    }
+
+    /// Saves the open project to `project`.
+    pub fn save(&mut self, project: &Path) -> Result<(), EngineError> {
+        self.call("save_project", json!({ "path": project }))?.ok().map(drop)
+    }
+
+    /// Where the history stands, to come back to it ([`Self::go_back_to`]).
+    pub fn history_point(&mut self) -> Result<Value, EngineError> {
+        Ok(self.call("history", json!({}))?.ok()?.json()["current"].clone())
+    }
+
+    /// Goes back to a point of the history, undoing everything after it.
+    pub fn go_back_to(&mut self, point: &Value) -> Result<(), EngineError> {
+        self.call("history", json!({ "goto": point }))?.ok().map(drop)
+    }
+
+    /// Renders the active composition (`comp` names another) to `out` as H.264 with sound, and
+    /// waits for it. The project must be saved first, the engine's own rule.
+    pub fn render_mp4(&mut self, comp: Option<&str>, out: &Path) -> Result<Value, EngineError> {
+        let mut add = json!({ "format": "h264", "output": out, "audio": "auto", "bitrate": 8000 });
+        if let Some(comp) = comp {
+            add["comp"] = json!(comp);
+        }
+        self.command("renderQueue.add", add)?;
+        let rendered = self.command("renderQueue.render", json!({}))?;
+        if rendered["failed"].as_u64().unwrap_or_default() > 0 {
+            return Err(EngineError::Tool(format!("o render falhou: {rendered}")));
+        }
+        Ok(rendered)
+    }
+
+    /// A contact sheet of the active composition at `times`, written to `out` (PNG).
+    pub fn contact_sheet(&mut self, times: &[f64], out: &Path, max_side: u32) -> Result<Value, EngineError> {
+        let reply = self.call("render_frame", json!({ "times": times, "max_side": max_side }))?.ok()?;
+        let (data, _) =
+            reply.image().ok_or_else(|| EngineError::Tool("o motor não devolveu imagem".into()))?;
+        let bytes =
+            decode_base64(&data).ok_or_else(|| EngineError::Protocol("imagem em base64 inválido".into()))?;
+        std::fs::write(out, bytes).map_err(|e| EngineError::Tool(e.to_string()))?;
+        Ok(reply.json())
+    }
+
+    /// One frame of the active composition at `time`, as PNG bytes.
+    pub fn frame_png(&mut self, time: f64, max_side: u32) -> Result<Vec<u8>, EngineError> {
+        let reply = self.call("render_frame", json!({ "time": time, "max_side": max_side }))?.ok()?;
+        let (data, _) =
+            reply.image().ok_or_else(|| EngineError::Tool("o motor não devolveu imagem".into()))?;
+        decode_base64(&data).ok_or_else(|| EngineError::Protocol("imagem em base64 inválido".into()))
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Bytes of standard base64 (with or without padding); `None` when it is not base64.
+pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
+    let value = |c: u8| -> Option<u32> {
+        Some(match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        } as u32)
+    };
+    let clean: Vec<u8> = text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=').collect();
+    let mut out = Vec::with_capacity(clean.len() * 3 / 4);
+    for chunk in clean.chunks(4) {
+        let mut n = 0u32;
+        for (i, c) in chunk.iter().enumerate() {
+            n |= value(*c)? << (18 - 6 * i);
+        }
+        let bytes = n.to_be_bytes();
+        out.extend_from_slice(&bytes[1..chunk.len().max(1)]);
+    }
+    Some(out)
+}
+
+/// Standard base64 with padding.
+pub fn encode_base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// Whether `path` is inside `root` once both are made absolute (a path that does not exist yet
+/// is judged by its folder). The engine checks again; this says it before calling it.
+pub fn inside(root: &Path, path: &Path) -> bool {
+    let Ok(root) = root.canonicalize() else { return false };
+    let absolute = if path.is_absolute() { path.to_path_buf() } else { root.join(path) };
+    let resolved = absolute.canonicalize().ok().or_else(|| {
+        let parent = absolute.parent()?.canonicalize().ok()?;
+        Some(parent.join(absolute.file_name()?))
+    });
+    resolved.is_some_and(|p| {
+        p.starts_with(&root) && !p.components().any(|c| c == std::path::Component::ParentDir)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_goes_and_comes_back() {
+        for text in [&b""[..], b"a", b"ab", b"abc", b"abcd", &[0, 255, 7, 128, 64]] {
+            assert_eq!(decode_base64(&encode_base64(text)).as_deref(), Some(text));
+        }
+        assert_eq!(encode_base64(b"Man"), "TWFu");
+        assert_eq!(decode_base64("@@"), None);
+    }
+
+    #[test]
+    fn the_variable_comes_first_then_path_then_the_fork_build() {
+        let places = candidates(
+            Some("/opt/ec".into()),
+            std::env::join_paths(["/usr/bin", "/bin"]).ok(),
+            Some(PathBuf::from("/home/x")),
+        );
+        assert_eq!(places[0], PathBuf::from("/opt/ec"));
+        assert_eq!(places[1], PathBuf::from("/usr/bin").join(PROGRAM));
+        assert_eq!(places[3], PathBuf::from("/home/x/Projects/effectcraft/target/release").join(PROGRAM));
+    }
+}

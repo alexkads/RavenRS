@@ -1,0 +1,540 @@
+//! The vintage slide projector: a folder of photos becomes a session of slides on an old
+//! carousel projector, in a dark room, built from a fixed model with no AI, so the same photos
+//! give the same video, frame for frame, at no cost.
+//!
+//! Every piece is an effect of the engine: the slide comes in sideways, passes a little and
+//! settles (keyframes of position and opacity), comes in out of focus and focuses in 0.4 s
+//! (`Camera Lens Blur`), the lamp flickers (`Exposure` with `wiggle`), the corners fall off
+//! (`Vignette`), the film has grain (`Add Grain`), the colour has a style (`Photo Filter`,
+//! `Curves`, `Hue/Saturation`, `Black & White`) and the last slide may jam and burn
+//! (`Film Burn`). The clack and the fan are a WAV this crate calculates ([`crate::sound`]).
+
+use std::path::{Path, PathBuf};
+
+use image::{DynamicImage, ImageDecoder, ImageReader, imageops::FilterType};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::engine::{EngineError, Session};
+use crate::sound;
+
+/// The colour of the projection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Style {
+    /// Warm and saturated, as new slide film.
+    Quente,
+    /// Faded: blacks lifted, pulling to magenta, as slide film after decades.
+    Desbotado,
+    /// Black and white, silver.
+    Prata,
+}
+
+impl Style {
+    /// The style named `name` (`quente`, `desbotado` or `prata`).
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_lowercase().as_str() {
+            "quente" | "warm" => Some(Self::Quente),
+            "desbotado" | "faded" => Some(Self::Desbotado),
+            "prata" | "silver" | "pb" => Some(Self::Prata),
+            _ => None,
+        }
+    }
+
+    /// Its name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Quente => "quente",
+            Self::Desbotado => "desbotado",
+            Self::Prata => "prata",
+        }
+    }
+
+    /// The name of the adjustment layer that holds the style's effects.
+    pub fn layer_name(self) -> String {
+        format!("{COLOR_PREFIX}{})", self.name())
+    }
+
+    /// The engine commands that make the style's layer, for one `batch` (one undo step).
+    fn steps(self) -> Vec<Value> {
+        let mut steps =
+            vec![json!({ "command": "layer.newAdjustment", "params": { "name": self.layer_name() } })];
+        let mut effect = |name: &str, values: &[(&str, Value)]| {
+            let index = steps.iter().filter(|s| s["command"] == "effect.apply").count() + 1;
+            steps.push(
+                json!({ "command": "effect.apply", "params": { "layer": "$1.layer", "effect": name } }),
+            );
+            for (path, value) in values {
+                steps.push(json!({ "command": "prop.set", "params": { "layer": "$1.layer", "path": format!("effects/#{index}/{path}"), "value": value } }));
+            }
+        };
+        match self {
+            Self::Quente => {
+                effect("Photo Filter", &[]);
+                effect("Hue/Saturation", &[("saturation", json!(18))]);
+                effect("Curves", &[("rgb", json!("0,0.02 0.5,0.52 1,0.98"))]);
+            }
+            Self::Desbotado => {
+                effect("Curves", &[("rgb", json!("0,0.12 0.5,0.52 1,0.92"))]);
+                effect("Hue/Saturation", &[("saturation", json!(-30))]);
+                effect("Photo Filter", &[("filter", json!(13)), ("density", json!(12))]);
+            }
+            Self::Prata => {
+                effect("Black & White", &[]);
+                effect("Curves", &[("rgb", json!("0,0.05 0.25,0.2 0.75,0.8 1,0.95"))]);
+            }
+        }
+        steps
+    }
+}
+
+/// The start of the name of the style's layer: `Cor (desbotado)`.
+pub const COLOR_PREFIX: &str = "Cor (";
+
+/// In what order the photos are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// By file name.
+    Name,
+    /// By the date the file was last changed.
+    Date,
+    /// Shuffled, the same way for the same names.
+    Shuffled,
+}
+
+impl Order {
+    /// The order named `name` (`nome`, `data` or `aleatória`).
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_lowercase().as_str() {
+            "nome" | "name" => Some(Self::Name),
+            "data" | "date" => Some(Self::Date),
+            "aleatória" | "aleatoria" | "random" => Some(Self::Shuffled),
+            _ => None,
+        }
+    }
+}
+
+/// The shape of the video.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    /// 1280 × 720.
+    Wide,
+    /// 720 × 1280, for phones.
+    Tall,
+    /// 1080 × 1080.
+    Square,
+}
+
+impl Format {
+    /// The format named `name` (`16:9`, `9:16` or `1:1`).
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim() {
+            "16:9" => Some(Self::Wide),
+            "9:16" => Some(Self::Tall),
+            "1:1" => Some(Self::Square),
+            _ => None,
+        }
+    }
+
+    /// Width and height in pixels.
+    pub fn size(self) -> (u32, u32) {
+        match self {
+            Self::Wide => (1280, 720),
+            Self::Tall => (720, 1280),
+            Self::Square => (1080, 1080),
+        }
+    }
+}
+
+/// How the gallery is made.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    /// The folder of photos.
+    pub photos: PathBuf,
+    /// The colour.
+    pub style: Style,
+    /// How long each slide stays, in seconds.
+    pub seconds: f64,
+    /// The order of the photos.
+    pub order: Order,
+    /// The shape of the video.
+    pub format: Format,
+    /// Frames per second.
+    pub fps: u32,
+    /// The last slide jams and burns.
+    pub burn_last: bool,
+    /// Music under the projector, a file inside the working folder.
+    pub music: Option<PathBuf>,
+}
+
+impl Options {
+    /// The defaults for `photos`: warm, 5 s a slide, by name, 16:9, 24 fps.
+    pub fn new(photos: impl Into<PathBuf>) -> Self {
+        Self {
+            photos: photos.into(),
+            style: Style::Quente,
+            seconds: 5.0,
+            order: Order::Name,
+            format: Format::Wide,
+            fps: 24,
+            burn_last: false,
+            music: None,
+        }
+    }
+}
+
+/// The dark between two slides, in seconds: the carousel turning.
+pub const DARK: f64 = 0.25;
+/// How long the slide takes to focus after it comes in.
+pub const FOCUS: f64 = 0.42;
+/// How long the slide takes to come in and settle.
+pub const SETTLE: f64 = 0.3;
+/// The frame of the slide: the share of the picture the photo may take.
+const FRAME_SHARE: f64 = 0.86;
+
+/// The timing of one slide.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Slide {
+    /// The photo.
+    pub photo: PathBuf,
+    /// Its proxy in the working folder: turned as its EXIF says and made small.
+    pub proxy: PathBuf,
+    /// The proxy's size.
+    pub size: (u32, u32),
+    /// When the change to it starts (the clack), in comp seconds.
+    pub change: f64,
+    /// When it comes in, after the dark.
+    pub enters: f64,
+    /// When it leaves.
+    pub leaves: f64,
+}
+
+/// A gallery planned: its slides, its length and its sound.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Gallery {
+    /// The slides, in order.
+    pub slides: Vec<Slide>,
+    /// The whole length, in seconds: slides × (seconds + dark).
+    pub length: f64,
+    /// The projector's sound (clack and fan).
+    pub sound: PathBuf,
+    /// Width and height.
+    pub size: (u32, u32),
+    /// Frames per second.
+    pub fps: u32,
+}
+
+/// The photos of a folder that the engine reads.
+pub fn photos_in(folder: &Path, order: Order) -> Result<Vec<PathBuf>, String> {
+    let read = std::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let mut photos: Vec<PathBuf> = read
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| matches!(e.to_lowercase().as_str(), "jpg" | "jpeg" | "png"))
+        })
+        .collect();
+    photos.sort();
+    match order {
+        Order::Name => {}
+        Order::Date => photos.sort_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok()),
+        Order::Shuffled => {
+            let mut noise = sound::Noise::new(photos.iter().map(|p| p.to_string_lossy().len() as u64).sum());
+            for i in (1..photos.len()).rev() {
+                let j = ((noise.value() + 1.0) / 2.0 * (i + 1) as f32) as usize;
+                photos.swap(i, j.min(i));
+            }
+        }
+    }
+    if photos.is_empty() {
+        return Err(format!("nenhuma foto (jpg, jpeg ou png) em {}", folder.display()));
+    }
+    Ok(photos)
+}
+
+/// The photo at `path`, turned as its EXIF orientation says.
+pub fn load_upright(path: &Path) -> Result<DynamicImage, String> {
+    let why = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+    let mut decoder = ImageReader::open(path)
+        .map_err(|e| why(&e))?
+        .with_guessed_format()
+        .map_err(|e| why(&e))?
+        .into_decoder()
+        .map_err(|e| why(&e))?;
+    let orientation = decoder.orientation().map_err(|e| why(&e))?;
+    let mut picture = DynamicImage::from_decoder(decoder).map_err(|e| why(&e))?;
+    picture.apply_orientation(orientation);
+    Ok(picture)
+}
+
+/// Plans the gallery: the proxies (upright and no larger than the video) and the sound go to
+/// `workdir/.projetor`, which the engine may read.
+pub fn plan(options: &Options, workdir: &Path) -> Result<Gallery, String> {
+    if options.seconds.is_nan() || options.seconds <= 0.5 {
+        return Err("cada slide precisa de mais de 0,5 s".into());
+    }
+    let photos = photos_in(&options.photos, options.order)?;
+    let folder = workdir.join(".projetor");
+    std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let size = options.format.size();
+    let cycle = options.seconds + DARK;
+    let mut slides = Vec::with_capacity(photos.len());
+    for (i, photo) in photos.into_iter().enumerate() {
+        let picture = load_upright(&photo)?;
+        let fit = |w: u32, h: u32| {
+            (f64::from(size.0) / f64::from(w)).min(f64::from(size.1) / f64::from(h)).min(1.0)
+        };
+        let scale = fit(picture.width(), picture.height());
+        let (w, h) = (
+            ((f64::from(picture.width()) * scale).round() as u32).max(1),
+            ((f64::from(picture.height()) * scale).round() as u32).max(1),
+        );
+        let proxy = folder.join(format!("{:03}.png", i + 1));
+        picture
+            .resize_exact(w, h, FilterType::Lanczos3)
+            .to_rgb8()
+            .save(&proxy)
+            .map_err(|e| format!("{}: {e}", proxy.display()))?;
+        let change = i as f64 * cycle;
+        slides.push(Slide {
+            photo,
+            proxy,
+            size: (w, h),
+            change,
+            enters: change + DARK,
+            leaves: change + cycle,
+        });
+    }
+    let length = slides.len() as f64 * cycle;
+    let clacks: Vec<f64> = slides.iter().map(|s| s.change).collect();
+    let sound = folder.join("projetor.wav");
+    sound::write_wav(&sound, &sound::projector_sound(length, &clacks, true))
+        .map_err(|e| format!("{}: {e}", sound.display()))?;
+    Ok(Gallery { slides, length, sound, size, fps: options.fps })
+}
+
+/// The name of the gallery's composition.
+pub const COMP: &str = "Projetor";
+
+fn layer_of(reply: &Value) -> Result<Value, EngineError> {
+    reply
+        .get("layer")
+        .cloned()
+        .ok_or_else(|| EngineError::Tool(format!("o motor não disse a camada: {reply}")))
+}
+
+/// Builds the gallery in the open session, in a new composition [`COMP`].
+pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Result<(), EngineError> {
+    let (width, height) = gallery.size;
+    session.command(
+        "comp.new",
+        json!({ "name": COMP, "width": width, "height": height, "frameRate": gallery.fps, "duration": gallery.length, "background": "#000000" }),
+    )?;
+    let proxies: Vec<&Path> = gallery.slides.iter().map(|s| s.proxy.as_path()).collect();
+    let imported = session.command("file.import", json!({ "paths": proxies }))?;
+    let items = imported["items"].as_array().cloned().unwrap_or_default();
+    if items.len() != gallery.slides.len() {
+        return Err(EngineError::Tool(format!(
+            "o motor importou {} de {} fotos: {imported}",
+            items.len(),
+            gallery.slides.len()
+        )));
+    }
+    let (cx, cy) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+    for (i, (slide, item)) in gallery.slides.iter().zip(items).enumerate() {
+        let layer = layer_of(&session.command(
+            "layer.addItem",
+            json!({ "item": item, "time": slide.enters, "in": slide.enters, "out": slide.leaves }),
+        )?)?;
+        let (w, h) = (f64::from(slide.size.0), f64::from(slide.size.1));
+        let scale = (f64::from(width) * FRAME_SHARE / w).min(f64::from(height) * FRAME_SHARE / h) * 100.0;
+        let call = |session: &mut Session, tool: &str, args: Value| session.call(tool, args)?.ok().map(drop);
+        call(
+            session,
+            "set_property",
+            json!({ "layer": layer, "path": "transform/scale", "value": [scale, scale] }),
+        )?;
+        // In sideways, a little past the centre, then settled.
+        let t = slide.enters;
+        call(
+            session,
+            "add_keyframe",
+            json!({ "layer": layer, "timeBase": "comp", "path": "transform/position", "interpolation": "easyEase",
+                    "keys": [ { "time": t, "value": [cx - 0.08 * f64::from(width), cy] },
+                              { "time": t + 0.16, "value": [cx + 0.006 * f64::from(width), cy] },
+                              { "time": t + SETTLE, "value": [cx, cy] } ] }),
+        )?;
+        call(
+            session,
+            "add_keyframe",
+            json!({ "layer": layer, "timeBase": "comp", "path": "transform/opacity", "keys": [ { "time": t, "value": 0 }, { "time": t + 0.06, "value": 100 } ] }),
+        )?;
+        // The frame shakes a pixel and a tenth of a degree once it has settled.
+        call(
+            session,
+            "set_property",
+            json!({ "layer": layer, "path": "transform/rotation", "expression": "wiggle(5, 0.1)" }),
+        )?;
+        // The window of the slide's mount: rounded corners, soft edge.
+        session.command(
+            "mask.new",
+            json!({ "layer": layer, "vertices": [[0, 0], [w, 0], [w, h], [0, h]], "closed": true }),
+        )?;
+        session.command(
+            "mask.setRoundness",
+            json!({ "layer": layer, "mask": 1, "roundness": (w.min(h) * 0.025).round() }),
+        )?;
+        call(
+            session,
+            "set_property",
+            json!({ "layer": layer, "path": "masks/mask/feather", "value": [3, 3] }),
+        )?;
+        // Out of focus, then focused; every third slide the focus is touched again.
+        let blur = session
+            .call(
+                "add_effect",
+                json!({ "layer": layer, "effect": "Camera Lens Blur", "values": { "blurRadius": 0 } }),
+            )?
+            .ok()?;
+        let path = blur.json()["path"].as_str().unwrap_or("effects/#1").to_owned();
+        let mut keys = vec![json!({ "time": t, "value": 30 }), json!({ "time": t + FOCUS, "value": 0 })];
+        let refocus = t + options.seconds * 0.55;
+        if i % 3 == 2 && refocus + 0.5 < slide.leaves {
+            keys.extend([
+                json!({ "time": refocus, "value": 0 }),
+                json!({ "time": refocus + 0.2, "value": 5 }),
+                json!({ "time": refocus + 0.45, "value": 0 }),
+            ]);
+        }
+        call(
+            session,
+            "add_keyframe",
+            json!({ "layer": layer, "timeBase": "comp", "path": format!("{path}/blurRadius"), "keys": keys, "interpolation": "easyEase" }),
+        )?;
+    }
+    // The lamp and the film over everything: flicker, corners falling off, grain.
+    let light = layer_of(&session.command("layer.newAdjustment", json!({ "name": "Luz" }))?)?;
+    for (effect, values) in [
+        ("Exposure", json!({})),
+        ("Vignette", json!({ "amount": 60 })),
+        ("Add Grain", json!({ "preset": 3 })),
+    ] {
+        session.call("add_effect", json!({ "layer": light, "effect": effect, "values": values }))?.ok()?;
+    }
+    session
+        .call(
+            "set_property",
+            json!({ "layer": light, "path": "effects/#1/master/exposure", "expression": "wiggle(9, 0.05)" }),
+        )?
+        .ok()?;
+    set_style(session, options.style)?;
+    if options.burn_last {
+        burn(session, gallery.slides.len())?;
+    }
+    // The sound under it all, starting with the comp.
+    let sound = session.command("file.import", json!({ "paths": [gallery.sound] }))?;
+    let item = sound["items"].get(0).cloned().unwrap_or(Value::Null);
+    session.command("layer.addItem", json!({ "item": item, "time": 0, "index": 999 }))?;
+    if let Some(music) = &options.music {
+        set_music(session, music)?;
+    }
+    Ok(())
+}
+
+/// The style's layer that is in the project now, and its style.
+pub fn current_style(session: &mut Session) -> Result<Option<(String, Option<Style>)>, EngineError> {
+    let comp = session.call("get_comp", json!({ "comp": COMP }))?.ok()?.json();
+    Ok(comp["layers"].as_array().into_iter().flatten().find_map(|layer| {
+        let name = layer["name"].as_str()?;
+        let style = name.strip_prefix(COLOR_PREFIX)?.strip_suffix(')').and_then(Style::parse);
+        Some((name.to_owned(), style))
+    }))
+}
+
+/// Gives the gallery the style `style`, changing only the style's layer, in one undo step.
+pub fn set_style(session: &mut Session, style: Style) -> Result<(), EngineError> {
+    let mut steps = Vec::new();
+    if let Some((name, _)) = current_style(session)? {
+        steps.push(json!({ "command": "edit.clear", "params": { "layers": [name] } }));
+    }
+    let offset = steps.len();
+    for mut step in style.steps() {
+        // `$1` is the new layer: after the clear it is step 2.
+        if offset > 0 {
+            let text = step.to_string().replace("\"$1.layer\"", &format!("\"${}.layer\"", 1 + offset));
+            step = serde_json::from_str(&text).unwrap_or(step);
+        }
+        steps.push(step);
+    }
+    session
+        .call("batch", json!({ "steps": steps, "label": format!("Estilo {}", style.name()) }))?
+        .ok()
+        .map(drop)
+}
+
+/// The slide layers of the gallery, from the first to the last, by their In point.
+pub fn slide_layers(session: &mut Session) -> Result<Vec<Value>, EngineError> {
+    let comp = session.call("get_comp", json!({ "comp": COMP }))?.ok()?.json();
+    let mut layers: Vec<Value> = comp["layers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|l| l["type"] == "Footage" && l["name"].as_str().is_some_and(|n| n.ends_with(".png")))
+        .cloned()
+        .collect();
+    layers.sort_by(|a, b| a["in"].as_f64().unwrap_or(0.0).total_cmp(&b["in"].as_f64().unwrap_or(0.0)));
+    Ok(layers)
+}
+
+/// How far the slide has burnt when it leaves: holes, not a black frame.
+const BURN_AT_END: f64 = 60.0;
+
+/// Makes slide `number` (from 1) jam and burn in its last second and a half, changing nothing
+/// else.
+pub fn burn(session: &mut Session, number: usize) -> Result<(), EngineError> {
+    let layers = slide_layers(session)?;
+    let layer = layers
+        .get(number.wrapping_sub(1))
+        .ok_or_else(|| EngineError::Tool(format!("não há slide {number}: são {}", layers.len())))?;
+    let (id, out) = (layer["id"].clone(), layer["out"].as_f64().unwrap_or(0.0));
+    let start = (out - 1.5).max(layer["in"].as_f64().unwrap_or(0.0) + SETTLE);
+    let effect = session.call("add_effect", json!({ "layer": id, "effect": "Film Burn" }))?.ok()?;
+    let path = effect.json()["path"].as_str().unwrap_or("effects/#2").to_owned();
+    session
+        .call(
+            "add_keyframe",
+            json!({ "layer": id, "timeBase": "comp", "path": format!("{path}/burn"), "keys": [ { "time": start, "value": 0 }, { "time": out, "value": BURN_AT_END } ], "interpolation": "easyEase" }),
+        )?
+        .ok()
+        .map(drop)
+}
+
+/// Puts `music` under the projector, 12 dB down, from the start.
+pub fn set_music(session: &mut Session, music: &Path) -> Result<(), EngineError> {
+    let imported = session.command("file.import", json!({ "paths": [music] }))?;
+    let item = imported["items"]
+        .get(0)
+        .cloned()
+        .ok_or_else(|| EngineError::Tool(format!("a trilha não entrou: {imported}")))?;
+    let layer =
+        layer_of(&session.command("layer.addItem", json!({ "item": item, "time": 0, "index": 999 }))?)?;
+    session
+        .call("set_property", json!({ "layer": layer, "path": "audio/audioLevels", "value": [-12, -12] }))?
+        .ok()
+        .map(drop)
+}
+
+/// Plans and builds the gallery, saves the project next to `out` and renders `out`.
+pub fn make(session: &mut Session, options: &Options, out: &Path) -> Result<Gallery, String> {
+    if let Some(folder) = out.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    let gallery = plan(options, session.workdir())?;
+    build(session, &gallery, options).map_err(|e| e.to_string())?;
+    let project = out.with_extension("ecproj");
+    session.save(&project).map_err(|e| e.to_string())?;
+    session.render_mp4(Some(COMP), out).map_err(|e| e.to_string())?;
+    Ok(gallery)
+}

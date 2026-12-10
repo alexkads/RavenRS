@@ -1,0 +1,584 @@
+//! What `ravenrs-effects-video-cli` promises (#1277), proved with no network and no cost: the
+//! projector (the same video twice, the clack on each change, the dark between slides, the focus,
+//! the light, a photo standing up), the agent of the library (steps in order, cancelling and
+//! too many turns leave the project as it was), the MCP server (every command of the engine,
+//! the prompts, the resources, a path outside the folder refused) and the Claude brain through a
+//! fake CLI that calls the real server. The tests that need the engine say so and pass when it
+//! is not on the computer; the one with the real Claude runs only when asked
+//! (`RAVENRS_EFFECTS_CLAUDE=1`) and logged in.
+#![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests fail loudly")]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use image::{GrayImage, Rgb, RgbImage};
+use ravenrs_effects_video_cli::agent::{
+    Agent, AgentError, Brain, Cancel, Model, Progress, Project, Recorded,
+};
+use ravenrs_effects_video_cli::engine::{self, Session};
+use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
+use ravenrs_effects_video_cli::projector::{self, DARK, Options, Style};
+use ravenrs_effects_video_cli::server::{Server, ServerOptions};
+use ravenrs_effects_video_cli::{sound, video};
+use serde_json::{Value, json};
+
+const CLI: &str = env!("CARGO_BIN_EXE_ravenrs-effects-video-cli");
+const FAKE_CLAUDE: &str = env!("CARGO_BIN_EXE_ravenrs-effects-fake-claude");
+
+/// The engine, or `None` with the reason printed: the test then passes without it.
+fn engine_or_skip(test: &str) -> Option<PathBuf> {
+    match engine::locate() {
+        Ok(program) => Some(program),
+        Err(missing) => {
+            eprintln!("{test}: pulado, sem o effectcraft-cli ({missing})");
+            None
+        }
+    }
+}
+
+/// A new empty folder for one test.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ravenrs-effects-tests-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir.canonicalize().unwrap()
+}
+
+/// A photo with detail everywhere (so focus can be measured), of `seed`'s colours.
+fn photo(width: u32, height: u32, seed: u32) -> RgbImage {
+    RgbImage::from_fn(width, height, |x, y| {
+        let check = ((x / 12) + (y / 12)) % 2 == 0;
+        let base = [
+            (seed * 70 + x / 4) % 200 + 40,
+            (seed * 40 + y / 3) % 200 + 40,
+            (seed * 90 + (x + y) / 6) % 200 + 40,
+        ];
+        let v = |c: u32| if check { c as u8 } else { (c / 3) as u8 };
+        Rgb([v(base[0]), v(base[1]), v(base[2])])
+    })
+}
+
+/// A JPEG whose EXIF says to turn it 90° clockwise (orientation 6), as a phone held upright
+/// writes it.
+fn jpeg_turned(path: &Path, stored: &RgbImage) {
+    let mut bytes = Vec::new();
+    stored.write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Jpeg).unwrap();
+    let tiff: [u8; 26] =
+        [b'I', b'I', 0x2A, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0];
+    let mut app1 = vec![0xFF, 0xE1, 0, 34];
+    app1.extend_from_slice(b"Exif\0\0");
+    app1.extend_from_slice(&tiff);
+    bytes.splice(2..2, app1);
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// The folder of photos of the projector's tests: four, the second standing up by its EXIF.
+fn photos(dir: &Path) -> PathBuf {
+    let photos = dir.join("fotos");
+    std::fs::create_dir_all(&photos).unwrap();
+    photo(900, 600, 1).save(photos.join("01.jpg")).unwrap();
+    jpeg_turned(&photos.join("02.jpg"), &photo(900, 600, 2));
+    photo(900, 600, 3).save(photos.join("03.png")).unwrap();
+    photo(600, 900, 4).save(photos.join("04.jpg")).unwrap();
+    photos
+}
+
+/// The mean brightness of a frame, from 0 to 1.
+fn brightness(gray: &GrayImage) -> f64 {
+    gray.pixels().map(|p| f64::from(p.0[0])).sum::<f64>() / (gray.len() as f64 * 255.0)
+}
+
+/// How sharp a frame is: the variance of its Laplacian, over the part that is not black.
+fn sharpness(gray: &GrayImage) -> f64 {
+    let (w, h) = gray.dimensions();
+    let at = |x: u32, y: u32| f64::from(gray.get_pixel(x, y).0[0]);
+    let mut values = Vec::new();
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            if at(x, y) < 20.0 {
+                continue;
+            }
+            values.push(at(x - 1, y) + at(x + 1, y) + at(x, y - 1) + at(x, y + 1) - 4.0 * at(x, y));
+        }
+    }
+    let mean = values.iter().sum::<f64>() / values.len().max(1) as f64;
+    values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / values.len().max(1) as f64
+}
+
+/// The box of what is lit in a frame: left, top, right, bottom.
+fn lit_box(gray: &GrayImage) -> (u32, u32, u32, u32) {
+    let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
+    for (x, y, p) in gray.enumerate_pixels() {
+        if p.0[0] > 40 {
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x);
+            bottom = bottom.max(y);
+        }
+    }
+    (left, top, right, bottom)
+}
+
+fn frame(session: &mut Session, time: f64) -> GrayImage {
+    let png = session.frame_png(time, 640).unwrap();
+    image::load_from_memory(&png).unwrap().to_luma8()
+}
+
+/// A gallery of the four photos, 1 s a slide, built and saved in `dir` without rendering.
+fn built(program: &Path, dir: &Path) -> (projector::Gallery, Project) {
+    let mut options = Options::new(photos(dir));
+    options.seconds = 1.0;
+    let mut session = Session::start(program, dir, false).unwrap();
+    let gallery = projector::plan(&options, session.workdir()).unwrap();
+    projector::build(&mut session, &gallery, &options).unwrap();
+    let project = Project::new(session.workdir(), session.workdir().join("galeria.ecproj"));
+    session.save(&project.file).unwrap();
+    (gallery, project)
+}
+
+#[test]
+fn the_projector_gives_one_slide_and_one_change_per_photo_and_the_same_video_twice() {
+    let Some(program) = engine_or_skip("projector") else { return };
+    let mut videos = Vec::new();
+    for name in ["galeria", "de-novo"] {
+        let dir = folder(name);
+        let mut options = Options::new(photos(&dir));
+        options.seconds = 1.0;
+        let mut session = Session::start(&program, &dir, false).unwrap();
+        let video = dir.join("saida").join("galeria.mp4");
+        let gallery = projector::make(&mut session, &options, &video).unwrap();
+        assert_eq!(gallery.slides.len(), 4);
+        assert_eq!(projector::slide_layers(&mut session).unwrap().len(), 4, "one slide per photo");
+        videos.push(video);
+    }
+    let facts = video::probe(&videos[0]).unwrap();
+    let expected = 4.0 * (1.0 + DARK);
+    assert_eq!((facts.width, facts.height), (1280, 720));
+    assert!((facts.seconds - expected).abs() <= 1.0 / 24.0, "{} s, expected {expected}", facts.seconds);
+    assert_eq!(facts.frames, (expected * 24.0).round() as u64);
+    assert!(facts.audio, "the clack and the fan are in it");
+    // The same photos in another folder: the same video, byte for byte.
+    assert!(
+        std::fs::read(&videos[0]).unwrap() == std::fs::read(&videos[1]).unwrap(),
+        "same input, same frames"
+    );
+}
+
+#[test]
+fn each_change_has_its_clack_and_dark_each_slide_focuses_flickers_and_stands_as_shot() {
+    let Some(program) = engine_or_skip("galeria") else { return };
+    let dir = folder("olhar");
+    let (gallery, project) = built(&program, &dir);
+    let mut session = opened_at(&program, &project);
+
+    // The clack within a frame of each change, and dark between two slides.
+    let (samples, rate) = sound::read_wav(&gallery.sound).unwrap();
+    for slide in &gallery.slides {
+        let peak = sound::loudest_between(&samples, rate, (slide.change - 0.2).max(0.0), slide.change + 0.2);
+        assert!(
+            (peak - slide.change).abs() < 1.0 / 24.0,
+            "the clack of {} s peaks at {peak} s",
+            slide.change
+        );
+        let dark = brightness(&frame(&mut session, slide.change + DARK / 2.0));
+        let lit = brightness(&frame(&mut session, slide.enters + 0.6));
+        assert!(dark < 0.04 && lit > dark * 4.0, "dark {dark} between slides, lit {lit} on one");
+    }
+    let comp = session.call("get_comp", json!({ "comp": projector::COMP })).unwrap().json();
+    let sound_layer =
+        comp["layers"].as_array().unwrap().iter().find(|l| l["name"] == "projetor.wav").unwrap();
+    assert_eq!(sound_layer["in"].as_f64(), Some(0.0), "the sound starts with the video");
+
+    // Out of focus as it comes in, sharp once settled.
+    for slide in &gallery.slides {
+        let soft = sharpness(&frame(&mut session, slide.enters + 0.05));
+        let sharp = sharpness(&frame(&mut session, slide.enters + 0.6));
+        assert!(soft < sharp, "{}: {soft} at 0.05 s, {sharp} at 0.6 s", slide.photo.display());
+    }
+
+    // The lamp flickers, within ±8%.
+    let slide = &gallery.slides[0];
+    let levels: Vec<f64> =
+        (0..12).map(|i| brightness(&frame(&mut session, slide.enters + 0.4 + f64::from(i) / 24.0))).collect();
+    let mean = levels.iter().sum::<f64>() / levels.len() as f64;
+    let spread = levels.iter().map(|l| (l - mean).abs() / mean).fold(0.0, f64::max);
+    assert!(spread > 0.002, "the lamp flickers: {levels:?}");
+    assert!(spread <= 0.08, "within ±8%: {spread} ({levels:?})");
+
+    // A photo held upright (EXIF 6) is projected upright, whole and unstretched.
+    let upright = &gallery.slides[1];
+    assert_eq!(upright.size.0 * 3, upright.size.1 * 2, "the proxy follows the EXIF: {:?}", upright.size);
+    let picture = frame(&mut session, upright.enters + 0.6);
+    let (left, top, right, bottom) = lit_box(&picture);
+    let (w, h) = (f64::from(right - left + 1), f64::from(bottom - top + 1));
+    assert!((w / h - 2.0 / 3.0).abs() < 0.04, "standing, 2:3: {w}x{h}");
+    assert!(
+        top > 0 && bottom < picture.height() - 1,
+        "whole, not cut: {top}..{bottom} of {}",
+        picture.height()
+    );
+}
+
+#[test]
+fn the_agent_makes_it_faded_and_burns_only_the_last_slide_without_redoing_the_rest() {
+    let Some(program) = engine_or_skip("agente") else { return };
+    let dir = folder("agente");
+    let (_, project) = built(&program, &dir);
+    let mut before = opened_at(&program, &project);
+    let ids_before: Vec<Value> =
+        projector::slide_layers(&mut before).unwrap().iter().map(|l| l["id"].clone()).collect();
+    drop(before);
+
+    let model = Recorded::new([
+        r#"{"tool":"estilo","args":{"estilo":"desbotado"}}"#,
+        r#"{"tool":"queimar","args":{"slide":"ultimo"}}"#,
+        r#"{"tool":"pronto","args":{"resumo":"desbotado, e o último queima"}}"#,
+    ]);
+    let mut seen = Vec::new();
+    let outcome = Agent::new(Brain::Model(Box::new(model)))
+        .engine(&program)
+        .prompt_watching("deixa desbotado e o último slide queima", &project, &Cancel::new(), &mut |p| {
+            seen.push(p.clone())
+        })
+        .unwrap();
+    let tools: Vec<&str> = outcome.steps.iter().map(|s| s.tool.as_str()).collect();
+    assert_eq!(tools, ["estilo", "queimar", "pronto"], "the steps in order");
+    assert!(outcome.steps.iter().all(|s| s.ok == Some(true)), "{:?}", outcome.steps);
+    assert!(
+        matches!(seen.first(), Some(Progress::Started { .. }))
+            && matches!(seen.last(), Some(Progress::Finished { .. }))
+    );
+
+    let mut after = opened_at(&program, &project);
+    assert_eq!(projector::current_style(&mut after).unwrap().unwrap().1, Some(Style::Desbotado));
+    let layers = projector::slide_layers(&mut after).unwrap();
+    let ids_after: Vec<Value> = layers.iter().map(|l| l["id"].clone()).collect();
+    assert_eq!(ids_after, ids_before, "the slides are the same layers: nothing redone");
+    for (i, layer) in layers.iter().enumerate() {
+        let text = after.call("get_layer", json!({ "layer": layer["id"], "depth": 3 })).unwrap().text();
+        assert_eq!(
+            text.contains("Film Burn"),
+            i == layers.len() - 1,
+            "Film Burn only on the last slide ({i})"
+        );
+    }
+}
+
+/// A model that cancels the request while it answers its second turn.
+struct CancelsOnSecondTurn {
+    cancel: Cancel,
+    turns: u32,
+}
+
+impl Model for CancelsOnSecondTurn {
+    fn name(&self) -> String {
+        "cancela".into()
+    }
+
+    fn next(&mut self, _system: &str, _conversation: &str) -> Result<String, String> {
+        self.turns += 1;
+        if self.turns == 2 {
+            self.cancel.cancel();
+        }
+        Ok(r#"{"tool":"estilo","args":{"estilo":"prata"}}"#.into())
+    }
+}
+
+#[test]
+fn cancelling_or_running_out_of_turns_leaves_the_project_as_it_was() {
+    let Some(program) = engine_or_skip("cancelar") else { return };
+    let dir = folder("cancelar");
+    let (_, project) = built(&program, &dir);
+    let before = std::fs::read(&project.file).unwrap();
+
+    let cancel = Cancel::new();
+    let model = CancelsOnSecondTurn { cancel: cancel.clone(), turns: 0 };
+    let result = Agent::new(Brain::Model(Box::new(model))).engine(&program).prompt_watching(
+        "deixa prata",
+        &project,
+        &cancel,
+        &mut |_| {},
+    );
+    assert_eq!(result.err(), Some(AgentError::Cancelled));
+    assert!(std::fs::read(&project.file).unwrap() == before, "cancelled: the project as it was");
+
+    let endless = Recorded::new(std::iter::repeat_n(r#"{"tool":"estilo","args":{"estilo":"prata"}}"#, 5));
+    let result = Agent::new(Brain::Model(Box::new(endless)))
+        .engine(&program)
+        .max_turns(2)
+        .prompt("deixa prata", &project);
+    match result {
+        Err(AgentError::TooManyTurns { turns: 2, last: Some(step) }) => {
+            assert_eq!(step.turn, 2, "it says where it stopped")
+        }
+        other => panic!("too many turns: {other:?}"),
+    }
+    assert!(std::fs::read(&project.file).unwrap() == before, "out of turns: the project as it was");
+}
+
+fn opened_at(program: &Path, project: &Project) -> Session {
+    let mut session = Session::start(program, &project.workdir, false).unwrap();
+    session.open(&project.file).unwrap();
+    session
+}
+
+fn rpc(server: &mut Server, id: u64, method: &str, params: Value) -> Value {
+    let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
+    server.handle_line(&line).unwrap()
+}
+
+#[test]
+fn the_mcp_server_has_every_command_of_the_engine_its_prompts_and_resources_and_refuses_outside() {
+    let Some(program) = engine_or_skip("mcp") else { return };
+    let dir = folder("mcp");
+    let options =
+        ServerOptions { engine: program.clone(), workdir: dir.clone(), project: None, autosave: false };
+    let mut server = Server::start(options).unwrap();
+    let hello = rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
+    assert!(
+        hello["result"]["capabilities"]["prompts"].is_object()
+            && hello["result"]["capabilities"]["resources"].is_object()
+    );
+
+    // Every command the engine has, through this server.
+    let ours = rpc(
+        &mut server,
+        2,
+        "tools/call",
+        json!({ "name": "command_list", "arguments": { "compact": true } }),
+    );
+    let ids = |text: &str| -> Vec<String> {
+        let list: Value = serde_json::from_str(text).unwrap();
+        let mut ids: Vec<String> =
+            list.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_owned()).collect();
+        ids.sort();
+        ids
+    };
+    let ours = ids(ours["result"]["content"][0]["text"].as_str().unwrap());
+    let mut engine_session = Session::start(&program, &dir, false).unwrap();
+    let theirs = ids(&engine_session.call("command_list", json!({ "compact": true })).unwrap().text());
+    let info = engine::info(&program).unwrap();
+    assert_eq!(ours, theirs, "the same commands as the engine");
+    assert_eq!(ours.len() as u64, info.commands, "all {} of this version", info.commands);
+
+    let tools = rpc(&mut server, 3, "tools/list", json!({}));
+    let names: Vec<&str> =
+        tools["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    for name in [
+        "command_run",
+        "command_batch",
+        "batch",
+        "render_frame",
+        "undo",
+        "projector_gallery",
+        "check_video",
+        "make_video",
+    ] {
+        assert!(names.contains(&name), "{name} in {names:?}");
+    }
+
+    let prompts = rpc(&mut server, 4, "prompts/list", json!({}));
+    let vintage = prompts["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "projetor_vintage")
+        .unwrap();
+    let args: Vec<&str> =
+        vintage["arguments"].as_array().unwrap().iter().filter_map(|a| a["name"].as_str()).collect();
+    assert_eq!(args, ["pasta", "estilo", "segundos"]);
+    let used = rpc(
+        &mut server,
+        5,
+        "prompts/get",
+        json!({ "name": "projetor_vintage", "arguments": { "pasta": "fotos", "estilo": "prata" } }),
+    );
+    let text = used["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(
+        text.contains("projector_gallery") && text.contains("prata") && text.contains("check_video"),
+        "{text}"
+    );
+
+    let recipes = rpc(&mut server, 6, "resources/read", json!({ "uri": "ravenrs-effects://receitas" }));
+    assert!(recipes["result"]["contents"][0]["text"].as_str().unwrap().contains("timeBase"));
+    let project = rpc(&mut server, 7, "resources/read", json!({ "uri": "ravenrs-effects://projeto" }));
+    assert!(project["result"]["contents"][0]["text"].as_str().is_some());
+
+    // Outside the folder: the engine refuses and says why; this server does not try elsewhere.
+    let outside = std::env::temp_dir().join("ravenrs-effects-fora.ecproj");
+    let refused = rpc(
+        &mut server,
+        8,
+        "tools/call",
+        json!({ "name": "save_project", "arguments": { "path": outside } }),
+    );
+    assert_eq!(refused["result"]["isError"], json!(true));
+    assert!(refused["result"]["content"][0]["text"].as_str().unwrap().contains("outside"), "{refused}");
+    assert!(!outside.exists());
+    let refused = rpc(
+        &mut server,
+        9,
+        "tools/call",
+        json!({ "name": "check_video", "arguments": { "path": "/etc/hosts" } }),
+    );
+    assert_eq!(refused["result"]["isError"], json!(true));
+    assert!(refused["result"]["content"][0]["text"].as_str().unwrap().contains("fora da pasta"));
+}
+
+fn fake_claude(calls: Value, extra: &[(&str, &str)]) -> Brain {
+    let mut env = vec![("FAKE_CLAUDE_CALLS".to_owned(), calls.to_string())];
+    env.extend(extra.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())));
+    Brain::Claude {
+        program: Some(FAKE_CLAUDE.into()),
+        model: Some("sonnet".into()),
+        budget_usd: Some(1.0),
+        env,
+    }
+}
+
+#[test]
+fn claude_through_the_mcp_server_makes_the_gallery_and_the_video_is_checked() {
+    let Some(program) = engine_or_skip("claude falso") else { return };
+    let dir = folder("claude");
+    photos(&dir);
+    let out = dir.join("galeria.mp4");
+    let calls = json!([
+        { "name": "projector_gallery", "arguments": { "folder": "fotos", "seconds": 1, "style": "prata" } },
+        { "name": "render_preview", "arguments": { "times": [0.5, 1.0] } },
+        { "name": "save_project", "arguments": { "path": out.with_extension("ecproj") } },
+    ]);
+    let mut agent = Agent::new(fake_claude(calls, &[])).engine(&program).server(CLI);
+    let request = VideoRequest {
+        brief: "galeria das fotos, prata".into(),
+        out: out.clone(),
+        size: (1280, 720),
+        fps: 24,
+        seconds: 5.0,
+        lottie: false,
+    };
+    let mut steps = Vec::new();
+    let made = pipeline::make_video(&mut agent, &program, &dir, &request, &Cancel::new(), &mut |p| {
+        if let Progress::Step(step) = p {
+            steps.push(step.tool.clone());
+        }
+    })
+    .unwrap();
+    assert_eq!(steps, ["projector_gallery", "render_preview", "save_project"], "each tool, as it ran");
+    assert_eq!(made.outcome.cost_usd, Some(0.01));
+    assert_eq!((made.facts.width, made.facts.height), (1280, 720));
+    assert!((made.facts.seconds - 5.0).abs() < 0.05, "{}", made.facts.seconds);
+    assert!(made.sheet.exists() && made.project.exists());
+    let config: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join(".ravenrs-effects/mcp.json")).unwrap())
+            .unwrap();
+    assert_eq!(config["mcpServers"]["ravenrs-effects"]["args"][0], "mcp", "only this server is given");
+}
+
+#[test]
+fn claude_is_refused_before_running_when_logged_out_and_stops_past_its_budget_without_a_video() {
+    let Some(program) = engine_or_skip("claude recusado") else { return };
+    let dir = folder("claude-recusa");
+    let out = dir.join("x.mp4");
+    let request = VideoRequest {
+        brief: "vinheta".into(),
+        out: out.clone(),
+        size: (1280, 720),
+        fps: 30,
+        seconds: 5.0,
+        lottie: false,
+    };
+    let mut logged_out =
+        Agent::new(fake_claude(json!([]), &[("FAKE_CLAUDE_LOGGED_OUT", "1")])).engine(&program).server(CLI);
+    let result = pipeline::make_video(&mut logged_out, &program, &dir, &request, &Cancel::new(), &mut |_| {});
+    assert_eq!(result.err(), Some(AgentError::ClaudeNotLoggedIn));
+    assert!(!dir.join(".ravenrs-effects").exists(), "refused before anything was set up");
+
+    let mut missing = Agent::new(Brain::Claude {
+        program: Some("/nowhere/claude".into()),
+        model: None,
+        budget_usd: None,
+        env: Vec::new(),
+    })
+    .engine(&program);
+    assert_eq!(
+        pipeline::make_video(&mut missing, &program, &dir, &request, &Cancel::new(), &mut |_| {}).err(),
+        Some(AgentError::ClaudeMissing)
+    );
+
+    let calls = json!([{ "name": "command_run", "arguments": { "id": "comp.new", "params": { "width": 1280, "height": 720 } } }]);
+    let mut costly =
+        Agent::new(fake_claude(calls, &[("FAKE_CLAUDE_COST", "2.5")])).engine(&program).server(CLI);
+    let result = pipeline::make_video(&mut costly, &program, &dir, &request, &Cancel::new(), &mut |_| {});
+    assert!(matches!(result, Err(AgentError::OverBudget(_))), "{result:?}");
+    assert!(!out.exists(), "past the budget: no video");
+}
+
+#[test]
+fn the_cli_says_where_it_looked_for_the_engine_and_exits_with_2() {
+    let empty = folder("sem-motor");
+    for args in [&["doctor"][..], &["prompt", "vinheta", "--out", "x.mp4"]] {
+        let out = Command::new(CLI)
+            .args(args)
+            .env("RAVENRS_EFFECTCRAFT_CLI", "/nowhere/effectcraft-cli")
+            .env("PATH", "")
+            .env("HOME", &empty)
+            .current_dir(&empty)
+            .output()
+            .unwrap();
+        let said =
+            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        if Path::new("/Applications/EffectCraft.app").exists() {
+            return;
+        }
+        assert_eq!(out.status.code(), Some(2), "{args:?}: {said}");
+        assert!(
+            said.contains("/nowhere/effectcraft-cli") && said.contains("cargo build --release"),
+            "{said}"
+        );
+    }
+}
+
+#[test]
+fn versao_prints_the_version_of_the_news_and_it_tests_itself() {
+    let out = Command::new(CLI).arg("--versao").output().unwrap();
+    let news = ravenrs_app_update::parse_news(include_str!("../../novidades.json")).unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), news.versao);
+    let out = Command::new(CLI).arg("--self-test").output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn the_real_claude_makes_the_greeting_when_asked_and_logged_in() {
+    if std::env::var("RAVENRS_EFFECTS_CLAUDE").is_err() {
+        eprintln!("claude real: pulado; RAVENRS_EFFECTS_CLAUDE=1 roda (gasta a conta de quem roda)");
+        return;
+    }
+    let Some(program) = engine_or_skip("claude real") else { return };
+    if !ravenrs_effects_video_cli::agent::claude_logged_in(Path::new("claude"), &[]) {
+        eprintln!("claude real: pulado, o claude não está logado");
+        return;
+    }
+    let dir = folder("ola");
+    let out = dir.join("ola.mp4");
+    let brain =
+        Brain::Claude { program: None, model: Some("sonnet".into()), budget_usd: Some(1.0), env: Vec::new() };
+    let mut agent = Agent::new(brain).engine(&program).server(CLI);
+    let request = VideoRequest {
+        brief: "vinheta de 5 s, fundo azul, título 'Olá' entrando pela esquerda com glow".into(),
+        out,
+        size: (1280, 720),
+        fps: 30,
+        seconds: 5.0,
+        lottie: true,
+    };
+    let made = pipeline::make_video(&mut agent, &program, &dir, &request, &Cancel::new(), &mut |p| {
+        eprintln!("{p:?}")
+    })
+    .unwrap();
+    assert!((made.facts.seconds - 5.0).abs() < 0.1 && made.facts.width == 1280 && made.facts.height == 720);
+    assert!(
+        made.lottie
+            .as_ref()
+            .is_some_and(|l| ravenrs_lottie::Animation::from_json(&std::fs::read(l).unwrap()).is_ok())
+    );
+}

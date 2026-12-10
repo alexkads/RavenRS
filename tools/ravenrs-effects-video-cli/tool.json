@@ -1,0 +1,63 @@
+{
+  "name": "RavenRS Effects Video",
+  "also_called": [
+    "REV",
+    "ravenrs-effects",
+    "effects-video"
+  ],
+  "package": "ravenrs-effects-video-cli",
+  "version": "0.1.0",
+  "summary": "Makes videos from a prompt with the EffectCraft engine over MCP, both ways: it runs the AI loop itself (a local model by default, the Claude CLI by explicit choice) and it is an MCP server with the engine's tools, its own (projector, title, check_video, make_video), prompts and resources. It also builds the vintage slide projector gallery from a folder of photos, with no AI and the same video every time.",
+  "when_to_use": [
+    "To make a video, a title card or a vignette from a request in words.",
+    "To turn a folder of photos into the video of an old carousel slide projector.",
+    "To give Claude Code, Claude Desktop, Cursor or a local model the engine's tools over MCP.",
+    "To render a project or draw a contact sheet of it, with no AI, in a script or CI."
+  ],
+  "commands": [
+    {
+      "command": "ravenrs-effects-video-cli prompt \"<texto>\" --out video.mp4 [--engine local|claude] [--lottie]",
+      "does": "Asks the agent for the video, shows each tool, the turn and the cost, then renders it, checks the file and writes the project, a contact sheet and, with --lottie, the Lottie JSON."
+    },
+    {
+      "command": "ravenrs-effects-video-cli mcp --workdir DIR",
+      "does": "MCP server on stdio, confined to DIR: the engine's tools and the crate's, the prompts projetor_vintage, ajustar_estilo and trocar_trilha, and the resources receitas, projeto and previa."
+    },
+    {
+      "command": "ravenrs-effects-video-cli projector <pasta> --out galeria.mp4 [--style quente|desbotado|prata] [--seconds 5] [--burn-last]",
+      "does": "Builds and renders the vintage slide projector gallery, the same video for the same photos."
+    },
+    {
+      "command": "ravenrs-effects-video-cli render <projeto.ecproj> --out x.mp4",
+      "does": "Renders a project with no AI."
+    },
+    {
+      "command": "ravenrs-effects-video-cli frames <projeto.ecproj> --times 0,1,2 --out folha.png",
+      "does": "Draws a contact sheet of a project."
+    },
+    {
+      "command": "ravenrs-effects-video-cli check <video.mp4>",
+      "does": "Reads the duration, size, fps and sound of an MP4 and draws its contact sheet."
+    },
+    {
+      "command": "ravenrs-effects-video-cli doctor",
+      "does": "Says where it found effectcraft-cli and its version, whether claude is logged in and which local models there are; exit code 2 when the engine is missing."
+    },
+    {
+      "command": "ravenrs-effects-video-cli --self-test",
+      "does": "Checks the projector's sound and the local model's tools with no window; exit code 0 when they work."
+    },
+    {
+      "command": "ravenrs-effects-video-cli --versao",
+      "does": "Prints the version."
+    }
+  ],
+  "limits": [
+    "It needs effectcraft-cli (the fork alexkads/effectcraft built in release); doctor says where it looks.",
+    "The engine reads and writes only inside the working folder; scripts (run_script) are refused there.",
+    "The local model (LFM3 or Qwen3 1.7B) does well with the ready tools (titulo, estilo, queimar); free compositions need the Claude CLI.",
+    "The Claude CLI is used only by explicit choice (--engine claude), with the person's own login and a budget."
+  ],
+  "skill": "plugins/ravenrs/skills/ravenrs-video/SKILL.md",
+  "window": false
+}

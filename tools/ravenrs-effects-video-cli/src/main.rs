@@ -1,0 +1,439 @@
+//! `ravenrs-effects-video-cli`: videos from a prompt with the EffectCraft engine, an MCP server
+//! for any assistant, and the vintage slide projector. See the README.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use ravenrs_effects_video_cli::agent::{self, Agent, AgentError, Brain, Cancel, Progress};
+use ravenrs_effects_video_cli::engine::{self, Session};
+use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
+use ravenrs_effects_video_cli::projector::{self, Format, Options, Order, Style};
+use ravenrs_effects_video_cli::server::{Server, ServerOptions};
+use ravenrs_effects_video_cli::video;
+
+mod versao;
+
+const USAGE: &str = "uso: ravenrs-effects-video-cli <comando>
+  prompt \"<texto>\" --out video.mp4 [--size 1280x720] [--fps 30] [--duration 5] [--lottie]
+         [--engine local|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR]
+  mcp [--workdir DIR] [--project P.ecproj] [--autosave]
+  projector <pasta> --out galeria.mp4 [--style quente|desbotado|prata] [--seconds 5]
+         [--order nome|data|aleatória] [--format 16:9|9:16|1:1] [--burn-last] [--music trilha.mp3] [--workdir DIR]
+  render <projeto.ecproj> --out x.mp4
+  frames <projeto.ecproj> --times 0,1,2 --out folha.png
+  check <video.mp4>
+  doctor
+  --versao | --self-test";
+
+/// The arguments after the command: the words, and `--name value` or `--flag`.
+struct Args {
+    words: Vec<String>,
+    named: Vec<(String, Option<String>)>,
+}
+
+/// The flags that take no value.
+const FLAGS: &[&str] = &["--lottie", "--burn-last", "--autosave", "--json"];
+
+impl Args {
+    fn parse(list: &[String]) -> Self {
+        let (mut words, mut named) = (Vec::new(), Vec::new());
+        let mut i = 0;
+        while i < list.len() {
+            let arg = &list[i];
+            if arg.starts_with("--") {
+                if FLAGS.contains(&arg.as_str()) {
+                    named.push((arg.clone(), None));
+                } else {
+                    named.push((arg.clone(), list.get(i + 1).cloned()));
+                    i += 1;
+                }
+            } else {
+                words.push(arg.clone());
+            }
+            i += 1;
+        }
+        Self { words, named }
+    }
+
+    fn get(&self, name: &str) -> Option<&str> {
+        self.named.iter().rev().find(|(n, _)| n == name).and_then(|(_, v)| v.as_deref())
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.named.iter().any(|(n, _)| n == name)
+    }
+
+    fn number<T: std::str::FromStr>(&self, name: &str, default: T) -> Result<T, String> {
+        match self.get(name) {
+            Some(text) => {
+                text.replace(',', ".").parse().map_err(|_| format!("{name}: número inválido ({text})"))
+            }
+            None => Ok(default),
+        }
+    }
+}
+
+/// How a command ended: 0 fine, 1 failed, 2 refused before running (something missing).
+enum Failure {
+    Failed(String),
+    Refused(String),
+}
+
+fn absolute(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().unwrap_or_default().join(path)
+    }
+}
+
+fn engine_program() -> Result<PathBuf, Failure> {
+    engine::locate().map_err(|missing| Failure::Refused(missing.to_string()))
+}
+
+/// The working folder: `--workdir`, or the folder of `out`.
+fn workdir(args: &Args, out: &Path) -> PathBuf {
+    args.get("--workdir")
+        .map_or_else(|| out.parent().map(Path::to_path_buf).unwrap_or_default(), |d| absolute(Path::new(d)))
+}
+
+fn print_progress(progress: &Progress) {
+    match progress {
+        Progress::Started { brain } => println!("▶ motor: {brain}"),
+        Progress::Step(step) => {
+            let mark = match step.ok {
+                Some(true) => "✓",
+                Some(false) => "✗",
+                None => "·",
+            };
+            println!("  turno {:>2} {mark} {} {}", step.turn, step.tool, step.detail);
+            if step.ok == Some(false) {
+                println!("           {}", step.answer);
+            }
+        }
+        Progress::Said { text } => {
+            if !text.trim().is_empty() {
+                println!("  » {}", text.trim());
+            }
+        }
+        Progress::Finished { cost_usd } => match cost_usd {
+            Some(cost) => println!("■ custo: US$ {cost:.4}"),
+            None => println!("■ custo: desconhecido"),
+        },
+    }
+}
+
+fn prompt(args: &Args) -> Result<(), Failure> {
+    let brief = args
+        .words
+        .first()
+        .ok_or_else(|| Failure::Failed(format!("falta o texto do pedido\n{USAGE}")))?
+        .clone();
+    let out = absolute(Path::new(args.get("--out").unwrap_or("video.mp4")));
+    let (width, height) = match args.get("--size") {
+        Some(size) => {
+            let (w, h) = size
+                .split_once('x')
+                .ok_or_else(|| Failure::Failed(format!("--size: LARGURAxALTURA ({size})")))?;
+            (
+                w.parse().map_err(|_| Failure::Failed("--size".into()))?,
+                h.parse().map_err(|_| Failure::Failed("--size".into()))?,
+            )
+        }
+        None => (1280, 720),
+    };
+    let request = VideoRequest {
+        brief,
+        out: out.clone(),
+        size: (width, height),
+        fps: args.number("--fps", 30).map_err(Failure::Failed)?,
+        seconds: args.number("--duration", 5.0).map_err(Failure::Failed)?,
+        lottie: args.has("--lottie"),
+    };
+    let engine = engine_program()?;
+    let brain = match args.get("--engine").unwrap_or("local") {
+        "local" => Brain::Local { model: args.get("--model").map(str::to_owned) },
+        "claude" => Brain::Claude {
+            program: None,
+            model: Some(args.get("--model").unwrap_or("sonnet").to_owned()),
+            budget_usd: Some(args.number("--budget-usd", 1.0).map_err(Failure::Failed)?),
+            env: Vec::new(),
+        },
+        other => return Err(Failure::Failed(format!("--engine: local ou claude ({other})"))),
+    };
+    let dir = workdir(args, &out);
+    let mut agent =
+        Agent::new(brain).engine(&engine).max_turns(args.number("--max-turns", 40).map_err(Failure::Failed)?);
+    let made = pipeline::make_video(&mut agent, &engine, &dir, &request, &Cancel::new(), &mut print_progress)
+        .map_err(|e| match e {
+            AgentError::EngineMissing(_)
+            | AgentError::ClaudeMissing
+            | AgentError::ClaudeNotLoggedIn
+            | AgentError::NoLocalModel { .. } => Failure::Refused(e.to_string()),
+            other => Failure::Failed(other.to_string()),
+        })?;
+    println!(
+        "✓ conferido: {:.2} s, {}x{}, {:.2} fps, {} quadros, som: {}",
+        made.facts.seconds,
+        made.facts.width,
+        made.facts.height,
+        made.facts.fps,
+        made.facts.frames,
+        if made.facts.audio { "sim" } else { "não" }
+    );
+    println!(
+        "gravados:\n  {}\n  {}\n  {}",
+        made.video.display(),
+        made.project.display(),
+        made.sheet.display()
+    );
+    if let Some(lottie) = &made.lottie {
+        println!("  {}", lottie.display());
+        for warning in &made.lottie_warnings {
+            println!("  aviso do Lottie: {warning}");
+        }
+    }
+    Ok(())
+}
+
+fn mcp(args: &Args) -> Result<(), Failure> {
+    let dir = absolute(Path::new(args.get("--workdir").unwrap_or(".")));
+    let options = ServerOptions {
+        engine: engine_program()?,
+        workdir: dir,
+        project: args.get("--project").map(|p| absolute(Path::new(p))),
+        autosave: args.has("--autosave"),
+    };
+    let mut server = Server::start(options).map_err(|e| Failure::Failed(e.to_string()))?;
+    let stdin = std::io::stdin();
+    server.serve(stdin.lock(), std::io::stdout()).map_err(|e| Failure::Failed(e.to_string()))
+}
+
+fn projector_cmd(args: &Args) -> Result<(), Failure> {
+    let folder = absolute(Path::new(
+        args.words.first().ok_or_else(|| Failure::Failed(format!("falta a pasta de fotos\n{USAGE}")))?,
+    ));
+    let out = absolute(Path::new(args.get("--out").unwrap_or("galeria.mp4")));
+    let mut options = Options::new(&folder);
+    let bad = |what: &str| Failure::Failed(what.to_owned());
+    if let Some(style) = args.get("--style") {
+        options.style = Style::parse(style).ok_or_else(|| bad("--style: quente, desbotado ou prata"))?;
+    }
+    if let Some(order) = args.get("--order") {
+        options.order = Order::parse(order).ok_or_else(|| bad("--order: nome, data ou aleatória"))?;
+    }
+    if let Some(format) = args.get("--format") {
+        options.format = Format::parse(format).ok_or_else(|| bad("--format: 16:9, 9:16 ou 1:1"))?;
+    }
+    options.seconds = args.number("--seconds", 5.0).map_err(Failure::Failed)?;
+    options.burn_last = args.has("--burn-last");
+    options.music = args.get("--music").map(|m| absolute(Path::new(m)));
+    // The engine reads the photos and writes the video: the folder holds both.
+    let dir = args.get("--workdir").map_or_else(|| common_folder(&folder, &out), |d| absolute(Path::new(d)));
+    let engine = engine_program()?;
+    let mut session = Session::start(&engine, &dir, false).map_err(|e| Failure::Failed(e.to_string()))?;
+    let started = std::time::Instant::now();
+    let gallery = projector::make(&mut session, &options, &out).map_err(Failure::Failed)?;
+    drop(session);
+    let facts = video::probe(&out).map_err(Failure::Failed)?;
+    let (_, sheet, _) = pipeline::files_of(&out);
+    let sheet_note = match pipeline::check_video(&engine, &dir, &out, &sheet) {
+        Ok(_) => sheet.display().to_string(),
+        Err(why) => format!("(sem folha de contato: {why})"),
+    };
+    println!(
+        "✓ {} slides, {:.2} s, {}x{}, {:.0} fps, som: {}, em {:.1} s\n  {}\n  {}\n  {}",
+        gallery.slides.len(),
+        facts.seconds,
+        facts.width,
+        facts.height,
+        facts.fps,
+        if facts.audio { "sim" } else { "não" },
+        started.elapsed().as_secs_f64(),
+        out.display(),
+        out.with_extension("ecproj").display(),
+        sheet_note
+    );
+    Ok(())
+}
+
+/// The deepest folder that holds both paths.
+fn common_folder(a: &Path, b: &Path) -> PathBuf {
+    let b = b.parent().unwrap_or(b);
+    let mut common = PathBuf::new();
+    for (x, y) in a.components().zip(b.components()) {
+        if x != y {
+            break;
+        }
+        common.push(x);
+    }
+    common
+}
+
+fn render(args: &Args) -> Result<(), Failure> {
+    let project = absolute(Path::new(args.words.first().ok_or_else(|| Failure::Failed(USAGE.into()))?));
+    let out = absolute(Path::new(args.get("--out").ok_or_else(|| Failure::Failed("falta --out".into()))?));
+    let dir = args.get("--workdir").map_or_else(|| common_folder(&project, &out), |d| absolute(Path::new(d)));
+    let mut session =
+        Session::start(&engine_program()?, &dir, false).map_err(|e| Failure::Failed(e.to_string()))?;
+    session.open(&project).map_err(|e| Failure::Failed(e.to_string()))?;
+    session.render_mp4(None, &out).map_err(|e| Failure::Failed(e.to_string()))?;
+    let facts = video::probe(&out).map_err(Failure::Failed)?;
+    println!(
+        "✓ {}: {:.2} s, {}x{}, {:.2} fps",
+        out.display(),
+        facts.seconds,
+        facts.width,
+        facts.height,
+        facts.fps
+    );
+    Ok(())
+}
+
+fn frames(args: &Args) -> Result<(), Failure> {
+    let project = absolute(Path::new(args.words.first().ok_or_else(|| Failure::Failed(USAGE.into()))?));
+    let out = absolute(Path::new(args.get("--out").ok_or_else(|| Failure::Failed("falta --out".into()))?));
+    let times: Vec<f64> = args
+        .get("--times")
+        .unwrap_or("0")
+        .split(',')
+        .map(|t| t.trim().parse().map_err(|_| Failure::Failed(format!("--times: {t}"))))
+        .collect::<Result<_, _>>()?;
+    let dir = args.get("--workdir").map_or_else(|| common_folder(&project, &out), |d| absolute(Path::new(d)));
+    let mut session =
+        Session::start(&engine_program()?, &dir, false).map_err(|e| Failure::Failed(e.to_string()))?;
+    session.open(&project).map_err(|e| Failure::Failed(e.to_string()))?;
+    session.contact_sheet(&times, &out, 480).map_err(|e| Failure::Failed(e.to_string()))?;
+    println!("✓ {}", out.display());
+    Ok(())
+}
+
+fn check(args: &Args) -> Result<(), Failure> {
+    let path = absolute(Path::new(args.words.first().ok_or_else(|| Failure::Failed(USAGE.into()))?));
+    let (_, sheet, _) = pipeline::files_of(&path);
+    let dir = args
+        .get("--workdir")
+        .map_or_else(|| path.parent().map(Path::to_path_buf).unwrap_or_default(), |d| absolute(Path::new(d)));
+    let (facts, _) =
+        pipeline::check_video(&engine_program()?, &dir, &path, &sheet).map_err(Failure::Failed)?;
+    println!("{}\n  {}", serde_json::to_string_pretty(&facts).unwrap_or_default(), sheet.display());
+    Ok(())
+}
+
+fn doctor() -> Result<(), Failure> {
+    let mut missing = None;
+    match engine::locate() {
+        Ok(program) => match engine::info(&program) {
+            Ok(info) => println!(
+                "✓ effectcraft-cli {} ({} comandos, {} efeitos): {}",
+                info.version,
+                info.commands,
+                info.effects,
+                program.display()
+            ),
+            Err(why) => println!("✗ effectcraft-cli em {} não respondeu: {why}", program.display()),
+        },
+        Err(not_found) => {
+            println!("✗ {not_found}");
+            missing = Some("o effectcraft-cli não foi encontrado".to_owned());
+        }
+    }
+    let claude = Path::new("claude");
+    match ravenrs_process::resolve("claude") {
+        Some(path) if agent::claude_logged_in(claude, &[]) => {
+            println!("✓ claude logado: {} (--engine claude)", path.display())
+        }
+        Some(path) => println!("· claude instalado mas não logado: {} (claude auth login)", path.display()),
+        None => println!("· claude não instalado (só para --engine claude)"),
+    }
+    let models = agent::installed_local_models();
+    if models.is_empty() {
+        println!(
+            "· nenhum modelo local em {} (o --engine local, padrão, precisa de um)",
+            agent::models_folder().display()
+        );
+    } else {
+        let ids: Vec<&str> = models.iter().map(|m| m.id).collect();
+        println!("✓ modelos locais em {}: {}", agent::models_folder().display(), ids.join(", "));
+    }
+    match missing {
+        Some(why) => Err(Failure::Refused(why)),
+        None => Ok(()),
+    }
+}
+
+/// Checks, with no window and no network, that the pieces that need no engine work.
+fn self_test() -> Result<String, String> {
+    let clacks = [0.0, 1.25];
+    let sound = ravenrs_effects_video_cli::sound::projector_sound(2.5, &clacks, true);
+    for at in clacks {
+        let peak = ravenrs_effects_video_cli::sound::loudest_between(
+            &sound,
+            ravenrs_effects_video_cli::sound::RATE,
+            at,
+            at + 0.2,
+        );
+        if (peak - at).abs() > 0.01 {
+            return Err(format!("o clack de {at} s ficou em {peak} s"));
+        }
+    }
+    let rules = ravenrs_ai::tool_rules("teste", agent::LOCAL_TOOLS);
+    if !rules.contains("estilo") {
+        return Err("as ferramentas do modelo local sumiram".into());
+    }
+    let engine = match engine::locate() {
+        Ok(program) => format!("motor em {}", program.display()),
+        Err(_) => "motor não instalado (doctor diz onde procurar)".into(),
+    };
+    Ok(format!("Autoteste: som do projetor e ferramentas do modelo local ok; {engine}"))
+}
+
+fn main() -> ExitCode {
+    let list: Vec<String> = std::env::args().skip(1).collect();
+    if list.iter().any(|a| a == "--versao") {
+        println!("{}", versao::VERSION);
+        return ExitCode::SUCCESS;
+    }
+    if list.iter().any(|a| a == "--self-test") {
+        return match self_test() {
+            Ok(said) => {
+                println!("{said}");
+                ExitCode::SUCCESS
+            }
+            Err(why) => {
+                eprintln!("o autoteste falhou: {why}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let Some(command) = list.first() else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(1);
+    };
+    let args = Args::parse(&list[1..]);
+    let result = match command.as_str() {
+        "prompt" => prompt(&args),
+        "mcp" => mcp(&args),
+        "projector" => projector_cmd(&args),
+        "render" => render(&args),
+        "frames" => frames(&args),
+        "check" => check(&args),
+        "doctor" => doctor(),
+        "help" | "--help" | "-h" => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        other => Err(Failure::Failed(format!("comando desconhecido: {other}\n{USAGE}"))),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Failure::Failed(why)) => {
+            eprintln!("✗ {why}");
+            ExitCode::from(1)
+        }
+        Err(Failure::Refused(why)) => {
+            eprintln!("✗ {why}");
+            ExitCode::from(2)
+        }
+    }
+}
