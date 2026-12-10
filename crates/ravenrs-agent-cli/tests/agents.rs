@@ -74,6 +74,27 @@ fn a_model_reaches_the_cli_and_an_old_one_that_cannot_choose_refuses_it() {
 }
 
 #[test]
+fn a_file_of_mcp_servers_reaches_claude_alone_and_codex_or_an_old_claude_refuse_it() {
+    let servers = Policy { mcp_config: Some("/tmp/servers.json".into()), ..Policy::default() };
+    let claude = Cli::new(Agent::Claude).program(FAKE);
+    let mut seen = Vec::new();
+    let answer =
+        claude.run_watching("x", &servers, None, &never, &mut |e| seen.push(e.clone())).expect("runs");
+    assert_eq!(seen, answer.events, "each event is watched as it comes, in order");
+    let said = format!("{:?}", answer.events);
+    assert!(
+        said.contains("--mcp-config /tmp/servers.json --strict-mcp-config"),
+        "only those servers: {said}"
+    );
+
+    let old = Cli::new(Agent::Claude).program(FAKE).env("FAKE_OLD", "1");
+    assert!(matches!(old.run("x", &servers, None, &never), Err(AgentError::Refused(_))));
+    let codex = Cli::new(Agent::Codex).program(FAKE);
+    let refused = codex.run("x", &servers, None, &never);
+    assert!(matches!(refused, Err(AgentError::Refused(ref why)) if why.contains("MCP")), "{refused:?}");
+}
+
+#[test]
 fn the_cheapest_model_is_read_from_the_list_codex_keeps() {
     let list = json!({ "models": [
         { "slug": "frontier", "description": "Frontier intelligence.", "visibility": "list", "priority": 1 },
