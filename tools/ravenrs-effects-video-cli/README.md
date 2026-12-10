@@ -29,7 +29,7 @@ ravenrs-effects-video-cli doctor
 |---|---|
 | `prompt "<texto>" --out video.mp4 [--size 1280x720] [--fps 30] [--duration 5] [--lottie] [--engine local\|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR]` | The agent edits `video.ecproj`; then the CLI renders `video.mp4`, checks it and draws `video.frames.png`; with `--lottie` it exports `video.json` and prints the export's warnings and what `ravenrs-lottie` does not draw. |
 | `mcp [--workdir DIR] [--project P.ecproj] [--autosave]` | The MCP server on stdio. |
-| `projector <pasta> --out galeria.mp4 [--style quente\|desbotado\|prata] [--seconds 5] [--order nome\|data\|aleatória] [--format 16:9\|9:16\|1:1] [--burn-last] [--music trilha.mp3] [--workdir DIR]` | The projector gallery, rendered, with its project and contact sheet. |
+| `projector <pasta> --out galeria.mp4 [--style quente\|desbotado\|prata] [--seconds 5] [--order nome\|data\|aleatória] [--format 16:9\|9:16\|1:1] [--burn-last] [--music trilha.mp3] [--captions legendas.csv] [--lens] [--workdir DIR]` | The projector gallery, rendered, with its project and contact sheet. |
 | `render <projeto.ecproj> --out x.mp4` | Renders a project, with no AI. |
 | `frames <projeto.ecproj> --times 0,1,2 --out folha.png` | A contact sheet of a project. |
 | `check <video.mp4>` | Duration, size, fps and sound read from the MP4, and a contact sheet drawn from the file. |
@@ -78,7 +78,9 @@ claude mcp add ravenrs-effects -- ravenrs-effects-video-cli mcp --workdir ~/Vide
 | Mount | rounded corners with a soft edge; a photo held upright is projected upright (EXIF orientation applied) | mask with roundness and feather |
 | Shake | a tenth of a degree | `wiggle` on rotation |
 | The end | `--burn-last` or `projector_burn`: the slide jams and burns | `Film Burn` |
-| Sound | the clack at each change, the fan underneath, music 12 dB down | a WAV calculated by this crate (`sound.rs`); the engine only makes `Tone` |
+| Sound | the clack at each change, the fan underneath, music 12 dB down that ducks 10 dB more under each clack and comes back once the slide is in | a WAV calculated by this crate (`sound.rs`); the engine only makes `Tone`; the ducking is keyframes of `audio/levels` (the engine's `Compressor` has no side-chain) |
+| Captions | `--captions legendas.csv`: each photo's caption in light type under its slide, fading in once it settles; the slides step back a little to leave the band for it | one text layer per caption (`Legenda N`) |
+| Lens | `--lens`: the picture bulges a little toward the corners | `Optics Compensation` on the light |
 
 ![A gallery of six photos, one every 0.8 s](docs/projetor-inteiro.jpg)
 
@@ -86,9 +88,13 @@ Two changes, frame by frame: the clack, the dark, the slide coming in out of foc
 
 ![Two changes of slide, frame by frame](docs/projetor-trocas.jpg)
 
+The captions file has one line per photo, its file name (with or without the extension, any case) and its caption: `foto,legenda` as a header is optional, quotes hold commas, and a file saved with `;` (a spreadsheet in Portuguese) is read as such. A caption naming no photo of the folder is refused before anything is built.
+
+![Captions under their slides, with the lens, faded](docs/projetor-legendas.jpg)
+
 Photos are reduced to the size of the video (proxies in `.projetor/` of the working folder), so a hundred photos do not weigh as a hundred originals.
 
-Gaps, each followed up: dust and lint stuck to the slide (`Fractal Noise` with `Levels` only lifts the blacks, so an effect `Film Dust` is asked of the fork), captions, the wall, screen or 3D room, and ducking the music under the clack (#1278).
+Gaps, each followed up: dust and lint stuck to the slide (`Fractal Noise` with `Levels` only lifts the blacks, so an effect `Film Dust` is asked of the fork) and the wall, screen or 3D room (#1278).
 
 ## Measured
 
@@ -136,6 +142,7 @@ A request that does not finish (cancelled, out of turns, over budget, failed) le
 `tests/suite` proves, against the real engine (each test passes saying why when the engine is not installed):
 
 - the projector: one slide and one change per photo, `20 × (seconds + 0.25)` long, the same MP4 byte for byte twice; the clack peaking within one frame of each change; dark between slides; the Laplacian variance lower 0.05 s after a change than 0.6 s after; the brightness flickering within ±8%; a photo with EXIF orientation 6 projected upright, whole and unstretched;
+- captions: the CSV read with quotes, `;` and a byte-order mark; each caption's letters in the frame under its slide only (the same frame with its layer on and off), and a caption with no photo refused; the music at its level between clacks, 10 dB down under one and back after, and the lens on the light;
 - the agent: "deixa desbotado e o último slide queima" with a recorded model gives the steps in order, changes the style and puts `Film Burn` on the last slide only, keeping the same slide layers; cancelling and running out of turns leave the project as it was;
 - the MCP server: the same commands as `effectcraft-cli` (all of them), the prompts with their arguments, the resources, and a path outside the folder refused;
 - the Claude brain through `fake/claude.rs`, a CLI that reads `--mcp-config` and calls the real server as the real one does: the steps as they happen, the cost, the video checked; refused before running when logged out or missing; stopped past the budget with no MP4;

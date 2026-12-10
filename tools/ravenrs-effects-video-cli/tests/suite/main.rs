@@ -686,3 +686,126 @@ fn a_cancelled_render_of_the_library_says_so_and_leaves_no_file() {
     session.render_mp4(Some(projector::COMP), &out).unwrap();
     assert!(out.is_file());
 }
+
+#[test]
+fn captions_come_from_a_csv_by_file_name_with_quotes_and_semicolons() {
+    let dir = folder("legendas-csv");
+    let csv = dir.join("legendas.csv");
+    std::fs::write(&csv, "foto,legenda\n01.jpg,\"Gramado, 1974\"\n02,Vovó na varanda\n").unwrap();
+    assert_eq!(
+        projector::read_captions(&csv).unwrap(),
+        vec![("01.jpg".into(), "Gramado, 1974".into()), ("02".into(), "Vovó na varanda".into())]
+    );
+    std::fs::write(&csv, "\u{feff}03.PNG;\"O \"\"fusca\"\" novo\"\n").unwrap();
+    assert_eq!(projector::read_captions(&csv).unwrap(), vec![("03.PNG".into(), "O \"fusca\" novo".into())]);
+    std::fs::write(&csv, "01.jpg,\n").unwrap();
+    assert!(projector::read_captions(&csv).unwrap_err().contains("linha 1"));
+}
+
+#[test]
+fn each_caption_is_written_under_its_slide_and_a_caption_without_photo_is_refused() {
+    let Some(program) = engine_or_skip("legendas") else { return };
+    let dir = folder("legendas");
+    let photos = photos(&dir);
+    std::fs::write(dir.join("legendas.csv"), "foto,legenda\n01.jpg,Gramado 1974\n03,Natal\n").unwrap();
+    let mut options = Options::new(&photos);
+    options.seconds = 1.0;
+    options.captions = Some(dir.join("legendas.csv"));
+    let mut session = Session::start(&program, &dir, false).unwrap();
+    let gallery = projector::plan(&options, session.workdir()).unwrap();
+    let captions: Vec<Option<&str>> = gallery.slides.iter().map(|s| s.caption.as_deref()).collect();
+    assert_eq!(captions, [Some("Gramado 1974"), None, Some("Natal"), None]);
+    projector::build(&mut session, &gallery, &options).unwrap();
+    // The caption's layer holds its text, and the frame shows it under the slide, only on its slide.
+    let layer = session
+        .call("get_layer", json!({ "comp": projector::COMP, "layer": projector::caption_name(1) }))
+        .unwrap()
+        .ok()
+        .unwrap()
+        .json();
+    assert!(layer.to_string().contains("Gramado 1974"), "{layer}");
+    // What the caption adds to a frame: the same frame with its layer on and off, compared in
+    // the band under the mount.
+    let added = |session: &mut Session, time: f64| {
+        let on = frame(session, time);
+        let switch = |session: &mut Session, value: bool| {
+            session
+                .command(
+                    "layer.setSwitch",
+                    json!({ "layers": [projector::caption_name(1)], "switch": "video", "value": value }),
+                )
+                .unwrap()
+        };
+        switch(session, false);
+        let off = frame(session, time);
+        switch(session, true);
+        let (w, h) = on.dimensions();
+        let mut changed = 0;
+        for y in h * 85 / 100..h {
+            for x in 0..w {
+                let (a, b) = (on.get_pixel(x, y).0[0], off.get_pixel(x, y).0[0]);
+                changed += u32::from(a.abs_diff(b) > 40);
+            }
+        }
+        changed
+    };
+    let with = added(&mut session, gallery.slides[0].leaves - 0.2);
+    let without = added(&mut session, gallery.slides[1].leaves - 0.2);
+    assert!(with > 100, "the letters of slide 1's caption show under it ({with} pixels)");
+    assert_eq!(without, 0, "and not under slide 2");
+    // A caption naming no photo is refused before anything is built.
+    std::fs::write(dir.join("legendas.csv"), "09.jpg,Ninguém\n").unwrap();
+    assert!(projector::plan(&options, session.workdir()).unwrap_err().contains("09.jpg"));
+}
+
+#[test]
+fn the_music_ducks_under_each_clack_and_the_lens_goes_on_the_light() {
+    let Some(program) = engine_or_skip("ducking") else { return };
+    let dir = folder("ducking");
+    let photos = photos(&dir);
+    let music = dir.join("trilha.wav");
+    let samples: Vec<f32> =
+        (0..48_000 * 6).map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.3).collect();
+    sound::write_wav(&music, &samples).unwrap();
+    let mut options = Options::new(&photos);
+    options.seconds = 1.0;
+    options.music = Some(music);
+    options.lens = true;
+    let mut session = Session::start(&program, &dir, false).unwrap();
+    let gallery = projector::plan(&options, session.workdir()).unwrap();
+    projector::build(&mut session, &gallery, &options).unwrap();
+    let comp = session.call("get_comp", json!({ "comp": projector::COMP })).unwrap().ok().unwrap().json();
+    let music = comp["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "trilha.wav")
+        .expect("the music layer");
+    let mut level = |time: f64| {
+        let value = session
+            .call("get_property", json!({ "comp": projector::COMP, "layer": music["id"], "path": "audio/levels", "time": time }))
+            .unwrap()
+            .ok()
+            .unwrap()
+            .json();
+        value["value"][0].as_f64().unwrap_or_else(|| panic!("{value}"))
+    };
+    let change = gallery.slides[1].change;
+    assert!((level(change - 0.5) - projector::MUSIC_DB).abs() < 0.01, "at its level between clacks");
+    assert!(
+        (level(change + 0.1) - (projector::MUSIC_DB - projector::DUCK_DB)).abs() < 0.01,
+        "down under the clack"
+    );
+    assert!(
+        (level(gallery.slides[1].enters + 0.6) - projector::MUSIC_DB).abs() < 0.01,
+        "back once the slide is in"
+    );
+    let light = comp["layers"].as_array().unwrap().iter().find(|l| l["name"] == "Luz").unwrap();
+    let light = session
+        .call("get_layer", json!({ "comp": projector::COMP, "layer": light["id"] }))
+        .unwrap()
+        .ok()
+        .unwrap()
+        .json();
+    assert!(light.to_string().contains("Optics Compensation"), "the lens is on the light: {light}");
+}

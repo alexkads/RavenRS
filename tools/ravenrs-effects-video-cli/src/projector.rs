@@ -163,8 +163,12 @@ pub struct Options {
     pub fps: u32,
     /// The last slide jams and burns.
     pub burn_last: bool,
-    /// Music under the projector, a file inside the working folder.
+    /// Music under the projector, a file inside the working folder; it ducks under each clack.
     pub music: Option<PathBuf>,
+    /// A CSV of captions, one line per photo: `foto,legenda` ([`read_captions`]).
+    pub captions: Option<PathBuf>,
+    /// The projector's lens: the picture bulges a little toward the corners.
+    pub lens: bool,
 }
 
 impl Options {
@@ -179,6 +183,8 @@ impl Options {
             fps: 24,
             burn_last: false,
             music: None,
+            captions: None,
+            lens: false,
         }
     }
 }
@@ -191,6 +197,15 @@ pub const FOCUS: f64 = 0.42;
 pub const SETTLE: f64 = 0.3;
 /// The frame of the slide: the share of the picture the photo may take.
 const FRAME_SHARE: f64 = 0.86;
+/// The same with captions: the slide steps back to leave a band under it for the words.
+const FRAME_SHARE_CAPTIONED: f64 = 0.78;
+
+impl Gallery {
+    /// The share of the picture a slide may take: smaller when there are captions.
+    pub fn frame_share(&self) -> f64 {
+        if self.slides.iter().any(|s| s.caption.is_some()) { FRAME_SHARE_CAPTIONED } else { FRAME_SHARE }
+    }
+}
 
 /// The timing of one slide.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -207,6 +222,8 @@ pub struct Slide {
     pub enters: f64,
     /// When it leaves.
     pub leaves: f64,
+    /// Its caption, from the CSV of captions.
+    pub caption: Option<String>,
 }
 
 /// A gallery planned: its slides, its length and its sound.
@@ -269,6 +286,61 @@ pub fn load_upright(path: &Path) -> Result<DynamicImage, String> {
     Ok(picture)
 }
 
+/// The fields of one CSV line, split at `separator`, with `"…"` holding separators and `""` a
+/// quote.
+fn csv_fields(line: &str, separator: char) -> Vec<String> {
+    let (mut fields, mut field, mut quoted) = (Vec::new(), String::new(), false);
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                field.push('"');
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            c if c == separator && !quoted => fields.push(std::mem::take(&mut field)),
+            c => field.push(c),
+        }
+    }
+    fields.push(field);
+    fields.into_iter().map(|f| f.trim().to_owned()).collect()
+}
+
+/// The captions of a CSV: each line is a photo's file name (with or without its extension) and
+/// its caption, split by `,` or, when the first line has `;` and no `,`, by `;` (as a
+/// spreadsheet in Portuguese saves it). A first line `foto,legenda` (or `arquivo`, `file`) is a
+/// header. Names are compared without case and extension.
+pub fn read_captions(path: &Path) -> Result<Vec<(String, String)>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = text.trim_start_matches('\u{feff}');
+    let first = text.lines().next().unwrap_or_default();
+    let separator = if first.contains(';') && !first.contains(',') { ';' } else { ',' };
+    let mut captions = Vec::new();
+    for (number, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let fields = csv_fields(line, separator);
+        let name = fields[0].clone();
+        if number == 0 && matches!(name.to_lowercase().as_str(), "foto" | "arquivo" | "file" | "photo") {
+            continue;
+        }
+        let caption = fields[1..].join(&separator.to_string());
+        if name.is_empty() || caption.is_empty() {
+            return Err(format!("{}, linha {}: falta a foto ou a legenda", path.display(), number + 1));
+        }
+        captions.push((name, caption));
+    }
+    Ok(captions)
+}
+
+/// The key a photo is matched by: its file name without extension, lower case.
+fn caption_key(name: &str) -> String {
+    let name = Path::new(name).file_name().map_or(name.into(), |n| n.to_string_lossy().into_owned());
+    let stem = Path::new(&name).file_stem().map_or(name.clone(), |s| s.to_string_lossy().into_owned());
+    stem.to_lowercase()
+}
+
 /// Plans the gallery: the proxies (upright and no larger than the video) and the sound go to
 /// `workdir/.projetor`, which the engine may read.
 pub fn plan(options: &Options, workdir: &Path) -> Result<Gallery, String> {
@@ -276,6 +348,10 @@ pub fn plan(options: &Options, workdir: &Path) -> Result<Gallery, String> {
         return Err("cada slide precisa de mais de 0,5 s".into());
     }
     let photos = photos_in(&options.photos, options.order)?;
+    let mut captions = match &options.captions {
+        Some(path) => read_captions(path)?,
+        None => Vec::new(),
+    };
     let folder = workdir.join(".projetor");
     std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     let size = options.format.size();
@@ -298,6 +374,9 @@ pub fn plan(options: &Options, workdir: &Path) -> Result<Gallery, String> {
             .save(&proxy)
             .map_err(|e| format!("{}: {e}", proxy.display()))?;
         let change = i as f64 * cycle;
+        let key = caption_key(&photo.to_string_lossy());
+        let caption =
+            captions.iter().position(|(name, _)| caption_key(name) == key).map(|at| captions.remove(at).1);
         slides.push(Slide {
             photo,
             proxy,
@@ -305,7 +384,15 @@ pub fn plan(options: &Options, workdir: &Path) -> Result<Gallery, String> {
             change,
             enters: change + DARK,
             leaves: change + cycle,
+            caption,
         });
+    }
+    if let Some((name, _)) = captions.first() {
+        return Err(format!(
+            "a legenda de {name} não tem foto em {} (são {} legendas sem foto)",
+            options.photos.display(),
+            captions.len()
+        ));
     }
     let length = slides.len() as f64 * cycle;
     let clacks: Vec<f64> = slides.iter().map(|s| s.change).collect();
@@ -342,14 +429,16 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
             gallery.slides.len()
         )));
     }
-    let (cx, cy) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+    let share = gallery.frame_share();
+    // With captions the slide sits a little higher, so the band under it holds the words.
+    let (cx, cy) = (f64::from(width) / 2.0, f64::from(height) * if share < FRAME_SHARE { 0.47 } else { 0.5 });
     for (i, (slide, item)) in gallery.slides.iter().zip(items).enumerate() {
         let layer = layer_of(&session.command(
             "layer.addItem",
             json!({ "item": item, "time": slide.enters, "in": slide.enters, "out": slide.leaves }),
         )?)?;
         let (w, h) = (f64::from(slide.size.0), f64::from(slide.size.1));
-        let scale = (f64::from(width) * FRAME_SHARE / w).min(f64::from(height) * FRAME_SHARE / h) * 100.0;
+        let scale = (f64::from(width) * share / w).min(f64::from(height) * share / h) * 100.0;
         let call = |session: &mut Session, tool: &str, args: Value| session.call(tool, args)?.ok().map(drop);
         call(
             session,
@@ -414,13 +503,21 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
             json!({ "layer": layer, "timeBase": "comp", "path": format!("{path}/blurRadius"), "keys": keys, "interpolation": "easyEase" }),
         )?;
     }
+    // Each caption under its slide, coming in once the slide has settled.
+    for slide in gallery.slides.iter().filter(|s| s.caption.is_some()) {
+        caption(session, gallery, slide)?;
+    }
     // The lamp and the film over everything: flicker, corners falling off, grain.
     let light = layer_of(&session.command("layer.newAdjustment", json!({ "name": "Luz" }))?)?;
-    for (effect, values) in [
+    let mut effects = vec![
         ("Exposure", json!({})),
         ("Vignette", json!({ "amount": 60 })),
         ("Add Grain", json!({ "preset": 3 })),
-    ] {
+    ];
+    if options.lens {
+        effects.push(("Optics Compensation", json!({ "fieldOfView": LENS_FOV })));
+    }
+    for (effect, values) in effects {
         session.call("add_effect", json!({ "layer": light, "effect": effect, "values": values }))?.ok()?;
     }
     session
@@ -439,8 +536,79 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
     session.command("layer.addItem", json!({ "item": item, "time": 0, "index": 999 }))?;
     if let Some(music) = &options.music {
         set_music(session, music)?;
+        duck_music(session, gallery)?;
     }
     Ok(())
+}
+
+/// How much the projector's lens bulges the picture (`Optics Compensation`'s field of view).
+pub const LENS_FOV: f64 = 18.0;
+
+/// The name of a slide's caption layer: `Legenda 3`.
+pub fn caption_name(number: usize) -> String {
+    format!("Legenda {number}")
+}
+
+/// Puts `slide`'s caption under it, in light type on the dark below the mount, fading in once
+/// the slide has settled and out as it leaves.
+fn caption(session: &mut Session, gallery: &Gallery, slide: &Slide) -> Result<(), EngineError> {
+    let (width, height) = (f64::from(gallery.size.0), f64::from(gallery.size.1));
+    let number = gallery.slides.iter().position(|s| std::ptr::eq(s, slide)).unwrap_or(0) + 1;
+    let size = (height.min(width) * 0.045).round();
+    let layer = layer_of(&session.command(
+        "layer.newText",
+        json!({ "text": slide.caption, "name": caption_name(number), "size": size, "fill": "#f1e6cf",
+                "position": [width / 2.0, height * (0.47 + gallery.frame_share() / 2.0) + size * 1.45], "justify": "center" }),
+    )?)?;
+    let shown = slide.enters + SETTLE;
+    session
+        .call(
+            "add_keyframe",
+            json!({ "layer": layer, "timeBase": "comp", "path": "transform/opacity", "keys": [
+                { "time": 0, "value": 0 }, { "time": shown, "value": 0 }, { "time": shown + 0.3, "value": 92 },
+                { "time": slide.leaves - 0.12, "value": 92 }, { "time": slide.leaves, "value": 0 } ] }),
+        )?
+        .ok()
+        .map(drop)
+}
+
+/// How far the music ducks under each clack, in dB below its level.
+pub const DUCK_DB: f64 = 10.0;
+
+/// The music ducks under each clack: its level dips [`DUCK_DB`] from just before the change and
+/// comes back once the slide is in.
+pub fn duck_music(session: &mut Session, gallery: &Gallery) -> Result<(), EngineError> {
+    let Some(music) = music_layer(session)? else { return Ok(()) };
+    let (level, low) = (MUSIC_DB, MUSIC_DB - DUCK_DB);
+    let mut keys = vec![json!({ "time": 0, "value": [level, level] })];
+    for slide in gallery.slides.iter().filter(|s| s.change > 0.0) {
+        keys.extend([
+            json!({ "time": slide.change - 0.04, "value": [level, level] }),
+            json!({ "time": slide.change + 0.02, "value": [low, low] }),
+            json!({ "time": slide.enters + 0.1, "value": [low, low] }),
+            json!({ "time": slide.enters + 0.45, "value": [level, level] }),
+        ]);
+    }
+    session
+        .call(
+            "add_keyframe",
+            json!({ "layer": music, "timeBase": "comp", "path": "audio/levels", "keys": keys }),
+        )?
+        .ok()
+        .map(drop)
+}
+
+/// The level of the music under the projector, in dB.
+pub const MUSIC_DB: f64 = -12.0;
+
+/// The music's layer: the audio layer that is not the projector's own sound.
+fn music_layer(session: &mut Session) -> Result<Option<Value>, EngineError> {
+    let comp = session.call("get_comp", json!({ "comp": COMP }))?.ok()?.json();
+    Ok(comp["layers"].as_array().into_iter().flatten().find_map(|layer| {
+        let name = layer["name"].as_str()?;
+        let audio = layer["type"] == "Footage" && !name.ends_with(".png") && name != "projetor.wav";
+        audio.then(|| layer["id"].clone())
+    }))
 }
 
 /// The style's layer that is in the project now, and its style.
@@ -511,7 +679,7 @@ pub fn burn(session: &mut Session, number: usize) -> Result<(), EngineError> {
         .map(drop)
 }
 
-/// Puts `music` under the projector, 12 dB down, from the start.
+/// Puts `music` under the projector, [`MUSIC_DB`] down, from the start.
 pub fn set_music(session: &mut Session, music: &Path) -> Result<(), EngineError> {
     let imported = session.command("file.import", json!({ "paths": [music] }))?;
     let item = imported["items"]
@@ -521,7 +689,10 @@ pub fn set_music(session: &mut Session, music: &Path) -> Result<(), EngineError>
     let layer =
         layer_of(&session.command("layer.addItem", json!({ "item": item, "time": 0, "index": 999 }))?)?;
     session
-        .call("set_property", json!({ "layer": layer, "path": "audio/audioLevels", "value": [-12, -12] }))?
+        .call(
+            "set_property",
+            json!({ "layer": layer, "path": "audio/levels", "value": [MUSIC_DB, MUSIC_DB] }),
+        )?
         .ok()
         .map(drop)
 }

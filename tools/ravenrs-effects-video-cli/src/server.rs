@@ -55,7 +55,10 @@ fn own_tools() -> Vec<Value> {
                 "seconds": { "type": "number", "description": "segundos de cada slide (padrão 5)" },
                 "order": { "type": "string", "enum": ["nome", "data", "aleatória"] },
                 "format": { "type": "string", "enum": ["16:9", "9:16", "1:1"] },
-                "burn_last": { "type": "boolean", "description": "o último slide emperra e queima" } } } }),
+                "burn_last": { "type": "boolean", "description": "o último slide emperra e queima" },
+                "music": text("trilha sob o projetor, dentro da pasta de trabalho; abaixa a cada clack"),
+                "captions": text("CSV de legendas (foto,legenda), dentro da pasta de trabalho"),
+                "lens": { "type": "boolean", "description": "a lente do projetor curva um pouco a imagem" } } } }),
         json!({ "name": "projector_style", "title": "Estilo da galeria",
             "description": "Muda só a cor da galeria aberta (uma camada de ajuste), sem refazer o resto; um undo desfaz.",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["style"], "properties": {
@@ -120,7 +123,7 @@ pub fn prompt_text(name: &str, args: &Value) -> Option<String> {
         ),
         "trocar_trilha" => format!(
             "Troque a trilha da galeria aberta por {arquivo}: importe com command_run file.import, ponha na composição Projetor com layer.addItem em time 0, \
-             abaixe com set_property audio/audioLevels [-12, -12] e apague a trilha anterior (não o som do projetor, projetor.wav) com command_run edit.clear. \
+             abaixe com set_property audio/levels [-12, -12] e apague a trilha anterior (não o som do projetor, projetor.wav) com command_run edit.clear. \
              Confira o projeto com get_comp.",
             arquivo = get("arquivo", "trilha.mp3")
         ),
@@ -438,6 +441,13 @@ impl Server {
             options.format = Format::parse(format).ok_or("format: 16:9, 9:16 ou 1:1")?;
         }
         options.burn_last = args["burn_last"].as_bool().unwrap_or(false);
+        options.lens = args["lens"].as_bool().unwrap_or(false);
+        if args["music"].is_string() {
+            options.music = Some(self.path_arg(args, "music")?);
+        }
+        if args["captions"].is_string() {
+            options.captions = Some(self.path_arg(args, "captions")?);
+        }
         let gallery = projector::plan(&options, self.session.workdir())?;
         projector::build(&mut self.session, &gallery, &options).map_err(|e| e.to_string())?;
         let mut said = json!({ "comp": projector::COMP, "slides": gallery.slides.len(), "seconds": gallery.length,

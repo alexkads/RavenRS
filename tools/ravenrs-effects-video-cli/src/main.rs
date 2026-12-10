@@ -18,7 +18,8 @@ const USAGE: &str = "uso: ravenrs-effects-video-cli <comando>
          [--engine local|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR]
   mcp [--workdir DIR] [--project P.ecproj] [--autosave]
   projector <pasta> --out galeria.mp4 [--style quente|desbotado|prata] [--seconds 5]
-         [--order nome|data|aleatória] [--format 16:9|9:16|1:1] [--burn-last] [--music trilha.mp3] [--workdir DIR]
+         [--order nome|data|aleatória] [--format 16:9|9:16|1:1] [--burn-last] [--music trilha.mp3]
+         [--captions legendas.csv] [--lens] [--workdir DIR]
   render <projeto.ecproj> --out x.mp4
   frames <projeto.ecproj> --times 0,1,2 --out folha.png
   check <video.mp4>
@@ -32,7 +33,7 @@ struct Args {
 }
 
 /// The flags that take no value.
-const FLAGS: &[&str] = &["--lottie", "--burn-last", "--autosave", "--json"];
+const FLAGS: &[&str] = &["--lottie", "--burn-last", "--autosave", "--json", "--lens"];
 
 impl Args {
     fn parse(list: &[String]) -> Self {
@@ -229,6 +230,8 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
     options.seconds = args.number("--seconds", 5.0).map_err(Failure::Failed)?;
     options.burn_last = args.has("--burn-last");
     options.music = args.get("--music").map(|m| absolute(Path::new(m)));
+    options.captions = args.get("--captions").map(|c| absolute(Path::new(c)));
+    options.lens = args.has("--lens");
     // The engine reads the photos and writes the video: the folder holds both.
     let dir = args.get("--workdir").map_or_else(|| common_folder(&folder, &out), |d| absolute(Path::new(d)));
     let engine = engine_program()?;
