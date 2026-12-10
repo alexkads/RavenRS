@@ -64,6 +64,8 @@ claude mcp add ravenrs-effects -- ravenrs-effects-video-cli mcp --workdir ~/Vide
 
 `command_list` through this server gives every command of the engine in use (768 in v0.26.0); a test fails if one is missing.
 
+**Long renders.** A `tools/call` that renders (`export`, `projector_gallery` with `out`, or the engine's own `command_run renderQueue.render`) and carries `_meta.progressToken` gets `notifications/progress` while it runs, as the engine sends them ("Rendering item 1 of 1: frame 30 of 240"). A `notifications/cancelled` with its `requestId` stops it at the next batch of frames: the engine removes the half-written MP4, no answer is sent for that request, and the server goes on answering (requests that came meanwhile are answered after). `render` and `projector` show the same progress on one line of the terminal.
+
 ## The vintage projector
 
 | Piece | How it looks | Made with |
@@ -112,6 +114,21 @@ let outcome = Agent::new(Brain::Local { model: None })
     .prompt_watching("deixa desbotado e o último slide queima", &project, &cancel, &mut |p: &Progress| println!("{p:?}"))?;
 ```
 
+A render with a progress bar and a Cancel button, as the Projection screen does:
+
+```rust
+use ravenrs_effects_video_cli::engine::{Advance, EngineError, Session, Watch};
+
+let mut session = Session::start(&engine, "/videos".as_ref(), false)?;
+session.open("/videos/galeria.ecproj".as_ref())?;
+let mut stop = || cancel.is_cancelled();
+let mut bar = |a: &Advance| println!("{:?} {}", a.fraction(), a.message);
+match session.render_mp4_watching(Some("Projetor"), "/videos/galeria.mp4".as_ref(), Some(&mut Watch { cancelled: &mut stop, advance: &mut bar })) {
+    Err(EngineError::Cancelled) => { /* no galeria.mp4 is left, and the session renders again */ }
+    other => { other?; }
+}
+```
+
 A request that does not finish (cancelled, out of turns, over budget, failed) leaves the project file as it was before it.
 
 ## Tested
@@ -122,6 +139,7 @@ A request that does not finish (cancelled, out of turns, over budget, failed) le
 - the agent: "deixa desbotado e o último slide queima" with a recorded model gives the steps in order, changes the style and puts `Film Burn` on the last slide only, keeping the same slide layers; cancelling and running out of turns leave the project as it was;
 - the MCP server: the same commands as `effectcraft-cli` (all of them), the prompts with their arguments, the resources, and a path outside the folder refused;
 - the Claude brain through `fake/claude.rs`, a CLI that reads `--mcp-config` and calls the real server as the real one does: the steps as they happen, the cost, the video checked; refused before running when logged out or missing; stopped past the budget with no MP4;
-- `doctor` and `prompt` without the engine: the places tried and exit code 2.
+- `doctor` and `prompt` without the engine: the places tried and exit code 2;
+- long renders: through `mcp`, an `export` with a progress token gets growing `notifications/progress` and then its answer; one cancelled mid-render gets no answer, leaves no MP4, and a `ping` sent after it is answered; through the library, `render_mp4_watching` cancelled gives `Cancelled`, leaves no file, and the same session renders again.
 
 The real Claude runs only when asked: `RAVENRS_EFFECTS_CLAUDE=1 cargo nextest run`, logged in.

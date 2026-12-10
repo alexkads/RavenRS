@@ -582,3 +582,107 @@ fn the_real_claude_makes_the_greeting_when_asked_and_logged_in() {
             .is_some_and(|l| ravenrs_lottie::Animation::from_json(&std::fs::read(l).unwrap()).is_ok())
     );
 }
+
+/// One JSON line from the server's stdout, waiting at most `limit`.
+fn next_line(lines: &std::sync::mpsc::Receiver<String>, limit: std::time::Duration) -> Option<Value> {
+    lines.recv_timeout(limit).ok().map(|line| serde_json::from_str(&line).unwrap())
+}
+
+#[test]
+fn a_long_render_through_the_mcp_server_reports_progress_and_cancelling_leaves_no_half_file() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    let Some(_) = engine_or_skip("progresso e cancelar") else { return };
+    let dir = folder("progresso");
+    photos(&dir);
+    let mut child = Command::new(CLI)
+        .args(["mcp", "--workdir"])
+        .arg(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (send, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let _ = send.send(line);
+        }
+    });
+    let mut write = |message: Value| writeln!(stdin, "{message}").and_then(|()| stdin.flush()).unwrap();
+    let minute = std::time::Duration::from_secs(60);
+    let answer = |lines: &std::sync::mpsc::Receiver<String>, id: u64, notes: &mut Vec<Value>| loop {
+        let value = next_line(lines, std::time::Duration::from_secs(300)).expect("an answer");
+        if value["id"] == id {
+            return value;
+        }
+        notes.push(value);
+    };
+    write(
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }),
+    );
+    answer(&lines, 1, &mut Vec::new());
+    write(
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "projector_gallery",
+        "arguments": { "folder": "fotos", "seconds": 3 } } }),
+    );
+    assert_eq!(answer(&lines, 2, &mut Vec::new())["result"]["isError"], false);
+
+    // With a progress token: notifications, growing, then the answer and the video.
+    write(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "export",
+        "arguments": { "out": "inteiro.mp4" }, "_meta": { "progressToken": "p3" } } }));
+    let mut notes = Vec::new();
+    let done = answer(&lines, 3, &mut notes);
+    assert_eq!(done["result"]["isError"], false, "{done}");
+    let progress: Vec<f64> = notes
+        .iter()
+        .filter(|n| n["method"] == "notifications/progress" && n["params"]["progressToken"] == "p3")
+        .map(|n| n["params"]["progress"].as_f64().unwrap())
+        .collect();
+    assert!(progress.len() >= 2, "progress came: {notes:?}");
+    assert!(progress.windows(2).all(|w| w[0] < w[1]), "growing: {progress:?}");
+    assert!(dir.join("inteiro.mp4").is_file());
+
+    // Cancelled after the first progress: no answer for it, no half file, and the server goes on.
+    write(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "export",
+        "arguments": { "out": "metade.mp4" }, "_meta": { "progressToken": "p4" } } }));
+    loop {
+        let value = next_line(&lines, minute).expect("a progress before the end");
+        assert_ne!(value["id"], 4, "the render ended before it could be cancelled");
+        if value["method"] == "notifications/progress" && value["params"]["progress"].as_f64() > Some(0.0) {
+            break;
+        }
+    }
+    write(json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 4 } }));
+    write(json!({ "jsonrpc": "2.0", "id": 5, "method": "ping" }));
+    let mut after = Vec::new();
+    let pong = answer(&lines, 5, &mut after);
+    assert_eq!(pong["result"], json!({}));
+    assert!(after.iter().all(|v| v["id"] != 4), "a cancelled request gets no answer: {after:?}");
+    assert!(!dir.join("metade.mp4").exists(), "the half file was removed");
+    drop(write);
+    drop(stdin);
+    assert!(child.wait().unwrap().success(), "the server ends when its input closes");
+}
+
+#[test]
+fn a_cancelled_render_of_the_library_says_so_and_leaves_no_file() {
+    let Some(program) = engine_or_skip("cancelar pela biblioteca") else { return };
+    let dir = folder("cancelar-biblioteca");
+    let (_, project) = built(&program, &dir);
+    let mut session = Session::start(&program, &dir, false).unwrap();
+    session.open(&project.file).unwrap();
+    let out = session.workdir().join("parado.mp4");
+    let heard_count = std::cell::Cell::new(0);
+    let mut stop = || heard_count.get() > 0;
+    let mut count = |_: &engine::Advance| heard_count.set(heard_count.get() + 1);
+    let mut watch = engine::Watch { cancelled: &mut stop, advance: &mut count };
+    let result = session.render_mp4_watching(Some(projector::COMP), &out, Some(&mut watch));
+    assert_eq!(result, Err(engine::EngineError::Cancelled));
+    assert!(heard_count.get() > 0);
+    assert!(!out.exists(), "no half file");
+    // The session goes on: the next render ends.
+    session.render_mp4(Some(projector::COMP), &out).unwrap();
+    assert!(out.is_file());
+}

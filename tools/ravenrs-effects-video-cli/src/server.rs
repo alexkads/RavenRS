@@ -3,13 +3,16 @@
 //! `make_video`), prompts any MCP client lists and uses (`projetor_vintage`, `ajustar_estilo`,
 //! `trocar_trilha`) and resources (the recipes, the open project and the last preview).
 
+use std::cell::Cell;
+use std::collections::VecDeque;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
 
 use serde_json::{Value, json};
 
 use crate::agent::{Agent, Brain, Cancel};
-use crate::engine::{self, EngineError, Reply, Session};
+use crate::engine::{self, Advance, EngineError, Reply, Session, Watch};
 use crate::pipeline::{self, VideoRequest};
 use crate::projector::{self, Format, Options, Order, Style};
 use crate::templates::{self, Entry, TitleCard};
@@ -152,36 +155,104 @@ impl Server {
         self.engine_tools.iter().cloned().chain(own_tools()).collect()
     }
 
-    /// Serves stdin and stdout until stdin closes.
-    pub fn serve(&mut self, input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
-        for line in input.lines() {
-            let line = line?;
+    /// Serves `input` and `output` until `input` closes. The input is read on a thread of its
+    /// own, so a long render keeps hearing the client: its `notifications/cancelled` stops the
+    /// render, and the other requests that came meanwhile are answered after it.
+    pub fn serve(
+        &mut self,
+        input: impl BufRead + Send + 'static,
+        mut output: impl Write,
+    ) -> std::io::Result<()> {
+        let (send, inbox) = channel();
+        std::thread::spawn(move || {
+            for line in input.lines().map_while(Result::ok) {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut waiting = VecDeque::new();
+        loop {
+            let line = match waiting.pop_front() {
+                Some(line) => line,
+                None => match inbox.recv() {
+                    Ok(line) => line,
+                    Err(_) => return Ok(()),
+                },
+            };
             if line.trim().is_empty() {
                 continue;
             }
-            if let Some(answer) = self.handle_line(&line) {
+            if let Some(answer) = self.handle_line_watching(&line, &inbox, &mut waiting, &mut output)? {
                 writeln!(output, "{answer}")?;
                 output.flush()?;
             }
         }
-        Ok(())
     }
 
     /// The answer to one JSON-RPC line; `None` for a notification.
     pub fn handle_line(&mut self, line: &str) -> Option<Value> {
+        let (_send, inbox) = channel();
+        self.handle_line_watching(line, &inbox, &mut VecDeque::new(), &mut std::io::sink()).ok().flatten()
+    }
+
+    /// [`Self::handle_line`] for a line of [`Self::serve`]: a `tools/call` reports progress to
+    /// `output` when it carries `_meta.progressToken`, and stops when `inbox` brings its
+    /// `notifications/cancelled` (no answer is sent then, as MCP says); every other line that
+    /// comes meanwhile goes to `waiting`.
+    fn handle_line_watching(
+        &mut self,
+        line: &str,
+        inbox: &Receiver<String>,
+        waiting: &mut VecDeque<String>,
+        output: &mut impl Write,
+    ) -> std::io::Result<Option<Value>> {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
-            return Some(
+            return Ok(Some(
                 json!({ "jsonrpc": "2.0", "id": null, "error": rpc_error(-32700, "JSON inválido") }),
-            );
+            ));
         };
-        let id = message.get("id").cloned()?;
+        let Some(id) = message.get("id").cloned() else { return Ok(None) };
         let method = message["method"].as_str().unwrap_or_default();
         let params = message.get("params").cloned().unwrap_or(json!({}));
-        let answer = match self.handle(method, &params) {
+        let result = if method == "tools/call" {
+            let token = params["_meta"]["progressToken"].clone();
+            let cancelled = Cell::new(false);
+            let mut written: std::io::Result<()> = Ok(());
+            let mut ask = || {
+                while let Ok(line) = inbox.try_recv() {
+                    let note = serde_json::from_str::<Value>(&line).unwrap_or(Value::Null);
+                    if note["method"] == "notifications/cancelled" && note["params"]["requestId"] == id {
+                        cancelled.set(true);
+                    } else {
+                        waiting.push_back(line);
+                    }
+                }
+                cancelled.get()
+            };
+            let mut tell = |advance: &Advance| {
+                if (token.is_string() || token.is_number()) && written.is_ok() {
+                    let note = json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": {
+                        "progressToken": token, "progress": advance.progress, "total": advance.total, "message": advance.message } });
+                    written = writeln!(output, "{note}").and_then(|()| output.flush());
+                }
+            };
+            let mut watch = Watch { cancelled: &mut ask, advance: &mut tell };
+            let name = params["name"].as_str().unwrap_or_default();
+            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+            let reply = self.call_tool_watching(name, &args, Some(&mut watch));
+            written?;
+            if cancelled.get() {
+                return Ok(None);
+            }
+            reply.map(|r| r.to_result()).map_err(|e| rpc_error(-32603, e.to_string()))
+        } else {
+            self.handle(method, &params)
+        };
+        Ok(Some(match result {
             Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
             Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
-        };
-        Some(answer)
+        }))
     }
 
     fn handle(&mut self, method: &str, params: &Value) -> Result<Value, Value> {
@@ -265,12 +336,23 @@ impl Server {
 
     /// Calls a tool: this crate's, or the engine's as it is.
     pub fn call_tool(&mut self, name: &str, args: &Value) -> Result<Reply, EngineError> {
+        self.call_tool_watching(name, args, None)
+    }
+
+    /// [`Self::call_tool`] with a [`Watch`]: the renders inside it (`export`, the gallery with
+    /// `out`, the engine's own `renderQueue.render`) report progress and can be cancelled.
+    pub fn call_tool_watching(
+        &mut self,
+        name: &str,
+        args: &Value,
+        mut watch: Option<&mut Watch<'_>>,
+    ) -> Result<Reply, EngineError> {
         let own = |result: Result<Value, String>| match result {
             Ok(value) => Reply::text_reply(value.to_string(), false),
             Err(why) => Reply::text_reply(why, true),
         };
         Ok(match name {
-            "projector_gallery" => own(self.projector_gallery(args)),
+            "projector_gallery" => own(self.projector_gallery(args, watch)),
             "projector_style" => own(match args["style"].as_str().and_then(Style::parse) {
                 Some(style) => projector::set_style(&mut self.session, style)
                     .map(|()| json!({ "style": style.name() }))
@@ -308,7 +390,9 @@ impl Server {
             "export" => own((|| {
                 let out = self.path_arg(args, "out")?;
                 self.session.save(&out.with_extension("ecproj")).map_err(|e| e.to_string())?;
-                self.session.render_mp4(args["comp"].as_str(), &out).map_err(|e| e.to_string())
+                self.session
+                    .render_mp4_watching(args["comp"].as_str(), &out, watch)
+                    .map_err(|e| e.to_string())
             })()),
             "make_video" => own(self.make_video(args)),
             "title" => own({
@@ -328,7 +412,7 @@ impl Server {
                 templates::title_card(&mut self.session, &card).map_err(|e| e.to_string())
             }),
             _ => {
-                let reply = self.session.call(name, args.clone())?;
+                let reply = self.session.call_watching(name, args.clone(), watch.take())?;
                 if matches!(name, "render_frame" | "render_preview")
                     && let Some(image) = reply.image()
                 {
@@ -339,7 +423,7 @@ impl Server {
         })
     }
 
-    fn projector_gallery(&mut self, args: &Value) -> Result<Value, String> {
+    fn projector_gallery(&mut self, args: &Value, watch: Option<&mut Watch<'_>>) -> Result<Value, String> {
         let mut options = Options::new(self.path_arg(args, "folder")?);
         if let Some(style) = args["style"].as_str() {
             options.style = Style::parse(style).ok_or("style: quente, desbotado ou prata")?;
@@ -361,7 +445,9 @@ impl Server {
         if args["out"].is_string() {
             let out = self.path_arg(args, "out")?;
             self.session.save(&out.with_extension("ecproj")).map_err(|e| e.to_string())?;
-            self.session.render_mp4(Some(projector::COMP), &out).map_err(|e| e.to_string())?;
+            self.session
+                .render_mp4_watching(Some(projector::COMP), &out, watch)
+                .map_err(|e| e.to_string())?;
             said["out"] = json!(out);
         }
         Ok(said)

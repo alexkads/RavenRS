@@ -528,6 +528,17 @@ pub fn set_music(session: &mut Session, music: &Path) -> Result<(), EngineError>
 
 /// Plans and builds the gallery, saves the project next to `out` and renders `out`.
 pub fn make(session: &mut Session, options: &Options, out: &Path) -> Result<Gallery, String> {
+    make_watching(session, options, out, None)
+}
+
+/// [`make`] with the render's progress and cancelling ([`crate::engine::Watch`]): a cancelled
+/// render leaves the project saved and no MP4.
+pub fn make_watching(
+    session: &mut Session,
+    options: &Options,
+    out: &Path,
+    watch: Option<&mut crate::engine::Watch<'_>>,
+) -> Result<Gallery, String> {
     if let Some(folder) = out.parent() {
         std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
@@ -535,6 +546,6 @@ pub fn make(session: &mut Session, options: &Options, out: &Path) -> Result<Gall
     build(session, &gallery, options).map_err(|e| e.to_string())?;
     let project = out.with_extension("ecproj");
     session.save(&project).map_err(|e| e.to_string())?;
-    session.render_mp4(Some(COMP), out).map_err(|e| e.to_string())?;
+    session.render_mp4_watching(Some(COMP), out, watch).map_err(|e| e.to_string())?;
     Ok(gallery)
 }

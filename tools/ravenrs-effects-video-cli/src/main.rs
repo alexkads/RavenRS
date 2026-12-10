@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ravenrs_effects_video_cli::agent::{self, Agent, AgentError, Brain, Cancel, Progress};
-use ravenrs_effects_video_cli::engine::{self, Session};
+use ravenrs_effects_video_cli::engine::{self, Advance, Session, Watch};
 use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
 use ravenrs_effects_video_cli::projector::{self, Format, Options, Order, Style};
 use ravenrs_effects_video_cli::server::{Server, ServerOptions};
@@ -205,8 +205,9 @@ fn mcp(args: &Args) -> Result<(), Failure> {
         autosave: args.has("--autosave"),
     };
     let mut server = Server::start(options).map_err(|e| Failure::Failed(e.to_string()))?;
-    let stdin = std::io::stdin();
-    server.serve(stdin.lock(), std::io::stdout()).map_err(|e| Failure::Failed(e.to_string()))
+    server
+        .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout())
+        .map_err(|e| Failure::Failed(e.to_string()))
 }
 
 fn projector_cmd(args: &Args) -> Result<(), Failure> {
@@ -233,7 +234,11 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
     let engine = engine_program()?;
     let mut session = Session::start(&engine, &dir, false).map_err(|e| Failure::Failed(e.to_string()))?;
     let started = std::time::Instant::now();
-    let gallery = projector::make(&mut session, &options, &out).map_err(Failure::Failed)?;
+    let (mut never, mut show) = (|| false, show_advance);
+    let watch = &mut Watch { cancelled: &mut never, advance: &mut show };
+    let gallery =
+        projector::make_watching(&mut session, &options, &out, Some(watch)).map_err(Failure::Failed)?;
+    eprintln!();
     drop(session);
     let facts = video::probe(&out).map_err(Failure::Failed)?;
     let (_, sheet, _) = pipeline::files_of(&out);
@@ -257,6 +262,13 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Shows the render's progress on one line of stderr (Ctrl-C ends the program, and the engine
+/// with it).
+fn show_advance(advance: &Advance) {
+    let percent = advance.fraction().map_or(String::new(), |f| format!("{:3.0}% ", f * 100.0));
+    eprint!("\r  {percent}{}\x1b[K", advance.message);
+}
+
 /// The deepest folder that holds both paths.
 fn common_folder(a: &Path, b: &Path) -> PathBuf {
     let b = b.parent().unwrap_or(b);
@@ -277,7 +289,10 @@ fn render(args: &Args) -> Result<(), Failure> {
     let mut session =
         Session::start(&engine_program()?, &dir, false).map_err(|e| Failure::Failed(e.to_string()))?;
     session.open(&project).map_err(|e| Failure::Failed(e.to_string()))?;
-    session.render_mp4(None, &out).map_err(|e| Failure::Failed(e.to_string()))?;
+    let (mut never, mut show) = (|| false, show_advance);
+    let watch = &mut Watch { cancelled: &mut never, advance: &mut show };
+    session.render_mp4_watching(None, &out, Some(watch)).map_err(|e| Failure::Failed(e.to_string()))?;
+    eprintln!();
     let facts = video::probe(&out).map_err(Failure::Failed)?;
     println!(
         "✓ {}: {:.2} s, {}x{}, {:.2} fps",
