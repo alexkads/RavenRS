@@ -51,7 +51,7 @@ impl View for VideoPreviewPage {
             .on_seek(move |ms| told.set(format!("on_seek({ms}) · quadro {}", (ms * 24 + 500) / 1_000)));
         let slow = VideoPreview::new(LENGTH, move |ms| {
             asked.set(asked.get() + 1);
-            (asked.get() % 2 == 0).then(|| numbered(ms)).flatten()
+            asked.get().is_multiple_of(2).then(|| numbered(ms)).flatten()
         })
         .height(120.0)
         .label("Fonte que demora");
