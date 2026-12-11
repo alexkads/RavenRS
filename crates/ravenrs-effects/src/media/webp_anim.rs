@@ -119,10 +119,13 @@ pub(crate) fn load(bytes: &[u8]) -> Result<Anim> {
     if frame_bytes.saturating_mul(h.delays.len()) > MAX_BYTES {
         return Err(MediaError::Unsupported(format!("animated WebP of {} frames of {}×{} is too large to hold in memory", h.delays.len(), h.width, h.height)));
     }
-    let mut limits = crate::craft::webp::frames::FrameLimits::default();
-    limits.max_frames = DECODE_FRAMES;
-    limits.max_bytes = MAX_BYTES as u64;
-    limits.max_canvas_bytes = MAX_BYTES as u64;
+    // RavenRS: one initializer, as clippy asks now that the type is ours.
+    let limits = crate::craft::webp::frames::FrameLimits {
+        max_frames: DECODE_FRAMES,
+        max_bytes: MAX_BYTES as u64,
+        max_canvas_bytes: MAX_BYTES as u64,
+        ..Default::default()
+    };
     let decoded = crate::craft::webp::frames::read_frames(bytes, &limits).map_err(|e| match e {
         crate::craft::webp::frames::FrameError::Malformed(m) => MediaError::Decode(format!("WebP: {m}")),
         crate::craft::webp::frames::FrameError::LimitExceeded(m) => MediaError::Unsupported(format!("WebP: {m}")),

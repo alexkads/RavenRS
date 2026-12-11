@@ -20,6 +20,8 @@
 //! Input is untrusted: a damaged or crafted file gives an [`Error`] or a [`Report`] entry, never
 //! a panic, a hang or an allocation sized by a count in the file.
 
+// RavenRS (convert.py): `craft::aaf::aaf` is the crate's module `aaf` under the module the conversion made.
+#[allow(clippy::module_inception)]
 pub mod aaf;
 pub mod model;
 pub mod omf;

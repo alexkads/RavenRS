@@ -94,10 +94,13 @@ pub fn confinement_for(folders: &AgentFolders) -> Result<Confinement> {
 pub fn folders_answer(confinement: Option<&Confinement>) -> Value {
     match confinement {
         Some(c) => {
-            let mut folders = AgentFolders::default();
+            // RavenRS: one initializer, as clippy asks now that the type is ours.
             // A write root may be read too: with no read root of its own, it is the read folder.
-            folders.read = c.read_roots().first().or(c.write_roots().first()).cloned();
-            folders.write = c.write_roots().first().cloned();
+            let folders = AgentFolders {
+                read: c.read_roots().first().or(c.write_roots().first()).cloned(),
+                write: c.write_roots().first().cloned(),
+                ..AgentFolders::default()
+            };
             shared::folders_answer(&folders)
         }
         None => json!({

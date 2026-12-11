@@ -96,11 +96,14 @@ impl Anim {
                 return Err(MediaError::Unsupported(format!("GIF canvas of {w}×{h} is too large to hold in memory")));
             }
         }
-        let mut limits = crate::craft::gif::frames::FrameLimits::default();
-        limits.max_frames = DECODE_FRAMES;
-        limits.max_bytes = MAX_BYTES as u64;
-        limits.max_canvas_bytes = MAX_BYTES as u64;
-        limits.max_decode_bytes = Some(MAX_BYTES as u64);
+        // RavenRS: one initializer, as clippy asks now that the type is ours.
+        let limits = crate::craft::gif::frames::FrameLimits {
+            max_frames: DECODE_FRAMES,
+            max_bytes: MAX_BYTES as u64,
+            max_canvas_bytes: MAX_BYTES as u64,
+            max_decode_bytes: Some(MAX_BYTES as u64),
+            ..Default::default()
+        };
         let decoded = crate::craft::gif::frames::read_frames(bytes, &limits).map_err(|e| match e {
             crate::craft::gif::frames::FrameError::Malformed(m) => MediaError::Decode(format!("GIF: {m}")),
             crate::craft::gif::frames::FrameError::LimitExceeded(m)

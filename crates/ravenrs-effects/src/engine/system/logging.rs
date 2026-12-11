@@ -326,7 +326,7 @@ pub fn set_enabled(on: bool, file: PathBuf) -> std::io::Result<()> {
             std::fs::create_dir_all(d)?;
         }
         let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&file)?;
-        writeln!(f, "{} INFO  effectcraft: logging enabled ({} {})", timestamp(unix_millis()), std::env::consts::OS, "0.26.0")?;
+        writeln!(f, "{} INFO  effectcraft: logging enabled ({} 0.26.0)", timestamp(unix_millis()), std::env::consts::OS)?;
     }
     if let Ok(mut st) = STATE.lock() {
         st.file = Some(file);

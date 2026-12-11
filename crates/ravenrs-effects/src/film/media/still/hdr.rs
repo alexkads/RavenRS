@@ -67,10 +67,8 @@ pub fn still(name: &str, bytes: &[u8]) -> Result<StillSource> {
 
 /// Decode through the shared codec, retaining FilmCraft's image and scratch limits.
 pub fn decode(name: &str, b: &[u8]) -> Result<VideoFrame> {
-    let mut limits = crate::craft::hdr::Limits::default();
-    limits.max_pixels = MAX_PIXELS;
-    limits.max_axis = MAX_AXIS as u32;
-    limits.max_header = MAX_HEADER;
+    // RavenRS: one initializer, as clippy asks now that the type is ours.
+    let limits = crate::craft::hdr::Limits { max_pixels: MAX_PIXELS, max_axis: MAX_AXIS as u32, max_header: MAX_HEADER, ..Default::default() };
     let picture = crate::craft::hdr::decode_rgba(b, &limits).map_err(|error| match error {
         crate::craft::hdr::Error::LimitExceeded("axis length" | "pixel count") => err(name, "picture size out of range"),
         other => err(name, &other.to_string()),

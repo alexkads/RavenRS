@@ -97,12 +97,9 @@ fn a_vectorcraft_document_without_a_pdf_names_create_pdf_compatible_file() {
 
 #[test]
 fn a_damaged_preview_does_not_stop_the_carried_pdf_from_reading() {
-    let mut not_base64 = Image::default();
-    not_base64.mime = "image/png".into();
-    not_base64.data = "not base64!".into();
-    let mut past_the_end = Image::default();
-    past_the_end.mime = "image/png".into();
-    past_the_end.blob = Some([u64::MAX / 2, 16]);
+    // RavenRS: one initializer each, as clippy asks now that the type is ours.
+    let not_base64 = Image { mime: "image/png".into(), data: "not base64!".into(), ..Image::default() };
+    let past_the_end = Image { mime: "image/png".into(), blob: Some([u64::MAX / 2, 16]), ..Image::default() };
     for (preview, what) in [(not_base64, "not base64"), (past_the_end, "past the end")] {
         for (version, gzip, pad) in [(3, false, false), (4, false, true), (4, true, true)] {
             let carried = artboards_pdf(pad);

@@ -16,9 +16,8 @@ pub(crate) const EXTENSIONS: &[&str] = &["dpx", "cin"];
 const MAX_PIXELS: u64 = 1 << 26;
 
 fn limits() -> crate::craft::dpx::Limits {
-    let mut l = crate::craft::dpx::Limits::default();
-    l.max_pixels = MAX_PIXELS;
-    l
+    // RavenRS: one initializer, as clippy asks now that the type is ours.
+    crate::craft::dpx::Limits { max_pixels: MAX_PIXELS, ..Default::default() }
 }
 
 fn error(path: &str, e: crate::craft::dpx::Error) -> MediaError {

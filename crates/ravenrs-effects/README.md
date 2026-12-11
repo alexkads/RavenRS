@@ -32,4 +32,8 @@ and [VectorCraft](https://github.com/storytold/vectorcraft) crates it uses copie
 `scripts/storytold/convert.py`; see `NOTICE` and `.claude/skills/ravenrs-effectcraft`. Its window
 and its GPU compositor are not here: it renders on the CPU.
 
+EffectCraft's own tests come along and pass: 5,399 in `cargo nextest run --manifest-path
+camadas/ia-video/Cargo.toml -p ravenrs-effects`, with the 7 its authors mark `#[ignore]`
+(speed measurements, the `.aep` version corpus and a mapped Windows drive) skipped.
+
 Licensed under MIT or Apache-2.0, except the `sam2` module (Apache-2.0); see `NOTICE`.

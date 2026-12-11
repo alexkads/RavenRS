@@ -93,6 +93,13 @@ e `replace_first`, as trocas feitas antes de tudo. As próprias do perfil, em
 - `replace_first` no `host`: o teste de relink lia o ícone do app EffectCraft (uma marca); aqui ele
   desenha um PNG qualquer, e o ícone não é copiado.
 - `replace` no `engine`: o teste das páginas de ajuda acha o caminho do arquivo depois de `/assets/`.
+- `replace` com "one initializer" em `automation`, `craft::doc`, `film::codecs`, `film::media`,
+  `media` e `pdf` (testes): `let mut x = T::default(); x.campo = …` vira `T { campo: …,
+  ..Default::default() }`. Na origem `T` era de outro crate (e o clippy não pedia); aqui é nosso, e o
+  `field_reassign_with_default` pede. No `film::codecs` também `Box::new(Decoder::new())` →
+  `Box::default()` (`box_default`).
+- `replace` no `engine` (`system/logging.rs`): a versão entra no texto do `writeln!`, não como
+  argumento literal (`write_literal`, que a regra da versão de origem provocava).
 
 ## O que é nosso
 
@@ -141,9 +148,12 @@ OLD=$(grep -o '[0-9a-f]\{40\}' crates/ravenrs-effects/NOTICE | sed -n 1p)
 NEW=$(git -C ~/Projects/effectcraft rev-parse origin/main)
 VC=$(grep -o '[0-9a-f]\{40\}' crates/ravenrs-effects/NOTICE | sed -n 7p)   # VectorCraft
 AI=$(grep -o '[0-9a-f]\{40\}' crates/ravenrs-effects/NOTICE | sed -n 8p)   # craft-ai-integrations
-W="--with craft-libs=$S/craft-libs --with filmcraft=$S/filmcraft --with vectorcraft=$S/vectorcraft@$VC --with craft-ai-integrations=$S/craft-ai-integrations@$AI"
-scripts/storytold/convert.py effectcraft ~/Projects/effectcraft $OLD $S/old $W
-scripts/storytold/convert.py effectcraft ~/Projects/effectcraft $NEW $S/new $W
+# Uma função, não uma variável com os --with: o zsh não divide "$W" em palavras.
+converte() { scripts/storytold/convert.py effectcraft ~/Projects/effectcraft "$1" "$2" \
+  --with craft-libs=$S/craft-libs --with filmcraft=$S/filmcraft \
+  --with vectorcraft=$S/vectorcraft@$VC --with craft-ai-integrations=$S/craft-ai-integrations@$AI; }
+converte $OLD $S/old
+converte $NEW $S/new
 diff -r $S/old/src crates/ravenrs-effects/src   # só os arquivos da seção acima
 scripts/storytold/merge.py effectcraft $S/old $S/new
 ```
@@ -175,8 +185,14 @@ python3 scripts/storytold/convert_test.py
 ```
 
 Os testes de origem do EffectCraft rodam todos convertidos: 5.399 passando no nextest, com 7
-pulados pelo `#[ignore]` que já tinham lá (medições de tempo, benchmarks, o corpus de versões do
-`.aep` e um drive mapeado do Windows), sem nenhum `#[ignore]` nosso. Quando um falhar depois de uma conversão, rode o mesmo teste no fork antes de mexer aqui: se
+pulados pelo `#[ignore]` que já tinham lá, sem nenhum `#[ignore]` nosso:
+
+| Teste | Motivo (o deles) |
+|---|---|
+| `engine::output_guard::…::a_real_mapped_drive_is_its_unc_path` | precisa de um drive de rede mapeado (Windows) |
+| `aep_it import::versions::copies_saved_as_25x_and_24x_import_like_the_2026_file` | precisa do corpus de versões do `.aep` |
+| `export_it vp9_roundtrip::bench_720p` | medição de velocidade do codificador |
+| `export_it av1_encoder::bench::bench_lavfi`, `bench_intra`, `bench_1080p_loop`, `bench_rate_control` | medições de velocidade do AV1 | Quando um falhar depois de uma conversão, rode o mesmo teste no fork antes de mexer aqui: se
 falhar lá também, a correção vai num PR para alexkads/effectcraft (foi assim no #2) e a conversão
 parte do commit dele.
 

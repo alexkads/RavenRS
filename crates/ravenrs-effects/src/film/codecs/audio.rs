@@ -239,7 +239,7 @@ impl PacketDecoder {
     }
     /// AC-3 and E-AC-3 (ATSC A/52, Annex E).
     pub fn ac3() -> Result<Self> {
-        Ok(Self { inner: Inner::Ac3(Box::new(crate::craft::audio::ac3::Decoder::new())), channels: 0 })
+        Ok(Self { inner: Inner::Ac3(Box::default()), channels: 0 })
     }
     /// Whether this decodes Opus (which needs [`OPUS_PRE_ROLL`] of pre-roll after a seek).
     pub fn is_opus(&self) -> bool {

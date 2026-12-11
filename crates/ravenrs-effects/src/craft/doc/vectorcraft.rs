@@ -392,11 +392,8 @@ impl Container for Image {
             };
         }
         let (Some(mime), true) = (mime, ok) else { return Ok(None) };
-        let mut image = Image::default();
-        image.mime = mime;
-        image.data = data.unwrap_or_default();
-        image.blob = blob.and_then(|b| b.0);
-        image.proxy = proxy.unwrap_or_default();
+        // RavenRS: one initializer, as clippy asks now that the type is ours.
+        let image = Image { mime, data: data.unwrap_or_default(), blob: blob.and_then(|b| b.0), proxy: proxy.unwrap_or_default(), ..Image::default() };
         Ok(Some(image))
     }
 }

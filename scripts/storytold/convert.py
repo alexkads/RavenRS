@@ -55,6 +55,8 @@ For every source in projects.json (a crate of theirs, or a crate they vendor):
   was, instead of under the module's prefix;
 - tests/common/ becomes tests/<module>_common/, and `mod common;` in a test points there;
 - "build_rs": true makes the source's build.rs the crate's (one source per project);
+- a crate root's `mod <its own module's name>;` gets `#[allow(clippy::module_inception)]`: the
+  nesting is the conversion's, not theirs;
 - `#[cfg(any())] mod x;` whose file did not come (a test module of a source whose tests stay out)
   goes, with its attributes: it never compiles, but rustfmt opens it;
 - "readme": true puts the source's README.md beside its module, with the crate names of its
@@ -464,6 +466,18 @@ def rewrite(text, source, sources, lib, in_tests, repo_path, dest, assets, prese
     return re.sub("\x00(\\d+)\x00", lambda m: examples[int(m.group(1))], text)
 
 
+def inception_allowed(text, module):
+    """`pub mod aaf;` at the root of craft-aaf is `craft::aaf::aaf` in ours, a module named as the one
+    around it that only the conversion made: clippy's module_inception is allowed on that one line."""
+    name = module.split("::")[-1]
+    return re.sub(
+        rf"(?m)^(pub(?:\([^)]*\))? mod {re.escape(name)};)$",
+        f"// RavenRS (convert.py): `{module}::{name}` is the crate's module `{name}` under the module the conversion made.\n"
+        "#[allow(clippy::module_inception)]\n\\1",
+        text,
+    )
+
+
 OUT_OF_LINE_MOD = re.compile(r'(?m)^((?:[ \t]*#\[[^\n]*\]\n)*)[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;\n')
 
 
@@ -539,6 +553,8 @@ def main():
                 found_assets = set()
                 data = rewrite(data.decode(), source, sources, lib, in_tests, path, dest, found_assets, lambda p: exists(repo, rev, p), lambda p: files(repo, rev, p)).encode()
                 assets.update({asset: (repo, rev) for asset in found_assets})
+            if dest == f"src/{source['module'].replace('::', '/')}/mod.rs":
+                data = inception_allowed(data.decode(), source["module"]).encode()
             if exported and dest == f"src/{source['module'].replace('::', '/')}/mod.rs":
                 # #[macro_export] puts a macro at the root of our crate; the crate had it at its own.
                 again = "// RavenRS (convert.py): the macros the crate exported, where it had them.\n#[doc(hidden)]\npub use crate::{" + ", ".join(exported) + "};\n"

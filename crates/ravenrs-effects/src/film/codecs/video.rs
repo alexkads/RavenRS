@@ -206,9 +206,8 @@ impl VideoDecoder for MjpegDecoder {
         // `image::load_from_memory` previously used image::Limits::default(), which caps decoder
         // allocations at 512 MiB and has no pixel-count limit. Keep that memory ceiling and avoid
         // adding a separate pixel limit when routing through craft-jpeg.
-        let mut limits = crate::craft::jpeg::Limits::default();
-        limits.max_pixels = u64::MAX;
-        limits.max_alloc = 512 << 20;
+        // RavenRS: one initializer, as clippy asks now that the type is ours.
+        let limits = crate::craft::jpeg::Limits { max_pixels: u64::MAX, max_alloc: 512 << 20, ..Default::default() };
         let decoded = crate::craft::jpeg::decode(&sample, &limits, adobe).map_err(|e| CodecError::Decode(e.to_string()))?;
         let crate::craft::jpeg::Samples::U8(samples) = decoded.samples else {
             return Err(CodecError::Decode("12-bit Motion JPEG is not supported by FilmCraft frames".into()));

@@ -103,10 +103,12 @@ class Rules(unittest.TestCase):
                 "#[cfg(test)]\nmod gone;\n"
                 "#[cfg(test)]\n#[path = \"../tests/far.rs\"]\nmod far;\n"
                 "#[doc = include_str!(\"../README.md\")]\npub struct ReadmeExamples;\n"
+                "pub mod one;\n"
                 "fn logo() { let _ = std::fs::read(\"logo.png\"); }\n"
                 "fn version() -> &'static str { env!(\"CARGO_PKG_VERSION\") }\n"
             ),
             "crates/one/src/helper.rs": "pub fn h() {}\n",
+            "crates/one/src/one.rs": "pub fn inner() {}\n",
             "crates/one/README.md": "# One\n\n```rust\napp_one::exact();\n```\n",
             "crates/one/Cargo.toml": "[package]\nname = \"app-one\"\nversion.workspace = true\n",
             "Cargo.toml": "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.package]\nversion = \"4.5.6\"\n",
@@ -148,6 +150,8 @@ class Rules(unittest.TestCase):
         # The README beside the module even with the tests off, its example named from our crate.
         self.assertIn('include_str!("README.md")', text)
         self.assertIn("ravenrs_x::one::exact();", pathlib.Path(self.out, "src/one/README.md").read_text())
+        # `one::one` is the conversion's nesting: clippy's module_inception is allowed on that line.
+        self.assertIn("#[allow(clippy::module_inception)]\npub mod one;", text)
         # A test module whose file did not come goes, with its attributes.
         self.assertNotIn("mod gone;", text)
         self.assertNotIn("mod far;", text)

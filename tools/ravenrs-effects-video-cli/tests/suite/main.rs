@@ -19,7 +19,7 @@ use ravenrs_effects_video_cli::agent::{
 use ravenrs_effects_video_cli::engine::{self, Engine, Session, Start};
 use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
 use ravenrs_effects_video_cli::projector::{self, DARK, Options, Style};
-use ravenrs_effects_video_cli::server::{Server, ServerOptions};
+use ravenrs_effects_video_cli::server::{SCRIPTS_OFF, Server, ServerOptions};
 use ravenrs_effects_video_cli::{sound, video};
 use serde_json::{Value, json};
 
@@ -371,10 +371,19 @@ fn the_mcp_server_has_every_command_of_the_engine_its_prompts_and_resources_and_
     let info = engine::info(&program).unwrap();
     assert_eq!(ours, theirs, "the same commands as the engine");
     assert_eq!(ours.len() as u64, info.commands, "all {} of this version", info.commands);
+    // The 768 of EffectCraft 0.26.0, the revision ravenrs-effects is converted from (#1283).
+    assert_eq!(info.commands, 768, "the commands of EffectCraft 0.26.0");
 
     let tools = rpc(&mut server, 3, "tools/list", json!({}));
     let names: Vec<&str> =
         tools["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    // Every tool of the engine's MCP server (its 28), and ours besides.
+    let engine_tools = engine_session.tools().unwrap();
+    assert_eq!(engine_tools.len(), 28, "the engine's tools");
+    for tool in &engine_tools {
+        let name = tool["name"].as_str().unwrap();
+        assert!(names.contains(&name), "{name} in {names:?}");
+    }
     for name in [
         "command_run",
         "command_batch",
@@ -1013,7 +1022,7 @@ fn a_script_runs_only_with_allow_scripts_and_one_undo_takes_back_its_ten_layers(
         json!({ "name": "run_script", "arguments": { "code": loop_code } }),
     );
     assert_eq!(refused["result"]["isError"], true);
-    assert!(refused.to_string().contains("--allow-scripts"), "{refused}");
+    assert_eq!(refused["result"]["content"][0]["text"], SCRIPTS_OFF, "{refused}");
     drop(server);
 
     let options = ServerOptions {

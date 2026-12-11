@@ -671,7 +671,13 @@
       {
         "path": "crates/automation",
         "module": "automation",
-        "ident": "effectcraft_automation"
+        "ident": "effectcraft_automation",
+        "replace": [
+          {
+            "from": "let mut folders = AgentFolders::default\\(\\);\\n(\\s*)// A write root may be read too: with no read root of its own, it is the read folder\\.\\n\\s*folders\\.read = (c\\.read_roots\\(\\)\\.first\\(\\)\\.or\\(c\\.write_roots\\(\\)\\.first\\(\\)\\)\\.cloned\\(\\));\\n\\s*folders\\.write = (c\\.write_roots\\(\\)\\.first\\(\\)\\.cloned\\(\\));\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1// A write root may be read too: with no read root of its own, it is the read folder.\\n\\1let folders = AgentFolders { read: \\2, write: \\3, ..AgentFolders::default() };\\n"
+          }
+        ]
       },
       {
         "path": "crates/color",
@@ -691,6 +697,10 @@
           {
             "from": "let path = file\\.rsplit_once\\(\"/\\.\\./\\.\\./\"\\)\\.unwrap\\(\\)\\.1;",
             "to": "// RavenRS: their repository's files are under assets/ here.\n        let path = file.rsplit_once(\"/assets/\").unwrap().1;"
+          },
+          {
+            "from": "\"\\{\\} INFO  effectcraft: logging enabled \\(\\{\\} \\{\\}\\)\", timestamp\\(unix_millis\\(\\)\\), std::env::consts::OS, \"([^\"]+)\"\\)",
+            "to": "\"{} INFO  effectcraft: logging enabled ({} \\1)\", timestamp(unix_millis()), std::env::consts::OS)"
           }
         ]
       },
@@ -749,7 +759,21 @@
       {
         "path": "crates/media",
         "module": "media",
-        "ident": "effectcraft_media"
+        "ident": "effectcraft_media",
+        "replace": [
+          {
+            "from": "let mut l = crate::craft::dpx::Limits::default\\(\\);\\n(\\s*)l\\.max_pixels = MAX_PIXELS;\\n\\s*l\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1crate::craft::dpx::Limits { max_pixels: MAX_PIXELS, ..Default::default() }\\n"
+          },
+          {
+            "from": "let mut limits = crate::craft::gif::frames::FrameLimits::default\\(\\);\\n(\\s*)limits\\.max_frames = DECODE_FRAMES;\\n\\s*limits\\.max_bytes = MAX_BYTES as u64;\\n\\s*limits\\.max_canvas_bytes = MAX_BYTES as u64;\\n\\s*limits\\.max_decode_bytes = Some\\(MAX_BYTES as u64\\);\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let limits = crate::craft::gif::frames::FrameLimits { max_frames: DECODE_FRAMES, max_bytes: MAX_BYTES as u64, max_canvas_bytes: MAX_BYTES as u64, max_decode_bytes: Some(MAX_BYTES as u64), ..Default::default() };\\n"
+          },
+          {
+            "from": "let mut limits = crate::craft::webp::frames::FrameLimits::default\\(\\);\\n(\\s*)limits\\.max_frames = DECODE_FRAMES;\\n\\s*limits\\.max_bytes = MAX_BYTES as u64;\\n\\s*limits\\.max_canvas_bytes = MAX_BYTES as u64;\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let limits = crate::craft::webp::frames::FrameLimits { max_frames: DECODE_FRAMES, max_bytes: MAX_BYTES as u64, max_canvas_bytes: MAX_BYTES as u64, ..Default::default() };\\n"
+          }
+        ]
       },
       {
         "path": "crates/model",
@@ -764,7 +788,13 @@
       {
         "path": "crates/pdf",
         "module": "pdf",
-        "ident": "effectcraft_pdf"
+        "ident": "effectcraft_pdf",
+        "replace": [
+          {
+            "from": "let mut not_base64 = Image::default\\(\\);\\n(\\s*)not_base64\\.mime = \"image/png\"\\.into\\(\\);\\n\\s*not_base64\\.data = \"not base64!\"\\.into\\(\\);\\n\\s*let mut past_the_end = Image::default\\(\\);\\n\\s*past_the_end\\.mime = \"image/png\"\\.into\\(\\);\\n\\s*past_the_end\\.blob = Some\\(\\[u64::MAX / 2, 16\\]\\);\\n",
+            "to": "// RavenRS: one initializer each, as clippy asks now that the type is ours.\\n\\1let not_base64 = Image { mime: \"image/png\".into(), data: \"not base64!\".into(), ..Image::default() };\\n\\1let past_the_end = Image { mime: \"image/png\".into(), blob: Some([u64::MAX / 2, 16]), ..Image::default() };\\n"
+          }
+        ]
       },
       {
         "path": "crates/plugin",
@@ -979,7 +1009,13 @@
         "features": {
           "default": true,
           "pcraft-pixels": true
-        }
+        },
+        "replace": [
+          {
+            "from": "let mut image = Image::default\\(\\);\\n(\\s*)image\\.mime = mime;\\n\\s*image\\.data = data\\.unwrap_or_default\\(\\);\\n\\s*image\\.blob = blob\\.and_then\\(\\|b\\| b\\.0\\);\\n\\s*image\\.proxy = proxy\\.unwrap_or_default\\(\\);\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let image = Image { mime, data: data.unwrap_or_default(), blob: blob.and_then(|b| b.0), proxy: proxy.unwrap_or_default(), ..Image::default() };\\n"
+          }
+        ]
       },
       {
         "path": "crates/docpath",
@@ -1524,6 +1560,14 @@
           {
             "from": "\\buse symphonia\\b",
             "to": "use symphonia_05"
+          },
+          {
+            "from": "Box::new\\(crate::craft::audio::ac3::Decoder::new\\(\\)\\)",
+            "to": "Box::default()"
+          },
+          {
+            "from": "let mut limits = crate::craft::jpeg::Limits::default\\(\\);\\n(\\s*)limits\\.max_pixels = u64::MAX;\\n\\s*limits\\.max_alloc = 512 << 20;\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let limits = crate::craft::jpeg::Limits { max_pixels: u64::MAX, max_alloc: 512 << 20, ..Default::default() };\\n"
           }
         ]
       },
@@ -1608,6 +1652,10 @@
           {
             "from": "(?m)^use craft_tiff_ycbcr as crate::craft::tiff;\\n",
             "to": ""
+          },
+          {
+            "from": "let mut limits = crate::craft::hdr::Limits::default\\(\\);\\n(\\s*)limits\\.max_pixels = MAX_PIXELS;\\n\\s*limits\\.max_axis = MAX_AXIS as u32;\\n\\s*limits\\.max_header = MAX_HEADER;\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let limits = crate::craft::hdr::Limits { max_pixels: MAX_PIXELS, max_axis: MAX_AXIS as u32, max_header: MAX_HEADER, ..Default::default() };\\n"
           }
         ]
       },
