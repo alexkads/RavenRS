@@ -14,6 +14,10 @@ use crate::{AnyView, Icon, IconName, ScrollView, Text, Tone, Tooltip, View, View
 const RULER_HEIGHT: f32 = 26.0;
 const HANDLE: f32 = 8.0;
 const MARKER: f32 = 10.0;
+/// How thick the line of a mark on a track is.
+const MARK_LINE: f32 = 2.0;
+/// How wide a mark on a track is to the pointer, around its line.
+const MARK_HIT: f32 = 10.0;
 /// Labels on the ruler stay at least this far apart, in logical pixels.
 const TICK_ROOM: f32 = 56.0;
 /// The steps of the ruler below a second, for [`TimeUnit::Millis`].
@@ -206,18 +210,27 @@ pub struct TimelineTrack {
     height: f32,
     items: Vec<TimelineItem>,
     icon: Option<(IconName, Tone)>,
+    marks: Vec<TimelineMarker>,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl TimelineTrack {
     /// A track named `label`, `height` logical pixels tall.
     pub fn new(label: impl Into<String>, height: f32, items: Vec<TimelineItem>) -> Self {
-        Self { label: label.into(), height, items, icon: None }
+        Self { label: label.into(), height, items, icon: None, marks: Vec::new() }
     }
 
     /// An icon before its name, in the color of `tone`: what the row is, or how it is doing.
     pub fn icon(mut self, icon: IconName, tone: Tone) -> Self {
         self.icon = Some((icon, tone));
+        self
+    }
+
+    /// Moments with no length on this track, each a thin line at its exact time with its title in
+    /// a tooltip, such as the click of each change of slide. A click on one moves the playhead
+    /// there, as a marker of the ruler does. The blocks of the track are drawn as before.
+    pub fn marks(mut self, marks: Vec<TimelineMarker>) -> Self {
+        self.marks = marks;
         self
     }
 }
@@ -237,7 +250,8 @@ pub struct TimelineRange {
     pub title: String,
 }
 
-/// A named moment, on the ruler of a [`Timeline`].
+/// A named moment: on the ruler of a [`Timeline`], or on one of its tracks with
+/// [`TimelineTrack::marks`].
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct TimelineMarker {
@@ -474,7 +488,9 @@ impl Timeline {
     }
 
     fn end_ms(&self) -> u64 {
-        self.tracks.iter().flat_map(|track| &track.items).map(TimelineItem::end_ms).max().unwrap_or(0)
+        let blocks = self.tracks.iter().flat_map(|track| &track.items).map(TimelineItem::end_ms);
+        let marks = self.tracks.iter().flat_map(|track| &track.marks).map(|mark| mark.at_ms);
+        blocks.chain(marks).max().unwrap_or(0)
     }
 
     /// Where [`fit`](Self::fit) ends: the last block, the playhead or `until_ms`.
@@ -724,6 +740,50 @@ impl View for Block<'_> {
     }
 }
 
+/// A moment on a track: a thin line at its time, wider to the pointer, with its title in a tooltip.
+struct Mark<'a> {
+    mark: &'a TimelineMarker,
+    height: f32,
+    on_seek: Option<Rc<dyn Fn(u64)>>,
+}
+
+impl View for Mark<'_> {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let theme = *cx.theme();
+        let hovered = cx.is_hovered();
+        let ink = theme.color(Semantic::Ink).faded(if hovered { 0.95 } else { 0.7 });
+        let line = cx.container(
+            LayoutStyle {
+                absolute: Some(((MARK_HIT - MARK_LINE) / 2.0, 0.0)),
+                width: Some(MARK_LINE),
+                height: Some(self.height),
+                ..LayoutStyle::leaf()
+            },
+            &[],
+            Paint::Quad(QuadPaint { corner_radius: MARK_LINE / 2.0, ..QuadPaint::new(ink) }),
+        );
+        cx.semantics(line, Semantics::hidden());
+        let node = cx.container(
+            LayoutStyle {
+                width: Some(MARK_HIT),
+                height: Some(self.height),
+                ..LayoutStyle::stack(Axis::Vertical)
+            },
+            &[line],
+            Paint::None,
+        );
+        cx.test_id(node, &format!("mark:{}", self.mark.at_ms));
+        cx.semantics(node, Semantics::new(Role::Button).name(self.mark.title.clone()));
+        if let Some(seek) = self.on_seek.clone() {
+            let at = self.mark.at_ms;
+            cx.on_click(node, Rc::new(move || seek(at)));
+            cx.focusable(node, MARK_HIT / 2.0);
+            cx.cursor(node, CursorIcon::Pointer);
+        }
+        node
+    }
+}
+
 /// A plain box at `(x, y)`, for lines and bands.
 fn band(cx: &mut BuildCx<'_>, frame: Rect, color: ravenrs_core::Color) -> NodeId {
     let node = cx.container(
@@ -908,6 +968,17 @@ impl View for Rows<'_> {
                         ));
                     }
                 }
+            }
+            // The moments of the track, over its blocks so that each takes its own pointer.
+            for mark in &track.marks {
+                let x = mark.at_ms as f32 * per_ms - MARK_HIT / 2.0;
+                let view = Mark { mark, height: track.height - 8.0, on_seek: timeline.on_seek.clone() };
+                let tipped = cx.child(&Tooltip::new(view, mark.title.clone()).open_delay(0.3));
+                children.push(cx.container(
+                    LayoutStyle { absolute: Some((x, y + 4.0)), ..LayoutStyle::stack(Axis::Vertical) },
+                    &[tipped],
+                    Paint::None,
+                ));
             }
             y += track.height;
         }

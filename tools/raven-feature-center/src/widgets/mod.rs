@@ -227,6 +227,13 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(agenda::calendario::EventCalendarPage),
     },
     Page {
+        id: agenda::linha_do_tempo::ID,
+        caption: agenda::linha_do_tempo::PAGE,
+        group: "Listas e árvores",
+        icon: IconName::Clock,
+        make: || Box::new(agenda::linha_do_tempo::TimelinePage),
+    },
+    Page {
         id: agenda::scheduler::ID,
         caption: agenda::scheduler::PAGE,
         group: "Listas e árvores",

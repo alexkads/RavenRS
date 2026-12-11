@@ -357,3 +357,17 @@ fn adjustments_panel() -> impl View {
 }
 
 visual!(slider_inline_label_panel, adjustments_panel(), 420.0, 150.0);
+/// A slideshow with the click of each change of slide marked on a track of its own (#1287).
+fn timeline_with_marks() -> impl View {
+    let slides = (0..4_u64)
+        .map(|i| TimelineItem::new(i + 1, i * 5_000, 5_000, format!("Slide {}", i + 1)).tone(Tone::Accent));
+    let clacks = (1..4_u64).map(|i| TimelineMarker { at_ms: i * 5_000, title: format!("Clack {i}") });
+    Timeline::new(vec![
+        TimelineTrack::new("Slides", 44.0, slides.collect()),
+        TimelineTrack::new("Clack", 30.0, Vec::new()).marks(clacks.collect()),
+    ])
+    .pixels_per_second(24.0)
+    .position_ms(7_000)
+}
+
+visual!(timeline_marks_on_a_track, timeline_with_marks(), 640.0, 110.0);

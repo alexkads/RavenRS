@@ -260,3 +260,45 @@ fn ranges_icons_and_the_playhead_time_are_heard() {
     node(&tree, "1:15");
     assert_eq!(node(&tree, "Work").description.as_deref(), Some("All of it"));
 }
+
+/// A moment on a track, such as the click of a change of slide (#1287): a line at its exact time,
+/// its title under the pointer, a click that takes the playhead there, and the blocks as before.
+#[test]
+fn a_mark_on_a_track_sits_at_its_time_with_its_title_and_takes_the_playhead() {
+    let seeks: Rc<RefCell<Vec<u64>>> = Rc::default();
+    let heard = seeks.clone();
+    let timeline = Timeline::new(vec![
+        TimelineTrack::new("Film", 56.0, vec![TimelineItem::new(2, 0, 10_000, "Take").tone(Tone::Accent)]),
+        TimelineTrack::new("Clack", 34.0, Vec::new())
+            .marks(vec![TimelineMarker { at_ms: 5_000, title: "Slide 2".to_owned() }]),
+    ])
+    .pixels_per_second(100.0)
+    .on_seek(move |ms| heard.borrow_mut().push(ms));
+    let mut ui = ui(timeline);
+    let tree = ui.access_tree();
+    let (film, mark) = (node(&tree, "Take").bounds, node(&tree, "Slide 2").bounds);
+    // The blocks start at the left of the rows: 5 s at 100 points a second is 500 further.
+    let middle = mark.x() + mark.width() / 2.0;
+    assert!((middle - film.x() - 500.0).abs() < 1.0, "at 5 s: {middle} from {}", film.x());
+    assert!(mark.y() >= film.max_y(), "on its own track, under the film: {mark:?} {film:?}");
+    assert!(mark.width() < 12.0, "a line, not a block: {mark:?}");
+    // The line is drawn there, as thin as a line.
+    let line = ui.scene().primitives().iter().any(|p| match p {
+        ravenrs_core::Primitive::Quad(q) => {
+            q.rect.width() <= 2.0 && (q.rect.center().x - middle).abs() < 0.5 && q.rect.height() > 20.0
+        }
+        _ => false,
+    });
+    assert!(line, "a thin line at the time of the mark");
+    // Its title shows under the pointer.
+    let before = runs(&ui).len();
+    ui.handle_event(&Event::PointerMove { position: Point::new(middle, mark.y() + mark.height() / 2.0) });
+    for frame in 1..=60 {
+        ui.set_time(f64::from(frame) / 60.0);
+        ui.update();
+    }
+    assert_eq!(runs(&ui).len(), before + 1, "the tooltip with its title");
+    let id = node(&ui.access_tree(), "Slide 2").id;
+    ui.perform_action(id, ravenrs_core::AccessAction::Click);
+    assert_eq!(*seeks.borrow(), [5_000]);
+}

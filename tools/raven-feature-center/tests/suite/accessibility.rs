@@ -188,6 +188,7 @@ demonstrations! {
     agenda_por_recurso => "Agenda por recurso",
     ano => "Ano",
     calendario_de_eventos => "Calendário de eventos",
+    linha_do_tempo => "Linha do tempo",
 }
 
 #[test]
