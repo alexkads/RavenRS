@@ -561,6 +561,14 @@ fn layer_paths(
             let paint = PathPaint::Image { image: image.clone(), placement };
             emit(out, elements_of(&[contour]), FillRule::NonZero, paint, opacity, &own);
         }
+        LayerKind::Text(states) => {
+            if let Some(style) = crate::text::style_at(states, frame)
+                && let Some([r, g, b]) = style.fill
+            {
+                let paint = PathPaint::Solid(Color::rgba(r, g, b, 1.0));
+                emit(out, crate::text::outline(style, matrix), FillRule::NonZero, paint, opacity, &own);
+            }
+        }
         LayerKind::Precomp { reference, width, height, remap } => {
             let Some(inner) = cx.document.precomps.get(reference) else { return };
             let inner_frame = match remap {

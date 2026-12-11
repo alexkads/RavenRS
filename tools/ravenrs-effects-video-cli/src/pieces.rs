@@ -96,8 +96,9 @@ fn layers(session: &mut Session) -> Result<Vec<Value>, EngineError> {
 }
 
 /// Puts the template over `footage` (a video or a picture of the working folder): the footage
-/// goes under everything, stretched to the composition, and the template's preview background
-/// goes away.
+/// goes under everything, whole and in its own proportion (never cut nor stretched: it fills the
+/// width or the height, whichever it reaches first), and the template's preview background goes
+/// away.
 pub fn over(session: &mut Session, footage: &Path) -> Result<(), EngineError> {
     let imported = session.command("file.import", json!({ "paths": [footage] }))?;
     let item = imported["items"]
@@ -106,7 +107,13 @@ pub fn over(session: &mut Session, footage: &Path) -> Result<(), EngineError> {
         .ok_or_else(|| EngineError::Tool(format!("{} não entrou: {imported}", footage.display())))?;
     let layer =
         session.command("layer.addItem", json!({ "item": item, "time": 0, "index": 999 }))?["layer"].clone();
-    session.command("layer.transform", json!({ "layers": [layer], "op": "fit" }))?;
+    // `fit` is Fit to Comp, which stretches; fitting the side that reaches first keeps the
+    // proportion and shows the whole picture.
+    let (width, height) = item_size(session, &item)?;
+    let comp = session.call("get_comp", json!({}))?.ok()?.json();
+    let (cw, ch) = (comp["width"].as_f64().unwrap_or(1.0), comp["height"].as_f64().unwrap_or(1.0));
+    let op = if width / height.max(1.0) > cw / ch.max(1.0) { "fitWidth" } else { "fitHeight" };
+    session.command("layer.transform", json!({ "layers": [layer], "op": op }))?;
     let backgrounds: Vec<Value> = layers(session)?
         .into_iter()
         .filter(|l| l["name"].as_str().is_some_and(|n| n.starts_with("Preview Background")))

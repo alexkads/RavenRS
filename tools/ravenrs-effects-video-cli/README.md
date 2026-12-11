@@ -27,9 +27,11 @@ ravenrs-effects-video-cli doctor
 
 | Command | What it does |
 |---|---|
-| `prompt "<texto>" --out video.mp4 [--size 1280x720] [--fps 30] [--duration 5] [--lottie] [--engine local\|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR]` | The agent edits `video.ecproj`; then the CLI renders `video.mp4`, checks it and draws `video.frames.png`; with `--lottie` it exports `video.json` and prints the export's warnings and what `ravenrs-lottie` does not draw. |
-| `mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts]` | The MCP server on stdio. With `--allow-scripts`, `run_script` runs JavaScript in the engine, held to the folder like everything else: each command the script runs is checked, and its files are read and written only inside the folder (it needs the fork's `--automation-allow-scripts`). Without it, `run_script` says how to turn it on. |
-| `projector <pasta> --out galeria.mp4 [--style quente\|desbotado\|prata] [--seconds 5] [--order nome\|data\|aleatória] [--format 16:9\|9:16\|1:1] [--burn-last] [--music trilha.mp3] [--captions legendas.csv] [--lens] [--dust] [--gpu] [--workdir DIR]` | The projector gallery, rendered, with its project and contact sheet. |
+| `prompt "<texto>" --out video.mp4 [--size 1280x720] [--fps 30] [--duration 5] [--lottie] [--engine local\|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR] [--window]` | The agent edits `video.ecproj`; then the CLI renders `video.mp4`, checks it and draws `video.frames.png`; with `--lottie` it exports `video.json` and prints the export's warnings and what `ravenrs-lottie` does not draw. |
+| `mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts] [--window]` | The MCP server on stdio. With `--allow-scripts`, `run_script` runs JavaScript in the engine, held to the folder like everything else: each command the script runs is checked, and its files are read and written only inside the folder (it needs the fork's `--automation-allow-scripts`). Without it, `run_script` says how to turn it on. |
+| `projector <pasta> --out galeria.mp4 [--style quente\|desbotado\|prata] [--seconds 5] [--order nome\|data\|aleatória] [--format 16:9\|9:16\|1:1] [--burn-last] [--music trilha.mp3] [--captions legendas.csv] [--lens] [--dust] [--wall escuro\|parede\|tela\|sala-3d] [--gpu] [--window] [--workdir DIR]` | The projector gallery, rendered, with its project and contact sheet. |
+| `projector --template modelo.ecproj [--style …] [--seconds 5] [--format …] [--burn-last] [--lens] [--dust] [--wall …]` | The gallery as a template to open in EffectCraft, with grey slides to replace and no file named ([below](#the-template)). |
+| `storyboard <cenas.json> --out video.mp4 [--workdir DIR] [--window]` | Scenes in order, each a title over a colour or a photo, joined by a dissolve; rendered and checked ([below](#the-storyboard)). |
 | `render <projeto.ecproj> --out x.mp4 [--gpu]` | Renders a project, with no AI. |
 | `frames <projeto.ecproj> --times 0,1,2 --out folha.png` | A contact sheet of a project. |
 | `check <video.mp4>` | Duration, size, fps and sound read from the MP4, and a contact sheet drawn from the file. |
@@ -58,7 +60,7 @@ claude mcp add ravenrs-effects -- ravenrs-effects-video-cli mcp --workdir ~/Vide
 | Kind | Names |
 |---|---|
 | Tools of the engine, passed through as they are | the 28 of `effectcraft-cli mcp`: `command_list`, `describe_command`, `command_run`, `command_batch`, `batch` (with `$N` and one undo), `get_layer`, `get_property`, `set_property`, `add_keyframe`, `add_effect`, `list_effects`, `list_fonts`, `render_frame`, `render_preview`, `save_project`, `undo`, `history`… |
-| Tools of this crate | `title`, `projector_gallery`, `projector_style`, `projector_burn`, `export`, `check_video`, `make_video`, `brand`, `lower_third`, `logo_reveal` |
+| Tools of this crate | `title`, `storyboard`, `projector_gallery`, `projector_style`, `projector_burn`, `export`, `check_video`, `make_video`, `brand`, `lower_third`, `logo_reveal` |
 | Prompts | `projetor_vintage` (pasta, estilo, segundos), `ajustar_estilo` (estilo), `trocar_trilha` (arquivo), `terco_inferior` (nome, funcao, video), `abertura_de_canal` (canal, cor), `slideshow` (pasta, legendas) |
 | Resources | `ravenrs-effects://receitas` (recipes and pitfalls of the engine), `ravenrs-effects://projeto` (the open project), `ravenrs-effects://previa` (the last preview drawn), `ravenrs-effects://efeitos` (every effect with its parameters, 308 in v0.26.0), `ravenrs-effects://comandos` (every command with its parameters) |
 
@@ -86,6 +88,7 @@ claude mcp add ravenrs-effects -- ravenrs-effects-video-cli mcp --workdir ~/Vide
 | Captions | `--captions legendas.csv`: each photo's caption in light type under its slide, fading in once it settles; the slides step back a little to leave the band for it | one text layer per caption (`Legenda N`) |
 | Lens | `--lens`: the picture bulges a little toward the corners | `Optics Compensation` on the light |
 | Dust | `--dust`: specks and a hair or two on each slide, going where the slide goes and blurred with it | `Film Dust` (from the fork) on each slide, held still |
+| Wall | `--wall escuro` (the default): into the dark. `parede`: on plaster, whose grain shows in the picture, the lamp's spill lighting it around the slide and in the dark between two. `tela`: a grey projection screen a little bigger than the slide, with the beads of its cloth. `sala-3d`: the room seen from the side, the gallery on its back wall in perspective, the floor, the spill | `Fractal Noise` multiplied over the picture, `Gradient Ramp` for the spill, a masked solid for the screen; for the room a composition `Sala` with the gallery as a 3D layer added onto a 3D wall and floor and a 35 mm camera. The room is what renders then; `projector_style` and `projector_burn` still change the gallery |
 
 ![A gallery of six photos, one every 0.8 s](docs/projetor-inteiro.jpg)
 
@@ -101,7 +104,40 @@ Photos are reduced to the size of the video (proxies in `.projetor/` of the work
 
 ![Dust and a hair on a slide](docs/projetor-poeira.jpg)
 
-Gap, followed up: the wall, screen or 3D room (#1278).
+The three walls, a slide on the left and the dark between two on the right: the plaster, the screen, the room.
+
+![The plaster wall, the screen and the 3D room](docs/projetor-paredes.jpg)
+
+### The template
+
+`modelos/projetor-vintage.ecproj` is the gallery to open in EffectCraft and make by hand: four slides of 3:2 (`Foto 1 (troque)`… grey solids, so the project names no file and opens on any computer) with every movement, focus, mount, dust, lens and the light of the gallery, and the sound as a placeholder (`Som do projetor (troque)`). Replace Layer Source (or Alt-drag a photo onto a slide) puts a photo in its place, keeping all the rest. `projector --template` makes it again with other choices (`--style`, `--seconds`, `--wall`…); a test opens the one in the crate and checks it names no file.
+
+## The storyboard
+
+`storyboard` (the MCP tool, and the command with a JSON file) builds several scenes in one call: each scene is a title card (its words coming in, an effect on them) over a colour or a photo of the folder, in a composition of its own (`Cena 1`, `Cena 2`…), and the composition `Storyboard` joins them in order, each dissolving in over the one before (`transition`, 0.5 s by default; 0 cuts). A model spends one turn on a video of several scenes, and each scene stays a composition to open and change.
+
+```json
+{ "width": 1280, "height": 720, "fps": 24, "transition": 0.5, "scenes": [
+  { "text": "Gramado", "subtitle": "inverno de 2026", "background": "#1b2a4a", "entry": "fade", "effect": "Glow", "seconds": 3 },
+  { "text": "O lago", "photo": "lago.jpg", "entry": "esquerda", "seconds": 3 },
+  { "text": "Até logo", "background": "preto", "entry": "baixo", "seconds": 2.5 } ] }
+```
+
+A scene lasts at least 1 s and twice the dissolve; one too short is refused saying which, before anything is built.
+
+A photo goes in whole, in its own proportion, never cut nor stretched; the scene's colour shows where it does not reach.
+
+![Three scenes joined by dissolves, with photos from recordarfotos.com.br](docs/storyboard.jpg)
+
+The pictures in this README are made from the photos on the home page of [recordarfotos.com.br](https://recordarfotos.com.br), the studio this tool was first made for.
+
+## In the open window
+
+`--window` (on `mcp`, `prompt`, `projector` and `storyboard`) drives the EffectCraft window that is open instead of a session without one: the changes show there as the model makes them, and the engine's `screenshot` and `ui_*` tools are listed and work. It uses plain `effectcraft-cli mcp`, which finds the window through the ArtCraft Launcher's agents channel (Settings › AI agents › *Let AI agents use Craft apps*) and starts EffectCraft when it is closed. The window's agent folders confine it, so the working folder must be inside the window's write folder (`Documents/ArtCraft/Agents/EffectCraft` by default); the session says which when it is not. With no window taking agents, the session does not fall back to running without one: it stops and says how to open it, in the engine's words. Scripts and auto-save run only without a window. A test drives the window when one is open and checks the refusal when not; on this Mac there was no window, so only the refusal ran.
+
+## Lottie
+
+`--lottie` and `export lottie` write the composition as Lottie JSON. `ravenrs-lottie` draws its text layers now (shaped with the embedded Inter, every glyph's outline as curves, by line, justification, tracking and box), so a title exported is drawn in RavenRS too. A family other than Inter is drawn with Inter and said. `Glow` does not reach the file: Lottie has no glow, and the engine says so in the export's warnings and leaves it out.
 
 ## Measured
 

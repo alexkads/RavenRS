@@ -239,7 +239,15 @@ pub struct Start {
     pub allow_scripts: bool,
     /// Render on the GPU (the engine's `--gpu`), where it has one.
     pub gpu: bool,
+    /// Drive the open EffectCraft window (plain `mcp`, through the ArtCraft Launcher's agents
+    /// channel) instead of a session without one: the changes show in the window as they are
+    /// made, and the engine's `screenshot` and `ui_*` tools work. The window's agent folders
+    /// confine it, so the working folder has to be inside its write folder.
+    pub window: bool,
 }
+
+/// What `--window` says when the engine has no window to drive, before the engine's own words.
+pub const NO_WINDOW: &str = "--window precisa do EffectCraft aberto aceitando agentes";
 
 /// A headless session of the engine, confined to one folder: it reads and writes only there.
 #[derive(Debug)]
@@ -265,22 +273,34 @@ impl Session {
         let workdir = workdir.canonicalize().map_err(|e| EngineError::Start(e.to_string()))?;
         let root = workdir.to_string_lossy().into_owned();
         let mut command = Command::new(program);
-        command.args([
-            "mcp",
-            "--headless",
-            "--empty",
-            "--automation-read-root",
-            &root,
-            "--automation-write-root",
-            &root,
-        ]);
+        if start.window {
+            if start.allow_scripts || start.autosave {
+                return Err(EngineError::Start(
+                    "--window não combina com --allow-scripts nem --autosave: o motor só os aceita sem janela"
+                        .into(),
+                ));
+            }
+            // No roots of our own: with them the engine refuses the tools that drive the window;
+            // its agent folders confine the session instead ([`Self::check_window`]).
+            command.args(["mcp", "--when-closed", "launch"]);
+        } else {
+            command.args([
+                "mcp",
+                "--headless",
+                "--empty",
+                "--automation-read-root",
+                &root,
+                "--automation-write-root",
+                &root,
+            ]);
+        }
         if start.autosave {
             command.arg("--autosave");
         }
         if start.allow_scripts {
             command.arg("--automation-allow-scripts");
         }
-        if start.gpu {
+        if start.gpu && !start.window {
             command.arg("--gpu");
         }
         let mut child = command
@@ -307,7 +327,33 @@ impl Session {
         )?;
         session.instructions = hello["instructions"].as_str().unwrap_or_default().to_owned();
         session.notify("notifications/initialized", json!({}))?;
+        if start.window {
+            session.check_window()?;
+        }
         Ok(session)
+    }
+
+    /// That the session reaches the open window (a `screenshot` answers) and that the working
+    /// folder is inside the window's agent write folder, where the engine may read and save.
+    fn check_window(&mut self) -> Result<(), EngineError> {
+        let shot = self.call("screenshot", json!({}))?;
+        if shot.is_error {
+            return Err(EngineError::Start(format!("{NO_WINDOW}: {}", shot.text())));
+        }
+        let folders = self.call("agent_folders", json!({}))?.ok()?.json();
+        let Some(write) = folders["write_folder"].as_str().map(PathBuf::from) else {
+            return Err(EngineError::Start(format!(
+                "{NO_WINDOW}: a janela não tem pasta de agentes para gravar ({folders})"
+            )));
+        };
+        let write = write.canonicalize().unwrap_or(write);
+        if !inside(&write, &self.workdir) {
+            return Err(EngineError::Start(format!(
+                "com --window a pasta de trabalho fica dentro da pasta de agentes do EffectCraft: use --workdir {}",
+                write.display()
+            )));
+        }
+        Ok(())
     }
 
     /// The folder it is confined to, as the engine sees it (symbolic links resolved).

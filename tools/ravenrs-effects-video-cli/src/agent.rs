@@ -331,6 +331,7 @@ pub struct Agent {
     server: Option<PathBuf>,
     max_turns: u32,
     canvas: (u32, u32, u32, f64),
+    window: bool,
 }
 
 /// What a step's answer keeps, at most.
@@ -347,7 +348,7 @@ fn short(text: &str) -> String {
 impl Agent {
     /// An agent with this brain, 40 turns at most.
     pub fn new(brain: Brain) -> Self {
-        Self { brain, engine: None, server: None, max_turns: 40, canvas: (1280, 720, 30, 5.0) }
+        Self { brain, engine: None, server: None, max_turns: 40, canvas: (1280, 720, 30, 5.0), window: false }
     }
 
     /// [`Self::canvas`] on an agent already made.
@@ -372,6 +373,13 @@ impl Agent {
     /// the running program (when it is that CLI) or the one in `PATH`.
     pub fn server(mut self, program: impl Into<PathBuf>) -> Self {
         self.server = Some(program.into());
+        self
+    }
+
+    /// Works in the open EffectCraft window, so the person sees each change as it is made
+    /// ([`engine::Start::window`]).
+    pub fn window(mut self, window: bool) -> Self {
+        self.window = window;
         self
     }
 
@@ -446,7 +454,11 @@ impl Agent {
             Some(program) => program.clone(),
             None => engine::locate().map_err(AgentError::EngineMissing)?,
         };
-        let mut session = Session::start(&program, &project.workdir, false)?;
+        let mut session = Session::start_with(
+            &program,
+            &project.workdir,
+            engine::Start { window: self.window, ..Default::default() },
+        )?;
         if project.file.exists() {
             session.open(&project.file)?;
         }
@@ -552,9 +564,19 @@ impl Agent {
         let config_dir = project.workdir.join(".ravenrs-effects");
         std::fs::create_dir_all(&config_dir).map_err(|e| AgentError::Failed(e.to_string()))?;
         let config = config_dir.join("mcp.json");
+        let mut args = vec![
+            json!("mcp"),
+            json!("--workdir"),
+            json!(project.workdir),
+            json!("--project"),
+            json!(project.file),
+        ];
+        if self.window {
+            args.push(json!("--window"));
+        }
         let servers = json!({ "mcpServers": { SERVER_NAME: {
             "command": server,
-            "args": ["mcp", "--workdir", project.workdir, "--project", project.file],
+            "args": args,
             "env": { engine::ENGINE_VAR: engine },
         } } });
         std::fs::write(&config, servers.to_string()).map_err(|e| AgentError::Failed(e.to_string()))?;
