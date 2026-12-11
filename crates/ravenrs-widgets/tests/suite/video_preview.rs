@@ -7,7 +7,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use ravenrs_core::{AccessAction, Event, ImageData, Key, Modifiers, Point, PointerButton, Primitive, Role, Size};
+use ravenrs_core::{
+    AccessAction, Event, ImageData, Key, Modifiers, Point, PointerButton, Primitive, Role, Size,
+};
 use ravenrs_style::Theme;
 use ravenrs_widgets::*;
 
