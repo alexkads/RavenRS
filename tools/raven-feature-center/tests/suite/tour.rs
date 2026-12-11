@@ -3340,4 +3340,73 @@ fn the_timeline_has_marks_on_a_track_and_every_feature_of_its_own() {
     assert!(moved, "about two seconds later: {:?}", c.texts());
     // unit, fit, until_ms, grid, striped and playhead: the session reads hours and minutes.
     assert!(c.ui.access_tree().find(Role::Label, "0:30").is_some(), "{:?}", c.texts());
+/// Filmstrip (#1287): the slideshow whose order people change, by dragging a slide (a line shows
+/// where it lands; letting go away from the strip calls it off) or with Alt and the arrows, heard
+/// by screen readers; the strips of several choices and of none; and the opening of a cell.
+#[test]
+fn the_filmstrip_changes_its_order_by_dragging_or_with_alt_and_the_arrows() {
+    let mut c = Center::memory("ana");
+    c.press("Tira de filme");
+    c.settle();
+    // new, label, key, cell_name, cell_width, height, spacing, mode and selection.
+    for strip in ["Slides do diaporama", "Fotos do rolo", "Só para ver"] {
+        assert!(c.ui.access_tree().find(Role::ListBox, strip).is_some(), "{strip}: {:?}", c.texts());
+    }
+    assert!(c.says("Ordem: 1 2 3 4 5 6 7 8 9 10 11 12"), "{:?}", c.texts());
+    assert!(c.says("Escolhidas: 0"), "{:?}", c.texts());
+    let cell = |c: &mut Center, name: &str| c.bounds(Role::ListBoxOption, name);
+    let accent = Theme::raven_dark().color(Semantic::Accent);
+    let line = |c: &Center| {
+        c.ui.scene().primitives().iter().any(|p| {
+            matches!(p, Primitive::Quad(q) if q.rect.width() <= 2.0 && q.rect.height() > 40.0 && q.fill == accent.into())
+        })
+    };
+    // reorderable and on_reorder: slide 4 dragged before slide 2 lands in the second place, with
+    // the line where it will land while it is held.
+    let (four, two) = (cell(&mut c, "Slide 4"), cell(&mut c, "Slide 2"));
+    let to = Point::new(two.x() + 6.0, two.center().y);
+    c.ui.handle_event(&Event::PointerMove { position: four.center() });
+    c.ui.handle_event(&Event::PointerDown { position: four.center(), button: PointerButton::Primary });
+    c.ui.handle_event(&Event::PointerMove { position: to });
+    c.settle();
+    assert!(line(&c), "the line where it lands");
+    c.ui.handle_event(&Event::PointerUp { position: to, button: PointerButton::Primary });
+    c.settle();
+    assert!(c.says("on_reorder(3, 1)"), "{:?}", c.texts());
+    assert!(c.says("Ordem: 1 4 2 3 5"), "{:?}", c.texts());
+    // Let go away from the strip: nothing moves.
+    let five = cell(&mut c, "Slide 5");
+    let away = Point::new(five.x() - 150.0, five.max_y() + 120.0);
+    c.ui.handle_event(&Event::PointerMove { position: five.center() });
+    c.ui.handle_event(&Event::PointerDown { position: five.center(), button: PointerButton::Primary });
+    c.ui.handle_event(&Event::PointerMove { position: Point::new(away.x, five.center().y) });
+    c.ui.handle_event(&Event::PointerMove { position: away });
+    c.settle();
+    assert!(!line(&c), "no line away from the strip");
+    c.ui.handle_event(&Event::PointerUp { position: away, button: PointerButton::Primary });
+    c.settle();
+    assert!(c.says("Ordem: 1 4 2 3 5"), "called off: {:?}", c.texts());
+    // Alt and the arrows move the cell the keyboard is on, and screen readers hear where it went.
+    let strip =
+        c.ui.access_tree().find(Role::ListBox, "Slides do diaporama").map(|n| n.id).expect("the strip");
+    c.ui.perform_action(strip, AccessAction::Focus);
+    c.key(ravenrs_core::Key::Home);
+    let alt = |c: &mut Center, key: ravenrs_core::Key| {
+        c.ui.handle_event(&Event::KeyDown {
+            key,
+            modifiers: ravenrs_core::Modifiers { alt: true, ..ravenrs_core::Modifiers::default() },
+        });
+        c.settle();
+    };
+    alt(&mut c, ravenrs_core::Key::ArrowLeft);
+    assert!(c.says("Ordem: 1 4 2 3 5"), "the first has nowhere to go: {:?}", c.texts());
+    alt(&mut c, ravenrs_core::Key::ArrowRight);
+    assert!(c.says("on_reorder(0, 1)") && c.says("Ordem: 4 1 2 3 5"), "{:?}", c.texts());
+    let heard = c.ui.access_tree().nodes.iter().any(|n| {
+        n.role == Role::Status && n.name.as_deref() == Some("Slide 1 movido para a posição 2 de 12")
+    });
+    assert!(heard, "screen readers hear where it went: {:?}", c.texts());
+    // on_activate: Enter opens the cell the keyboard is on, which went with the slide.
+    c.key(ravenrs_core::Key::Enter);
+    assert!(c.says("Aberto o slide na posição 2"), "{:?}", c.texts());
 }

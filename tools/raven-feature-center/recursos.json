@@ -251,7 +251,7 @@
 {"crate": "ravenrs-widgets-kit", "tipo": "Wizard", "pendente": true, "issue": 579, "conhecidos": ["finish_label", "new", "on_cancel", "on_finish"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "DocumentTabs", "pendente": true, "issue": 579, "conhecidos": ["fade", "label", "menu", "new", "on_close", "on_new", "on_rename", "on_reorder"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "FileBrowser", "pendente": true, "issue": 579, "conhecidos": ["height", "label", "mode", "new", "on_navigate", "on_open", "selection", "sort"]},
-{"crate": "ravenrs-widgets-lists", "tipo": "Filmstrip", "pendente": true, "issue": 579, "conhecidos": ["cell_name", "cell_width", "fade", "height", "key", "label", "mode", "new", "on_activate", "selection", "spacing"]},
+{"crate": "ravenrs-widgets-lists", "tipo": "Filmstrip", "pagina": "Tira de filme", "recursos": ["cell_name", "cell_width", "fade", "height", "key", "label", "mode", "new", "on_activate", "on_reorder", "reorderable", "selection", "spacing"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "PagedDocumentView", "pendente": true, "issue": 579, "conhecidos": ["height", "label", "new", "page", "zoom"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "SortableList", "pendente": true, "issue": 579, "conhecidos": ["grip", "key", "label", "new", "on_reorder", "row_name", "spacing"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "TreeView", "pendente": true, "issue": 579, "conhecidos": ["checked", "context_menu", "expanded", "filter", "height", "label", "new", "on_expand", "on_open", "row_height", "selected"]},

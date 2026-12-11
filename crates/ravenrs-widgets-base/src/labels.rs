@@ -159,6 +159,9 @@ pub struct Labels {
     pub sortable_hint: String,
     /// What is announced after a reorder. `{position}` and `{total}` are filled in.
     pub moved_to: String,
+    /// What is announced after a named piece moved. `{name}`, `{position}` and `{total}` are
+    /// filled in.
+    pub moved_named_to: String,
     /// A `DocumentTabs`' name.
     pub document_tabs_name: String,
     /// A `DockArea`'s name.
@@ -1478,6 +1481,7 @@ impl Labels {
             sortable_name: texts.get("widgets.sortable_name"),
             sortable_hint: texts.get("widgets.sortable_hint"),
             moved_to: texts.get("widgets.moved_to"),
+            moved_named_to: texts.get("widgets.moved_named_to"),
             document_tabs_name: texts.get("widgets.document_tabs_name"),
             dock_area_name: texts.get("widgets.dock_area_name"),
             dock_tabs_name: texts.get("widgets.dock_tabs_name"),
@@ -2137,6 +2141,14 @@ impl Labels {
     /// What is announced after a reorder, such as "Moved to position 2 of 5".
     pub fn moved_to_position(&self, position: usize, total: usize) -> String {
         self.moved_to.replace("{position}", &position.to_string()).replace("{total}", &total.to_string())
+    }
+
+    /// What is announced after a named piece moved, such as "Slide 7 moved to position 3 of 12".
+    pub fn named_moved_to_position(&self, name: &str, position: usize, total: usize) -> String {
+        self.moved_named_to
+            .replace("{name}", name)
+            .replace("{position}", &position.to_string())
+            .replace("{total}", &total.to_string())
     }
 
     /// The name of a page, such as "Page 2 of 9".

@@ -199,6 +199,13 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(listas::cronologia::ChronologyPage),
     },
     Page {
+        id: listas::tira_de_filme::ID,
+        caption: listas::tira_de_filme::PAGE,
+        group: "Listas e árvores",
+        icon: IconName::Image,
+        make: || Box::new(listas::tira_de_filme::FilmstripPage),
+    },
+    Page {
         id: listas::inspetor::ID,
         caption: listas::inspetor::PAGE,
         group: "Listas e árvores",
