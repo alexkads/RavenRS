@@ -661,7 +661,9 @@ fn guide_with_index(entries: &[Entry]) -> String {
          Applications made with RavenRS choose their own colors. A screen designed for one of them takes its theme: put `data-theme=\"<id>\"` on the screen's root, and every `var(--token)` follows it. Only the colors and shadows change; sizes, corners and type are the system's.\n\n\
          | Theme | `data-theme` | Accent |\n|---|---|---|\n",
     );
-    for (id, name, theme) in crate::tokens::themes().into_iter().skip(ravenrs::prelude::Theme::builtin().len()) {
+    for (id, name, theme) in
+        crate::tokens::themes().into_iter().skip(ravenrs::prelude::Theme::builtin().len())
+    {
         let accent = crate::tokens::hex(theme.color(ravenrs::prelude::Semantic::Accent));
         let _ = writeln!(text, "| {name} | `{id}` | `{accent}` |");
     }
