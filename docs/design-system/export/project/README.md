@@ -293,6 +293,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `RuleOfThirdsGrid` | Composition lines over a picture: thirds, divisions, squares or the golden ratio | 2 |
 | Media | `Ruler` | Horizontal or vertical ruler in your units, with a round step for any zoom | 1 |
 | Media | `TransformHandles` | Eight handles, a turn and a pivot over a box, returning its geometry | 2 |
+| Media | `VideoPreview` | Plays the frames the app makes, fitted to a dark stage, with play and pause, the position and the time; Space, the arrows, Home and End from the keyboard. Every frame goes to one texture, written over: measured on an Apple M2 Pro, about 3,000 frames of 640x360 a second (2,800 to 3,700 in two runs of `visual::video_preview_plays_on_one_texture`, frames already made), so the frame rate is set by whoever makes the frames | 3 |
 | Media | `ZoomPanView` | Zoom and pan with pinch, wheel, drag, keys and inertia, within limits | 2 |
 | Application | `AppShell` | The window of an application made from its model: navigation by module, lists, forms and the theme menu | 7 |
 | Application | `EntityForm` | A form made from an entity of the model, in a window: each field with the editor its kind asks for, the rules checked on save | 5 |

@@ -942,6 +942,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::CropOverlay::__live_expose_fields(registry);
     crate::CropOverlay::__live_expose(registry);
     crate::CropOverlay::__live_expose_builders(registry);
+    crate::VideoPreview::__live_expose_fields(registry);
+    crate::VideoPreview::__live_expose(registry);
     crate::CompareMode::__live_expose_variants(registry);
     crate::CompareSide::__live_expose_variants(registry);
     crate::CompareView::__live_expose_fields(registry);
@@ -1358,6 +1360,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::TransformHandles>(registry);
     crate::live::view::<crate::TreeView>(registry);
     crate::live::view::<crate::ValueSlider>(registry);
+    crate::live::view::<crate::VideoPreview>(registry);
     crate::live::view::<crate::VirtualList>(registry);
     crate::live::view::<crate::Wizard>(registry);
     crate::live::view::<crate::YearView>(registry);

@@ -121,6 +121,16 @@ pub struct Labels {
     pub selection_many: String,
     /// The name of an `AudioPlayerButton`'s progress.
     pub audio_player: String,
+    /// The name of a `VideoPreview`.
+    pub video_preview: String,
+    /// What a `VideoPreview` with nothing to play says.
+    pub video_empty: String,
+    /// The button that plays a `VideoPreview`.
+    pub video_play: String,
+    /// The button that pauses a `VideoPreview`.
+    pub video_pause: String,
+    /// The position of a `VideoPreview`, for screen readers.
+    pub video_position: String,
     /// Plays a recording.
     pub audio_play: String,
     /// Stops a recording.
@@ -1462,6 +1472,11 @@ impl Labels {
             selection_one: texts.get("widgets.selection_one"),
             selection_many: texts.get("widgets.selection_many"),
             audio_player: texts.get("widgets.audio_player"),
+            video_preview: texts.get("widgets.video_preview"),
+            video_empty: texts.get("widgets.video_empty"),
+            video_play: texts.get("widgets.video_play"),
+            video_pause: texts.get("widgets.video_pause"),
+            video_position: texts.get("widgets.video_position"),
             audio_play: texts.get("widgets.audio_play"),
             audio_stop: texts.get("widgets.audio_stop"),
             audio_loading: texts.get("widgets.audio_loading"),

@@ -8,6 +8,7 @@ pub mod atualizacao;
 pub mod basicos;
 pub mod doca;
 pub mod graficos;
+pub mod imagem;
 pub mod kit;
 pub mod listas;
 
@@ -246,6 +247,13 @@ pub const PAGES: &[Page] = &[
         group: "Listas e árvores",
         icon: IconName::Calendar,
         make: || Box::new(agenda::scheduler::SchedulerPage),
+    },
+    Page {
+        id: imagem::previa_de_video::ID,
+        caption: imagem::previa_de_video::PAGE,
+        group: "Imagem e animação",
+        icon: IconName::Video,
+        make: || Box::new(imagem::previa_de_video::VideoPreviewPage),
     },
     Page {
         id: graficos::fluxo::ID,

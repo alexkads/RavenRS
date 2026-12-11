@@ -3409,4 +3409,45 @@ fn the_filmstrip_changes_its_order_by_dragging_or_with_alt_and_the_arrows() {
     // on_activate: Enter opens the cell the keyboard is on, which went with the slide.
     c.key(ravenrs_core::Key::Enter);
     assert!(c.says("Aberto o slide na posição 2"), "{:?}", c.texts());
+/// VideoPreview (#1287): the slideshow of 48 frames plays and pauses from outside and with Space,
+/// goes to the middle, steps a frame with the arrows and tells on_seek; the slow source keeps a
+/// frame on its stage; the empty preview says there is nothing to play.
+#[test]
+fn the_video_preview_plays_pauses_and_goes_to_a_frame() {
+    let mut c = Center::memory("ana");
+    c.press("Prévia de vídeo");
+    c.settle();
+    // new, label, height, frame_rate and empty: the three previews and what the empty one says.
+    for name in ["Diaporama", "Fonte que demora", "Prévia do vídeo"] {
+        assert!(c.ui.access_tree().find(Role::Group, name).is_some(), "{name}: {:?}", c.texts());
+    }
+    assert!(c.says("Nenhum quadro para mostrar"), "{:?}", c.texts());
+    // playing: from outside, then the time moves it on (looping keeps it inside the length).
+    c.press("Tocar de fora");
+    assert!(c.says("Tocando: sim"), "{:?}", c.texts());
+    for frame in 1..=30 {
+        c.ui.set_time(f64::from(frame) / 30.0);
+        c.ui.update();
+    }
+    c.settle();
+    assert!(!c.says("posição 0 ms"), "it moved on: {:?}", c.texts());
+    // Space pauses it from the keyboard.
+    let slideshow = c.ui.access_tree().find(Role::Group, "Diaporama").map(|n| n.id).expect("the slideshow");
+    c.ui.perform_action(slideshow, AccessAction::Focus);
+    c.key(ravenrs_core::Key::Space);
+    assert!(c.says("Tocando: não"), "{:?}", c.texts());
+    // position_ms: the middle from outside; on_seek: the arrow takes the next frame and says so.
+    c.press("Ir à metade");
+    assert!(c.says("posição 1000 ms"), "{:?}", c.texts());
+    c.ui.perform_action(slideshow, AccessAction::Focus);
+    c.key(ravenrs_core::Key::ArrowRight);
+    assert!(c.says("on_seek(1042) · quadro 25"), "{:?}", c.texts());
+    // The position is a slider screen readers read with the time and the length.
+    let position =
+        c.ui.access_tree()
+            .nodes
+            .iter()
+            .find(|n| n.role == Role::Slider && n.value.as_deref() == Some("0:01.04 / 0:02.00"))
+            .is_some();
+    assert!(position, "{:?}", c.texts());
 }

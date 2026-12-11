@@ -24,6 +24,7 @@ use crate::zoom::{ZoomRange, ZoomView, zoom_percent, zoom_stop};
 
 mod overlays;
 mod transform;
+mod video;
 mod viewing;
 
 pub use overlays::{
@@ -31,6 +32,7 @@ pub use overlays::{
     RuleOfThirdsGrid,
 };
 pub use transform::{BoxHandle, BoxTransform, CropArea, CropOverlay, Protractor, TransformHandles};
+pub use video::{FrameSource, VideoPreview};
 pub use viewing::{CompareMode, CompareSide, CompareView, ImageLightbox, LightboxItem};
 
 // ---------------------------------------------------------------------------------------------
