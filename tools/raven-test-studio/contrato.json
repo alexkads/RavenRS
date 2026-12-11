@@ -1691,6 +1691,17 @@
   },
   {
    "crate": "ravenrs-widgets-imaging",
+   "tipo": "VideoPreview",
+   "rts": {
+    "ids": [
+     "part:stage",
+     "part:play"
+    ],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-imaging",
    "tipo": "Marquee",
    "rts": {
     "ids": [],
@@ -2455,7 +2466,8 @@
    "tipo": "Timeline",
    "rts": {
     "ids": [
-     "item:<id>"
+     "item:<id>",
+     "mark:<ms>"
     ],
     "acoes": [
      "Click"

@@ -68,7 +68,7 @@ The same center opens in four modes, with the same parameters on the command lin
 | `pagina` | an id | The page it opens on: a view (`AuditFull_ListView`) or a dashboard of the center, or a page of a component (`CablePlugDemo`). In the playground, the example it opens on |
 | `componente` | a name | In the playground, the example of that component on its own (`Button`) |
 | `incorporado` | (no value) | In `componentes`, only the page, to sit inside another page |
-| `tema` | `escuro`, `claro`, `vidro` | The look |
+| `tema` | `escuro`, `claro`, `vidro`, `sala-escura` | The look |
 | `idioma` | `pt-BR`, `en` | The language of the screens |
 
 ```bash

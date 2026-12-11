@@ -2625,6 +2625,23 @@ fn choices_skip_what_cannot_be_chosen_and_stay_put_when_read_only_or_off() {
     assert_eq!(locked, Some((true, false)));
     let off = c.ui.access_tree().find(Role::Slider, "Volume desligado").map(|n| n.disabled);
     assert_eq!(off, Some(true));
+    // inline_label and label_width: the panel of adjustments, label, track and value in a row,
+    // the tracks starting together; the label is what screen readers hear, the keys as always.
+    let tree = c.ui.access_tree();
+    let rows: Vec<_> = ["Exposição", "Contraste", "Granulação do filme"]
+        .iter()
+        .map(|name| tree.find(Role::Slider, name).map(|n| (n.id, n.bounds, n.value.clone())))
+        .collect();
+    let rows: Vec<_> = rows.into_iter().map(|row| row.unwrap_or_else(|| panic!("{:?}", c.texts()))).collect();
+    assert!(rows.iter().all(|(_, b, _)| (b.x() - rows[0].1.x()).abs() < 0.5), "the tracks line up: {rows:?}");
+    assert_eq!(rows[0].2.as_deref(), Some("+0.0 EV"), "the value at the right, in its format");
+    assert!(c.says("Exposição") && c.says("Granulação do filme"), "the labels drawn: {:?}", c.texts());
+    c.ui.perform_action(rows[1].0, AccessAction::Focus);
+    c.key(ravenrs_core::Key::ArrowRight);
+    assert!(c.says("contraste 13"), "the arrows step: {:?}", c.texts());
+    c.ui.handle_event(&Event::DoubleClick { position: rows[1].1.center() });
+    c.settle();
+    assert!(c.says("contraste 0"), "a double click goes back to the neutral value: {:?}", c.texts());
 }
 
 #[test]
@@ -3255,4 +3272,188 @@ fn a_picture_and_a_drawn_map_zoom_and_pan_and_the_marker_stops_when_asked() {
     assert!(c.says("O marcador pulsa."), "{:?}", c.texts());
     c.activate("Marcador pulsando");
     assert!(c.says("O marcador está parado."), "{:?}", c.texts());
+}
+
+/// Raven Darkroom (#1287): the theme menu at the foot of the navigation offers it among the
+/// themes that come with RavenRS, and choosing it gives the center neutral grays, with the panels
+/// lighter than the ground where a photo sits and the accent of Raven Dark.
+#[test]
+fn the_theme_menu_offers_the_darkroom_for_looking_at_photos() {
+    let mut c = Center::memory("ana");
+    c.press("Tema");
+    let room = c.ui.access_tree().find(Role::MenuItem, "Sala escura").map(|n| n.id);
+    let room = room.unwrap_or_else(|| panic!("the darkroom in the menu: {:?}", c.texts()));
+    c.ui.perform_action(room, AccessAction::Click);
+    c.settle();
+    let theme = c.ui.theme();
+    assert_eq!(theme.name, Theme::raven_darkroom().name);
+    let (canvas, panel) = (theme.color(Semantic::Canvas), theme.color(Semantic::Surface));
+    assert!(panel.luminance() > canvas.luminance(), "the panel is lighter than the photo's ground");
+    assert!((canvas.r - canvas.g).abs() < 0.01 && (canvas.g - canvas.b).abs() < 0.01, "no tint");
+    assert_eq!(theme.color(Semantic::Accent), Theme::raven_dark().color(Semantic::Accent));
+    // The center goes on working in it: the navigation still opens a page.
+    assert!(c.ui.access_tree().find(Role::Button, "Tema").is_some(), "{:?}", c.texts());
+}
+
+/// Timeline (#1287): the slideshow with the click of each change of slide as marks on a track of
+/// its own, the marker on the ruler, a stretch shaded, blocks that are selected, moved and
+/// trimmed, and the session of an hour fitted to the width.
+#[test]
+fn the_timeline_has_marks_on_a_track_and_every_feature_of_its_own() {
+    let mut c = Center::memory("ana");
+    c.press("Linha do tempo");
+    c.settle();
+    // new, heads_width and the tracks; total_height: the ruler and the three tracks.
+    for name in ["Slides", "Trilha", "Clack", "Slide 1", "Música", "Ler a issue", "Abrir o PR"] {
+        assert!(c.says(name), "{name}: {:?}", c.texts());
+    }
+    assert!(c.says("Altura: 132 pt"), "{:?}", c.texts());
+    // on_select: a block is chosen.
+    let slide = c.ui.access_tree().find(Role::Button, "Slide 2").map(|n| n.id).expect("Slide 2");
+    c.ui.perform_action(slide, AccessAction::Click);
+    c.settle();
+    assert!(c.says("Escolhido o bloco 2"), "{:?}", c.texts());
+    // TimelineTrack::marks and on_seek: a mark on the track takes the playhead to its moment, in
+    // the column of 5 s at 40 points a second.
+    let tree = c.ui.access_tree();
+    let mark = tree.find(Role::Button, "Clack · slide 2").map(|n| (n.id, n.bounds)).expect("the mark");
+    let block = tree.find(Role::Button, "Slide 2").map(|n| n.bounds).expect("Slide 2");
+    assert!((mark.1.center().x - block.x()).abs() < 1.0, "the mark where slide 2 begins: {mark:?} {block:?}");
+    c.ui.perform_action(mark.0, AccessAction::Click);
+    c.settle();
+    assert!(c.says("Cabeça em 5000 ms"), "{:?}", c.texts());
+    // markers: the one on the ruler does the same.
+    let half = c.ui.access_tree().find(Role::Button, "Metade").map(|n| n.id).expect("the marker");
+    c.ui.perform_action(half, AccessAction::Click);
+    c.settle();
+    assert!(c.says("Cabeça em 10000 ms"), "{:?}", c.texts());
+    // ranges, position_ms and playhead_label: the stretch is named, the time is read.
+    assert!(c.ui.access_tree().find(Role::Label, "Final").is_some(), "{:?}", c.texts());
+    assert!(c.ui.access_tree().find(Role::Label, "0:10").is_some(), "the playhead's time: {:?}", c.texts());
+    // on_edit: dragging the music moves it.
+    let music = c.ui.access_tree().find(Role::Button, "Música").map(|n| n.bounds).expect("the music");
+    let (from, to) = (music.center(), Point::new(music.center().x + 80.0, music.center().y));
+    c.ui.handle_event(&Event::PointerMove { position: from });
+    c.ui.handle_event(&Event::PointerDown { position: from, button: PointerButton::Primary });
+    c.ui.handle_event(&Event::PointerMove { position: to });
+    c.ui.handle_event(&Event::PointerUp { position: to, button: PointerButton::Primary });
+    c.settle();
+    let moved = c.texts().iter().any(|t| t.starts_with("Música de 19") || t.starts_with("Música de 20"));
+    assert!(moved, "about two seconds later: {:?}", c.texts());
+    // unit, fit, until_ms, grid, striped and playhead: the session reads hours and minutes.
+    assert!(c.ui.access_tree().find(Role::Label, "0:30").is_some(), "{:?}", c.texts());
+}
+
+/// Filmstrip (#1287): the slideshow whose order people change, by dragging a slide (a line shows
+/// where it lands; letting go away from the strip calls it off) or with Alt and the arrows, heard
+/// by screen readers; the strips of several choices and of none; and the opening of a cell.
+#[test]
+fn the_filmstrip_changes_its_order_by_dragging_or_with_alt_and_the_arrows() {
+    let mut c = Center::memory("ana");
+    c.press("Tira de filme");
+    c.settle();
+    // new, label, key, cell_name, cell_width, height, spacing, mode and selection.
+    for strip in ["Slides do diaporama", "Fotos do rolo", "Só para ver"] {
+        assert!(c.ui.access_tree().find(Role::ListBox, strip).is_some(), "{strip}: {:?}", c.texts());
+    }
+    assert!(c.says("Ordem: 1 2 3 4 5 6 7 8 9 10 11 12"), "{:?}", c.texts());
+    assert!(c.says("Escolhidas: 0"), "{:?}", c.texts());
+    let cell = |c: &mut Center, name: &str| c.bounds(Role::ListBoxOption, name);
+    let accent = Theme::raven_dark().color(Semantic::Accent);
+    let line = |c: &Center| {
+        c.ui.scene().primitives().iter().any(|p| {
+            matches!(p, Primitive::Quad(q) if q.rect.width() <= 2.0 && q.rect.height() > 40.0 && q.fill == accent.into())
+        })
+    };
+    // reorderable and on_reorder: slide 4 dragged before slide 2 lands in the second place, with
+    // the line where it will land while it is held.
+    let (four, two) = (cell(&mut c, "Slide 4"), cell(&mut c, "Slide 2"));
+    let to = Point::new(two.x() + 6.0, two.center().y);
+    c.ui.handle_event(&Event::PointerMove { position: four.center() });
+    c.ui.handle_event(&Event::PointerDown { position: four.center(), button: PointerButton::Primary });
+    c.ui.handle_event(&Event::PointerMove { position: to });
+    c.settle();
+    assert!(line(&c), "the line where it lands");
+    c.ui.handle_event(&Event::PointerUp { position: to, button: PointerButton::Primary });
+    c.settle();
+    assert!(c.says("on_reorder(3, 1)"), "{:?}", c.texts());
+    assert!(c.says("Ordem: 1 4 2 3 5"), "{:?}", c.texts());
+    // Let go away from the strip: nothing moves.
+    let five = cell(&mut c, "Slide 5");
+    let away = Point::new(five.x() - 150.0, five.max_y() + 120.0);
+    c.ui.handle_event(&Event::PointerMove { position: five.center() });
+    c.ui.handle_event(&Event::PointerDown { position: five.center(), button: PointerButton::Primary });
+    c.ui.handle_event(&Event::PointerMove { position: Point::new(away.x, five.center().y) });
+    c.ui.handle_event(&Event::PointerMove { position: away });
+    c.settle();
+    assert!(!line(&c), "no line away from the strip");
+    c.ui.handle_event(&Event::PointerUp { position: away, button: PointerButton::Primary });
+    c.settle();
+    assert!(c.says("Ordem: 1 4 2 3 5"), "called off: {:?}", c.texts());
+    // Alt and the arrows move the cell the keyboard is on, and screen readers hear where it went.
+    let strip =
+        c.ui.access_tree().find(Role::ListBox, "Slides do diaporama").map(|n| n.id).expect("the strip");
+    c.ui.perform_action(strip, AccessAction::Focus);
+    c.key(ravenrs_core::Key::Home);
+    let alt = |c: &mut Center, key: ravenrs_core::Key| {
+        c.ui.handle_event(&Event::KeyDown {
+            key,
+            modifiers: ravenrs_core::Modifiers { alt: true, ..ravenrs_core::Modifiers::default() },
+        });
+        c.settle();
+    };
+    alt(&mut c, ravenrs_core::Key::ArrowLeft);
+    assert!(c.says("Ordem: 1 4 2 3 5"), "the first has nowhere to go: {:?}", c.texts());
+    alt(&mut c, ravenrs_core::Key::ArrowRight);
+    assert!(c.says("on_reorder(0, 1)") && c.says("Ordem: 4 1 2 3 5"), "{:?}", c.texts());
+    let heard = c.ui.access_tree().nodes.iter().any(|n| {
+        n.role == Role::Status && n.name.as_deref() == Some("Slide 1 movido para a posição 2 de 12")
+    });
+    assert!(heard, "screen readers hear where it went: {:?}", c.texts());
+    // on_activate: Enter opens the cell the keyboard is on, which went with the slide.
+    c.key(ravenrs_core::Key::Enter);
+    assert!(c.says("Aberto o slide na posição 2"), "{:?}", c.texts());
+}
+
+/// VideoPreview (#1287): the slideshow of 48 frames plays and pauses from outside and with Space,
+/// goes to the middle, steps a frame with the arrows and tells on_seek; the slow source keeps a
+/// frame on its stage; the empty preview says there is nothing to play.
+#[test]
+fn the_video_preview_plays_pauses_and_goes_to_a_frame() {
+    let mut c = Center::memory("ana");
+    c.press("Prévia de vídeo");
+    c.settle();
+    // new, label, height, frame_rate and empty: the three previews and what the empty one says.
+    for name in ["Diaporama", "Fonte que demora", "Prévia do vídeo"] {
+        assert!(c.ui.access_tree().find(Role::Group, name).is_some(), "{name}: {:?}", c.texts());
+    }
+    assert!(c.says("Nenhum quadro para mostrar"), "{:?}", c.texts());
+    // playing: from outside, then the time moves it on (looping keeps it inside the length).
+    c.press("Tocar de fora");
+    assert!(c.says("Tocando: sim"), "{:?}", c.texts());
+    for frame in 1..=30 {
+        c.ui.set_time(f64::from(frame) / 30.0);
+        c.ui.update();
+    }
+    c.settle();
+    assert!(!c.says("posição 0 ms"), "it moved on: {:?}", c.texts());
+    // Space pauses it from the keyboard.
+    let slideshow = c.ui.access_tree().find(Role::Group, "Diaporama").map(|n| n.id).expect("the slideshow");
+    c.ui.perform_action(slideshow, AccessAction::Focus);
+    c.key(ravenrs_core::Key::Space);
+    assert!(c.says("Tocando: não"), "{:?}", c.texts());
+    // position_ms: the middle from outside; on_seek: the arrow takes the next frame and says so.
+    c.press("Ir à metade");
+    assert!(c.says("posição 1000 ms"), "{:?}", c.texts());
+    c.ui.perform_action(slideshow, AccessAction::Focus);
+    c.key(ravenrs_core::Key::ArrowRight);
+    assert!(c.says("on_seek(1042) · quadro 25"), "{:?}", c.texts());
+    // The position is a slider screen readers read with the time and the length.
+    let position =
+        c.ui.access_tree()
+            .nodes
+            .iter()
+            .find(|n| n.role == Role::Slider && n.value.as_deref() == Some("0:01.04 / 0:02.00"))
+            .is_some();
+    assert!(position, "{:?}", c.texts());
 }

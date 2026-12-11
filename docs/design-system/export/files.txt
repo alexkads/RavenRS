@@ -591,6 +591,9 @@ project/components/Ruler/Ruler.json
 project/components/TransformHandles/README.md
 project/components/TransformHandles/preview.html
 project/components/TransformHandles/TransformHandles.json
+project/components/VideoPreview/README.md
+project/components/VideoPreview/preview.html
+project/components/VideoPreview/VideoPreview.json
 project/components/ZoomPanView/README.md
 project/components/ZoomPanView/preview.html
 project/components/ZoomPanView/ZoomPanView.json

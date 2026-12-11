@@ -11,7 +11,7 @@ samples! {
     "ModelPicker" => model_picker, "AttachmentStrip" => attachment_strip,
     "AudioPlayerButton" => audio_player_button, "CompareView" => compare_view,
     "ImageLightbox" => image_lightbox, "Filmstrip" => filmstrip, "Image" => image, "Lottie" => lottie,
-    "Carousel" => carousel, "Canvas" => canvas,
+    "Carousel" => carousel, "Canvas" => canvas, "VideoPreview" => video_preview,
 }
 
 // sample: MoviePlayer, 520
@@ -148,6 +148,24 @@ fn lottie() -> impl View {
         Ok(animation) => Some(Lottie::new(animation).size(96.0, 96.0).alt("A ring that draws itself")),
         Err(_) => None,
     }
+}
+// end
+
+// sample: VideoPreview, 330
+fn video_preview() -> impl View {
+    // Two seconds the app makes frame by frame: the sky darkens and a bar grows.
+    VideoPreview::new(2_000, |ms| {
+        let t = ms as f32 / 2_000.0;
+        ImageData::from_fn(160, 90, move |x, y| {
+            if y > 78 && (x as f32) < 160.0 * t {
+                Color::WHITE
+            } else {
+                Color::rgb(0.85 - 0.6 * t, 0.6 - 0.4 * t, 0.35 + 0.3 * t)
+            }
+        })
+    })
+    .frame_rate(24.0)
+    .height(240.0)
 }
 // end
 

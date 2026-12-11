@@ -66,6 +66,7 @@ impl View for ThemePicker {
             "Raven Dark" => (labels.theme_dark.clone(), IconName::Moon),
             "Raven Light" => (labels.theme_light.clone(), IconName::Sun),
             "Raven Glass" => (labels.theme_glass.clone(), IconName::Layers),
+            "Raven Darkroom" => (labels.theme_darkroom.clone(), IconName::Image),
             // One of the application's: a sun or a moon, by whether its text is light.
             other if theme.palette.ink.contrast_ratio(Color::WHITE) < 2.0 => {
                 (other.to_owned(), IconName::Moon)

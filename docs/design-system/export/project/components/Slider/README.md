@@ -14,11 +14,14 @@ Picks a number in a range by dragging, with keys and an optional value at the si
 | `max` | number 1–10 by 1 | `1` |  |
 | `step` | number 0.01–1 by 0.01 | `0.01` |  |
 | `show_value` | on/off | `false` | The value at the right of the label. |
+| `inline_label` | text | `` | A label at the left of the track, in the same row of 32 pt, as in a panel of adjustments. |
+| `label_width` | number 0–240 by 1 | `0` | The width of the column of the inline label, so the tracks of a panel line up; 0 hugs the text. |
 
 ## Stories
 
-- **Volume**: 728 × 24 pt, settings `{"label":"Volume","max":1.0,"min":0.0,"show_value":false,"step":0.01,"value":0.6}`
-- **Exposure**: 728 × 24 pt, settings `{"label":"Exposure","max":5.0,"min":-5.0,"show_value":true,"step":0.1,"value":1.5}`
+- **Volume**: 728 × 24 pt, settings `{"inline_label":"","label":"Volume","label_width":0.0,"max":1.0,"min":0.0,"show_value":false,"step":0.01,"value":0.6}`
+- **Exposure**: 728 × 24 pt, settings `{"inline_label":"","label":"Exposure","label_width":0.0,"max":5.0,"min":-5.0,"show_value":true,"step":0.1,"value":1.5}`
+- **Inline label**: 727 × 24 pt, settings `{"inline_label":"Exposure","label":"Exposure","label_width":96.0,"max":2.0,"min":-2.0,"show_value":true,"step":0.1,"value":0.4}`
 
 ## Sizing
 
@@ -48,7 +51,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 ## API
 
-Builder methods: `disabled`, `label`, `marks`, `neutral`, `new`, `range`, `read_only`, `show_value`, `step`, `track_colors`, `value_format`, `width`.
+Builder methods: `disabled`, `inline_label`, `label`, `label_width`, `marks`, `neutral`, `new`, `range`, `read_only`, `show_value`, `step`, `track_colors`, `value_format`, `width`.
 
 ## Example
 

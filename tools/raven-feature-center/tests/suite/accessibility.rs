@@ -60,7 +60,12 @@ fn signed_in() -> Ui {
 
 /// What every screen is audited for: the themes the center offers, and the form behind `Novo`.
 fn audit() -> Audit {
-    Audit::new().theme(Theme::raven_light()).theme(Theme::raven_glass()).open("Novo").skip("Sair")
+    Audit::new()
+        .theme(Theme::raven_light())
+        .theme(Theme::raven_glass())
+        .theme(Theme::raven_darkroom())
+        .open("Novo")
+        .skip("Sair")
 }
 
 #[test]
@@ -104,6 +109,8 @@ demonstrations! {
     formulario_de_parametros => "Formulário de parâmetros",
     editor_de_expressoes => "Editor de expressões",
     cronologia => "Cronologia",
+    tira_de_filme => "Tira de filme",
+    previa_de_video => "Prévia de vídeo",
     inspetor_de_dados => "Inspetor de dados",
     log_de_build => "Log de build",
     regras => "Regras",
@@ -183,6 +190,7 @@ demonstrations! {
     agenda_por_recurso => "Agenda por recurso",
     ano => "Ano",
     calendario_de_eventos => "Calendário de eventos",
+    linha_do_tempo => "Linha do tempo",
 }
 
 #[test]

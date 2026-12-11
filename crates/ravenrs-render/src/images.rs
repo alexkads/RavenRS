@@ -10,12 +10,19 @@ const EVICT_AFTER_FRAMES: u64 = 240;
 pub(crate) struct GpuImage {
     pub bind_group: wgpu::BindGroup,
     last_used: u64,
+    /// The frame of the picture on the texture, and what is needed to write the next one over it.
+    revision: u64,
+    texture: wgpu::Texture,
+    size: (u32, u32),
+    levels: u32,
 }
 
 #[derive(Default)]
 pub(crate) struct ImageCache {
     entries: HashMap<u64, GpuImage>,
     frame: u64,
+    /// Textures made since the renderer started: a streaming picture makes one, not one a frame.
+    created: u64,
 }
 
 impl ImageCache {
@@ -33,6 +40,11 @@ impl ImageCache {
         self.entries.get(&id)
     }
 
+    /// How many textures were made since the renderer started.
+    pub fn created(&self) -> u64 {
+        self.created
+    }
+
     /// Makes sure `image` is on the GPU, uploading it with a full mip chain once.
     pub fn prepare(
         &mut self,
@@ -45,10 +57,24 @@ impl ImageCache {
         let frame = self.frame;
         if let Some(entry) = self.entries.get_mut(&image.id()) {
             entry.last_used = frame;
-            return;
+            if entry.revision == image.revision() {
+                return;
+            }
+            // The next frame of a streaming picture, as big as the last: written over it.
+            if image.is_streaming() && entry.levels == 1 && entry.size == (image.width(), image.height()) {
+                write_level(queue, &entry.texture, 0, image.width(), image.height(), image.pixels());
+                entry.revision = image.revision();
+                return;
+            }
         }
         let limit = device.limits().max_texture_dimension_2d;
-        let mut levels = mip_chain(image.width(), image.height(), image.pixels());
+        let mut levels = if image.is_streaming() {
+            // One level, written over frame after frame: a chain of smaller copies a frame
+            // would cost more than the frame.
+            vec![(image.width(), image.height(), image.pixels().to_vec())]
+        } else {
+            mip_chain(image.width(), image.height(), image.pixels())
+        };
         // Images larger than the device allows start at the first mip that fits.
         while levels.len() > 1 && (levels[0].0 > limit || levels[0].1 > limit) {
             levels.remove(0);
@@ -65,22 +91,9 @@ impl ImageCache {
             view_formats: &[],
         });
         for (level, (w, h, pixels)) in levels.iter().enumerate() {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(w * 4),
-                    rows_per_image: Some(*h),
-                },
-                wgpu::Extent3d { width: *w, height: *h, depth_or_array_layers: 1 },
-            );
+            write_level(queue, &texture, level as u32, *w, *h, pixels);
         }
+        self.created += 1;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("raven image"),
@@ -90,8 +103,38 @@ impl ImageCache {
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(sampler) },
             ],
         });
-        self.entries.insert(image.id(), GpuImage { bind_group, last_used: frame });
+        let size = (*width, *height);
+        let levels = levels.len() as u32;
+        let revision = image.revision();
+        self.entries
+            .insert(image.id(), GpuImage { bind_group, last_used: frame, revision, texture, size, levels });
     }
+}
+
+/// Writes `pixels` as the level `level` of `texture`.
+fn write_level(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    level: u32,
+    width: u32,
+    height: u32,
+    pixels: &[u8],
+) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: level,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        pixels,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * 4),
+            rows_per_image: Some(height),
+        },
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+    );
 }
 
 /// The image followed by successively halved levels (2x2 box filter, alpha

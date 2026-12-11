@@ -324,3 +324,131 @@ visual!(data_grid_sorted_selected, data_grid(), 520.0, 404.0);
 visual!(ribbon_home_page, ribbon(), 700.0, 160.0);
 visual!(charts_of_every_family, charts(), 720.0, 500.0);
 visual!(flow_canvas_selected_and_warned, flow_canvas(), 900.0, 500.0);
+
+/// Raven Darkroom (#1287): the controls and the cards on its neutral grays, the panel lighter
+/// than the canvas where a photo sits.
+#[test]
+fn darkroom_controls_and_cards() {
+    let Some(gpu) = gpu() else { return };
+    let img = render(&gpu, inputs(), Theme::raven_darkroom(), Size::new(480.0, 420.0));
+    check("darkroom_inputs_and_choices", &img);
+    let img = render(&gpu, cards_and_feedback(), Theme::raven_darkroom(), Size::new(480.0, 330.0));
+    check("darkroom_cards_alerts_badges", &img);
+    // The canvas has no tint: red, green and blue the same in the corner.
+    let corner = img.get_pixel(1, 1).0;
+    assert!(corner[0].abs_diff(corner[1]) <= 1 && corner[1].abs_diff(corner[2]) <= 1, "{corner:?}");
+}
+/// A panel of adjustments (#1287): sliders with their label in the same row, the tracks starting
+/// together and the value at the right.
+fn adjustments_panel() -> impl View {
+    let row = |label: &'static str, value: f32| {
+        Slider::new(State::new(value).binding())
+            .range(-100.0, 100.0)
+            .step(1.0)
+            .neutral(0.0)
+            .inline_label(label)
+            .label_width(96.0)
+            .show_value()
+    };
+    VStack::new((row("Exposure", 12.0), row("Contrast", -30.0), row("Film grain", 55.0)))
+        .spacing(4.0)
+        .padding(20.0)
+        .align(Align::Stretch)
+}
+
+visual!(slider_inline_label_panel, adjustments_panel(), 420.0, 150.0);
+/// A slideshow with the click of each change of slide marked on a track of its own (#1287).
+fn timeline_with_marks() -> impl View {
+    let slides = (0..4_u64)
+        .map(|i| TimelineItem::new(i + 1, i * 5_000, 5_000, format!("Slide {}", i + 1)).tone(Tone::Accent));
+    let clacks = (1..4_u64).map(|i| TimelineMarker { at_ms: i * 5_000, title: format!("Clack {i}") });
+    Timeline::new(vec![
+        TimelineTrack::new("Slides", 44.0, slides.collect()),
+        TimelineTrack::new("Clack", 30.0, Vec::new()).marks(clacks.collect()),
+    ])
+    .pixels_per_second(24.0)
+    .position_ms(7_000)
+}
+
+visual!(timeline_marks_on_a_track, timeline_with_marks(), 640.0, 110.0);
+/// A strip of slides whose order people change (#1287), at rest: its cells and its frames.
+fn reorderable_strip() -> impl View {
+    let selected = State::new(std::collections::BTreeSet::from([2_usize]));
+    Filmstrip::new(8, |cell: FilmstripCell| Text::new(format!("{}", cell.index + 1)))
+        .cell_name(|index| format!("Slide {}", index + 1))
+        .selection(selected.binding())
+        .cell_width(64.0)
+        .height(72.0)
+        .reorderable(true)
+        .on_reorder(|_, _| {})
+}
+
+visual!(filmstrip_reorderable, reorderable_strip(), 560.0, 72.0);
+/// A frame of 640 by 360 that the app makes for the moment `ms`: a sky that darkens with a bar.
+fn video_frame(ms: u64) -> Option<ImageData> {
+    let t = (ms as f32 / 2_000.0).clamp(0.0, 1.0);
+    ImageData::from_fn(640, 360, move |x, y| {
+        if y > 330 && (x as f32) < 640.0 * t {
+            Color::WHITE
+        } else {
+            Color::rgb(0.85 - 0.6 * t, 0.6 - 0.4 * t, 0.35 + 0.3 * t)
+        }
+    })
+}
+
+/// VideoPreview (#1287), paused at half a second: the frame fitted on the stage, the controls.
+fn paused_preview() -> impl View {
+    let position = State::new(500_u64);
+    VStack::new((VideoPreview::new(2_000, video_frame).position_ms(position.binding()).height(220.0),))
+        .padding(16.0)
+}
+
+visual!(video_preview_paused, paused_preview(), 520.0, 300.0);
+
+/// VideoPreview (#1287): two seconds of frames of 640 points on the GPU make one texture, written
+/// over frame after frame, and how many frames a second the screen shows is printed (for the card
+/// of the component): `cargo test -p ravenrs --test suite visual::video_preview -- --nocapture`.
+#[test]
+fn video_preview_plays_on_one_texture() {
+    let Some(gpu) = gpu() else { return };
+    // Frames made once, as an engine that has them ready would give them.
+    let frames: Vec<ImageData> = (0..48).filter_map(|i| video_frame(i * 1_000 / 24)).collect();
+    let source = move |ms: u64| frames.get((ms * 24 / 1_000) as usize).cloned();
+    let playing = State::new(true);
+    let preview = VideoPreview::new(2_000, source).playing(playing.binding()).looping(true).height(360.0);
+    let (w, h) = (680_u32, 440_u32);
+    let mut ui = Ui::new(VStack::new((preview,)).padding(20.0), Theme::raven_dark());
+    ui.set_viewport(Size::new(w as f32, h as f32), 1.0);
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("video"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, FORMAT);
+    ui.set_time(0.0);
+    ui.update();
+    let first = renderer.render(ui.scene(), &view, (w, h), 1.0).image_textures_created;
+    let started = std::time::Instant::now();
+    let mut shown = 0_u32;
+    // Every frame of the video, twice over: 96 frames, each a new picture on the stage.
+    for frame in 1..=96_u32 {
+        ui.set_time(f64::from(frame) / 24.0);
+        ui.update();
+        renderer.render(ui.scene(), &view, (w, h), 1.0);
+        shown += 1;
+    }
+    gpu.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+    let seconds = started.elapsed().as_secs_f64();
+    let stats = renderer.render(ui.scene(), &view, (w, h), 1.0);
+    assert_eq!(stats.image_textures_created, first, "no texture made after the first frame");
+    eprintln!(
+        "VideoPreview: {shown} frames of 640x360 in {seconds:.3} s = {:.0} frames a second",
+        f64::from(shown) / seconds
+    );
+}

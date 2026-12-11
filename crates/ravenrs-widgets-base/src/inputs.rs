@@ -11,7 +11,7 @@ use ravenrs_reactive::Binding;
 use ravenrs_style::{Semantic, TextStyle, Theme, Weight};
 
 use crate::context::{BuildCx, DragPhase, NodeId, Paint, QuadPaint, Semantics, WidgetId};
-use crate::{IconName, Motion, View, motion, util};
+use crate::{IconName, Motion, View, ViewExt, motion, util};
 
 fn row(cx: &mut BuildCx<'_>, children: &[NodeId]) -> NodeId {
     let style = LayoutStyle {
@@ -609,8 +609,13 @@ pub struct Slider {
     neutral: Option<f32>,
     show_value: bool,
     format: Option<Rc<dyn Fn(f32) -> String>>,
+    inline_label: Option<String>,
+    label_width: Option<f32>,
     state: util::EditorState,
 }
+
+/// How tall a [`Slider`] with its label in the same row is, as in a panel of adjustments.
+const INLINE_ROW_HEIGHT: f32 = 32.0;
 
 impl std::fmt::Debug for Slider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -634,8 +639,27 @@ impl Slider {
             neutral: None,
             show_value: false,
             format: None,
+            inline_label: None,
+            label_width: None,
             state: util::EditorState::default(),
         }
+    }
+
+    /// Shows `text` at the left of the track, in the same row, with the value at the right when
+    /// it shows: a row of fixed height, as in a panel of adjustments (Exposure, Contrast…). It is
+    /// also the name screen readers hear, unless [`label`](Self::label) gives another. Without it,
+    /// the slider is drawn as before.
+    pub fn inline_label(mut self, text: impl Into<String>) -> Self {
+        self.inline_label = Some(text.into());
+        self
+    }
+
+    /// How wide the column of the [`inline_label`](Self::inline_label) is, so the tracks of a
+    /// panel of sliders start at the same place; by default it is as wide as its text. A text
+    /// longer than it is cut with `…`.
+    pub fn label_width(mut self, width: f32) -> Self {
+        self.label_width = Some(width.max(0.0));
+        self
     }
 
     /// Turns the slider off: it fades, leaves the tab order and ignores the pointer and the keys.
@@ -839,7 +863,7 @@ impl View for SliderTrack<'_> {
         );
         let mut semantics =
             Semantics::new(Role::Slider).numeric(value as f64, min as f64, max as f64, Some(step as f64));
-        if let Some(label) = &slider.label {
+        if let Some(label) = slider.label.as_ref().or(slider.inline_label.as_ref()) {
             semantics = semantics.name(label.clone());
         }
         if slider.show_value {
@@ -908,45 +932,72 @@ impl View for SliderTrack<'_> {
 
 impl View for Slider {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
-        if !self.show_value {
+        if !self.show_value && self.inline_label.is_none() {
             return SliderTrack { slider: self, in_row: false }.build(cx);
         }
         let theme = *cx.theme();
-        let track = cx.child(&SliderTrack { slider: self, in_row: true });
-        let value = self.value.get().clamp(self.min, self.max);
-        let text = util::label(
-            cx,
-            &self.value_text(value),
-            TextStyle::Callout,
-            None,
-            theme.color(Semantic::InkMuted),
-        );
-        // Part of the track's semantics, as its value.
-        cx.semantics(text, Semantics::hidden());
-        // As wide as the widest value, so that the track does not move while it is dragged.
-        let attrs = util::attrs(&theme, TextStyle::Callout, None);
-        let widest = cx
-            .measure_text(&self.value_text(self.min), &attrs)
-            .width
-            .max(cx.measure_text(&self.value_text(self.max), &attrs).width);
-        let number = cx.container(
-            LayoutStyle {
-                min_width: Some(widest.ceil()),
-                justify: Justify::End,
-                ..LayoutStyle::stack(Axis::Horizontal)
-            },
-            &[text],
-            Paint::None,
-        );
+        let mut row = Vec::with_capacity(3);
+        if let Some(text) = &self.inline_label {
+            let ink = self.state.ink(theme.color(Semantic::Ink));
+            let label = cx.child(
+                &crate::Text::new(text.clone())
+                    .style(TextStyle::Callout)
+                    .foreground(ink)
+                    .truncate()
+                    .grow(1.0),
+            );
+            // Part of the track's semantics, as its name.
+            cx.semantics(label, Semantics::hidden());
+            row.push(cx.container(
+                LayoutStyle {
+                    width: self.label_width,
+                    min_width: Some(0.0),
+                    align: Align::Center,
+                    ..LayoutStyle::stack(Axis::Horizontal)
+                },
+                &[label],
+                Paint::None,
+            ));
+        }
+        row.push(cx.child(&SliderTrack { slider: self, in_row: true }));
+        if self.show_value {
+            let value = self.value.get().clamp(self.min, self.max);
+            let text = util::label(
+                cx,
+                &self.value_text(value),
+                TextStyle::Callout,
+                None,
+                theme.color(Semantic::InkMuted),
+            );
+            // Part of the track's semantics, as its value.
+            cx.semantics(text, Semantics::hidden());
+            // As wide as the widest value, so that the track does not move while it is dragged.
+            let attrs = util::attrs(&theme, TextStyle::Callout, None);
+            let widest = cx
+                .measure_text(&self.value_text(self.min), &attrs)
+                .width
+                .max(cx.measure_text(&self.value_text(self.max), &attrs).width);
+            row.push(cx.container(
+                LayoutStyle {
+                    min_width: Some(widest.ceil()),
+                    justify: Justify::End,
+                    ..LayoutStyle::stack(Axis::Horizontal)
+                },
+                &[text],
+                Paint::None,
+            ));
+        }
+        let inline = self.inline_label.is_some();
         cx.container(
             LayoutStyle {
                 width: self.width,
-                spacing: theme.spacing.s2,
+                height: inline.then_some(INLINE_ROW_HEIGHT),
+                spacing: if inline { theme.spacing.s3 } else { theme.spacing.s2 },
                 align: Align::Center,
                 align_self: Some(if self.width.is_some() { Align::Start } else { Align::Stretch }),
                 ..LayoutStyle::stack(Axis::Horizontal)
             },
-            &[track, number],
+            &row,
             Paint::None,
         )
     }

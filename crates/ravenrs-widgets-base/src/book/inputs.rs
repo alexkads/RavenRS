@@ -41,6 +41,14 @@ fn slider(args: &Args) -> AnyView {
     if args.bool("show_value") {
         slider = slider.show_value();
     }
+    let inline = args.text("inline_label");
+    if !inline.is_empty() {
+        slider = slider.inline_label(inline);
+        let width = args.number("label_width") as f32;
+        if width > 0.0 {
+            slider = slider.label_width(width);
+        }
+    }
     Box::new(slider)
 }
 
@@ -130,6 +138,12 @@ impl ComponentBook for Slider {
             .arg(ArgType::number("max", 1.0, 1.0, 10.0, 1.0))
             .arg(ArgType::number("step", 0.01, 0.01, 1.0, 0.01))
             .arg(ArgType::bool("show_value", false).description("The value at the right of the label."))
+            .arg(ArgType::text("inline_label", "").description(
+                "A label at the left of the track, in the same row of 32 pt, as in a panel of adjustments.",
+            ))
+            .arg(ArgType::number("label_width", 0.0, 0.0, 240.0, 1.0).description(
+                "The width of the column of the inline label, so the tracks of a panel line up; 0 hugs the text.",
+            ))
             .story("Volume", Args::new())
             .story(
                 "Exposure",
@@ -140,6 +154,18 @@ impl ComponentBook for Slider {
                     .with("max", 5.0)
                     .with("step", 0.1)
                     .with("show_value", true),
+            )
+            .story(
+                "Inline label",
+                Args::new()
+                    .with("label", "Exposure")
+                    .with("value", 0.4)
+                    .with("min", -2.0)
+                    .with("max", 2.0)
+                    .with("step", 0.1)
+                    .with("show_value", true)
+                    .with("inline_label", "Exposure")
+                    .with("label_width", 96.0),
             )
     }
 }

@@ -35,6 +35,7 @@ fn render(args: &Args) -> AnyView {
         let arg_height = args.number("height") as f32;
         let arg_label = args.text("label");
         let arg_spacing = args.number("spacing") as f32;
+        let arg_reorderable = args.bool("reorderable");
 
         let selected = State::new(BTreeSet::from([2_usize]));
         {
@@ -62,6 +63,10 @@ fn render(args: &Args) -> AnyView {
                 it = it.label(arg_label.clone());
             }
             it = it.spacing(arg_spacing);
+            if arg_reorderable {
+                // The order belongs to the app; the story only shows the gesture.
+                it = it.reorderable(true).on_reorder(|_, _| {});
+            }
             it
         }
     })
@@ -76,7 +81,14 @@ impl ComponentBook for Filmstrip {
             .arg(ArgType::number("height", 112.0, 0.0, 448.0, 1.0))
             .arg(ArgType::text("label", "").description("Empty leaves it as the component has it."))
             .arg(ArgType::number("spacing", 6.0, 0.0, 24.0, 0.1))
+            .arg(ArgType::bool("reorderable", false).description(
+                "Drag a cell, or press Alt and an arrow, to change the order; a line shows where it lands.",
+            ))
             .story("Example", Args::new())
+            .story(
+                "Reorderable",
+                Args::new().with("reorderable", true).with("mode", ArgValue::choice("Single")),
+            )
             .story("Mode: None", Args::new().with("mode", ArgValue::choice("None")))
             .story("Mode: Single", Args::new().with("mode", ArgValue::choice("Single")))
     }

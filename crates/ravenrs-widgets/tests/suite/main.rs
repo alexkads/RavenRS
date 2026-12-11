@@ -63,5 +63,6 @@ mod system_theme;
 mod timeline;
 mod track_map;
 mod ui;
+mod video_preview;
 mod widget_extensions;
 mod windows;

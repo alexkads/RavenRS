@@ -8,6 +8,7 @@ pub mod atualizacao;
 pub mod basicos;
 pub mod doca;
 pub mod graficos;
+pub mod imagem;
 pub mod kit;
 pub mod listas;
 
@@ -199,6 +200,13 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(listas::cronologia::ChronologyPage),
     },
     Page {
+        id: listas::tira_de_filme::ID,
+        caption: listas::tira_de_filme::PAGE,
+        group: "Listas e árvores",
+        icon: IconName::Image,
+        make: || Box::new(listas::tira_de_filme::FilmstripPage),
+    },
+    Page {
         id: listas::inspetor::ID,
         caption: listas::inspetor::PAGE,
         group: "Listas e árvores",
@@ -227,11 +235,25 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(agenda::calendario::EventCalendarPage),
     },
     Page {
+        id: agenda::linha_do_tempo::ID,
+        caption: agenda::linha_do_tempo::PAGE,
+        group: "Listas e árvores",
+        icon: IconName::Clock,
+        make: || Box::new(agenda::linha_do_tempo::TimelinePage),
+    },
+    Page {
         id: agenda::scheduler::ID,
         caption: agenda::scheduler::PAGE,
         group: "Listas e árvores",
         icon: IconName::Calendar,
         make: || Box::new(agenda::scheduler::SchedulerPage),
+    },
+    Page {
+        id: imagem::previa_de_video::ID,
+        caption: imagem::previa_de_video::PAGE,
+        group: "Imagem e animação",
+        icon: IconName::Video,
+        make: || Box::new(imagem::previa_de_video::VideoPreviewPage),
     },
     Page {
         id: graficos::fluxo::ID,

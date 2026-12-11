@@ -13,12 +13,14 @@ A strip of thumbnails of any length, whose cells come from the app.
 | `height` | number 0–448 by 1 | `112` |  |
 | `label` | text | `` | Empty leaves it as the component has it. |
 | `spacing` | number 0–24 by 0.1 | `6` |  |
+| `reorderable` | on/off | `false` | Drag a cell, or press Alt and an arrow, to change the order; a line shows where it lands. |
 
 ## Stories
 
-- **Example**: 728 × 112 pt, settings `{"cell_width":120.0,"height":112.0,"label":"","mode":"Multiple","spacing":6.0}`
-- **Mode: None**: 728 × 112 pt, settings `{"cell_width":120.0,"height":112.0,"label":"","mode":"None","spacing":6.0}`
-- **Mode: Single**: 728 × 112 pt, settings `{"cell_width":120.0,"height":112.0,"label":"","mode":"Single","spacing":6.0}`
+- **Example**: 728 × 112 pt, settings `{"cell_width":120.0,"height":112.0,"label":"","mode":"Multiple","reorderable":false,"spacing":6.0}`
+- **Reorderable**: 728 × 112 pt, settings `{"cell_width":120.0,"height":112.0,"label":"","mode":"Single","reorderable":true,"spacing":6.0}`
+- **Mode: None**: 728 × 112 pt, settings `{"cell_width":120.0,"height":112.0,"label":"","mode":"None","reorderable":false,"spacing":6.0}`
+- **Mode: Single**: 728 × 112 pt, settings `{"cell_width":120.0,"height":112.0,"label":"","mode":"Single","reorderable":false,"spacing":6.0}`
 
 ## Sizing
 
@@ -34,7 +36,7 @@ The pointer over the first control, the focus brought to it with Tab and the but
 
 ## Behavior
 
-- **Events**: `on_activate`.
+- **Events**: `on_activate`, `on_reorder`.
 - **Keys** its first control handles once focused: `ArrowLeft`, `ArrowRight`, `Space`, `Escape`, `Home`, `End`.
 - **Accessibility**: role `ListBox` "Thumbnails".
 - **Focus order** (Tab): ListBox "Thumbnails" → Button "Scroll back" → Button "Scroll forward".
@@ -51,12 +53,13 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | ListBoxOption "Photo 2" | 120.0 × 112.0 | radius-sm | bg-100 | 1.0 border | — | — | — |
 | Example | ListBoxOption "Photo 3" | 120.0 × 112.0 | radius-sm | bg-100 | 2.0 accent | — | chevron-left 20.0px ink@70 | 6.0 |
 | Example | ListBoxOption "Photo 8" | 120.0 × 112.0 | radius-sm | bg-100 | 1.0 border | — | chevron-right 20.0px ink@70 | 72.0 |
+| Example | Status "" | 0.0 × 0.0 | — | — | — | — | — | — |
 | Example | Button "Scroll back" | 32.0 × 112.0 | 0.0 | {"end":[-15.0,-15.5],"from":"bg-200","start":[-16.0,-15.5],"to":"transparent"} | — | — | chevron-left 20.0px ink@70 | 6.0 |
 | Example | Button "Scroll forward" | 32.0 × 112.0 | 0.0 | {"end":[-16.0,-15.5],"from":"bg-200","start":[-15.0,-15.5],"to":"transparent"} | — | — | chevron-right 20.0px ink@70 | 6.0 |
 
 ## API
 
-Builder methods: `cell_name`, `cell_width`, `fade`, `height`, `key`, `label`, `mode`, `new`, `on_activate`, `selection`, `spacing`.
+Builder methods: `cell_name`, `cell_width`, `fade`, `height`, `key`, `label`, `mode`, `new`, `on_activate`, `on_reorder`, `reorderable`, `selection`, `spacing`.
 
 ## Example
 
