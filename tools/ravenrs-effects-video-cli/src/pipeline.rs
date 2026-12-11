@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::agent::{Agent, AgentError, Cancel, Outcome, Progress, Project};
-use crate::engine::{self, EngineError, Session};
+use crate::engine::{self, Engine, EngineError, Session};
 use crate::video::{self, VideoFacts};
 
 /// What a video request asks.
@@ -104,7 +104,7 @@ fn active_comp(session: &mut Session) -> Result<Option<String>, EngineError> {
 /// Makes the video of `request` with `agent`: it edits the project, then this renders and checks.
 pub fn make_video(
     agent: &mut Agent,
-    engine_program: &Path,
+    engine: &Engine,
     workdir: &Path,
     request: &VideoRequest,
     cancel: &Cancel,
@@ -125,7 +125,7 @@ pub fn make_video(
         .canvas_for(width, height, request.fps, request.seconds)
         .prompt_watching(&text, &project, cancel, watch)?;
     let finish = || -> Result<Made, EngineError> {
-        let mut session = Session::start(engine_program, workdir, false)?;
+        let mut session = Session::start(engine, workdir, false)?;
         session.open(&project_file)?;
         let comp = active_comp(&mut session)?;
         session.render_mp4(comp.as_deref(), &request.out)?;
@@ -150,7 +150,7 @@ pub fn make_video(
             None
         };
         drop(session);
-        let facts = check_video(engine_program, workdir, &request.out, &sheet).map_err(EngineError::Tool)?.0;
+        let facts = check_video(engine, workdir, &request.out, &sheet).map_err(EngineError::Tool)?.0;
         Ok(Made {
             video: request.out.clone(),
             project: project_file.clone(),
@@ -171,7 +171,7 @@ pub fn make_video(
 /// Looks at a video file: its facts read from the MP4 and a contact sheet of eight moments drawn
 /// from the file itself (imported into a session of its own), written to `sheet`.
 pub fn check_video(
-    engine_program: &Path,
+    engine: &Engine,
     workdir: &Path,
     path: &Path,
     sheet: &Path,
@@ -180,7 +180,7 @@ pub fn check_video(
         return Err(format!("{} está fora da pasta de trabalho {}", path.display(), workdir.display()));
     }
     let facts = video::probe(path)?;
-    let mut session = Session::start(engine_program, workdir, false).map_err(|e| e.to_string())?;
+    let mut session = Session::start(engine, workdir, false).map_err(|e| e.to_string())?;
     let imported = session
         .command("file.import", json!({ "paths": [path], "newComp": true }))
         .map_err(|e| e.to_string())?;

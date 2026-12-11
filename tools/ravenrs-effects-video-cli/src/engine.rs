@@ -1,24 +1,65 @@
-//! The video engine: the `effectcraft-cli` of the fork (alexkads/effectcraft), found on the
-//! computer and driven over its MCP server (JSON-RPC by lines on stdin and stdout), confined to
-//! one working folder.
+//! The video engine, driven over its MCP server (JSON-RPC by lines), confined to one working
+//! folder. By default it is the engine embedded in this program ([`ravenrs_effects`]), served on
+//! a thread of its own; the open EffectCraft window (`--window`), or a program named by
+//! [`ENGINE_VAR`], is the `effectcraft-cli` of the fork (alexkads/effectcraft), started as a
+//! child process.
 
 use std::ffi::OsString;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
-/// The variable that names the engine's program, ahead of every other place.
+/// The variable that names an `effectcraft-cli` to use instead of the embedded engine.
 pub const ENGINE_VAR: &str = "RAVENRS_EFFECTCRAFT_CLI";
+
+/// Which engine a [`Session`] runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Engine {
+    /// The engine embedded in this program ([`ravenrs_effects`]), on a thread: nothing to install.
+    Embedded,
+    /// An `effectcraft-cli` program, started for each session.
+    Program(PathBuf),
+}
+
+impl std::fmt::Display for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Embedded => f.write_str("motor embutido"),
+            Self::Program(program) => write!(f, "{}", program.display()),
+        }
+    }
+}
+
+/// The engine to use: the program [`ENGINE_VAR`] names, when it is set, else the embedded one.
+pub fn engine() -> Result<Engine, NotFound> {
+    engine_from(std::env::var_os(ENGINE_VAR))
+}
+
+/// [`engine`] for the value of [`ENGINE_VAR`].
+pub fn engine_from(var: Option<OsString>) -> Result<Engine, NotFound> {
+    match var.filter(|v| !v.is_empty()) {
+        Some(program) => {
+            let program = PathBuf::from(program);
+            if program.is_file() {
+                Ok(Engine::Program(program))
+            } else {
+                Err(NotFound { searched: vec![program] })
+            }
+        }
+        None => Ok(Engine::Embedded),
+    }
+}
 
 /// The program's name.
 const PROGRAM: &str = if cfg!(windows) { "effectcraft-cli.exe" } else { "effectcraft-cli" };
 
-/// Where the engine is looked for, in order: the variable [`ENGINE_VAR`], each folder of
-/// `PATH`, the build of the fork in `~/Projects/effectcraft` and the installed app.
+/// Where an `effectcraft-cli` program is looked for, for the open window (`--window`), in order:
+/// the variable [`ENGINE_VAR`], each folder of `PATH`, the build of the fork in
+/// `~/Projects/effectcraft` and the installed app.
 pub fn candidates(var: Option<OsString>, path: Option<OsString>, home: Option<PathBuf>) -> Vec<PathBuf> {
     let mut places = Vec::new();
     if let Some(var) = var.filter(|v| !v.is_empty()) {
@@ -36,7 +77,7 @@ pub fn candidates(var: Option<OsString>, path: Option<OsString>, home: Option<Pa
     places
 }
 
-/// The engine was not found: where it was looked for.
+/// The `effectcraft-cli` program was not found: where it was looked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NotFound {
     /// Every place tried, in order.
@@ -51,9 +92,10 @@ impl std::fmt::Display for NotFound {
         }
         write!(
             f,
-            "Para instalar: git clone https://github.com/alexkads/effectcraft ~/Projects/effectcraft && \
-             cargo build --release -p effectcraft-cli --manifest-path ~/Projects/effectcraft/Cargo.toml, \
-             ou aponte {ENGINE_VAR} para o binário."
+            "Só a janela aberta (--window) precisa dele: instale o EffectCraft, ou git clone \
+             https://github.com/alexkads/effectcraft ~/Projects/effectcraft && cargo build --release -p \
+             effectcraft-cli --manifest-path ~/Projects/effectcraft/Cargo.toml, ou aponte {ENGINE_VAR} para o \
+             binário. Sem --window o motor embutido basta."
         )
     }
 }
@@ -65,14 +107,13 @@ pub fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)
 }
 
-/// The engine of this computer, from [`candidates`].
+/// The `effectcraft-cli` program of this computer, from [`candidates`].
 pub fn locate() -> Result<PathBuf, NotFound> {
     let searched = candidates(std::env::var_os(ENGINE_VAR), std::env::var_os("PATH"), home());
     searched.iter().find(|place| place.is_file()).cloned().ok_or(NotFound { searched })
 }
 
-/// What `effectcraft-cli info` says of itself: its version and how many commands and effects
-/// it has.
+/// What the engine says of itself: its version and how many commands and effects it has.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EngineInfo {
     /// The version, as `0.26.0`.
@@ -83,8 +124,18 @@ pub struct EngineInfo {
     pub effects: u64,
 }
 
-/// Asks the engine at `program` who it is.
-pub fn info(program: &Path) -> Result<EngineInfo, EngineError> {
+/// Asks the engine who it is.
+pub fn info(engine: &Engine) -> Result<EngineInfo, EngineError> {
+    let program = match engine {
+        Engine::Embedded => {
+            return Ok(EngineInfo {
+                version: ravenrs_effects::VERSION.to_owned(),
+                commands: ravenrs_effects::engine::command_specs().len() as u64,
+                effects: ravenrs_effects::effects::registry().len() as u64,
+            });
+        }
+        Engine::Program(program) => program,
+    };
     let out = Command::new(program)
         .args(["info", "--empty", "--json"])
         .output()
@@ -252,77 +303,162 @@ const HEADLESS_SCREENSHOT: &str = "needs the open EffectCraft window";
 /// What `--window` says when the engine has no window to drive, before the engine's own words.
 pub const NO_WINDOW: &str = "--window precisa do EffectCraft aberto aceitando agentes";
 
-/// A headless session of the engine, confined to one folder: it reads and writes only there.
-#[derive(Debug)]
+/// A session of the engine, confined to one folder: it reads and writes only there.
 pub struct Session {
-    child: Child,
-    stdin: ChildStdin,
+    /// The `effectcraft-cli` child, when the engine is a program; `None` for the embedded one.
+    child: Option<Child>,
+    stdin: Box<dyn Write + Send>,
     lines: Receiver<String>,
     next_id: u64,
     workdir: PathBuf,
     instructions: String,
 }
 
-impl Session {
-    /// Starts `program`'s MCP server with no window, confined to `workdir` (created when it is
-    /// not there), with auto-save when `autosave`.
-    pub fn start(program: &Path, workdir: &Path, autosave: bool) -> Result<Self, EngineError> {
-        Self::start_with(program, workdir, Start { autosave, ..Start::default() })
+impl std::fmt::Debug for Session {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Session")
+            .field("embedded", &self.child.is_none())
+            .field("workdir", &self.workdir)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The embedded engine's stack: rendering a composition recurses through layers, precomps and
+/// effects, deeper than the 2 MiB of a thread by default.
+const EMBEDDED_STACK: usize = 64 << 20;
+
+/// What the embedded server writes, cut into the lines a child would have printed.
+struct LineSender {
+    pending: Vec<u8>,
+    send: std::sync::mpsc::Sender<String>,
+}
+
+impl Write for LineSender {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.pending.extend_from_slice(bytes);
+        while let Some(end) = self.pending.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.pending.drain(..=end).collect();
+            let text = String::from_utf8_lossy(&line[..end]).into_owned();
+            self.send.send(text).map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
+        }
+        Ok(bytes.len())
     }
 
-    /// [`Session::start`] with every choice of [`Start`].
-    pub fn start_with(program: &Path, workdir: &Path, start: Start) -> Result<Self, EngineError> {
-        std::fs::create_dir_all(workdir).map_err(|e| EngineError::Start(e.to_string()))?;
-        let workdir = workdir.canonicalize().map_err(|e| EngineError::Start(e.to_string()))?;
-        let root = workdir.to_string_lossy().into_owned();
-        let mut command = Command::new(program);
-        if start.window {
-            if start.allow_scripts || start.autosave {
-                return Err(EngineError::Start(
-                    "--window não combina com --allow-scripts nem --autosave: o motor só os aceita sem janela"
-                        .into(),
-                ));
-            }
-            // No roots of our own: with them the engine refuses the tools that drive the window;
-            // its agent folders confine the session instead ([`Self::check_window`]).
-            command.args(["mcp", "--when-closed", "launch"]);
-        } else {
-            command.args([
-                "mcp",
-                "--headless",
-                "--empty",
-                "--automation-read-root",
-                &root,
-                "--automation-write-root",
-                &root,
-            ]);
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The embedded engine's MCP server, as `effectcraft-cli mcp --headless --empty` sets it up:
+/// a session with no window and no project, reading and writing only in `workdir` (and, with
+/// auto-save, reading its checkpoints), rendering on the CPU.
+fn embedded_server(
+    workdir: &Path,
+    start: Start,
+) -> Result<ravenrs_effects::automation::McpServer, EngineError> {
+    use ravenrs_effects::automation::{self, Backend, McpServer, confine::Confinement};
+    use ravenrs_effects::engine::config::ConfigStore as _;
+    let failed = |e: automation::Error| EngineError::Start(e.to_string());
+    let mut session = ravenrs_effects::host::headless_session();
+    session.accel_note = Some("motor embutido: renderiza na CPU".into());
+    let config = if start.autosave {
+        let dir = ravenrs_effects::host::config_dir().ok_or_else(|| {
+            EngineError::Start("--autosave: sem pasta de configuração; defina EFFECTCRAFT_CONFIG_DIR".into())
+        })?;
+        // Only the auto-save settings, as the engine's own CLI reads them.
+        let store = ravenrs_effects::engine::config::DirConfig::new(dir.clone());
+        if let Some(text) = store.read(ravenrs_effects::engine::prefs::PREFS_FILE) {
+            session.prefs.auto_save = ravenrs_effects::engine::prefs::Prefs::from_json(&text).auto_save;
         }
-        if start.autosave {
-            command.arg("--autosave");
-        }
-        if start.allow_scripts {
-            command.arg("--automation-allow-scripts");
-        }
-        if start.gpu && !start.window {
-            command.arg("--gpu");
-        }
-        let mut child = command
-            .current_dir(&workdir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| EngineError::Start(format!("{}: {e}", program.display())))?;
-        let stdin = child.stdin.take().ok_or_else(|| EngineError::Start("sem stdin".into()))?;
-        let stdout = child.stdout.take().ok_or_else(|| EngineError::Start("sem stdout".into()))?;
-        let (send, lines) = channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if send.send(line).is_err() {
+        session.prefs.normalize();
+        Some(dir)
+    } else {
+        None
+    };
+    let mut backend = Backend::headless(session);
+    let mut read = vec![workdir.to_path_buf()];
+    if let (Some(root), Some(session)) = (&config, backend.session()) {
+        let folder = automation::autosave_folder(root, &session.prefs);
+        std::fs::create_dir_all(&folder)
+            .map_err(|e| EngineError::Start(format!("{}: {e}", folder.display())))?;
+        read.push(folder);
+    }
+    let confinement = Confinement::new(&read, &[workdir.to_path_buf()]).map_err(failed)?;
+    backend.confine(if start.allow_scripts { confinement.allowing_scripts() } else { confinement });
+    let server = McpServer::new(backend);
+    match &config {
+        Some(root) => server.with_autosave(root).map_err(failed),
+        None => Ok(server),
+    }
+}
+
+/// The engine's two ends: where requests are written, and the lines it answers.
+type Pipes = (Box<dyn Write + Send>, Receiver<String>);
+
+/// Starts the embedded engine on a thread of its own: what is written to the returned writer
+/// is its stdin, and its answers come by lines. Ending the writer ends the thread.
+fn start_embedded(workdir: &Path, start: Start) -> Result<Pipes, EngineError> {
+    let (input, stdin) = std::io::pipe().map_err(|e| EngineError::Start(e.to_string()))?;
+    let (send, lines) = channel();
+    let (ready, started) = channel();
+    let workdir = workdir.to_path_buf();
+    std::thread::Builder::new()
+        .name("ravenrs-effects".into())
+        .stack_size(EMBEDDED_STACK)
+        .spawn(move || {
+            let mut server = match embedded_server(&workdir, start) {
+                Ok(server) => server,
+                Err(why) => {
+                    let _ = ready.send(Err(why));
                     return;
                 }
+            };
+            let _ = ready.send(Ok(()));
+            let input: Box<dyn Read + Send> = Box::new(input);
+            // It ends when the session drops its end of the pipe.
+            let _ = server.serve(BufReader::new(input), LineSender { pending: Vec::new(), send });
+        })
+        .map_err(|e| EngineError::Start(e.to_string()))?;
+    started.recv().map_err(|_| EngineError::Start("o motor embutido parou ao abrir".into()))??;
+    Ok((Box::new(stdin), lines))
+}
+
+impl Session {
+    /// Starts the engine's MCP server with no window, confined to `workdir` (created when it is
+    /// not there), with auto-save when `autosave`.
+    pub fn start(engine: &Engine, workdir: &Path, autosave: bool) -> Result<Self, EngineError> {
+        Self::start_with(engine, workdir, Start { autosave, ..Start::default() })
+    }
+
+    /// [`Session::start`] with every choice of [`Start`]. The open window (`start.window`) is
+    /// the EffectCraft app's: it needs an `effectcraft-cli` program, the one `engine` names or
+    /// else the one [`locate`] finds.
+    pub fn start_with(engine: &Engine, workdir: &Path, start: Start) -> Result<Self, EngineError> {
+        std::fs::create_dir_all(workdir).map_err(|e| EngineError::Start(e.to_string()))?;
+        let workdir = workdir.canonicalize().map_err(|e| EngineError::Start(e.to_string()))?;
+        if start.window && (start.allow_scripts || start.autosave) {
+            return Err(EngineError::Start(
+                "--window não combina com --allow-scripts nem --autosave: o motor só os aceita sem janela"
+                    .into(),
+            ));
+        }
+        let program = match (engine, start.window) {
+            (Engine::Program(program), _) => Some(program.clone()),
+            (Engine::Embedded, true) => {
+                Some(locate().map_err(|missing| EngineError::Start(format!("{NO_WINDOW}: {missing}")))?)
             }
-        });
+            (Engine::Embedded, false) => None,
+        };
+        let (child, stdin, lines) = match program {
+            None => {
+                let (stdin, lines) = start_embedded(&workdir, start)?;
+                (None, stdin, lines)
+            }
+            Some(program) => {
+                let (child, (stdin, lines)) = start_program(&program, &workdir, start)?;
+                (Some(child), stdin, lines)
+            }
+        };
         let mut session = Self { child, stdin, lines, next_id: 0, workdir, instructions: String::new() };
         let hello = session.request(
             "initialize",
@@ -334,6 +470,11 @@ impl Session {
             session.check_window()?;
         }
         Ok(session)
+    }
+
+    /// Whether the engine runs in this process.
+    pub fn is_embedded(&self) -> bool {
+        self.child.is_none()
     }
 
     /// That the session reaches the open window (a `screenshot` answers) and that the working
@@ -574,10 +715,63 @@ impl Session {
     }
 }
 
+/// Starts `program`'s MCP server as a child: with no window, confined to `workdir`, or, with
+/// `start.window`, driving the open window, confined by its agent folders.
+fn start_program(program: &Path, workdir: &Path, start: Start) -> Result<(Child, Pipes), EngineError> {
+    let root = workdir.to_string_lossy().into_owned();
+    let mut command = Command::new(program);
+    if start.window {
+        // No roots of our own: with them the engine refuses the tools that drive the window;
+        // its agent folders confine the session instead ([`Session::check_window`]).
+        command.args(["mcp", "--when-closed", "launch"]);
+    } else {
+        command.args([
+            "mcp",
+            "--headless",
+            "--empty",
+            "--automation-read-root",
+            &root,
+            "--automation-write-root",
+            &root,
+        ]);
+    }
+    if start.autosave {
+        command.arg("--autosave");
+    }
+    if start.allow_scripts {
+        command.arg("--automation-allow-scripts");
+    }
+    if start.gpu && !start.window {
+        command.arg("--gpu");
+    }
+    let mut child = command
+        .current_dir(workdir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| EngineError::Start(format!("{}: {e}", program.display())))?;
+    let stdin = child.stdin.take().ok_or_else(|| EngineError::Start("sem stdin".into()))?;
+    let stdout = child.stdout.take().ok_or_else(|| EngineError::Start("sem stdout".into()))?;
+    let (send, lines) = channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if send.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    Ok((child, (Box::new(stdin), lines)))
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // The embedded engine ends when its stdin closes, after the request it is on.
+        self.stdin = Box::new(std::io::sink());
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 

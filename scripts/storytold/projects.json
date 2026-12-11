@@ -657,5 +657,1118 @@
         "pinned_by": "the craft-media line of the root Cargo.toml of DeckCraft, at the DeckCraft revision"
       }
     }
+  },
+  "effectcraft": {
+    "repo": "https://github.com/alexkads/effectcraft",
+    "crate": "crates/ravenrs-effects",
+    "lib": "ravenrs_effects",
+    "sources": [
+      {
+        "path": "crates/aep",
+        "module": "aep",
+        "ident": "effectcraft_aep"
+      },
+      {
+        "path": "crates/automation",
+        "module": "automation",
+        "ident": "effectcraft_automation",
+        "replace": [
+          {
+            "from": "let mut folders = AgentFolders::default\\(\\);\\n(\\s*)// A write root may be read too: with no read root of its own, it is the read folder\\.\\n\\s*folders\\.read = (c\\.read_roots\\(\\)\\.first\\(\\)\\.or\\(c\\.write_roots\\(\\)\\.first\\(\\)\\)\\.cloned\\(\\));\\n\\s*folders\\.write = (c\\.write_roots\\(\\)\\.first\\(\\)\\.cloned\\(\\));\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1// A write root may be read too: with no read root of its own, it is the read folder.\\n\\1let folders = AgentFolders { read: \\2, write: \\3, ..AgentFolders::default() };\\n"
+          }
+        ]
+      },
+      {
+        "path": "crates/color",
+        "module": "color",
+        "ident": "effectcraft_color"
+      },
+      {
+        "path": "crates/effects",
+        "module": "effects",
+        "ident": "effectcraft_effects"
+      },
+      {
+        "path": "crates/engine",
+        "module": "engine",
+        "ident": "effectcraft_engine",
+        "replace": [
+          {
+            "from": "let path = file\\.rsplit_once\\(\"/\\.\\./\\.\\./\"\\)\\.unwrap\\(\\)\\.1;",
+            "to": "// RavenRS: their repository's files are under assets/ here.\n        let path = file.rsplit_once(\"/assets/\").unwrap().1;"
+          },
+          {
+            "from": "\"\\{\\} INFO  effectcraft: logging enabled \\(\\{\\} \\{\\}\\)\", timestamp\\(unix_millis\\(\\)\\), std::env::consts::OS, \"([^\"]+)\"\\)",
+            "to": "\"{} INFO  effectcraft: logging enabled ({} \\1)\", timestamp(unix_millis()), std::env::consts::OS)"
+          }
+        ]
+      },
+      {
+        "path": "crates/export",
+        "module": "export",
+        "ident": "effectcraft_export"
+      },
+      {
+        "path": "crates/expr",
+        "module": "expr",
+        "ident": "effectcraft_expr"
+      },
+      {
+        "path": "crates/geom",
+        "module": "geom",
+        "ident": "effectcraft_geom"
+      },
+      {
+        "path": "crates/helper-host",
+        "module": "helper_host",
+        "ident": "effectcraft_helper_host"
+      },
+      {
+        "path": "crates/host",
+        "module": "host",
+        "ident": "effectcraft_host",
+        "replace_first": [
+          {
+            "from": "std::fs::read\\(Path::new\\(env!\\(\"CARGO_MANIFEST_DIR\"\\)\\)\\.join\\(\"\\.\\./\\.\\./assets/app-icon/hicolor/16x16/apps/ai\\.storyteller\\.effectcraft\\.png\"\\)\\)\\.unwrap\\(\\)",
+            "to": "{\n        // RavenRS: any small PNG; the one EffectCraft reads is its app icon, a trademark.\n        let mut png = Vec::new();\n        image::RgbaImage::from_pixel(16, 16, image::Rgba([200, 120, 40, 255])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();\n        png\n    }"
+          }
+        ],
+        "replace": [
+          {
+            "from": "use std::path::\\{Path, PathBuf\\};\n\nuse ravenrs_effects::engine::project::ItemKind;",
+            "to": "use std::path::PathBuf;\n\nuse ravenrs_effects::engine::project::ItemKind;"
+          }
+        ]
+      },
+      {
+        "path": "crates/interchange",
+        "module": "interchange",
+        "ident": "effectcraft_interchange"
+      },
+      {
+        "path": "crates/keyframe",
+        "module": "keyframe",
+        "ident": "effectcraft_keyframe"
+      },
+      {
+        "path": "crates/lottie",
+        "module": "lottie",
+        "ident": "effectcraft_lottie"
+      },
+      {
+        "path": "crates/media",
+        "module": "media",
+        "ident": "effectcraft_media",
+        "replace": [
+          {
+            "from": "let mut l = crate::craft::dpx::Limits::default\\(\\);\\n(\\s*)l\\.max_pixels = MAX_PIXELS;\\n\\s*l\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1crate::craft::dpx::Limits { max_pixels: MAX_PIXELS, ..Default::default() }\\n"
+          },
+          {
+            "from": "let mut limits = crate::craft::gif::frames::FrameLimits::default\\(\\);\\n(\\s*)limits\\.max_frames = DECODE_FRAMES;\\n\\s*limits\\.max_bytes = MAX_BYTES as u64;\\n\\s*limits\\.max_canvas_bytes = MAX_BYTES as u64;\\n\\s*limits\\.max_decode_bytes = Some\\(MAX_BYTES as u64\\);\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let limits = crate::craft::gif::frames::FrameLimits { max_frames: DECODE_FRAMES, max_bytes: MAX_BYTES as u64, max_canvas_bytes: MAX_BYTES as u64, max_decode_bytes: Some(MAX_BYTES as u64), ..Default::default() };\\n"
+          },
+          {
+            "from": "let mut limits = crate::craft::webp::frames::FrameLimits::default\\(\\);\\n(\\s*)limits\\.max_frames = DECODE_FRAMES;\\n\\s*limits\\.max_bytes = MAX_BYTES as u64;\\n\\s*limits\\.max_canvas_bytes = MAX_BYTES as u64;\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let limits = crate::craft::webp::frames::FrameLimits { max_frames: DECODE_FRAMES, max_bytes: MAX_BYTES as u64, max_canvas_bytes: MAX_BYTES as u64, ..Default::default() };\\n"
+          }
+        ]
+      },
+      {
+        "path": "crates/model",
+        "module": "model",
+        "ident": "effectcraft_model"
+      },
+      {
+        "path": "crates/path",
+        "module": "path",
+        "ident": "effectcraft_path"
+      },
+      {
+        "path": "crates/pdf",
+        "module": "pdf",
+        "ident": "effectcraft_pdf",
+        "replace": [
+          {
+            "from": "let mut not_base64 = Image::default\\(\\);\\n(\\s*)not_base64\\.mime = \"image/png\"\\.into\\(\\);\\n\\s*not_base64\\.data = \"not base64!\"\\.into\\(\\);\\n\\s*let mut past_the_end = Image::default\\(\\);\\n\\s*past_the_end\\.mime = \"image/png\"\\.into\\(\\);\\n\\s*past_the_end\\.blob = Some\\(\\[u64::MAX / 2, 16\\]\\);\\n",
+            "to": "// RavenRS: one initializer each, as clippy asks now that the type is ours.\\n\\1let not_base64 = Image { mime: \"image/png\".into(), data: \"not base64!\".into(), ..Image::default() };\\n\\1let past_the_end = Image { mime: \"image/png\".into(), blob: Some([u64::MAX / 2, 16]), ..Image::default() };\\n"
+          }
+        ]
+      },
+      {
+        "path": "crates/plugin",
+        "module": "plugin",
+        "ident": "effectcraft_plugin",
+        "features": {
+          "wasm": true
+        }
+      },
+      {
+        "path": "crates/project",
+        "module": "project",
+        "ident": "effectcraft_project"
+      },
+      {
+        "path": "crates/psd",
+        "module": "psd",
+        "ident": "effectcraft_psd"
+      },
+      {
+        "path": "crates/raster",
+        "module": "raster",
+        "ident": "effectcraft_raster"
+      },
+      {
+        "path": "crates/render",
+        "module": "render",
+        "ident": "effectcraft_render"
+      },
+      {
+        "path": "crates/sam2",
+        "module": "sam2",
+        "ident": "effectcraft_sam2"
+      },
+      {
+        "path": "crates/script",
+        "module": "script",
+        "ident": "effectcraft_script"
+      },
+      {
+        "path": "crates/segment",
+        "module": "segment",
+        "ident": "effectcraft_segment"
+      },
+      {
+        "path": "crates/svg",
+        "module": "svg",
+        "ident": "effectcraft_svg"
+      },
+      {
+        "path": "crates/text",
+        "module": "text",
+        "ident": "effectcraft_text"
+      },
+      {
+        "path": "crates/time",
+        "module": "time",
+        "ident": "effectcraft_time"
+      },
+      {
+        "path": "crates/track",
+        "module": "track",
+        "ident": "effectcraft_track"
+      },
+      {
+        "path": "crates/aaf",
+        "module": "craft::aaf",
+        "ident": "craft_aaf",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/aep",
+        "module": "craft::aep",
+        "ident": "craft_aep",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/atomic",
+        "module": "craft::atomic",
+        "ident": "craft_atomic",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/audio",
+        "module": "craft::audio",
+        "ident": "craft_audio",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "aac-decode": true,
+          "aac-encode": true,
+          "ac3-decode": true,
+          "ac3-encode": false,
+          "adpcm": false,
+          "alac-decode": true,
+          "alac-encode": false,
+          "decode": false,
+          "decode-native": true,
+          "dsd": false,
+          "eac3-encode": false,
+          "encode": false,
+          "flac-decode": true,
+          "flac-encode": true,
+          "g722": false,
+          "g726": false,
+          "gsm": false,
+          "gsm-decode": false,
+          "gsm-encode": false,
+          "lossless-encode": false,
+          "mp3-decode": true,
+          "mp3-encode": true,
+          "mpa-decode": true,
+          "mpa-encode": false,
+          "opus-decode": true,
+          "opus-encode": true,
+          "pcm-encode": true,
+          "peaks": false,
+          "qoa": false,
+          "qoa-decode": false,
+          "qoa-encode": false,
+          "rayon": true,
+          "sbc": false,
+          "serde": false,
+          "symphonia": true,
+          "vmd-decode": false,
+          "vorbis-decode": false,
+          "vorbis-encode": false
+        }
+      },
+      {
+        "path": "crates/automation",
+        "module": "craft::automation",
+        "ident": "craft_automation",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "only": [
+          "src/args.rs",
+          "src/security.rs"
+        ]
+      },
+      {
+        "path": "crates/cfb",
+        "module": "craft::cfb",
+        "ident": "craft_cfb",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/cms",
+        "module": "craft::cms",
+        "ident": "craft_cms",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/codepage",
+        "module": "craft::codepage",
+        "ident": "craft_codepage",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "readme": true
+      },
+      {
+        "path": "crates/color",
+        "module": "craft::color",
+        "ident": "craft_color",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/control",
+        "module": "craft::control",
+        "ident": "craft_control",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "agents": true,
+          "default": true
+        }
+      },
+      {
+        "path": "crates/doc",
+        "module": "craft::doc",
+        "ident": "craft_doc",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "default": true,
+          "pcraft-pixels": true
+        },
+        "replace": [
+          {
+            "from": "let mut image = Image::default\\(\\);\\n(\\s*)image\\.mime = mime;\\n\\s*image\\.data = data\\.unwrap_or_default\\(\\);\\n\\s*image\\.blob = blob\\.and_then\\(\\|b\\| b\\.0\\);\\n\\s*image\\.proxy = proxy\\.unwrap_or_default\\(\\);\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let image = Image { mime, data: data.unwrap_or_default(), blob: blob.and_then(|b| b.0), proxy: proxy.unwrap_or_default(), ..Image::default() };\\n"
+          }
+        ]
+      },
+      {
+        "path": "crates/docpath",
+        "module": "craft::docpath",
+        "ident": "craft_docpath",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/dpx",
+        "module": "craft::dpx",
+        "ident": "craft_dpx",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/ecproj-format",
+        "module": "craft::ecproj_format",
+        "ident": "craft_ecproj_format",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/eps",
+        "module": "craft::eps",
+        "ident": "craft_eps",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "default": true,
+          "paths": false
+        }
+      },
+      {
+        "path": "crates/exr",
+        "module": "craft::exr",
+        "ident": "craft_exr",
+        "repo": "craft-libs",
+        "rev_from": "craft-exr",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "decode": true,
+          "zlib-inflate": true
+        }
+      },
+      {
+        "path": "crates/flags",
+        "module": "craft::flags",
+        "ident": "craft_flags",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/frame",
+        "module": "craft::frame",
+        "ident": "craft_frame",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/gif",
+        "module": "craft::gif",
+        "ident": "craft_gif",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "frames": true
+        }
+      },
+      {
+        "path": "crates/hdr",
+        "module": "craft::hdr",
+        "ident": "craft_hdr",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/jpeg",
+        "module": "craft::jpeg",
+        "ident": "craft_jpeg",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "default": true,
+          "parallel": false
+        }
+      },
+      {
+        "path": "crates/jsonrpc",
+        "module": "craft::jsonrpc",
+        "ident": "craft_jsonrpc",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "async-lines": false
+        }
+      },
+      {
+        "path": "crates/lottie",
+        "module": "craft::lottie",
+        "ident": "craft_lottie",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/media",
+        "module": "craft::media",
+        "ident": "craft_media",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "avi": true,
+          "bitstream": true,
+          "default": false,
+          "isobmff": true,
+          "matroska": true,
+          "mpegts": true,
+          "mxf": true,
+          "ogg": true,
+          "serde": false,
+          "vmd": false
+        }
+      },
+      {
+        "path": "crates/media-source",
+        "module": "craft::media_source",
+        "ident": "craft_media_source",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "y4m": true
+        }
+      },
+      {
+        "path": "crates/mesh",
+        "module": "craft::mesh",
+        "ident": "craft_mesh",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "abc": false,
+          "dae": false,
+          "default": false,
+          "fbx": true,
+          "gltf": true,
+          "obj": true,
+          "ply": false,
+          "stl": true,
+          "threemf": false
+        }
+      },
+      {
+        "path": "crates/mime",
+        "module": "craft::mime",
+        "ident": "craft_mime",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "detect": false
+        }
+      },
+      {
+        "path": "crates/pcraft-format",
+        "module": "craft::pcraft_format",
+        "ident": "craft_pcraft_format",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/pdf",
+        "module": "craft::pdf",
+        "ident": "craft_pdf",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "content": false,
+          "cos": false,
+          "crypt": false,
+          "default": false,
+          "filters": false,
+          "fonts": true,
+          "interpret": false,
+          "paths": false,
+          "raster": false,
+          "read": true,
+          "test-support": false,
+          "write": false,
+          "write-pdf": false,
+          "write-raster": false,
+          "write-simple-text": false,
+          "write-svg": false
+        }
+      },
+      {
+        "path": "crates/platform",
+        "module": "craft::platform",
+        "ident": "craft_platform",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "only": [
+          "src/clock.rs",
+          "src/owner_only.rs"
+        ]
+      },
+      {
+        "path": "crates/ps",
+        "module": "craft::ps",
+        "ident": "craft_ps",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "default": false,
+          "read": true,
+          "write": false
+        },
+        "replace": [
+          {
+            "from": "\\bminiz_oxide::",
+            "to": "miniz_oxide_08::"
+          },
+          {
+            "from": "\\buse miniz_oxide\\b",
+            "to": "use miniz_oxide_08"
+          },
+          {
+            "from": "\\bskrifa::",
+            "to": "skrifa_047::"
+          },
+          {
+            "from": "\\buse skrifa\\b",
+            "to": "use skrifa_047"
+          }
+        ]
+      },
+      {
+        "path": "crates/psd",
+        "module": "craft::psd",
+        "ident": "craft_psd",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "corpus": false,
+          "default": true,
+          "serde": false,
+          "test-support": true,
+          "testgen": true
+        }
+      },
+      {
+        "path": "crates/raw",
+        "module": "craft::raw",
+        "ident": "craft_raw",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "arw": false,
+          "cr2": false,
+          "cr3": false,
+          "crw": false,
+          "default": false,
+          "dng": true,
+          "erf": false,
+          "hasselblad": false,
+          "jxl": false,
+          "kodak": false,
+          "line-dng": true,
+          "line-dng-threads": true,
+          "mef": false,
+          "mrw": false,
+          "nef": false,
+          "orf": false,
+          "pef": false,
+          "raf": false,
+          "rw2": false,
+          "srw": false
+        }
+      },
+      {
+        "path": "crates/sniff",
+        "module": "craft::sniff",
+        "ident": "craft_sniff",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/svg",
+        "module": "craft::svg",
+        "ident": "craft_svg",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "default": true,
+          "draw": false,
+          "paths": true,
+          "tree": false,
+          "tree-core": false,
+          "tree-render": false,
+          "tree-render-system-fonts": false,
+          "tree-system-fonts": false,
+          "tree-text": false
+        }
+      },
+      {
+        "path": "crates/texture",
+        "module": "craft::texture",
+        "ident": "craft_texture",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "dds": false,
+          "default": false,
+          "parallel": false
+        }
+      },
+      {
+        "path": "crates/tga",
+        "module": "craft::tga",
+        "ident": "craft_tga",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/tiff",
+        "module": "craft::tiff",
+        "ident": "craft_tiff",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "plain-rgba16": false
+        }
+      },
+      {
+        "path": "crates/time",
+        "module": "craft::time",
+        "ident": "craft_time",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/timeline",
+        "module": "craft::timeline",
+        "ident": "craft_timeline",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "otio": true,
+          "serde": true,
+          "xml": true
+        }
+      },
+      {
+        "path": "crates/vectorcraft-format",
+        "module": "craft::vectorcraft_format",
+        "ident": "craft_vectorcraft_format",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/video",
+        "module": "craft::video",
+        "ident": "craft_video",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "apv": true,
+          "apv-decode": true,
+          "apv-encode": true,
+          "av1": true,
+          "av1-decode": true,
+          "av1-encode": true,
+          "av1-large-encode": false,
+          "dnx": true,
+          "ffv1": true,
+          "h264": false,
+          "h264-decode": true,
+          "h264-encode": true,
+          "hap": false,
+          "hevc": false,
+          "hevc-decode": true,
+          "hevc-encode": true,
+          "mjpeg": false,
+          "mpeg2": true,
+          "mpeg2-decode": true,
+          "mpeg2-encode": true,
+          "mpeg4": false,
+          "mpeg4-encode": false,
+          "prores": true,
+          "screen-video": false,
+          "threads": true,
+          "vmd": false,
+          "vmd-decode": false,
+          "vp8": false,
+          "vp8-decode": true,
+          "vp8-encode": false,
+          "vp9": false,
+          "vp9-decode": true,
+          "vp9-encode": true
+        }
+      },
+      {
+        "path": "crates/webp",
+        "module": "craft::webp",
+        "ident": "craft_webp",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "frames": true,
+          "vp8": false
+        }
+      },
+      {
+        "path": "crates/xml",
+        "module": "craft::xml",
+        "ident": "craft_xml",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "readme": true
+      },
+      {
+        "path": "crates/y4m",
+        "module": "craft::y4m",
+        "ident": "craft_y4m",
+        "repo": "craft-libs",
+        "rev_from": "craft-timeline",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/zip",
+        "module": "craft::zip",
+        "ident": "craft_zip",
+        "repo": "craft-libs",
+        "rev_from": "craft-mime",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "lenient": false,
+          "lenient-bzip2": false,
+          "lenient-lzma": false,
+          "lenient-zstd": false,
+          "serde": false,
+          "test-support": false
+        },
+        "readme": true
+      },
+      {
+        "path": "crates/bitstream",
+        "module": "film::bitstream",
+        "ident": "filmcraft_bitstream",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/cfb",
+        "module": "film::cfb",
+        "ident": "filmcraft_cfb",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/codecs",
+        "module": "film::codecs",
+        "ident": "filmcraft_codecs",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false,
+        "replace": [
+          {
+            "from": "\\bsymphonia::",
+            "to": "symphonia_05::"
+          },
+          {
+            "from": "\\buse symphonia\\b",
+            "to": "use symphonia_05"
+          },
+          {
+            "from": "Box::new\\(crate::craft::audio::ac3::Decoder::new\\(\\)\\)",
+            "to": "Box::default()"
+          },
+          {
+            "from": "let mut limits = crate::craft::jpeg::Limits::default\\(\\);\\n(\\s*)limits\\.max_pixels = u64::MAX;\\n\\s*limits\\.max_alloc = 512 << 20;\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let limits = crate::craft::jpeg::Limits { max_pixels: u64::MAX, max_alloc: 512 << 20, ..Default::default() };\\n"
+          }
+        ]
+      },
+      {
+        "path": "crates/color",
+        "module": "film::color",
+        "ident": "filmcraft_color",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/dng",
+        "module": "film::dng",
+        "ident": "filmcraft_dng",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false,
+        "features": {
+          "default": true,
+          "serde": false,
+          "threads": true,
+          "writer": false
+        }
+      },
+      {
+        "path": "crates/frame",
+        "module": "film::frame",
+        "ident": "filmcraft_frame",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/geom",
+        "module": "film::geom",
+        "ident": "filmcraft_geom",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/interchange",
+        "module": "film::interchange",
+        "ident": "filmcraft_interchange",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/isobmff",
+        "module": "film::isobmff",
+        "ident": "filmcraft_isobmff",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/matroska",
+        "module": "film::matroska",
+        "ident": "filmcraft_matroska",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/media",
+        "module": "film::media",
+        "ident": "filmcraft_media",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false,
+        "replace": [
+          {
+            "from": "(?m)^use craft_tiff_ycbcr as crate::craft::tiff;\\n",
+            "to": ""
+          },
+          {
+            "from": "let mut limits = crate::craft::hdr::Limits::default\\(\\);\\n(\\s*)limits\\.max_pixels = MAX_PIXELS;\\n\\s*limits\\.max_axis = MAX_AXIS as u32;\\n\\s*limits\\.max_header = MAX_HEADER;\\n",
+            "to": "// RavenRS: one initializer, as clippy asks now that the type is ours.\\n\\1let limits = crate::craft::hdr::Limits { max_pixels: MAX_PIXELS, max_axis: MAX_AXIS as u32, max_header: MAX_HEADER, ..Default::default() };\\n"
+          }
+        ]
+      },
+      {
+        "path": "crates/project",
+        "module": "film::project",
+        "ident": "filmcraft_project",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/time",
+        "module": "film::time",
+        "ident": "filmcraft_time",
+        "repo": "filmcraft",
+        "rev_from": "filmcraft-codecs",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "crates/app/ai-agents",
+        "module": "craft::ai_agents",
+        "ident": "craft_ai_agents",
+        "repo": "craft-ai-integrations",
+        "tests": false,
+        "unit_tests": false
+      },
+      {
+        "path": "vendor/hayro-syntax",
+        "module": "third_party::hayro_syntax",
+        "ident": "hayro_syntax",
+        "repo": "craft-libs",
+        "tests": false,
+        "unit_tests": false,
+        "precise": true,
+        "rev_from": "hayro-syntax",
+        "features": {
+          "default": false,
+          "images": false,
+          "logging": false,
+          "std": true,
+          "unsafe": false
+        },
+        "replace": [
+          {
+            "from": "(?m)^#!\\[deny\\(missing_docs\\)\\]$",
+            "to": "#![deny(missing_docs)]\n// RavenRS: the crate denies unsafe code; this module has the one transmute of hayro-syntax.\n#![allow(unsafe_code)]"
+          },
+          {
+            "from": "let op_name = instruction\\.operator\\.as_ref\\(\\);",
+            "to": "// RavenRS: another crate of the build implements AsRef for [u8]; the type is spelled out.\n        let op_name: &[u8] = instruction.operator.as_ref();"
+          },
+          {
+            "from": "if operator\\.as_ref\\(\\) == b\"BI\"",
+            "to": "if <[u8] as AsRef<[u8]>>::as_ref(&operator) == b\"BI\""
+          }
+        ]
+      },
+      {
+        "path": "vendor/linesweeper",
+        "module": "third_party::linesweeper",
+        "ident": "linesweeper",
+        "repo": "craft-libs",
+        "tests": false,
+        "unit_tests": false,
+        "precise": true,
+        "rev_from": "linesweeper",
+        "features": {
+          "arbitrary": false,
+          "debug-svg": false,
+          "generators": false,
+          "metrics": false,
+          "slow-asserts": false
+        }
+      },
+      {
+        "path": "crates/geom",
+        "module": "vector::geom",
+        "ident": "vectorcraft_geom",
+        "repo": "vectorcraft",
+        "tests": false,
+        "unit_tests": false,
+        "precise": true
+      },
+      {
+        "path": "crates/pathops",
+        "module": "vector::pathops",
+        "ident": "vectorcraft_pathops",
+        "repo": "vectorcraft",
+        "tests": false,
+        "unit_tests": false,
+        "precise": true
+      }
+    ],
+    "repos": {
+      "craft-libs": {
+        "repo": "https://github.com/storytold/craft-libs",
+        "pinned_by": "each source's rev_from: the line of the root Cargo.toml of EffectCraft, at the EffectCraft revision, that pins it (craft-libs is pinned at several revisions)"
+      },
+      "filmcraft": {
+        "repo": "https://github.com/storytold/filmcraft",
+        "pinned_by": "the filmcraft-codecs line of the root Cargo.toml of EffectCraft, at the EffectCraft revision"
+      },
+      "vectorcraft": {
+        "repo": "https://github.com/storytold/vectorcraft",
+        "pinned_by": "the vectorcraft-geom line of the root Cargo.toml of craft-libs, at the revision craft-svg comes from"
+      },
+      "craft-ai-integrations": {
+        "repo": "https://github.com/storytold/craft-ai-integrations",
+        "pinned_by": "the craft-ai-agents line of the root Cargo.toml of craft-libs, at the revision craft-control comes from"
+      }
+    }
   }
 }

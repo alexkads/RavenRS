@@ -5,7 +5,7 @@ description: Makes videos from a prompt with ravenrs-effects-video-cli, the Rave
 
 # Videos with ravenrs-effects-video-cli
 
-`ravenrs-effects-video-cli` makes videos with the EffectCraft engine (`effectcraft-cli`, the fork alexkads/effectcraft). Everything goes through MCP: the CLI can run the AI loop itself, or serve the engine's tools to any assistant.
+`ravenrs-effects-video-cli` makes videos with the EffectCraft engine, embedded in it as the `ravenrs-effects` crate (from the fork alexkads/effectcraft): nothing else to install. Everything goes through MCP: the CLI can run the AI loop itself, or serve the engine's tools to any assistant.
 
 ## Before anything
 
@@ -13,7 +13,7 @@ description: Makes videos from a prompt with ravenrs-effects-video-cli, the Rave
 ravenrs-effects-video-cli doctor
 ```
 
-It says where it found `effectcraft-cli` and its version, whether `claude` is installed and logged in, and which local models there are. Exit code 2 means the engine is missing; the message says where it looked and how to build it.
+It says the embedded engine's version and how many commands and effects it has, whether `claude` is installed and logged in, which local models there are, and whether the open EffectCraft window can be driven (`--window`, the only thing that needs the app's `effectcraft-cli`). Exit code 2 means `RAVENRS_EFFECTCRAFT_CLI` names a program that is not there.
 
 ## Register the MCP server
 
@@ -27,7 +27,7 @@ What the server offers:
 
 | Kind | Name | For |
 |---|---|---|
-| tool | every tool of `effectcraft-cli mcp` | `command_run`, `command_batch`, `batch`, `add_keyframe`, `add_effect`, `render_preview`, `save_project`, `undo`… |
+| tool | every tool of the engine's MCP server | `command_run`, `command_batch`, `batch`, `add_keyframe`, `add_effect`, `render_preview`, `save_project`, `undo`… |
 | tool | `title` | a title card in one call: background, title coming in, an effect, a subtitle |
 | tool | `projector_gallery` | the vintage slide projector from a folder of photos, with no AI |
 | tool | `projector_style`, `projector_burn` | change only the colour, or burn one slide |

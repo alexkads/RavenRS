@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, channel};
 use serde_json::{Value, json};
 
 use crate::agent::{Agent, Brain, Cancel};
-use crate::engine::{self, Advance, EngineError, Reply, Session, Start, Watch};
+use crate::engine::{self, Advance, Engine, EngineError, Reply, Session, Start, Watch};
 use crate::pieces::{self, Brand, ExportFormat, LogoReveal, LowerThird};
 use crate::pipeline::{self, VideoRequest};
 use crate::projector::{self, Format, Options, Order, Style, Wall};
@@ -22,8 +22,8 @@ use crate::templates::{self, Entry, TitleCard};
 /// How the server runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerOptions {
-    /// The engine's program.
-    pub engine: PathBuf,
+    /// The engine: the embedded one, or an `effectcraft-cli` program.
+    pub engine: Engine,
     /// The folder the engine may read and write.
     pub workdir: PathBuf,
     /// A project to open at the start, inside the folder, when it exists.
@@ -638,7 +638,7 @@ impl Server {
             seconds: args["seconds"].as_f64().unwrap_or(5.0),
             lottie: false,
         };
-        let mut agent = Agent::new(Brain::Local { model: None }).engine(&self.options.engine);
+        let mut agent = Agent::new(Brain::Local { model: None }).engine(self.options.engine.clone());
         let workdir = self.session.workdir().to_path_buf();
         let made = pipeline::make_video(
             &mut agent,

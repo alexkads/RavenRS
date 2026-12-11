@@ -7,7 +7,7 @@
   ],
   "package": "ravenrs-effects-video-cli",
   "version": "0.1.0",
-  "summary": "Makes videos from a prompt with the EffectCraft engine over MCP, both ways: it runs the AI loop itself (a local model by default, the Claude CLI by explicit choice) and it is an MCP server with the engine's tools, its own (projector, title, check_video, make_video), prompts and resources. It also builds the vintage slide projector gallery from a folder of photos, with no AI and the same video every time.",
+  "summary": "Makes videos from a prompt with the embedded EffectCraft engine (ravenrs-effects) over MCP, both ways: it runs the AI loop itself (a local model by default, the Claude CLI by explicit choice) and it is an MCP server with the engine's tools, its own (projector, title, check_video, make_video), prompts and resources. It also builds the vintage slide projector gallery from a folder of photos, with no AI and the same video every time.",
   "when_to_use": [
     "To make a video, a title card or a vignette from a request in words.",
     "To turn a folder of photos into the video of an old carousel slide projector.",
@@ -41,7 +41,7 @@
     },
     {
       "command": "ravenrs-effects-video-cli doctor",
-      "does": "Says where it found effectcraft-cli and its version, whether claude is logged in and which local models there are; exit code 2 when the engine is missing."
+      "does": "Says the embedded engine's version, commands and effects, whether claude is logged in, which local models there are and whether the open window can be driven; exit code 2 when RAVENRS_EFFECTCRAFT_CLI names a program that is not there."
     },
     {
       "command": "ravenrs-effects-video-cli --self-test",
@@ -53,7 +53,7 @@
     }
   ],
   "limits": [
-    "It needs effectcraft-cli (the fork alexkads/effectcraft built in release); doctor says where it looks.",
+    "The engine is embedded (crates/ravenrs-effects); only --window needs the EffectCraft app's effectcraft-cli, and doctor says where it looks.",
     "The engine reads and writes only inside the working folder; scripts (run_script) are refused there.",
     "The local model (LFM3 or Qwen3 1.7B) does well with the ready tools (titulo, estilo, queimar); free compositions need the Claude CLI.",
     "The Claude CLI is used only by explicit choice (--engine claude), with the person's own login and a budget."
