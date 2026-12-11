@@ -6,6 +6,7 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 
 ### Breaking
 
+- `Theme::builtin` returns the four themes that come with RavenRS, `[Theme; 4]`: Raven Darkroom joined them ([#1287](https://github.com/alexkads/RavenRS/issues/1287)).
 - `DockArea`: a drag has one rule for a tab and for a floating window, and needs no key. It docks on the targets it shows and floats anywhere else; before, a tab floated only with Ctrl (Cmd on a Mac) held or outside the area, and a floating window split a group only with Shift. With Ctrl (Cmd on a Mac) held, nothing docks. An area that is not `floatable` still takes the nearest place ([#1235](https://github.com/alexkads/RavenRS/issues/1235)).
 - `DockLayout::to_text` writes format 5, for windows of several panels and their place on the screen. Texts of formats 1 to 4 are still read; a build from before refuses the new one and opens its own arrangement ([#1235](https://github.com/alexkads/RavenRS/issues/1235)).
 - `DockDrop` has `Between`, `Outer` and `Inner`, `DockChange` has `OpenWindow`, `DragPhase` has `Cancel` (the drag was called off: drop nothing) and `CursorIcon` has `Grabbing` and `NotAllowed`. A `match` with no `_` needs them. `Labels` has the new texts of the dock; literals with `..Default::default()` do not change ([#1235](https://github.com/alexkads/RavenRS/issues/1235)).
@@ -85,6 +86,7 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `Theme::raven_darkroom`: a room for looking at photos, of neutral grays with no tint, the panels lighter than the canvas where the photo sits and the accent of Raven Dark. The `ThemePicker` offers it (Sala escura / Darkroom), the design system has it as `data-theme="darkroom"`, and the Feature Center opens in it with `--tema sala-escura` ([#1287](https://github.com/alexkads/RavenRS/issues/1287)).
 - `PageFan::tilt(degrees)` sets how far each page turns from its neighbor once the fan is open; by default a ninth of the spread, and `0.0` lays the pages side by side ([#1272](https://github.com/alexkads/RavenRS/issues/1272)).
 - `ravenrs-app-update`: a server that updates itself. `install_while` runs the installer for as long as it is told to go on, and stops it with the compiler it started; `service_of_this_process` says which service of systemd or launchd this process is the main one of, so a server that ends to come back as the new version knows there is something to start it again ([#1168](https://github.com/alexkads/RavenRS/issues/1168)).
 - `ravenrs-metrics`: the feature `machine` has `MachineSampler`, how busy the whole machine is (load of 1 and 5 minutes, CPUs, CPU and memory free) on Linux, macOS and Windows with no program started, and `parse_load_average` reads the load a machine gives over SSH ([#1215](https://github.com/alexkads/RavenRS/issues/1215)).
