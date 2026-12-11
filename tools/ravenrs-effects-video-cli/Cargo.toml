@@ -1,9 +1,10 @@
 [package]
 name = "ravenrs-effects-video-cli"
-description = "Videos from a prompt with the EffectCraft engine over MCP, both ways: an agent loop (local model or the Claude CLI), an MCP server with tools, prompts and resources, and the vintage slide projector."
+description = "Videos from a prompt with the embedded EffectCraft engine (ravenrs-effects) over MCP, both ways: an agent loop (local model or the Claude CLI), an MCP server with tools, prompts and resources, and the vintage slide projector."
 version = "0.1.0"
 edition.workspace = true
-rust-version.workspace = true
+# The embedded engine (ravenrs-effects) needs a newer compiler than the rest of the workspace.
+rust-version = "1.95"
 license.workspace = true
 publish = false
 
@@ -25,6 +26,7 @@ doc = false
 ravenrs-agent-cli.workspace = true
 ravenrs-ai.workspace = true
 ravenrs-app-update.workspace = true
+ravenrs-effects.workspace = true
 ravenrs-lottie.workspace = true
 ravenrs-process.workspace = true
 image.workspace = true
@@ -129,6 +131,7 @@ ravenrs-ai = { version = "27.1.28", path = "../../crates/ravenrs-ai" }
 ravenrs-lottie = { version = "27.1.28", path = "../../crates/ravenrs-lottie" }
 ravenrs-movie = { version = "27.1.28", path = "../../crates/ravenrs-movie" }
 ravenrs-movie-video = { version = "27.1.28", path = "../../crates/ravenrs-movie-video" }
+ravenrs-effects = { version = "27.1.28", path = "../../crates/ravenrs-effects" }
 ravenrs-app-spec = { version = "27.1.28", path = "../../crates/ravenrs-app-spec" }
 ravenrs-project = { version = "27.1.28", path = "../../crates/ravenrs-project" }
 
@@ -210,10 +213,7 @@ opt-level = "z"
 lto = true
 panic = "abort"
 
-[profile.dev.package.ravenrs-sheet]
-opt-level = 1
-
-# The PDF engine's tests recurse as deep as hostile files do and decrypt with every key length; at
-# opt-level 0 they overflow the stack or take minutes, so it builds as PdfCraft builds it.
+[profile.dev.package.ravenrs-effects]
+opt-level = 3
 
 # <<< camadas.py

@@ -18,7 +18,7 @@ use ravenrs_ai::{Tool, ToolCall, read_tool_call, tool_rules};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::engine::{self, NotFound, Session};
+use crate::engine::{self, Engine, NotFound, Session};
 use crate::projector::{self, Style};
 use crate::templates::{self, Entry, TitleCard};
 
@@ -327,7 +327,7 @@ fn tools_for(gallery: bool, has_comp: bool) -> Vec<Tool> {
 #[derive(Debug)]
 pub struct Agent {
     brain: Brain,
-    engine: Option<PathBuf>,
+    engine: Option<Engine>,
     server: Option<PathBuf>,
     max_turns: u32,
     canvas: (u32, u32, u32, f64),
@@ -363,9 +363,10 @@ impl Agent {
         self
     }
 
-    /// Uses this `effectcraft-cli` instead of the one [`engine::locate`] finds.
-    pub fn engine(mut self, program: impl Into<PathBuf>) -> Self {
-        self.engine = Some(program.into());
+    /// Uses this engine instead of the one [`engine::engine`] picks (the embedded one, unless
+    /// [`engine::ENGINE_VAR`] names a program).
+    pub fn engine(mut self, engine: Engine) -> Self {
+        self.engine = Some(engine);
         self
     }
 
@@ -389,10 +390,10 @@ impl Agent {
         self
     }
 
-    fn engine_program(&self) -> Result<PathBuf, AgentError> {
+    fn engine_choice(&self) -> Result<Engine, AgentError> {
         match &self.engine {
-            Some(program) => Ok(program.clone()),
-            None => engine::locate().map_err(AgentError::EngineMissing),
+            Some(engine) => Ok(engine.clone()),
+            None => engine::engine().map_err(AgentError::EngineMissing),
         }
     }
 
@@ -441,6 +442,7 @@ impl Agent {
         cancel: &Cancel,
         watch: &mut dyn FnMut(&Progress),
     ) -> Result<Outcome, AgentError> {
+        let engine = self.engine_choice()?;
         let mut local;
         let model: &mut dyn Model = match &mut self.brain {
             Brain::Model(model) => model.as_mut(),
@@ -450,12 +452,8 @@ impl Agent {
             }
             Brain::Claude { .. } => return Err(AgentError::Failed("o Claude não roda neste laço".into())),
         };
-        let program = match &self.engine {
-            Some(program) => program.clone(),
-            None => engine::locate().map_err(AgentError::EngineMissing)?,
-        };
         let mut session = Session::start_with(
-            &program,
+            &engine,
             &project.workdir,
             engine::Start { window: self.window, ..Default::default() },
         )?;
@@ -554,7 +552,7 @@ impl Agent {
         if !claude_logged_in(program.as_deref().unwrap_or(Path::new("claude")), &env) {
             return Err(AgentError::ClaudeNotLoggedIn);
         }
-        let engine = self.engine_program()?;
+        let engine = self.engine_choice()?;
         let server = match &self.server {
             Some(server) => server.clone(),
             None => this_cli().ok_or_else(|| {
@@ -577,7 +575,11 @@ impl Agent {
         let servers = json!({ "mcpServers": { SERVER_NAME: {
             "command": server,
             "args": args,
-            "env": { engine::ENGINE_VAR: engine },
+            // The server runs the same engine: a program is named to it, the embedded one needs nothing.
+            "env": match &engine {
+                Engine::Program(program) => json!({ engine::ENGINE_VAR: program }),
+                Engine::Embedded => json!({}),
+            },
         } } });
         std::fs::write(&config, servers.to_string()).map_err(|e| AgentError::Failed(e.to_string()))?;
         let policy = Policy {

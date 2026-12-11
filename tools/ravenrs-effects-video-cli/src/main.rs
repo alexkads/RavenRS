@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ravenrs_effects_video_cli::agent::{self, Agent, AgentError, Brain, Cancel, Progress};
-use ravenrs_effects_video_cli::engine::{self, Advance, Session, Start, Watch};
+use ravenrs_effects_video_cli::engine::{self, Advance, Engine, Session, Start, Watch};
 use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
 use ravenrs_effects_video_cli::projector::{self, Format, Options, Order, Style, Wall};
 use ravenrs_effects_video_cli::server::{Server, ServerOptions};
@@ -102,8 +102,17 @@ fn absolute(path: &Path) -> PathBuf {
     }
 }
 
-fn engine_program() -> Result<PathBuf, Failure> {
-    engine::locate().map_err(|missing| Failure::Refused(missing.to_string()))
+fn engine_program() -> Result<Engine, Failure> {
+    engine::engine().map_err(|missing| Failure::Refused(missing.to_string()))
+}
+
+/// `--gpu`: the embedded engine renders on the CPU, and says so.
+fn gpu_flag(args: &Args, engine: &Engine) -> bool {
+    let gpu = args.has("--gpu");
+    if gpu && *engine == Engine::Embedded {
+        eprintln!("aviso: o motor embutido renderiza na CPU; --gpu vale só com {}", engine::ENGINE_VAR);
+    }
+    gpu
 }
 
 /// The working folder: `--workdir`, or the folder of `out`.
@@ -182,7 +191,7 @@ fn prompt(args: &Args) -> Result<(), Failure> {
     };
     let dir = workdir(args, &out);
     let mut agent = Agent::new(brain)
-        .engine(&engine)
+        .engine(engine.clone())
         .window(args.has("--window"))
         .max_turns(args.number("--max-turns", 40).map_err(Failure::Failed)?);
     let made = pipeline::make_video(&mut agent, &engine, &dir, &request, &Cancel::new(), &mut print_progress)
@@ -264,7 +273,7 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
     // The engine reads the photos and writes the video: the folder holds both.
     let dir = args.get("--workdir").map_or_else(|| common_folder(&folder, &out), |d| absolute(Path::new(d)));
     let engine = engine_program()?;
-    let start = Start { gpu: args.has("--gpu"), window: args.has("--window"), ..Start::default() };
+    let start = Start { gpu: gpu_flag(args, &engine), window: args.has("--window"), ..Start::default() };
     let mut session =
         Session::start_with(&engine, &dir, start).map_err(|e| Failure::Failed(e.to_string()))?;
     let started = std::time::Instant::now();
@@ -354,9 +363,10 @@ fn render(args: &Args) -> Result<(), Failure> {
     let project = absolute(Path::new(args.words.first().ok_or_else(|| Failure::Failed(USAGE.into()))?));
     let out = absolute(Path::new(args.get("--out").ok_or_else(|| Failure::Failed("falta --out".into()))?));
     let dir = args.get("--workdir").map_or_else(|| common_folder(&project, &out), |d| absolute(Path::new(d)));
-    let start = Start { gpu: args.has("--gpu"), ..Start::default() };
+    let engine = engine_program()?;
+    let start = Start { gpu: gpu_flag(args, &engine), ..Start::default() };
     let mut session =
-        Session::start_with(&engine_program()?, &dir, start).map_err(|e| Failure::Failed(e.to_string()))?;
+        Session::start_with(&engine, &dir, start).map_err(|e| Failure::Failed(e.to_string()))?;
     session.open(&project).map_err(|e| Failure::Failed(e.to_string()))?;
     let (mut never, mut show) = (|| false, show_advance);
     let watch = &mut Watch { cancelled: &mut never, advance: &mut show };
@@ -451,20 +461,34 @@ fn check(args: &Args) -> Result<(), Failure> {
 
 fn doctor() -> Result<(), Failure> {
     let mut missing = None;
-    match engine::locate() {
-        Ok(program) => match engine::info(&program) {
-            Ok(info) => println!(
-                "✓ effectcraft-cli {} ({} comandos, {} efeitos): {}",
+    match engine::engine() {
+        Ok(engine) => match engine::info(&engine) {
+            Ok(info) if engine == Engine::Embedded => println!(
+                "✓ motor embutido, ravenrs-effects {} (EffectCraft {}): {} comandos, {} efeitos",
                 info.version,
+                ravenrs_effects::UPSTREAM_VERSION,
                 info.commands,
-                info.effects,
-                program.display()
+                info.effects
             ),
-            Err(why) => println!("✗ effectcraft-cli em {} não respondeu: {why}", program.display()),
+            Ok(info) => println!(
+                "✓ effectcraft-cli {} ({} comandos, {} efeitos): {engine}",
+                info.version, info.commands, info.effects
+            ),
+            Err(why) => println!("✗ {engine} não respondeu: {why}"),
         },
         Err(not_found) => {
-            println!("✗ {not_found}");
-            missing = Some("o effectcraft-cli não foi encontrado".to_owned());
+            println!(
+                "✗ {ENGINE_VAR_NAME} aponta para um programa que não existe:\n{not_found}",
+                ENGINE_VAR_NAME = engine::ENGINE_VAR
+            );
+            missing = Some(format!("o programa de {} não foi encontrado", engine::ENGINE_VAR));
+        }
+    }
+    // The open window (--window) is the EffectCraft app's, through its effectcraft-cli.
+    match engine::locate() {
+        Ok(program) => println!("✓ janela aberta (--window): {}", program.display()),
+        Err(_) => {
+            println!("· janela aberta (--window): effectcraft-cli não instalado; o resto não precisa dele")
         }
     }
     let claude = Path::new("claude");
@@ -510,9 +534,9 @@ fn self_test() -> Result<String, String> {
     if !rules.contains("estilo") {
         return Err("as ferramentas do modelo local sumiram".into());
     }
-    let engine = match engine::locate() {
-        Ok(program) => format!("motor em {}", program.display()),
-        Err(_) => "motor não instalado (doctor diz onde procurar)".into(),
+    let engine = match engine::engine() {
+        Ok(engine) => engine.to_string(),
+        Err(not_found) => format!("motor não encontrado: {not_found}"),
     };
     Ok(format!("Autoteste: som do projetor e ferramentas do modelo local ok; {engine}"))
 }

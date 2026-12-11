@@ -22,8 +22,16 @@ For every source in projects.json (a crate of theirs, or a crate they vendor):
 - include_bytes!/include_str! of a relative path is pointed at where that file lands: inside a
   converted source, or, for files elsewhere in their repository (fonts, fixtures), under
   assets/<their path>, copied too (a path missing from their repository is left as it was);
-- so does `concat!(env!("CARGO_MANIFEST_DIR"), "/<path>")`, read at run time;
-- a root's `#![no_std]` and `#![doc = include_str!("../README.md")]` go: in a module they would
+- `env!("CARGO_PKG_VERSION")` becomes the source crate's own version, read from its Cargo.toml (or
+  its workspace's) at the revision it is read at: in ours it would name our crate's version;
+- so does `concat!(env!("CARGO_MANIFEST_DIR"), "/<path>")`, read at run time, and
+  `format!("{}/<path>…", env!("CARGO_MANIFEST_DIR"))` and `Path::new(env!("CARGO_MANIFEST_DIR")).join("<path>")`,
+  whose folder is copied whole when it is one (a test that lists it), where the source's tests run,
+  and `#[path]` to a file of another source; a path that is not in their repository
+  (`../../target/…`), their repository's root or a folder of crates is left as it was;
+- `extern crate self as <its name>;` goes, with the attributes above it;
+- a unit test that runs its own binary again with `"--exact", "<path>"` names the path from our root;
+- a root's `#![no_std]`, `#![recursion_limit = …]` and `#![doc = include_str!("../README.md")]` go: in a module they would
   warn, and their README is not our documentation;
 - a macro the source exports (`#[macro_export]`) lands at our crate's root, so the source's
   root re-exports it, to be found where it was;
@@ -34,13 +42,21 @@ For every source in projects.json (a crate of theirs, or a crate they vendor):
 - code blocks in doc comments are built from outside the crate: crate names in them become
   `<lib>::<module>`, and `crate::` is left as it is;
 - "replace" lists regular expressions applied last, for the few lines no rule above covers;
+  "replace_first", the ones applied before every other rule (so a file they stop reading is not
+  copied);
 - "repo" names another repository of the same project ("craft-libs"), whose clone and revision
   come with --with: a source read from there at its own revision, as GridCraft pins craft-libs;
+- "rev_from" names a dependency of the project's root Cargo.toml ("craft-exr"): the source is read
+  at the `rev = "…"` of that line, at the project's revision, and not at the one --with gives, for
+  a project that pins one repository at several revisions (EffectCraft pins craft-libs at three);
+  then --with may leave the revision out, as <repo>=<checkout>;
 - "only" keeps just the listed files of a source (paths inside it);
 - "test_data": "in_place" keeps data the tests read by a relative path (tests/golden/…) where it
   was, instead of under the module's prefix;
 - tests/common/ becomes tests/<module>_common/, and `mod common;` in a test points there;
 - "build_rs": true makes the source's build.rs the crate's (one source per project);
+- `#[cfg(any())] mod x;` whose file did not come (a test module of a source whose tests stay out)
+  goes, with its attributes: it never compiles, but rustfmt opens it;
 - "readme": true puts the source's README.md beside its module, with the crate names of its
   examples converted, since the docs include it and it runs as doctests.
 
@@ -57,14 +73,20 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
-CRATE_ONLY = re.compile(r'^#!\[(?:no_std|[^\n]*unused_crate_dependencies[^\n]*|cfg_attr\([^\n]*,\s*no_std\)|doc\s*=\s*include_str!\("[^"]*README[^"]*"\))\]\n', re.M)
+CRATE_ONLY = re.compile(r'^#!\[(?:no_std|recursion_limit\s*=\s*"\d+"|[^\n]*unused_crate_dependencies[^\n]*|cfg_attr\([^\n]*,\s*no_std\)|doc\s*=\s*include_str!\("[^"]*README[^"]*"\))\]\n', re.M)
 MACRO = re.compile(r"#\[macro_export\]\s*(?:#\[[^\]]*\]\s*)*macro_rules!\s*(\w+)")
 MANIFEST = re.compile(r'(concat!\(\s*env!\("CARGO_MANIFEST_DIR"\)\s*,\s*)"/([^"]+)"')
 INCLUDE = re.compile(r'(include_(?:bytes|str)!\(\s*)"(\.{1,2}/[^"]+)"')
+# The manifest directory joined at run time: the `{}/` of a `format!` whose argument it is, or
+# the string a `Path::new(env!(…))` / `PathBuf::from(env!(…))` is joined with.
+RUNTIME_FORMAT = re.compile(r'(format!\(\s*"\{\}/)([^"]*)(",\s*env!\("CARGO_MANIFEST_DIR"\))')
+RUNTIME_JOIN = re.compile(r'((?:Path::new|PathBuf::from)\(env!\("CARGO_MANIFEST_DIR"\)\)\s*\.join\(")([^"]*)("\))')
+PATH_ATTR = re.compile(r'(#\[path\s*=\s*)"(\.{1,2}/[^"]+)"')
 
 
 def load(project):
-    projects = json.load(open(os.path.join(HERE, "projects.json")))
+    with open(os.path.join(HERE, "projects.json")) as file:
+        projects = json.load(file)
     if project not in projects or project == "_":
         raise SystemExit(f"unknown project {project}; known: {', '.join(k for k in projects if k != '_')}")
     return projects[project]
@@ -88,6 +110,34 @@ def show(repo, rev, path):
     raise SystemExit(f"cannot read {rev}:{path}: {done.stderr.decode()}")
 
 
+def pinned(repo, rev, dependency):
+    """The `rev = "…"` of the line of `dependency` in the root Cargo.toml of `repo` at `rev`."""
+    manifest = show(repo, rev, "Cargo.toml").decode()
+    found = re.search(rf'(?m)^{re.escape(dependency)}\s*=.*?\brev\s*=\s*"([0-9a-f]{{7,40}})"', manifest)
+    if not found:
+        raise SystemExit(f'no revision for {dependency}: looked for `{dependency} = {{ … rev = "…" }}` in Cargo.toml at {rev}')
+    return found.group(1)
+
+
+def crate_version(repo, rev, path):
+    """The version in the Cargo.toml of the crate at `path`, or its workspace's for `version.workspace`;
+    None for a folder without one."""
+    if not exists(repo, rev, f"{path}/Cargo.toml"):
+        return None
+    manifest = show(repo, rev, f"{path}/Cargo.toml").decode()
+    package = manifest.split("[package]", 1)[-1].split("\n[", 1)[0]
+    found = re.search(r'(?m)^version\s*=\s*"([^"]+)"', package)
+    if found:
+        return found.group(1)
+    if re.search(r"(?m)^version(\.workspace\s*=\s*true|\s*=\s*\{\s*workspace\s*=\s*true)", package):
+        root = show(repo, rev, "Cargo.toml").decode()
+        section = root.split("[workspace.package]", 1)[-1].split("\n[", 1)[0]
+        found = re.search(r'(?m)^version\s*=\s*"([^"]+)"', section)
+        if found:
+            return found.group(1)
+    raise SystemExit(f"no version in {path}/Cargo.toml at {rev}")
+
+
 def destination(source, rest):
     """Where <source path>/<rest> lands in our crate, and whether it is test code; None to skip."""
     # A module may sit inside another (third_party::hayro): a folder in src/, a prefix in tests/.
@@ -97,6 +147,9 @@ def destination(source, rest):
         if dest == f"src/{folder}/lib.rs":
             dest = f"src/{folder}/mod.rs"
         return dest, False
+    if rest == "README.md" and source.get("readme"):
+        # Documentation, not a test: it comes with tests off too.
+        return f"src/{folder}/README.md", False
     if not source.get("tests", True):
         return None
     if rest.startswith("tests/it/"):
@@ -111,8 +164,6 @@ def destination(source, rest):
     if rest == "build.rs" and source.get("build_rs"):
         # The source's build script becomes the crate's: one source per project may have it.
         return "build.rs", False
-    if rest == "README.md" and source.get("readme"):
-        return f"src/{folder}/README.md", False
     return None
 
 
@@ -177,6 +228,21 @@ def fold(tree):
     if not rest:
         return unit
     return rest[0] if len(rest) == 1 else f"{kind}({', '.join(rest)})"
+
+
+def test_after_other_predicates(text):
+    """`test` as a later predicate of a cfg condition becomes `any()`: never true."""
+    out, at = [], 0
+    pattern = re.compile(r"#!?\[cfg(?:_attr)?\(")
+    while True:
+        m = pattern.search(text, at)
+        if not m:
+            out.append(text[at:])
+            return "".join(out)
+        _, end = parse_cfg(text, m.end())
+        out.append(text[at:m.end()])
+        out.append(re.sub(r"(?<=,)(\s*)test(?=\s*[,)])", r"\1any()", text[m.end():end]))
+        at = end
 
 
 def simplify_cfgs(text):
@@ -272,10 +338,19 @@ def doc_examples_in_markdown(text, sources, lib):
     return "\n".join(lines), None
 
 
-def rewrite(text, source, sources, lib, in_tests, repo_path, dest, assets, present):
+def rewrite(text, source, sources, lib, in_tests, repo_path, dest, assets, present, listing=lambda prefix: []):
     module = source["module"]
+    for rule in source.get("replace_first", []):
+        # Before every other rule: a file the source reads that should not come along (a logo).
+        text = re.sub(rule["from"], rule["to"], text)
     text, examples = doc_examples(text, source, sources, lib)
+    # `extern crate self as <its name>;` lets a crate name itself; in a module its name already
+    # becomes `crate::<module>`, and the line would not parse.
+    text = re.sub(rf"(?m)^(?:[ \t]*#\[[^\n]*\][ \t]*\n)*[ \t]*extern crate self as {source['ident']};[ \t]*\n", "", text)
     if not in_tests:
+        # A unit test that runs itself again names itself from the crate's root (`--exact a::b`):
+        # the root is now a module of ours.
+        text = re.sub(r'("--exact",\s*")(?=[A-Za-z_]\w*::)', rf"\g<1>{module}::", text)
         # The crate's own root is now its module.
         text = re.sub(r"\bcrate::", f"crate::{module}::", text)
         text = re.sub(r"(?<![\w:])crate\s*(?=[,}])", f"crate::{module}", text)
@@ -314,6 +389,16 @@ def rewrite(text, source, sources, lib, in_tests, repo_path, dest, assets, prese
         text = CRATE_ONLY.sub("", text)
     text = INCLUDE.sub(include, text)
 
+    def module_path(match):
+        # `#[path]` to a file of another source (engine's tests read aep's helpers): where it lands.
+        theirs = posixpath.normpath(posixpath.join(posixpath.dirname(repo_path), match.group(2)))
+        ours, is_asset = place(sources, theirs)
+        if is_asset:
+            return match.group(0)
+        return match.group(1) + '"' + posixpath.relpath(ours, posixpath.dirname(dest)) + '"'
+
+    text = PATH_ATTR.sub(module_path, text)
+
     def manifest(match):
         # A path from the source's manifest directory, at run time: from our crate's, the same way.
         theirs = posixpath.normpath(posixpath.join(source["path"], match.group(2)))
@@ -325,10 +410,49 @@ def rewrite(text, source, sources, lib, in_tests, repo_path, dest, assets, prese
         return match.group(1) + '"/' + ours + '"'
 
     text = MANIFEST.sub(manifest, text)
+    if "_version" in source:
+        text = text.replace('env!("CARGO_PKG_VERSION")', f'"{source["_version"]}"')
+
+    def runtime(match):
+        # `format!("{}/<path>…", env!("CARGO_MANIFEST_DIR"))` and `Path::new(env!(…)).join("<path>")`:
+        # a file or folder of their repository read at run time, where it lands in ours.
+        prefix, rel, rest = match.group(1), match.group(2), match.group(3)
+        literal = rel.split("{")[0]
+        if not literal.strip("/"):
+            return match.group(0)
+        theirs = posixpath.normpath(posixpath.join(source["path"], literal))
+        if theirs == "." or theirs.startswith("..") or any((s["path"] + "/").startswith(theirs + "/") for s in sources):
+            # Their repository's root, or a folder of crates (`../..`): what is there is no data.
+            return match.group(0)
+        listed = listing(theirs)
+        if listed:
+            # A folder: where its files land; outside the sources, all of it is copied.
+            ours, is_asset = place(sources, theirs + "/x")
+            ours = ours[: -len("/x")]
+            if is_asset:
+                assets.update(listed)
+        elif present(theirs):
+            ours, is_asset = place(sources, theirs)
+            if is_asset:
+                assets.add(theirs)
+        else:
+            # Not in their repository (`../../target/…`): left as it was.
+            return match.group(0)
+        if literal.endswith("/"):
+            ours += "/"
+        return prefix + ours + rel[len(literal):] + rest
+
+    if source.get("unit_tests") is not False or in_tests:
+        # Only where the source's tests run: a test that is compiled out reads nothing.
+        text = RUNTIME_FORMAT.sub(runtime, text)
+        text = RUNTIME_JOIN.sub(runtime, text)
     if source.get("unit_tests") is False:
         # Their own unit tests, which the project never ran (a vendored crate outside its
         # workspace), want dev-dependencies of their own: compiled out, like a feature that is off.
         text = re.sub(r"\b(cfg|cfg_attr|not|any|all)\(\s*test\s*(?=[,)])", r"\1(any()", text)
+        # `test` after another predicate, as in `#[cfg(any(feature = "x", test))]`: in the condition
+        # only, never in the attributes a `cfg_attr` applies.
+        text = test_after_other_predicates(text)
         text = re.sub(r"(?m)^(\s*)#\[(?:tokio::)?test\]", r"\1#[cfg(any())]", text)
     text = simplify_cfgs(text)
     if in_tests and dest.count("/") == 1:
@@ -340,13 +464,39 @@ def rewrite(text, source, sources, lib, in_tests, repo_path, dest, assets, prese
     return re.sub("\x00(\\d+)\x00", lambda m: examples[int(m.group(1))], text)
 
 
+OUT_OF_LINE_MOD = re.compile(r'(?m)^((?:[ \t]*#\[[^\n]*\]\n)*)[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+)\s*;\n')
+
+
+def drop_modules_never_compiled(path):
+    """Takes out `#[cfg(any())] mod x;` when x's file is not in our crate: a test module of a
+    source whose tests did not come. It never compiles, but rustfmt still opens the file."""
+    with open(path) as file:
+        text = file.read()
+    here = os.path.dirname(path)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    folder = here if stem in ("mod", "lib", "main") else os.path.join(here, stem)
+
+    def drop(match):
+        attrs, name = match.group(1), match.group(2)
+        if "#[cfg(any())]" not in attrs:
+            return match.group(0)
+        given = re.search(r'#\[path\s*=\s*"([^"]+)"\]', attrs)
+        places = [os.path.join(here, given.group(1))] if given else [os.path.join(folder, f"{name}.rs"), os.path.join(folder, name, "mod.rs")]
+        return match.group(0) if any(os.path.exists(p) for p in places) else ""
+
+    changed = OUT_OF_LINE_MOD.sub(drop, text)
+    if changed != text:
+        with open(path, "w") as file:
+            file.write(changed)
+
+
 def main():
     args = sys.argv[1:]
     others = {}
     while "--with" in args:
         i = args.index("--with")
         name, _, place_rev = args[i + 1].partition("=")
-        checkout, _, other_rev = place_rev.rpartition("@")
+        checkout, _, other_rev = place_rev.rpartition("@") if "@" in place_rev else (place_rev, "", "")
         others[name] = (checkout, other_rev)
         del args[i:i + 2]
     if len(args) != 4:
@@ -358,9 +508,19 @@ def main():
     if missing:
         raise SystemExit(f"{project} reads {', '.join(missing)} too: give --with <repo>=<checkout>@<revision>")
     # Each asset is read from the repository whose source included it (craft-libs or the project's).
-    written, assets = 0, {}
+    written, assets, revisions = 0, {}, set()
     for source in sources:
         repo, rev = others[source["repo"]] if "repo" in source else (main_repo, main_rev)
+        if "rev_from" in source:
+            rev = pinned(main_repo, main_rev, source["rev_from"])
+        if not rev:
+            raise SystemExit(f"{source['path']} of {source['repo']} has no revision: give --with {source['repo']}=<checkout>@<revision>, or rev_from")
+        if "repo" in source:
+            revisions.add((source["repo"], rev))
+        # `env!("CARGO_PKG_VERSION")` named the crate's version; in ours it would name ours.
+        version = crate_version(repo, rev, source["path"])
+        if version:
+            source["_version"] = version
         listed = files(repo, rev, source["path"])
         if "only" in source:
             listed = [p for p in listed if p[len(source["path"]) + 1:] in source["only"]]
@@ -377,7 +537,7 @@ def main():
                 data = data.encode()
             elif path.endswith(".rs"):
                 found_assets = set()
-                data = rewrite(data.decode(), source, sources, lib, in_tests, path, dest, found_assets, lambda p: exists(repo, rev, p)).encode()
+                data = rewrite(data.decode(), source, sources, lib, in_tests, path, dest, found_assets, lambda p: exists(repo, rev, p), lambda p: files(repo, rev, p)).encode()
                 assets.update({asset: (repo, rev) for asset in found_assets})
             if exported and dest == f"src/{source['module'].replace('::', '/')}/mod.rs":
                 # #[macro_export] puts a macro at the root of our crate; the crate had it at its own.
@@ -388,18 +548,23 @@ def main():
                 data = (text[:tests.start()] + again + "\n" + text[tests.start():] if tests else text + "\n" + again).encode()
             full = os.path.join(out, dest)
             os.makedirs(os.path.dirname(full), exist_ok=True)
-            open(full, "wb").write(data)
+            with open(full, "wb") as file:
+                file.write(data)
             written += 1
     for path, (repo, rev) in sorted(assets.items()):
         full = os.path.join(out, "assets", path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        open(full, "wb").write(show(repo, rev, path))
+        with open(full, "wb") as file:
+            file.write(show(repo, rev, path))
     rs = [os.path.join(r, x) for r, _, xs in os.walk(out) for x in xs if x.endswith(".rs")]
+    for path in rs:
+        drop_modules_never_compiled(path)
     style = os.path.join(ROOT, config["crate"], "rustfmt.toml")
     for chunk in range(0, len(rs), 200):
         subprocess.run(["rustfmt", "--edition", "2024", "--config-path", style, *rs[chunk:chunk + 200]], capture_output=True)
-    extra = "".join(f" and {name} {rev}" for name, (_, rev) in sorted(others.items()))
+    extra = "".join(f" and {name} {rev}" for name, rev in sorted(revisions))
     print(f"{written} files and {len(assets)} assets from {project} {main_rev}{extra}")
 
 
-main()
+if __name__ == "__main__":
+    main()

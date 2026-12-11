@@ -127,6 +127,9 @@ pub fn cheap(check: &mut Check) -> Done {
     check.run(PYTHON, &["scripts/check-fixed-texts.py", "--self-test"])?;
     check.run(PYTHON, &["scripts/check-fixed-texts.py"])?;
 
+    check.step("the storytold converter reads each source at the revision its project pins (#1283)");
+    check.run(PYTHON, &["scripts/storytold/convert_test.py"])?;
+
     check.step("every app with a window keeps scenarios the Raven Test Studio finds and runs (CONTRIBUTING.md, #702)");
     check.run(PYTHON, &["scripts/e2e-scenarios.py", "--self-test"])?;
     check.run(PYTHON, &["scripts/e2e-scenarios.py"])
@@ -562,6 +565,8 @@ const WASM_ALONE: &[&str] = &["ravenrs-dfe", "ravenrs-nfe", "ravenrs-nfse", "rav
 /// What the minimum Rust version does not build.
 const NOT_ON_MSRV: &[&str] = &[
     "ravenrs-movie-video",
+    // The motion-graphics engine of EffectCraft asks for 1.95 (#1283).
+    "ravenrs-effects",
     "ravenrs-sheet",
     "ravenrs-pdf",
     "ravenrs-word",
@@ -590,6 +595,8 @@ const NOT_ON_MSRV_APART: &[&str] = &[
     "examples/family-finance",
     "crates/ravenrs-perf",
     "tools/raven-pennyworth",
+    // Embeds ravenrs-effects, which asks for 1.95 (#1283).
+    "tools/ravenrs-effects-video-cli",
 ];
 
 /// What the API docs leave out: applications, whose docs nobody reads.

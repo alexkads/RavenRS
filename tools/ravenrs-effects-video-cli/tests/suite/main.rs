@@ -3,9 +3,10 @@
 //! the light, a photo standing up), the agent of the library (steps in order, cancelling and
 //! too many turns leave the project as it was), the MCP server (every command of the engine,
 //! the prompts, the resources, a path outside the folder refused) and the Claude brain through a
-//! fake CLI that calls the real server. The tests that need the engine say so and pass when it
-//! is not on the computer; the one with the real Claude runs only when asked
-//! (`RAVENRS_EFFECTS_CLAUDE=1`) and logged in.
+//! fake CLI that calls the real server. They run on the engine embedded in the crate (#1283);
+//! the ones that compare it with the `effectcraft-cli` of the fork, or drive the open window,
+//! say so and pass when that program is not on the computer; the one with the real Claude runs
+//! only when asked (`RAVENRS_EFFECTS_CLAUDE=1`) and logged in.
 #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests fail loudly")]
 
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use image::{GrayImage, Rgb, RgbImage};
 use ravenrs_effects_video_cli::agent::{
     Agent, AgentError, Brain, Cancel, Model, Progress, Project, Recorded,
 };
-use ravenrs_effects_video_cli::engine::{self, Session, Start};
+use ravenrs_effects_video_cli::engine::{self, Engine, Session, Start};
 use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
 use ravenrs_effects_video_cli::projector::{self, DARK, Options, Style};
 use ravenrs_effects_video_cli::server::{Server, ServerOptions};
@@ -25,12 +26,16 @@ use serde_json::{Value, json};
 const CLI: &str = env!("CARGO_BIN_EXE_ravenrs-effects-video-cli");
 const FAKE_CLAUDE: &str = env!("CARGO_BIN_EXE_ravenrs-effects-fake-claude");
 
-/// The engine, or `None` with the reason printed: the test then passes without it.
-fn engine_or_skip(test: &str) -> Option<PathBuf> {
-    match engine::locate() {
-        Ok(program) => Some(program),
+/// The engine: the embedded one, or the program `RAVENRS_EFFECTCRAFT_CLI` names. `None`, with
+/// the reason printed, only when that variable names a program that is not there.
+fn engine_or_skip(test: &str) -> Option<Engine> {
+    match engine::engine() {
+        Ok(engine) => Some(engine),
         Err(missing) => {
-            eprintln!("{test}: pulado, sem o effectcraft-cli ({missing})");
+            eprintln!(
+                "{test}: pulado, {} aponta para um programa que não existe ({missing})",
+                engine::ENGINE_VAR
+            );
             None
         }
     }
@@ -125,7 +130,7 @@ fn frame(session: &mut Session, time: f64) -> GrayImage {
 }
 
 /// A gallery of the four photos, 1 s a slide, built and saved in `dir` without rendering.
-fn built(program: &Path, dir: &Path) -> (projector::Gallery, Project) {
+fn built(program: &Engine, dir: &Path) -> (projector::Gallery, Project) {
     let mut options = Options::new(photos(dir));
     options.seconds = 1.0;
     let mut session = Session::start(program, dir, false).unwrap();
@@ -236,7 +241,7 @@ fn the_agent_makes_it_faded_and_burns_only_the_last_slide_without_redoing_the_re
     ]);
     let mut seen = Vec::new();
     let outcome = Agent::new(Brain::Model(Box::new(model)))
-        .engine(&program)
+        .engine(program.clone())
         .prompt_watching("deixa desbotado e o último slide queima", &project, &Cancel::new(), &mut |p| {
             seen.push(p.clone())
         })
@@ -293,7 +298,7 @@ fn cancelling_or_running_out_of_turns_leaves_the_project_as_it_was() {
 
     let cancel = Cancel::new();
     let model = CancelsOnSecondTurn { cancel: cancel.clone(), turns: 0 };
-    let result = Agent::new(Brain::Model(Box::new(model))).engine(&program).prompt_watching(
+    let result = Agent::new(Brain::Model(Box::new(model))).engine(program.clone()).prompt_watching(
         "deixa prata",
         &project,
         &cancel,
@@ -304,7 +309,7 @@ fn cancelling_or_running_out_of_turns_leaves_the_project_as_it_was() {
 
     let endless = Recorded::new(std::iter::repeat_n(r#"{"tool":"estilo","args":{"estilo":"prata"}}"#, 5));
     let result = Agent::new(Brain::Model(Box::new(endless)))
-        .engine(&program)
+        .engine(program.clone())
         .max_turns(2)
         .prompt("deixa prata", &project);
     match result {
@@ -316,7 +321,7 @@ fn cancelling_or_running_out_of_turns_leaves_the_project_as_it_was() {
     assert!(std::fs::read(&project.file).unwrap() == before, "out of turns: the project as it was");
 }
 
-fn opened_at(program: &Path, project: &Project) -> Session {
+fn opened_at(program: &Engine, project: &Project) -> Session {
     let mut session = Session::start(program, &project.workdir, false).unwrap();
     session.open(&project.file).unwrap();
     session
@@ -453,7 +458,7 @@ fn claude_through_the_mcp_server_makes_the_gallery_and_the_video_is_checked() {
         { "name": "render_preview", "arguments": { "times": [0.5, 1.0] } },
         { "name": "save_project", "arguments": { "path": out.with_extension("ecproj") } },
     ]);
-    let mut agent = Agent::new(fake_claude(calls, &[])).engine(&program).server(CLI);
+    let mut agent = Agent::new(fake_claude(calls, &[])).engine(program.clone()).server(CLI);
     let request = VideoRequest {
         brief: "galeria das fotos, prata".into(),
         out: out.clone(),
@@ -493,8 +498,9 @@ fn claude_is_refused_before_running_when_logged_out_and_stops_past_its_budget_wi
         seconds: 5.0,
         lottie: false,
     };
-    let mut logged_out =
-        Agent::new(fake_claude(json!([]), &[("FAKE_CLAUDE_LOGGED_OUT", "1")])).engine(&program).server(CLI);
+    let mut logged_out = Agent::new(fake_claude(json!([]), &[("FAKE_CLAUDE_LOGGED_OUT", "1")]))
+        .engine(program.clone())
+        .server(CLI);
     let result = pipeline::make_video(&mut logged_out, &program, &dir, &request, &Cancel::new(), &mut |_| {});
     assert_eq!(result.err(), Some(AgentError::ClaudeNotLoggedIn));
     assert!(!dir.join(".ravenrs-effects").exists(), "refused before anything was set up");
@@ -505,7 +511,7 @@ fn claude_is_refused_before_running_when_logged_out_and_stops_past_its_budget_wi
         budget_usd: None,
         env: Vec::new(),
     })
-    .engine(&program);
+    .engine(program.clone());
     assert_eq!(
         pipeline::make_video(&mut missing, &program, &dir, &request, &Cancel::new(), &mut |_| {}).err(),
         Some(AgentError::ClaudeMissing)
@@ -513,14 +519,14 @@ fn claude_is_refused_before_running_when_logged_out_and_stops_past_its_budget_wi
 
     let calls = json!([{ "name": "command_run", "arguments": { "id": "comp.new", "params": { "width": 1280, "height": 720 } } }]);
     let mut costly =
-        Agent::new(fake_claude(calls, &[("FAKE_CLAUDE_COST", "2.5")])).engine(&program).server(CLI);
+        Agent::new(fake_claude(calls, &[("FAKE_CLAUDE_COST", "2.5")])).engine(program.clone()).server(CLI);
     let result = pipeline::make_video(&mut costly, &program, &dir, &request, &Cancel::new(), &mut |_| {});
     assert!(matches!(result, Err(AgentError::OverBudget(_))), "{result:?}");
     assert!(!out.exists(), "past the budget: no video");
 }
 
 #[test]
-fn the_cli_says_where_it_looked_for_the_engine_and_exits_with_2() {
+fn a_variable_naming_a_program_that_is_not_there_is_refused_with_2() {
     let empty = folder("sem-motor");
     for args in [&["doctor"][..], &["prompt", "vinheta", "--out", "x.mp4"]] {
         let out = Command::new(CLI)
@@ -533,9 +539,6 @@ fn the_cli_says_where_it_looked_for_the_engine_and_exits_with_2() {
             .unwrap();
         let said =
             format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        if Path::new("/Applications/EffectCraft.app").exists() {
-            return;
-        }
         assert_eq!(out.status.code(), Some(2), "{args:?}: {said}");
         assert!(
             said.contains("/nowhere/effectcraft-cli") && said.contains("cargo build --release"),
@@ -568,7 +571,7 @@ fn the_real_claude_makes_the_greeting_when_asked_and_logged_in() {
     let out = dir.join("ola.mp4");
     let brain =
         Brain::Claude { program: None, model: Some("sonnet".into()), budget_usd: Some(1.0), env: Vec::new() };
-    let mut agent = Agent::new(brain).engine(&program).server(CLI);
+    let mut agent = Agent::new(brain).engine(program.clone()).server(CLI);
     let request = VideoRequest {
         brief: "vinheta de 5 s, fundo azul, título 'Olá' entrando pela esquerda com glow".into(),
         out,
@@ -972,12 +975,14 @@ fn export_writes_each_format_and_the_resources_list_every_effect_and_command() {
 
 /// Whether the engine knows `option` (an older one does not): `None`, with the reason printed,
 /// when it does not.
-fn engine_with(test: &str, option: &str) -> Option<PathBuf> {
-    let program = engine_or_skip(test)?;
-    let help = Command::new(&program).arg("help").output().ok()?;
+fn engine_with(test: &str, option: &str) -> Option<Engine> {
+    let engine = engine_or_skip(test)?;
+    // The embedded engine is the one this crate was built with: it knows every option.
+    let Engine::Program(program) = &engine else { return Some(engine) };
+    let help = Command::new(program).arg("help").output().ok()?;
     let text = String::from_utf8_lossy(&help.stdout).into_owned() + &String::from_utf8_lossy(&help.stderr);
     if text.contains(option) {
-        return Some(program);
+        return Some(engine);
     }
     eprintln!("{test}: pulado, o effectcraft-cli não tem {option} (atualize o fork alexkads/effectcraft)");
     None
@@ -1326,4 +1331,115 @@ fn each_wall_shows_in_the_dark_between_slides_and_the_room_puts_the_gallery_in_p
     assert!(gallery.to_string().contains("Cor (prata)"), "o estilo muda a galeria");
     let room = called(&mut server, 5, "get_comp", json!({ "comp": projector::ROOM_COMP }));
     assert!(!room.to_string().contains("Cor ("), "e não a sala");
+}
+
+/// The CLI with no `effectcraft-cli` anywhere: no variable, a `PATH` of the system's folders only
+/// and a home with no fork in it.
+fn cli_without_program(args: &[&str], home: &Path) -> std::process::Output {
+    Command::new(CLI)
+        .args(args)
+        .env_remove(engine::ENGINE_VAR)
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn with_no_effectcraft_cli_on_the_computer_the_doctor_and_the_projector_use_the_embedded_engine() {
+    let dir = folder("sem-programa");
+    let home = dir.join("casa");
+    std::fs::create_dir_all(&home).unwrap();
+    let doctor = cli_without_program(&["doctor"], &home);
+    let said = String::from_utf8_lossy(&doctor.stdout);
+    let info = engine::info(&Engine::Embedded).unwrap();
+    assert!(said.contains("✓ motor embutido"), "{said}");
+    assert!(said.contains(&format!("{} comandos, {} efeitos", info.commands, info.effects)), "{said}");
+    assert!(info.commands >= 768 && info.effects >= 309, "{info:?}");
+
+    let fotos = photos(&dir);
+    let out = dir.join("galeria.mp4");
+    let made = cli_without_program(
+        &["projector", fotos.to_str().unwrap(), "--out", out.to_str().unwrap(), "--seconds", "1"],
+        &home,
+    );
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let facts = video::probe(&out).unwrap();
+    assert!((facts.seconds - 4.0 * (1.0 + DARK)).abs() <= 1.0 / 24.0, "{} s", facts.seconds);
+}
+
+#[test]
+fn gpu_with_the_embedded_engine_warns_and_renders_on_the_cpu() {
+    let dir = folder("gpu");
+    let (_, project) = built(&Engine::Embedded, &dir);
+    let out = dir.join("gpu.mp4");
+    let home = dir.join("casa");
+    std::fs::create_dir_all(&home).unwrap();
+    let made = cli_without_program(
+        &["render", project.file.to_str().unwrap(), "--out", out.to_str().unwrap(), "--gpu"],
+        &home,
+    );
+    let err = String::from_utf8_lossy(&made.stderr);
+    assert!(made.status.success(), "{err}");
+    assert!(err.contains("o motor embutido renderiza na CPU"), "{err}");
+    assert!(video::probe(&out).unwrap().frames > 0);
+}
+
+#[test]
+fn a_session_on_the_embedded_engine_runs_in_this_process_and_refuses_a_path_outside() {
+    let dir = folder("embutido");
+    let mut session = Session::start(&Engine::Embedded, &dir, false).unwrap();
+    assert!(session.is_embedded());
+    let outside = std::env::temp_dir().join("ravenrs-effects-fora.ecproj");
+    assert!(session.save(&outside).is_err(), "outside the folder is refused");
+    assert!(!outside.exists());
+}
+
+/// The `effectcraft-cli` of the fork, when this computer has one: the embedded engine is checked
+/// against it.
+fn the_program(test: &str) -> Option<PathBuf> {
+    match engine::locate() {
+        Ok(program) => Some(program),
+        Err(_) => {
+            eprintln!("{test}: pulado, sem o effectcraft-cli para comparar");
+            None
+        }
+    }
+}
+
+#[test]
+fn the_embedded_engine_has_the_commands_of_the_program_and_makes_the_same_gallery() {
+    let Some(program) = the_program("paridade") else { return };
+    let program = Engine::Program(program);
+    let list = |engine: &Engine, dir: &Path| -> Vec<String> {
+        let mut session = Session::start(engine, dir, false).unwrap();
+        let text = session.call("command_list", json!({ "compact": true })).unwrap().text();
+        let list: Value = serde_json::from_str(&text).unwrap();
+        let mut ids: Vec<String> =
+            list.as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap().to_owned()).collect();
+        ids.sort();
+        ids
+    };
+    let dir = folder("paridade");
+    assert_eq!(list(&Engine::Embedded, &dir), list(&program, &dir), "the same commands");
+
+    let gallery = |engine: &Engine, name: &str| -> (video::VideoFacts, Vec<f64>) {
+        let dir = folder(name);
+        let mut options = Options::new(photos(&dir));
+        options.seconds = 1.0;
+        let mut session = Session::start(engine, &dir, false).unwrap();
+        let out = dir.join("galeria.mp4");
+        projector::make(&mut session, &options, &out).unwrap();
+        let times: Vec<f64> = (0..8).map(|i| 0.3 + f64::from(i) * 0.6).collect();
+        let light = times.iter().map(|t| brightness(&frame(&mut session, *t))).collect();
+        (video::probe(&out).unwrap(), light)
+    };
+    let (ours, our_light) = gallery(&Engine::Embedded, "paridade-embutido");
+    let (theirs, their_light) = gallery(&program, "paridade-programa");
+    assert_eq!((ours.width, ours.height, ours.frames), (theirs.width, theirs.height, theirs.frames));
+    assert!((ours.seconds - theirs.seconds).abs() < 1e-6);
+    for (a, b) in our_light.iter().zip(&their_light) {
+        assert!((a - b).abs() < 0.01, "mean light {a} and {b}");
+    }
 }

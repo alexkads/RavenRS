@@ -1,6 +1,6 @@
 # RavenRS Effects Video (REV)
 
-Makes videos from a prompt with the EffectCraft engine (`effectcraft-cli`, from the fork [alexkads/effectcraft](https://github.com/alexkads/effectcraft)), driven over MCP in both directions:
+Makes videos from a prompt with the EffectCraft engine, embedded in this program as [`ravenrs-effects`](../../crates/ravenrs-effects) (converted from the fork [alexkads/effectcraft](https://github.com/alexkads/effectcraft), #1283), driven over MCP in both directions:
 
 - **It takes prompts.** `prompt "<texto>"` runs an agent that calls the engine's tools turn by turn, shows each tool, the turn and the cost, then renders the video and checks the file before saying it is ready.
 - **It offers prompts.** `mcp` is an MCP server for any assistant (Claude Code, Claude Desktop, Cursor, a local model): every tool of the engine, the tools of this crate, ready prompts and resources.
@@ -10,18 +10,18 @@ It also builds the **vintage slide projector**: a folder of photos becomes a ses
 
 ## Role
 
-The engine does the compositing, the effects and the encoding (MP4 H.264, Lottie and the rest, in pure Rust). This crate is what RavenRS adds around it: finding it, confining it to one folder, the agent loop with a local model or the Claude CLI, the projector's model and sound, the high-level tools that save turns, and the checks of the final file. Phase 2 of #1277 brings the engine itself into `crates/ravenrs-effects` through `scripts/storytold`, and this CLI then runs it in its own process.
+The engine does the compositing, the effects and the encoding (MP4 H.264, Lottie and the rest, in pure Rust). This crate is what RavenRS adds around it: confining it to one folder, the agent loop with a local model or the Claude CLI, the projector's model and sound, the high-level tools that save turns, and the checks of the final file. The engine runs in this program's own process, on a thread of its own, and talks the same MCP lines a child process would (#1283): there is nothing else to install.
 
 ## Install
 
 ```bash
-git clone https://github.com/alexkads/effectcraft ~/Projects/effectcraft
-cargo build --release -p effectcraft-cli --manifest-path ~/Projects/effectcraft/Cargo.toml
 cargo install --path tools/ravenrs-effects-video-cli
 ravenrs-effects-video-cli doctor
 ```
 
-`doctor` looks for the engine in `RAVENRS_EFFECTCRAFT_CLI`, then `PATH`, then `~/Projects/effectcraft/target/release`, then `/Applications/EffectCraft.app`, and says its version. It also says whether `claude` is installed and logged in and which local models there are. When the engine is missing, `doctor` and `prompt` list the places they tried, say how to build it and exit with 2.
+`doctor` says the embedded engine's version and how many commands and effects it has. It also says whether `claude` is installed and logged in, which local models there are, and whether the open window (`--window`) can be driven: only that needs the EffectCraft app's `effectcraft-cli`, looked for in `RAVENRS_EFFECTCRAFT_CLI`, then `PATH`, then `~/Projects/effectcraft/target/release`, then `/Applications/EffectCraft.app`.
+
+`RAVENRS_EFFECTCRAFT_CLI` set to an `effectcraft-cli` makes every session run that program instead of the embedded engine (to compare the two, or to try a newer fork). Set to a program that is not there, `doctor` and `prompt` say so and exit with 2. The embedded engine renders on the CPU: `--gpu` says so and goes on; it takes effect only with the program.
 
 ## Commands
 
@@ -233,14 +233,16 @@ A request that does not finish (cancelled, out of turns, over budget, failed) le
 
 ## Tested
 
-`tests/suite` proves, against the real engine (each test passes saying why when the engine is not installed):
+`tests/suite` proves, against the embedded engine (the tests that compare it with `effectcraft-cli`, or drive the open window, pass saying why when that program is not installed):
 
 - the projector: one slide and one change per photo, `20 × (seconds + 0.25)` long, the same MP4 byte for byte twice; the clack peaking within one frame of each change; dark between slides; the Laplacian variance lower 0.05 s after a change than 0.6 s after; the brightness flickering within ±8%; a photo with EXIF orientation 6 projected upright, whole and unstretched;
 - captions: the CSV read with quotes, `;` and a byte-order mark; each caption's letters in the frame under its slide only (the same frame with its layer on and off), and a caption with no photo refused; the music at its level between clacks, 10 dB down under one and back after, and the lens on the light;
 - the agent: "deixa desbotado e o último slide queima" with a recorded model gives the steps in order, changes the style and puts `Film Burn` on the last slide only, keeping the same slide layers; cancelling and running out of turns leave the project as it was;
 - the MCP server: the same commands as `effectcraft-cli` (all of them), the prompts with their arguments, the resources, and a path outside the folder refused;
 - the Claude brain through `fake/claude.rs`, a CLI that reads `--mcp-config` and calls the real server as the real one does: the steps as they happen, the cost, the video checked; refused before running when logged out or missing; stopped past the budget with no MP4;
-- `doctor` and `prompt` without the engine: the places tried and exit code 2;
+- with no `effectcraft-cli` on the computer (no variable, a bare `PATH`, an empty home): `doctor` says "motor embutido" with its commands and effects, and `projector` makes the gallery; `--gpu` warns and renders on the CPU; a session runs in this process and refuses a path outside its folder;
+- against the `effectcraft-cli` of the fork, when there is one: the same commands, and the same gallery (size, frames, length, and mean light within 1% at eight moments);
+- `RAVENRS_EFFECTCRAFT_CLI` naming a program that is not there: `doctor` and `prompt` say so and exit with 2;
 - the pieces: a colour that is not `#rrggbb` refused; the brand kept and given back; the lower third with its name, line and the brand's colour over a photo, the preview background gone; the logo reveal with the brand's picture, which follows the hidden shape and shows above the name at the end; every format of `export` written; the resources with every effect and command of the engine; the new prompts;
 - long renders: through `mcp`, an `export` with a progress token gets growing `notifications/progress` and then its answer; one cancelled mid-render gets no answer, leaves no MP4, and a `ping` sent after it is answered; through the library, `render_mp4_watching` cancelled gives `Cancelled`, leaves no file, and the same session renders again.
 

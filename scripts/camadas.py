@@ -258,7 +258,9 @@ def grafo_de_texto(pastas):
     vale antes de o workspace existir, quando o `cargo metadata` ainda não responde."""
     grafo = {}
     for nome, lugar in pastas.items():
-        texto = (root / lugar / "Cargo.toml").read_text(encoding="utf-8")
+        # Só a parte escrita à mão: o bloco gerado de um workspace de um pacote só lista todas as
+        # dependências da raiz, que ele não usa.
+        texto = a_mao((root / lugar / "Cargo.toml").read_text(encoding="utf-8"))
         grafo[nome] = {
             d for d in re.findall(r'^\s*"?([\w-]+)"?\s*(?:\.workspace\s*=|=)', texto, re.M)
             if d in pastas and d != nome

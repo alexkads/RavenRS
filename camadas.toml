@@ -122,7 +122,7 @@ rotulo = "W13"
 # A IA local (candle) e o vídeo (openh264) só compilam quando são a tarefa (F5, #1096; #348).
 separada = true
 pasta = "camadas/ia-video"
-pacotes = ["ravenrs-ai", "ravenrs-movie-video"]
+pacotes = ["ravenrs-ai", "ravenrs-movie-video", "ravenrs-effects"]
 
 [infra]
 rotulo = "W14"

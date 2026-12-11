@@ -1,10 +1,18 @@
 # A camada ia-video do RavenRS, um workspace Cargo (camadas.toml, #1086).
 # Os membros ficam em crates/; abra este workspace para trabalhar nela.
 
+# Profiles of this layer's engines (#1087): `scripts/camadas.py deps --write` copies them into every
+# workspace that reaches the engine, and only there.
+# The motion-graphics engine is built as EffectCraft builds its pixel crates (effects, render and
+# raster at opt-level 3): its golden hashes and pinned H.264 bytes were taken at that level, where
+# the compiler folds some float maths at build time, and its renders are many times slower at 0.
+[profile.dev.package.ravenrs-effects]
+opt-level = 3
+
 # >>> camadas.py: gerado do Cargo.toml da raiz por `python3 scripts/camadas.py deps --write`; não edite à mão
 [workspace]
 resolver = "3"
-members = ["../../crates/ravenrs-ai", "../../crates/ravenrs-movie-video"]
+members = ["../../crates/ravenrs-ai", "../../crates/ravenrs-effects", "../../crates/ravenrs-movie-video"]
 
 [workspace.package]
 version = "27.1.28"
@@ -96,6 +104,7 @@ ravenrs-ai = { version = "27.1.28", path = "../../crates/ravenrs-ai" }
 ravenrs-lottie = { version = "27.1.28", path = "../../crates/ravenrs-lottie" }
 ravenrs-movie = { version = "27.1.28", path = "../../crates/ravenrs-movie" }
 ravenrs-movie-video = { version = "27.1.28", path = "../../crates/ravenrs-movie-video" }
+ravenrs-effects = { version = "27.1.28", path = "../../crates/ravenrs-effects" }
 ravenrs-app-spec = { version = "27.1.28", path = "../../crates/ravenrs-app-spec" }
 ravenrs-project = { version = "27.1.28", path = "../../crates/ravenrs-project" }
 
