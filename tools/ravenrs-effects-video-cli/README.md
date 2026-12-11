@@ -133,7 +133,18 @@ The pictures in this README are made from the photos on the home page of [record
 
 ## In the open window
 
-`--window` (on `mcp`, `prompt`, `projector` and `storyboard`) drives the EffectCraft window that is open instead of a session without one: the changes show there as the model makes them, and the engine's `screenshot` and `ui_*` tools are listed and work. It uses plain `effectcraft-cli mcp`, which finds the window through the ArtCraft Launcher's agents channel (Settings › AI agents › *Let AI agents use Craft apps*) and starts EffectCraft when it is closed. The window's agent folders confine it, so the working folder must be inside the window's write folder (`Documents/ArtCraft/Agents/EffectCraft` by default); the session says which when it is not. With no window taking agents, the session does not fall back to running without one: it stops and says how to open it, in the engine's words. Scripts and auto-save run only without a window. A test drives the window when one is open and checks the refusal when not; on this Mac there was no window, so only the refusal ran.
+`--window` (on `mcp`, `prompt`, `projector` and `storyboard`) drives the EffectCraft window that is open instead of a session without one: the changes show there as the model makes them, and the engine's `screenshot` and `ui_*` tools are listed and work. It uses plain `effectcraft-cli mcp`, which finds the window through the ArtCraft Launcher's agents channel (Settings › AI agents › *Let AI agents use Craft apps*) and starts EffectCraft when it is closed. The window's agent folders confine it, so the working folder must be inside the window's write folder (`Documents/ArtCraft/Agents/EffectCraft` by default); the session says which when it is not. With no window taking agents, the session does not fall back to running without one: it stops and says how to open it, in the engine's words. Scripts and auto-save run only without a window. A window behind others, minimized or on a sleeping display still counts: it takes the edits, and its `screenshot` says it is covered instead of sending a picture.
+
+A test drives the window when one is open and checks the refusal when not. It ran against the open window on 11/12/2026, with the desktop app of the fork and the Launcher's switch set the way the fork's own tests set it, with no Launcher installed:
+
+```sh
+CRAFT_FLAGS=AI-MCP CRAFT_MCP_DIR=<pasta com apps.json> EFFECTCRAFT_CONFIG_DIR=<pasta com agents.json> \
+  effectcraft &                       # the window, taking agents
+CRAFT_FLAGS=AI-MCP CRAFT_MCP_DIR=... EFFECTCRAFT_CONFIG_DIR=... \
+  ravenrs-effects-video-cli projector fotos --out g.mp4 --workdir <pasta de agentes>/galeria --window
+```
+
+The gallery was built in the window's own project (the composition `Projetor` there, 5 layers) and rendered in 5.7 s.
 
 ## Lottie
 

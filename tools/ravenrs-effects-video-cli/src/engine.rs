@@ -246,6 +246,9 @@ pub struct Start {
     pub window: bool,
 }
 
+/// What the engine answers a `screenshot` in a session that has no window.
+const HEADLESS_SCREENSHOT: &str = "needs the open EffectCraft window";
+
 /// What `--window` says when the engine has no window to drive, before the engine's own words.
 pub const NO_WINDOW: &str = "--window precisa do EffectCraft aberto aceitando agentes";
 
@@ -336,8 +339,10 @@ impl Session {
     /// That the session reaches the open window (a `screenshot` answers) and that the working
     /// folder is inside the window's agent write folder, where the engine may read and save.
     fn check_window(&mut self) -> Result<(), EngineError> {
+        // Only the engine's own "this session has none" means no window: a window behind others,
+        // minimized or on a sleeping display still takes the edits, it just shows no picture.
         let shot = self.call("screenshot", json!({}))?;
-        if shot.is_error {
+        if shot.is_error && shot.text().contains(HEADLESS_SCREENSHOT) {
             return Err(EngineError::Start(format!("{NO_WINDOW}: {}", shot.text())));
         }
         let folders = self.call("agent_folders", json!({}))?.ok()?.json();
