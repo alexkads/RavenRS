@@ -102,7 +102,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Actions and inputs | `SegmentedControl` | Picks one of a few options laid side by side on a track | 4 |
 | Actions and inputs | `Checkbox` | Check box with its label; clicking the label toggles it | 6 |
 | Actions and inputs | `Toggle` | On and off switch for a setting that applies at once | 6 |
-| Actions and inputs | `Slider` | Picks a number in a range by dragging, with keys and an optional value at the side | 2 |
+| Actions and inputs | `Slider` | Picks a number in a range by dragging, with keys and an optional value at the side | 3 |
 | Actions and inputs | `ButtonGroup` | Buttons glued side by side, as one control | 1 |
 | Actions and inputs | `ColorPair` | Foreground and background colors, one over the other, with a swap button | 1 |
 | Actions and inputs | `ColorPicker` | A color from a palette, a shade square or typed | 3 |
