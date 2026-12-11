@@ -5066,6 +5066,7 @@ method TimelineItem::tone
 method TimelineItem::tooltip
 method TimelineItem::trimmable
 method TimelineTrack::icon
+method TimelineTrack::marks
 method TimelineTrack::new
 method TitleBar::action
 method TitleBar::active

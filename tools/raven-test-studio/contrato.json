@@ -2455,7 +2455,8 @@
    "tipo": "Timeline",
    "rts": {
     "ids": [
-     "item:<id>"
+     "item:<id>",
+     "mark:<ms>"
     ],
     "acoes": [
      "Click"

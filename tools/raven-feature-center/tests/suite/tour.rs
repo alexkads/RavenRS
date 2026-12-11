@@ -3256,3 +3256,52 @@ fn a_picture_and_a_drawn_map_zoom_and_pan_and_the_marker_stops_when_asked() {
     c.activate("Marcador pulsando");
     assert!(c.says("O marcador está parado."), "{:?}", c.texts());
 }
+
+/// Timeline (#1287): the slideshow with the click of each change of slide as marks on a track of
+/// its own, the marker on the ruler, a stretch shaded, blocks that are selected, moved and
+/// trimmed, and the session of an hour fitted to the width.
+#[test]
+fn the_timeline_has_marks_on_a_track_and_every_feature_of_its_own() {
+    let mut c = Center::memory("ana");
+    c.press("Linha do tempo");
+    c.settle();
+    // new, heads_width and the tracks; total_height: the ruler and the three tracks.
+    for name in ["Slides", "Trilha", "Clack", "Slide 1", "Música", "Ler a issue", "Abrir o PR"] {
+        assert!(c.says(name), "{name}: {:?}", c.texts());
+    }
+    assert!(c.says("Altura: 132 pt"), "{:?}", c.texts());
+    // on_select: a block is chosen.
+    let slide = c.ui.access_tree().find(Role::Button, "Slide 2").map(|n| n.id).expect("Slide 2");
+    c.ui.perform_action(slide, AccessAction::Click);
+    c.settle();
+    assert!(c.says("Escolhido o bloco 2"), "{:?}", c.texts());
+    // TimelineTrack::marks and on_seek: a mark on the track takes the playhead to its moment, in
+    // the column of 5 s at 40 points a second.
+    let tree = c.ui.access_tree();
+    let mark = tree.find(Role::Button, "Clack · slide 2").map(|n| (n.id, n.bounds)).expect("the mark");
+    let block = tree.find(Role::Button, "Slide 2").map(|n| n.bounds).expect("Slide 2");
+    assert!((mark.1.center().x - block.x()).abs() < 1.0, "the mark where slide 2 begins: {mark:?} {block:?}");
+    c.ui.perform_action(mark.0, AccessAction::Click);
+    c.settle();
+    assert!(c.says("Cabeça em 5000 ms"), "{:?}", c.texts());
+    // markers: the one on the ruler does the same.
+    let half = c.ui.access_tree().find(Role::Button, "Metade").map(|n| n.id).expect("the marker");
+    c.ui.perform_action(half, AccessAction::Click);
+    c.settle();
+    assert!(c.says("Cabeça em 10000 ms"), "{:?}", c.texts());
+    // ranges, position_ms and playhead_label: the stretch is named, the time is read.
+    assert!(c.ui.access_tree().find(Role::Label, "Final").is_some(), "{:?}", c.texts());
+    assert!(c.ui.access_tree().find(Role::Label, "0:10").is_some(), "the playhead's time: {:?}", c.texts());
+    // on_edit: dragging the music moves it.
+    let music = c.ui.access_tree().find(Role::Button, "Música").map(|n| n.bounds).expect("the music");
+    let (from, to) = (music.center(), Point::new(music.center().x + 80.0, music.center().y));
+    c.ui.handle_event(&Event::PointerMove { position: from });
+    c.ui.handle_event(&Event::PointerDown { position: from, button: PointerButton::Primary });
+    c.ui.handle_event(&Event::PointerMove { position: to });
+    c.ui.handle_event(&Event::PointerUp { position: to, button: PointerButton::Primary });
+    c.settle();
+    let moved = c.texts().iter().any(|t| t.starts_with("Música de 19") || t.starts_with("Música de 20"));
+    assert!(moved, "about two seconds later: {:?}", c.texts());
+    // unit, fit, until_ms, grid, striped and playhead: the session reads hours and minutes.
+    assert!(c.ui.access_tree().find(Role::Label, "0:30").is_some(), "{:?}", c.texts());
+}
