@@ -146,6 +146,54 @@ impl Format {
     }
 }
 
+/// Where the slides are projected.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Wall {
+    /// Into the dark: only the slide is lit.
+    #[default]
+    Escuro,
+    /// On a plastered wall: its grain shows in the picture and the lamp's spill lights it
+    /// around the slide.
+    Parede,
+    /// On a projection screen: a grey screen, a little bigger than the slide, catches the spill,
+    /// with the beads of its cloth in the picture.
+    Tela,
+    /// In a room seen from the side, in 3D: the gallery on the back wall, the floor, the spill,
+    /// a camera (composition [`ROOM_COMP`]).
+    Sala3d,
+}
+
+impl Wall {
+    /// The wall named `name` (`escuro`, `parede`, `tela` or `sala-3d`).
+    pub fn parse(name: &str) -> Option<Self> {
+        match name.trim().to_lowercase().as_str() {
+            "escuro" | "nenhuma" | "dark" | "none" => Some(Self::Escuro),
+            "parede" | "wall" => Some(Self::Parede),
+            "tela" | "screen" => Some(Self::Tela),
+            "sala-3d" | "sala3d" | "sala" | "room" | "room-3d" => Some(Self::Sala3d),
+            _ => None,
+        }
+    }
+
+    /// Its name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Escuro => "escuro",
+            Self::Parede => "parede",
+            Self::Tela => "tela",
+            Self::Sala3d => "sala-3d",
+        }
+    }
+
+    /// Every name, for a schema.
+    pub const NAMES: [&'static str; 4] = ["escuro", "parede", "tela", "sala-3d"];
+}
+
+/// The composition of [`Wall::Sala3d`]: the room, with the gallery ([`COMP`]) on its wall. It is
+/// what is rendered then.
+pub const ROOM_COMP: &str = "Sala";
+
 /// How the gallery is made.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
@@ -171,6 +219,8 @@ pub struct Options {
     pub lens: bool,
     /// Dust and a hair or two on each slide, moving with it (`Film Dust`, from the engine's fork).
     pub dust: bool,
+    /// Where the slides are projected.
+    pub wall: Wall,
 }
 
 impl Options {
@@ -188,6 +238,7 @@ impl Options {
             captions: None,
             lens: false,
             dust: false,
+            wall: Wall::Escuro,
         }
     }
 }
@@ -540,6 +591,7 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
             json!({ "layer": light, "path": "effects/#1/master/exposure", "expression": "wiggle(9, 0.05)" }),
         )?
         .ok()?;
+    set_wall(session, gallery, options.wall)?;
     set_style(session, options.style)?;
     if options.burn_last {
         burn(session, gallery.slides.len())?;
@@ -552,7 +604,179 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
         set_music(session, music)?;
         duck_music(session, gallery)?;
     }
+    if options.wall == Wall::Sala3d {
+        build_room(session, gallery)?;
+    }
     Ok(())
+}
+
+/// The composition a gallery renders: [`ROOM_COMP`] when it has one, else [`COMP`].
+pub fn output_comp(session: &mut Session) -> Result<&'static str, EngineError> {
+    let summary = session.command("project.summary", json!({}))?;
+    let room = summary["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|i| i["type"] == "Composition" && i["name"] == ROOM_COMP);
+    Ok(if room { ROOM_COMP } else { COMP })
+}
+
+/// Runs `edit` with [`COMP`] active (a change of the gallery lands in it), then makes the
+/// composition the gallery renders active again.
+fn in_gallery<T>(
+    session: &mut Session,
+    edit: impl FnOnce(&mut Session) -> Result<T, EngineError>,
+) -> Result<T, EngineError> {
+    session.command("comp.open", json!({ "comp": COMP }))?;
+    let done = edit(session)?;
+    let output = output_comp(session)?;
+    if output != COMP {
+        session.command("comp.open", json!({ "comp": output }))?;
+    }
+    Ok(done)
+}
+
+/// A solid named `name` filling the gallery (or `size`), at the back or the front.
+fn solid(
+    session: &mut Session,
+    name: &str,
+    color: &str,
+    size: Option<(f64, f64)>,
+) -> Result<Value, EngineError> {
+    let mut params = json!({ "name": name, "color": color });
+    if let Some((w, h)) = size {
+        // Whole pixels: the engine ignores a size with a fraction and makes the solid the comp's.
+        params["width"] = json!(w.round() as u32);
+        params["height"] = json!(h.round() as u32);
+    }
+    layer_of(&session.command("layer.newSolid", params)?)
+}
+
+/// A radial light on `layer` of size `size`: `inner` at its centre, falling to `outer` at
+/// `reach` of its height from the centre.
+fn spill(
+    session: &mut Session,
+    layer: &Value,
+    size: (f64, f64),
+    centre: (f64, f64),
+    reach: f64,
+    inner: [f64; 3],
+    outer: [f64; 3],
+) -> Result<(), EngineError> {
+    session
+        .call(
+            "add_effect",
+            json!({ "layer": layer, "effect": "Gradient Ramp", "values": {
+                "start": [centre.0, centre.1], "startColor": [inner[0], inner[1], inner[2], 1.0],
+                "end": [centre.0, centre.1 + size.1 * reach], "endColor": [outer[0], outer[1], outer[2], 1.0], "shape": 1 } }),
+        )?
+        .ok()
+        .map(drop)
+}
+
+/// A white solid over everything, multiplied, with `Fractal Noise` of this grain: the black
+/// stays black, the picture takes the texture.
+fn texture(
+    session: &mut Session,
+    name: &str,
+    contrast: f64,
+    brightness: f64,
+    scale: f64,
+) -> Result<(), EngineError> {
+    let layer = solid(session, name, "#ffffff", None)?;
+    session
+        .call(
+            "add_effect",
+            json!({ "layer": layer, "effect": "Fractal Noise", "values": {
+                "contrast": contrast, "brightness": brightness, "transform/scale": scale, "complexity": 4 } }),
+        )?
+        .ok()?;
+    session.command("layer.setBlendMode", json!({ "layers": [layer], "mode": "Multiply" })).map(drop)
+}
+
+/// The names of the layers of each wall.
+pub const WALL_LAYERS: [&str; 5] = ["Parede", "Luz na parede", "Escuro da sala", "Tela", "Contas da tela"];
+
+/// Puts the gallery on `wall` (the room is built at the end of [`build`], around the rest).
+fn set_wall(session: &mut Session, gallery: &Gallery, wall: Wall) -> Result<(), EngineError> {
+    let (w, h) = (f64::from(gallery.size.0), f64::from(gallery.size.1));
+    match wall {
+        Wall::Escuro | Wall::Sala3d => Ok(()),
+        Wall::Parede => {
+            texture(session, "Parede", 22.0, 42.0, 14.0)?;
+            let light = solid(session, "Luz na parede", "#000000", None)?;
+            spill(session, &light, (w, h), (w / 2.0, h / 2.0), 0.97, [0.34, 0.31, 0.27], [0.03, 0.03, 0.03])?;
+            session.command("layer.arrange", json!({ "layers": [light], "to": "back" })).map(drop)
+        }
+        Wall::Tela => {
+            let dark = solid(session, "Escuro da sala", "#000000", None)?;
+            session.command("layer.arrange", json!({ "layers": [dark], "to": "back" }))?;
+            let (sw, sh) = ((w * 0.94).round(), (h * 0.94).round());
+            let screen = solid(session, "Tela", "#000000", Some((sw, sh)))?;
+            spill(
+                session,
+                &screen,
+                (sw, sh),
+                (sw / 2.0, sh / 2.0),
+                0.8,
+                [0.46, 0.46, 0.47],
+                [0.17, 0.17, 0.18],
+            )?;
+            session.command(
+                "mask.new",
+                json!({ "layer": screen, "vertices": [[0, 0], [sw, 0], [sw, sh], [0, sh]], "closed": true }),
+            )?;
+            session.command(
+                "mask.setRoundness",
+                json!({ "layer": screen, "mask": 1, "roundness": (sh * 0.01).round() }),
+            )?;
+            session.command("layer.arrange", json!({ "layers": [screen], "above": dark }))?;
+            texture(session, "Contas da tela", 18.0, 48.0, 3.0)
+        }
+    }
+}
+
+/// [`Wall::Sala3d`]: the composition [`ROOM_COMP`], with the gallery as a 3D layer on its back
+/// wall (added, so the wall lit by the spill shows through the dark), the floor, and a 35 mm
+/// camera from the left and a little above.
+fn build_room(session: &mut Session, gallery: &Gallery) -> Result<(), EngineError> {
+    let (w, h) = (f64::from(gallery.size.0), f64::from(gallery.size.1));
+    session.command(
+        "comp.new",
+        json!({ "name": ROOM_COMP, "width": gallery.size.0, "height": gallery.size.1, "frameRate": gallery.fps, "duration": gallery.length, "background": "#000000" }),
+    )?;
+    let projection = layer_of(&session.command("layer.addItem", json!({ "item": COMP, "time": 0 }))?)?;
+    let (ww, wh) = (w * 4.0, h * 2.5);
+    let wall = solid(session, "Parede da sala", "#000000", Some((ww, wh)))?;
+    spill(session, &wall, (ww, wh), (ww / 2.0, wh / 2.0), 0.53, [0.26, 0.234, 0.208], [0.035, 0.03, 0.028])?;
+    let (fw, fd) = (w * 2.5, w * 2.5);
+    let floor = solid(session, "Chão", "#000000", Some((fw, fd)))?;
+    spill(
+        session,
+        &floor,
+        (fw, fd),
+        (fw / 2.0, fd / 2.0 - fd * 0.39),
+        0.48,
+        [0.12, 0.10, 0.09],
+        [0.015, 0.015, 0.015],
+    )?;
+    session.command(
+        "layer.setSwitch",
+        json!({ "layers": [projection, wall, floor], "switch": "threeD", "value": true }),
+    )?;
+    let set = |session: &mut Session, layer: &Value, path: &str, value: Value| {
+        session.call("set_property", json!({ "layer": layer, "path": path, "value": value }))?.ok().map(drop)
+    };
+    set(session, &wall, "transform/position", json!([w / 2.0, h / 2.0, 2.0]))?;
+    set(session, &floor, "transform/position", json!([w / 2.0, h * 1.22, -w * 0.47]))?;
+    set(session, &floor, "transform/rotationX", json!(90))?;
+    session.command("layer.setBlendMode", json!({ "layers": [projection], "mode": "Add" }))?;
+    session.command(
+        "layer.newCamera",
+        json!({ "name": "Câmera", "preset": "35mm", "position": [w / 2.0 - w * 0.74, h / 2.0 - h * 0.22, -w * 1.64],
+                "poi": [w / 2.0 + w * 0.047, h / 2.0 + h * 0.153, 0] }),
+    )
+    .map(drop)
 }
 
 /// How much the projector's lens bulges the picture (`Optics Compensation`'s field of view).
@@ -641,6 +865,10 @@ pub fn current_style(session: &mut Session) -> Result<Option<(String, Option<Sty
 
 /// Gives the gallery the style `style`, changing only the style's layer, in one undo step.
 pub fn set_style(session: &mut Session, style: Style) -> Result<(), EngineError> {
+    in_gallery(session, |session| style_here(session, style))
+}
+
+fn style_here(session: &mut Session, style: Style) -> Result<(), EngineError> {
     let mut steps = Vec::new();
     if let Some((name, _)) = current_style(session)? {
         steps.push(json!({ "command": "edit.clear", "params": { "layers": [name] } }));
@@ -715,6 +943,83 @@ pub fn set_music(session: &mut Session, music: &Path) -> Result<(), EngineError>
         .map(drop)
 }
 
+/// How many slides the template has.
+pub const TEMPLATE_SLIDES: usize = 4;
+
+/// The name of the template's slide `number` (from 1), the item to replace with a photo.
+pub fn template_slide_name(number: usize) -> String {
+    format!("Foto {number} (troque)")
+}
+
+/// The name of the template's sound, the item to replace with the projector's sound.
+pub const TEMPLATE_SOUND: &str = "Som do projetor (troque)";
+
+/// The greys of the template's slides, one per slide, so each change shows.
+const TEMPLATE_GREYS: [&str; TEMPLATE_SLIDES] = ["#9a9a9a", "#7a7a7a", "#b0b0b0", "#888888"];
+
+/// Saves at `out` the gallery as a template to open in EffectCraft: [`TEMPLATE_SLIDES`] slides
+/// of 3:2 whose source is a grey solid ([`template_slide_name`]) and the sound a placeholder
+/// ([`TEMPLATE_SOUND`]), so the project names no file and opens on any computer, showing every
+/// slide's movement, focus and mount; Replace Layer Source (or Alt-drag) puts each photo in
+/// its place, keeping all of that. `options.photos` is not read.
+pub fn save_template(session: &mut Session, options: &Options, out: &Path) -> Result<(), String> {
+    let folder = session.workdir().join(".projetor-modelo");
+    let photos = folder.join("fotos");
+    std::fs::create_dir_all(&photos).map_err(|e| format!("{}: {e}", photos.display()))?;
+    for number in 1..=TEMPLATE_SLIDES {
+        let path = photos.join(format!("{number:02}.png"));
+        image::RgbImage::from_pixel(1200, 800, image::Rgb([128, 128, 128]))
+            .save(&path)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    let made = (|| -> Result<(), String> {
+        let options = Options { photos: photos.clone(), music: None, captions: None, ..options.clone() };
+        let gallery = plan(&options, &folder)?;
+        let err = |e: EngineError| e.to_string();
+        build(session, &gallery, &options).map_err(err)?;
+        // The solids go into the gallery, even when the room is the composition open now.
+        session.command("comp.open", json!({ "comp": COMP })).map_err(err)?;
+        let slides = slide_layers(session).map_err(err)?;
+        if slides.len() != TEMPLATE_SLIDES {
+            return Err(format!("o modelo ficou com {} slides, e não {TEMPLATE_SLIDES}", slides.len()));
+        }
+        for (i, (slide, planned)) in slides.iter().zip(&gallery.slides).enumerate() {
+            let name = template_slide_name(i + 1);
+            let solid = layer_of(&session.command(
+                "layer.newSolid",
+                json!({ "name": name, "color": TEMPLATE_GREYS[i], "width": planned.size.0, "height": planned.size.1 }),
+            ).map_err(err)?).map_err(err)?;
+            session
+                .command("layer.replaceSource", json!({ "layer": slide["id"], "item": name }))
+                .map_err(err)?;
+            session.command("edit.clear", json!({ "layers": [solid] })).map_err(err)?;
+        }
+        let summary = session.command("project.summary", json!({})).map_err(err)?;
+        let sound =
+            summary["items"].as_array().into_iter().flatten().find(|i| i["name"] == "projetor.wav").cloned();
+        if let Some(sound) = sound {
+            session
+                .command(
+                    "file.replaceWithPlaceholder",
+                    json!({ "item": sound["id"], "duration": gallery.length }),
+                )
+                .map_err(err)?;
+            session
+                .command("project.rename", json!({ "item": sound["id"], "name": TEMPLATE_SOUND }))
+                .map_err(err)?;
+        }
+        session.command("file.removeUnusedFootage", json!({})).map_err(err)?;
+        let output = output_comp(session).map_err(err)?;
+        session.command("comp.open", json!({ "comp": output })).map_err(err)?;
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        session.save(out).map_err(err)
+    })();
+    let _ = std::fs::remove_dir_all(&folder);
+    made
+}
+
 /// Plans and builds the gallery, saves the project next to `out` and renders `out`.
 pub fn make(session: &mut Session, options: &Options, out: &Path) -> Result<Gallery, String> {
     make_watching(session, options, out, None)
@@ -735,6 +1040,7 @@ pub fn make_watching(
     build(session, &gallery, options).map_err(|e| e.to_string())?;
     let project = out.with_extension("ecproj");
     session.save(&project).map_err(|e| e.to_string())?;
-    session.render_mp4_watching(Some(COMP), out, watch).map_err(|e| e.to_string())?;
+    let comp = output_comp(session).map_err(|e| e.to_string())?;
+    session.render_mp4_watching(Some(comp), out, watch).map_err(|e| e.to_string())?;
     Ok(gallery)
 }

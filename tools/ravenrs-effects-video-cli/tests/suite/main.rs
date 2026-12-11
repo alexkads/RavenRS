@@ -15,7 +15,7 @@ use image::{GrayImage, Rgb, RgbImage};
 use ravenrs_effects_video_cli::agent::{
     Agent, AgentError, Brain, Cancel, Model, Progress, Project, Recorded,
 };
-use ravenrs_effects_video_cli::engine::{self, Session};
+use ravenrs_effects_video_cli::engine::{self, Session, Start};
 use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
 use ravenrs_effects_video_cli::projector::{self, DARK, Options, Style};
 use ravenrs_effects_video_cli::server::{Server, ServerOptions};
@@ -337,6 +337,7 @@ fn the_mcp_server_has_every_command_of_the_engine_its_prompts_and_resources_and_
         project: None,
         autosave: false,
         allow_scripts: false,
+        window: false,
     };
     let mut server = Server::start(options).unwrap();
     let hello = rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
@@ -834,6 +835,7 @@ fn the_brand_colours_the_lower_third_over_a_photo_and_the_logo_picture_follows_t
         project: None,
         autosave: false,
         allow_scripts: false,
+        window: false,
     };
     let mut server = Server::start(options).unwrap();
     rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
@@ -905,6 +907,7 @@ fn export_writes_each_format_and_the_resources_list_every_effect_and_command() {
         project: None,
         autosave: false,
         allow_scripts: false,
+        window: false,
     };
     let mut server = Server::start(options).unwrap();
     rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
@@ -995,6 +998,7 @@ fn a_script_runs_only_with_allow_scripts_and_one_undo_takes_back_its_ten_layers(
         project: None,
         autosave: false,
         allow_scripts: false,
+        window: false,
     };
     let mut server = Server::start(options).unwrap();
     let refused = rpc(
@@ -1013,6 +1017,7 @@ fn a_script_runs_only_with_allow_scripts_and_one_undo_takes_back_its_ten_layers(
         project: None,
         autosave: false,
         allow_scripts: true,
+        window: false,
     };
     let mut server = Server::start(options).unwrap();
     let ran = called(&mut server, 2, "run_script", json!({ "code": loop_code }));
@@ -1083,4 +1088,225 @@ fn the_dust_on_a_slide_only_darkens_specks_of_it() {
     assert!(darker > 20, "the dust shows ({darker} darker pixels)");
     assert!(lighter * 4 < darker, "dark dirt only darkens ({lighter} lighter, {darker} darker)");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `--window` (#1278): with the EffectCraft window open and taking agents, a composition made
+/// through the session is the window's (its screenshot shows it, and `screenshot` and `ui_*` are
+/// listed); with no window, the session does not run headless in silence but stops with the
+/// engine's words on how to open it. On a computer with no window only the second half runs.
+#[test]
+fn the_window_mode_drives_the_open_window_or_says_how_to_open_it() {
+    let Some(program) = engine_or_skip("window") else { return };
+    let dir = folder("janela");
+    let window = Start { window: true, ..Start::default() };
+    let session = match Session::start_with(&program, &dir, window) {
+        Ok(session) => Some(session),
+        Err(why) => {
+            let why = why.to_string();
+            match why.split_once("use --workdir ") {
+                // A window is there, with its own agent folder: work inside it.
+                Some((_, agents)) => {
+                    let dir = Path::new(agents.trim())
+                        .join(format!("ravenrs-effects-teste-{}", std::process::id()));
+                    Some(Session::start_with(&program, &dir, window).unwrap())
+                }
+                None => {
+                    assert!(why.contains(engine::NO_WINDOW), "{why}");
+                    assert!(why.contains("EffectCraft"), "diz como abrir: {why}");
+                    eprintln!("window: sem janela aberta aceitando agentes, conferida só a recusa: {why}");
+                    None
+                }
+            }
+        }
+    };
+    if let Some(mut session) = session {
+        let names: Vec<String> =
+            session.tools().unwrap().iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
+        assert!(
+            names.iter().any(|n| n == "screenshot") && names.iter().any(|n| n == "ui_click"),
+            "{names:?}"
+        );
+        session
+            .command("comp.new", json!({ "name": "Na janela", "width": 640, "height": 360, "duration": 2 }))
+            .unwrap();
+        let comps = session.command("project.summary", json!({})).unwrap();
+        assert!(comps.to_string().contains("Na janela"), "{comps}");
+        let shot = session.call("screenshot", json!({})).unwrap().ok().unwrap();
+        assert!(shot.image().is_some(), "a janela devolve a imagem dela");
+        session.call("undo", json!({})).unwrap().ok().unwrap();
+    }
+    // Scripts and auto-save need a session without a window: refused before anything starts.
+    let both =
+        Session::start_with(&program, &dir, Start { window: true, autosave: true, ..Start::default() });
+    assert!(both.unwrap_err().to_string().contains("--window"));
+}
+
+/// The template in the crate (`modelos/projetor-vintage.ecproj`, #1278) names no file, so it
+/// opens on any computer; it has the four slides to replace, each a grey solid with the mount,
+/// movement and focus of the gallery, and the slide shows in the picture.
+#[test]
+fn the_template_in_the_crate_opens_anywhere_with_four_slides_to_replace() {
+    let template = Path::new(env!("CARGO_MANIFEST_DIR")).join("modelos/projetor-vintage.ecproj");
+    let text = std::fs::read_to_string(&template).unwrap();
+    let paths: Vec<&str> =
+        text.split('"').filter(|s| s.starts_with('/') || s.get(1..3) == Some(":\\")).collect();
+    assert!(paths.is_empty(), "o modelo não pode apontar para arquivos: {paths:?}");
+    let Some(program) = engine_or_skip("template") else { return };
+    let dir = folder("modelo");
+    std::fs::copy(&template, dir.join("modelo.ecproj")).unwrap();
+    let mut session = Session::start(&program, &dir, false).unwrap();
+    session.open(&dir.join("modelo.ecproj")).unwrap();
+    let summary = session.command("project.summary", json!({})).unwrap();
+    let items = summary["items"].as_array().unwrap();
+    for number in 1..=projector::TEMPLATE_SLIDES {
+        let name = projector::template_slide_name(number);
+        assert!(
+            items.iter().any(|i| i["name"] == name.as_str() && i["type"] == "Solid"),
+            "{name}: {summary}"
+        );
+    }
+    assert!(items.iter().any(|i| i["name"] == projector::TEMPLATE_SOUND), "{summary}");
+    assert!(
+        items.iter().all(|i| i["missing"] != true || i["name"] == projector::TEMPLATE_SOUND),
+        "{summary}"
+    );
+    // In the middle of the first slide, the grey of the slide is in the middle of the picture.
+    let frame = frame(&mut session, 3.0);
+    let (w, h) = frame.dimensions();
+    assert!(frame.get_pixel(w / 2, h / 2)[0] > 80, "o slide aparece");
+    assert!(frame.get_pixel(2, 2)[0] < 20, "a sala está escura");
+}
+
+/// `storyboard` (#1278): three scenes in one call, each a composition of its own, joined in order
+/// in `Storyboard` with each dissolving in over the one before; the photo of a scene is under its
+/// words in place of the colour, and a scene too short is refused saying which.
+#[test]
+fn a_storyboard_joins_its_scenes_in_order_with_a_dissolve_and_a_photo_under_one() {
+    let Some(program) = engine_or_skip("storyboard") else { return };
+    let dir = folder("storyboard");
+    RgbImage::from_pixel(1280, 720, Rgb([230, 120, 20])).save(dir.join("laranja.png")).unwrap();
+    let options = ServerOptions {
+        engine: program,
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: false,
+        window: false,
+    };
+    let mut server = Server::start(options).unwrap();
+    let scenes = json!([
+        { "text": "Um", "background": "#204080", "seconds": 3 },
+        { "text": "Dois", "photo": "laranja.png", "entry": "fade", "seconds": 3 },
+        { "text": "Três", "background": "preto", "entry": "baixo", "seconds": 2 }
+    ]);
+    let made = called(
+        &mut server,
+        1,
+        "storyboard",
+        json!({ "scenes": scenes, "width": 640, "height": 360, "fps": 24 }),
+    );
+    assert_eq!(made["seconds"], 7.0, "{made}");
+    assert_eq!(made["starts"], json!([0.0, 2.5, 5.0]));
+    let comp = called(&mut server, 2, "get_comp", json!({ "comp": "Storyboard" }));
+    let mut layers: Vec<(String, f64)> = comp["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| (l["name"].as_str().unwrap().to_owned(), l["in"].as_f64().unwrap()))
+        .collect();
+    layers.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(layers, [("Cena 1".into(), 0.0), ("Cena 2".into(), 2.5), ("Cena 3".into(), 5.0)]);
+    let session = server.session();
+    // In scene 2, after its dissolve: the orange photo is under the words, at the edge.
+    let middle = image::load_from_memory(&session.frame_png(4.0, 320).unwrap()).unwrap().to_rgb8();
+    let corner = middle.get_pixel(4, 4);
+    assert!(corner[0] > 180 && corner[2] < 80, "a foto laranja por baixo: {corner:?}");
+    // Halfway through the dissolve into scene 2: between the blue and the orange.
+    let half = image::load_from_memory(&session.frame_png(2.75, 320).unwrap()).unwrap().to_rgb8();
+    let mixed = half.get_pixel(4, 4);
+    assert!(mixed[0] > 60 && mixed[0] < 200 && mixed[2] > 40, "metade de cada: {mixed:?}");
+    let short = rpc(
+        &mut server,
+        3,
+        "tools/call",
+        json!({ "name": "storyboard", "arguments": { "scenes": [ { "text": "A", "seconds": 3 }, { "text": "B", "seconds": 0.5 } ] } }),
+    );
+    assert_eq!(short["result"]["isError"], true);
+    assert!(short.to_string().contains("cena 2"), "{short}");
+}
+
+/// `--wall` (#1278): in the dark between two slides the room shows. Into the dark nothing is lit;
+/// on the wall its plaster catches the lamp's spill; on the screen a grey screen stands in the
+/// black room. In the 3D room the gallery is on the back wall in perspective (the slide's near
+/// edge is taller than its far one), the room is what renders, and the style still changes the
+/// gallery, not the room.
+#[test]
+fn each_wall_shows_in_the_dark_between_slides_and_the_room_puts_the_gallery_in_perspective() {
+    let Some(program) = engine_or_skip("wall") else { return };
+    let start = |name: &str| {
+        let dir = folder(name);
+        photos(&dir);
+        let options = ServerOptions {
+            engine: program.clone(),
+            workdir: dir,
+            project: None,
+            autosave: false,
+            allow_scripts: false,
+            window: false,
+        };
+        Server::start(options).unwrap()
+    };
+    // The second change starts at 2.25 s; the dark lasts DARK.
+    let dark = 2.25 + DARK / 2.0;
+    let mut centre_in_dark = Vec::new();
+    for wall in ["escuro", "parede", "tela"] {
+        let mut server = start(&format!("parede-{wall}"));
+        let made = called(
+            &mut server,
+            1,
+            "projector_gallery",
+            json!({ "folder": "fotos", "seconds": 2, "wall": wall }),
+        );
+        assert_eq!(made["comp"], "Projetor");
+        let gray = frame(server.session(), dark);
+        let (w, h) = gray.dimensions();
+        centre_in_dark.push((wall, gray.get_pixel(w / 2, h / 2)[0], gray.get_pixel(1, 1)[0]));
+    }
+    let [(_, dark_centre, _), (_, wall_centre, _), (_, screen_centre, screen_corner)] = centre_in_dark[..]
+    else {
+        unreachable!()
+    };
+    assert!(dark_centre < 12, "no escuro nada se acende: {centre_in_dark:?}");
+    assert!(wall_centre > dark_centre + 20, "a luz na parede: {centre_in_dark:?}");
+    assert!(
+        screen_centre > dark_centre + 30 && screen_corner < 20,
+        "a tela cinza na sala escura: {centre_in_dark:?}"
+    );
+
+    let mut server = start("parede-sala");
+    let made = called(
+        &mut server,
+        1,
+        "projector_gallery",
+        json!({ "folder": "fotos", "seconds": 2, "wall": "sala-3d" }),
+    );
+    assert_eq!(made["comp"], projector::ROOM_COMP);
+    let room = called(&mut server, 2, "get_comp", json!({ "comp": projector::ROOM_COMP }));
+    let kinds: Vec<&str> =
+        room["layers"].as_array().unwrap().iter().map(|l| l["type"].as_str().unwrap()).collect();
+    assert!(kinds.contains(&"Camera") && kinds.contains(&"Composition"), "{kinds:?}");
+    let gray = frame(server.session(), 1.5);
+    // The slide itself, brighter than the spill on the wall around it.
+    let slide = |x: u32, y: u32| gray.get_pixel(x, y)[0] > 100;
+    let (w, h) = gray.dimensions();
+    let columns: Vec<u32> = (0..w).filter(|&x| (0..h).any(|y| slide(x, y))).collect();
+    let (left, right) = (*columns.first().expect("a projeção aparece"), *columns.last().unwrap());
+    let tall = |x: u32| (0..h).filter(|&y| slide(x, y)).count();
+    let (near, far) = (tall(left + 4), tall(right - 4));
+    assert!(near as f64 > far as f64 * 1.05, "em perspectiva: borda perto {near}, longe {far}");
+    called(&mut server, 3, "projector_style", json!({ "style": "prata" }));
+    let gallery = called(&mut server, 4, "get_comp", json!({ "comp": "Projetor" }));
+    assert!(gallery.to_string().contains("Cor (prata)"), "o estilo muda a galeria");
+    let room = called(&mut server, 5, "get_comp", json!({ "comp": projector::ROOM_COMP }));
+    assert!(!room.to_string().contains("Cor ("), "e não a sala");
 }

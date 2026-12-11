@@ -7,19 +7,23 @@ use std::process::ExitCode;
 use ravenrs_effects_video_cli::agent::{self, Agent, AgentError, Brain, Cancel, Progress};
 use ravenrs_effects_video_cli::engine::{self, Advance, Session, Start, Watch};
 use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
-use ravenrs_effects_video_cli::projector::{self, Format, Options, Order, Style};
+use ravenrs_effects_video_cli::projector::{self, Format, Options, Order, Style, Wall};
 use ravenrs_effects_video_cli::server::{Server, ServerOptions};
-use ravenrs_effects_video_cli::video;
+use ravenrs_effects_video_cli::{storyboard, video};
 
 mod versao;
 
 const USAGE: &str = "uso: ravenrs-effects-video-cli <comando>
   prompt \"<texto>\" --out video.mp4 [--size 1280x720] [--fps 30] [--duration 5] [--lottie]
          [--engine local|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR]
-  mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts]
+         [--window]
+  mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts] [--window]
   projector <pasta> --out galeria.mp4 [--style quente|desbotado|prata] [--seconds 5]
          [--order nome|data|aleatória] [--format 16:9|9:16|1:1] [--burn-last] [--music trilha.mp3]
-         [--captions legendas.csv] [--lens] [--dust] [--gpu] [--workdir DIR]
+         [--captions legendas.csv] [--lens] [--dust] [--wall escuro|parede|tela|sala-3d] [--gpu]
+         [--window] [--workdir DIR]
+  projector --template modelo.ecproj [--style …] [--seconds 5] [--format …] [--burn-last] [--lens] [--dust] [--wall …]
+  storyboard <cenas.json> --out video.mp4 [--workdir DIR] [--window]
   render <projeto.ecproj> --out x.mp4 [--gpu]
   frames <projeto.ecproj> --times 0,1,2 --out folha.png
   check <video.mp4>
@@ -33,8 +37,17 @@ struct Args {
 }
 
 /// The flags that take no value.
-const FLAGS: &[&str] =
-    &["--lottie", "--burn-last", "--autosave", "--allow-scripts", "--json", "--lens", "--dust", "--gpu"];
+const FLAGS: &[&str] = &[
+    "--lottie",
+    "--burn-last",
+    "--autosave",
+    "--allow-scripts",
+    "--json",
+    "--lens",
+    "--dust",
+    "--gpu",
+    "--window",
+];
 
 impl Args {
     fn parse(list: &[String]) -> Self {
@@ -168,8 +181,10 @@ fn prompt(args: &Args) -> Result<(), Failure> {
         other => return Err(Failure::Failed(format!("--engine: local ou claude ({other})"))),
     };
     let dir = workdir(args, &out);
-    let mut agent =
-        Agent::new(brain).engine(&engine).max_turns(args.number("--max-turns", 40).map_err(Failure::Failed)?);
+    let mut agent = Agent::new(brain)
+        .engine(&engine)
+        .window(args.has("--window"))
+        .max_turns(args.number("--max-turns", 40).map_err(Failure::Failed)?);
     let made = pipeline::make_video(&mut agent, &engine, &dir, &request, &Cancel::new(), &mut print_progress)
         .map_err(|e| match e {
             AgentError::EngineMissing(_)
@@ -210,6 +225,7 @@ fn mcp(args: &Args) -> Result<(), Failure> {
         project: args.get("--project").map(|p| absolute(Path::new(p))),
         autosave: args.has("--autosave"),
         allow_scripts: args.has("--allow-scripts"),
+        window: args.has("--window"),
     };
     let mut server = Server::start(options).map_err(|e| Failure::Failed(e.to_string()))?;
     server
@@ -218,6 +234,9 @@ fn mcp(args: &Args) -> Result<(), Failure> {
 }
 
 fn projector_cmd(args: &Args) -> Result<(), Failure> {
+    if let Some(template) = args.get("--template") {
+        return projector_template(args, &absolute(Path::new(template)));
+    }
     let folder = absolute(Path::new(
         args.words.first().ok_or_else(|| Failure::Failed(format!("falta a pasta de fotos\n{USAGE}")))?,
     ));
@@ -239,10 +258,13 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
     options.captions = args.get("--captions").map(|c| absolute(Path::new(c)));
     options.lens = args.has("--lens");
     options.dust = args.has("--dust");
+    if let Some(wall) = args.get("--wall") {
+        options.wall = Wall::parse(wall).ok_or_else(|| bad("--wall: escuro, parede, tela ou sala-3d"))?;
+    }
     // The engine reads the photos and writes the video: the folder holds both.
     let dir = args.get("--workdir").map_or_else(|| common_folder(&folder, &out), |d| absolute(Path::new(d)));
     let engine = engine_program()?;
-    let start = Start { gpu: args.has("--gpu"), ..Start::default() };
+    let start = Start { gpu: args.has("--gpu"), window: args.has("--window"), ..Start::default() };
     let mut session =
         Session::start_with(&engine, &dir, start).map_err(|e| Failure::Failed(e.to_string()))?;
     let started = std::time::Instant::now();
@@ -271,6 +293,40 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
         out.with_extension("ecproj").display(),
         sheet_note
     );
+    Ok(())
+}
+
+/// `projector --template modelo.ecproj`: the gallery with placeholders instead of photos, to open
+/// in EffectCraft and replace ([`projector::save_template`]).
+fn projector_template(args: &Args, out: &Path) -> Result<(), Failure> {
+    let mut options = Options::new(PathBuf::new());
+    if let Some(style) = args.get("--style") {
+        options.style = Style::parse(style)
+            .ok_or_else(|| Failure::Failed("--style: quente, desbotado ou prata".into()))?;
+    }
+    if let Some(format) = args.get("--format") {
+        options.format =
+            Format::parse(format).ok_or_else(|| Failure::Failed("--format: 16:9, 9:16 ou 1:1".into()))?;
+    }
+    options.seconds = args.number("--seconds", 5.0).map_err(Failure::Failed)?;
+    options.burn_last = args.has("--burn-last");
+    options.lens = args.has("--lens");
+    options.dust = args.has("--dust");
+    if let Some(wall) = args.get("--wall") {
+        options.wall = Wall::parse(wall)
+            .ok_or_else(|| Failure::Failed("--wall: escuro, parede, tela ou sala-3d".into()))?;
+    }
+    let dir = args
+        .get("--workdir")
+        .map_or_else(|| out.parent().map(Path::to_path_buf).unwrap_or_default(), |d| absolute(Path::new(d)));
+    let mut session = Session::start_with(
+        &engine_program()?,
+        &dir,
+        Start { window: args.has("--window"), ..Start::default() },
+    )
+    .map_err(|e| Failure::Failed(e.to_string()))?;
+    projector::save_template(&mut session, &options, out).map_err(Failure::Failed)?;
+    println!("✓ modelo com {} slides para trocar: {}", projector::TEMPLATE_SLIDES, out.display());
     Ok(())
 }
 
@@ -314,6 +370,51 @@ fn render(args: &Args) -> Result<(), Failure> {
         facts.width,
         facts.height,
         facts.fps
+    );
+    Ok(())
+}
+
+/// `storyboard cenas.json --out video.mp4`: the scenes of the file ([`storyboard::from_json`],
+/// photos relative to the file's folder), built, saved next to the video, rendered and checked.
+fn storyboard_cmd(args: &Args) -> Result<(), Failure> {
+    let file = absolute(Path::new(
+        args.words.first().ok_or_else(|| Failure::Failed(format!("falta o arquivo das cenas\n{USAGE}")))?,
+    ));
+    let out = absolute(Path::new(args.get("--out").unwrap_or("storyboard.mp4")));
+    let text =
+        std::fs::read_to_string(&file).map_err(|e| Failure::Failed(format!("{}: {e}", file.display())))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| Failure::Failed(format!("{}: {e}", file.display())))?;
+    let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let board = storyboard::from_json(&value, &|p| Ok(base.join(p))).map_err(Failure::Failed)?;
+    let dir = args.get("--workdir").map_or_else(|| common_folder(&base, &out), |d| absolute(Path::new(d)));
+    let engine = engine_program()?;
+    let start = Start { window: args.has("--window"), ..Start::default() };
+    let mut session =
+        Session::start_with(&engine, &dir, start).map_err(|e| Failure::Failed(e.to_string()))?;
+    let failed = |e: engine::EngineError| Failure::Failed(e.to_string());
+    let made = storyboard::build(&mut session, &board).map_err(failed)?;
+    if let Some(folder) = out.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| Failure::Failed(e.to_string()))?;
+    }
+    session.save(&out.with_extension("ecproj")).map_err(failed)?;
+    let (mut never, mut show) = (|| false, show_advance);
+    let watch = &mut Watch { cancelled: &mut never, advance: &mut show };
+    session.render_mp4_watching(Some(storyboard::COMP), &out, Some(watch)).map_err(failed)?;
+    eprintln!();
+    drop(session);
+    let (_, sheet, _) = pipeline::files_of(&out);
+    let (facts, _) = pipeline::check_video(&engine, &dir, &out, &sheet).map_err(Failure::Failed)?;
+    println!(
+        "✓ {} cenas, {:.2} s, {}x{}, {:.0} fps\n  {}\n  {}\n  {}",
+        made["scenes"],
+        facts.seconds,
+        facts.width,
+        facts.height,
+        facts.fps,
+        out.display(),
+        out.with_extension("ecproj").display(),
+        sheet.display()
     );
     Ok(())
 }
@@ -444,6 +545,7 @@ fn main() -> ExitCode {
         "mcp" => mcp(&args),
         "projector" => projector_cmd(&args),
         "render" => render(&args),
+        "storyboard" => storyboard_cmd(&args),
         "frames" => frames(&args),
         "check" => check(&args),
         "doctor" => doctor(),

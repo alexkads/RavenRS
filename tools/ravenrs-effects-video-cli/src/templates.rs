@@ -74,10 +74,15 @@ fn layer(reply: &Value) -> Result<Value, EngineError> {
 /// Builds the title card in a new composition named `Título`: background, title coming in over
 /// the first second with easy ease, the effect on it, the subtitle fading in at 1.5 s.
 pub fn title_card(session: &mut Session, card: &TitleCard) -> Result<Value, EngineError> {
+    title_card_named(session, card, "Título")
+}
+
+/// [`title_card`] in a new composition named `name`.
+pub fn title_card_named(session: &mut Session, card: &TitleCard, name: &str) -> Result<Value, EngineError> {
     let (width, height, fps, seconds) = card.comp;
     session.command(
         "comp.new",
-        json!({ "name": "Título", "width": width, "height": height, "frameRate": fps, "duration": seconds, "background": "#000000" }),
+        json!({ "name": name, "width": width, "height": height, "frameRate": fps, "duration": seconds, "background": "#000000" }),
     )?;
     session.command("layer.newSolid", json!({ "name": "Fundo", "color": colour(&card.background) }))?;
     let size = f64::from(height) * 0.24;
@@ -141,5 +146,5 @@ pub fn title_card(session: &mut Session, card: &TitleCard) -> Result<Value, Engi
             .call("add_keyframe", json!({ "layer": line, "path": "transform/opacity", "keys": [ { "time": 1.5, "value": 0 }, { "time": 2.2, "value": 100 } ] }))?
             .ok()?;
     }
-    Ok(json!({ "comp": "Título", "title": title }))
+    Ok(json!({ "comp": name, "title": title }))
 }

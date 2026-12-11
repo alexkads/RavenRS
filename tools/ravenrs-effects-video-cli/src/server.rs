@@ -15,7 +15,8 @@ use crate::agent::{Agent, Brain, Cancel};
 use crate::engine::{self, Advance, EngineError, Reply, Session, Start, Watch};
 use crate::pieces::{self, Brand, ExportFormat, LogoReveal, LowerThird};
 use crate::pipeline::{self, VideoRequest};
-use crate::projector::{self, Format, Options, Order, Style};
+use crate::projector::{self, Format, Options, Order, Style, Wall};
+use crate::storyboard;
 use crate::templates::{self, Entry, TitleCard};
 
 /// How the server runs.
@@ -31,6 +32,9 @@ pub struct ServerOptions {
     pub autosave: bool,
     /// Let `run_script` run, inside the folder only (`mcp --allow-scripts`).
     pub allow_scripts: bool,
+    /// Drive the open EffectCraft window (`mcp --window`): the engine's `screenshot` and `ui_*`
+    /// tools are listed only then.
+    pub window: bool,
 }
 
 /// What `run_script` answers when the server was started without `--allow-scripts`.
@@ -65,7 +69,8 @@ fn own_tools() -> Vec<Value> {
                 "music": text("trilha sob o projetor, dentro da pasta de trabalho; abaixa a cada clack"),
                 "captions": text("CSV de legendas (foto,legenda), dentro da pasta de trabalho"),
                 "lens": { "type": "boolean", "description": "a lente do projetor curva um pouco a imagem" },
-                "dust": { "type": "boolean", "description": "poeira e fiapo presos a cada slide (efeito Film Dust)" } } } }),
+                "dust": { "type": "boolean", "description": "poeira e fiapo presos a cada slide (efeito Film Dust)" },
+                "wall": { "type": "string", "enum": Wall::NAMES, "description": "onde a projeção cai: escuro (padrão), parede (reboco e a luz em volta), tela (tela de projeção) ou sala-3d (a sala vista de lado, em 3D, na composição Sala)" } } } }),
         json!({ "name": "projector_style", "title": "Estilo da galeria",
             "description": "Muda só a cor da galeria aberta (uma camada de ajuste), sem refazer o resto; um undo desfaz.",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["style"], "properties": {
@@ -98,6 +103,17 @@ fn own_tools() -> Vec<Value> {
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": {
                 "name": text("o nome da marca"), "color": text("cor do logo, #rrggbb (padrão a da marca)"),
                 "logo": text("imagem do logo, dentro da pasta de trabalho (padrão a da marca)"), "over": text("vídeo ou foto por baixo") } } }),
+        json!({ "name": "storyboard", "title": "Storyboard",
+            "description": "Numa chamada, várias cenas em ordem: cada uma é um título (texto entrando, efeito) sobre uma cor ou uma foto da pasta, numa composição própria (Cena 1, Cena 2…), e a composição Storyboard as junta com uma fusão curta. Depois renderize com export.",
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["scenes"], "properties": {
+                "scenes": { "type": "array", "minItems": 1, "items": { "type": "object", "additionalProperties": false, "required": ["text"], "properties": {
+                    "text": text("as palavras da cena"), "subtitle": text("a linha de baixo"),
+                    "background": text("cor: #rrggbb ou azul, preto, branco… (padrão preto)"),
+                    "photo": text("foto ou vídeo por baixo, dentro da pasta de trabalho (no lugar da cor)"),
+                    "entry": { "type": "string", "enum": ["esquerda", "direita", "baixo", "fade"] }, "effect": text("efeito nas palavras, ex. Glow"),
+                    "seconds": { "type": "number", "description": "duração da cena, com a fusão (padrão 3)" } } } },
+                "width": { "type": "integer" }, "height": { "type": "integer" }, "fps": { "type": "integer" },
+                "transition": { "type": "number", "description": "segundos de cada fusão, de 0 (corte) a 2 (padrão 0,5)" } } } }),
         json!({ "name": "title", "title": "Vídeo de título",
             "description": "Numa chamada (um undo): composição nova Título, fundo, título entrando com easy ease, efeito nele e subtítulo aparecendo em 1,5 s.",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["text"], "properties": {
@@ -202,7 +218,12 @@ fn rpc_error(code: i64, message: impl Into<String>) -> Value {
 impl Server {
     /// Starts the engine session.
     pub fn start(options: ServerOptions) -> Result<Self, EngineError> {
-        let start = Start { autosave: options.autosave, allow_scripts: options.allow_scripts, gpu: false };
+        let start = Start {
+            autosave: options.autosave,
+            allow_scripts: options.allow_scripts,
+            gpu: false,
+            window: options.window,
+        };
         let mut session = Session::start_with(&options.engine, &options.workdir, start)?;
         if let Some(project) = &options.project
             && project.exists()
@@ -506,6 +527,10 @@ impl Server {
                 };
                 pieces::logo_reveal(&mut self.session, &piece, brand.as_ref()).map_err(|e| e.to_string())
             })()),
+            "storyboard" => own((|| {
+                let board = storyboard::from_json(args, &|p| self.path_arg(&json!({ "photo": p }), "photo"))?;
+                storyboard::build(&mut self.session, &board).map_err(|e| e.to_string())
+            })()),
             "title" => own({
                 let card = TitleCard {
                     title: args["text"].as_str().unwrap_or_default().to_owned(),
@@ -551,6 +576,9 @@ impl Server {
         options.burn_last = args["burn_last"].as_bool().unwrap_or(false);
         options.lens = args["lens"].as_bool().unwrap_or(false);
         options.dust = args["dust"].as_bool().unwrap_or(false);
+        if let Some(wall) = args["wall"].as_str() {
+            options.wall = Wall::parse(wall).ok_or("wall: escuro, parede, tela ou sala-3d")?;
+        }
         if args["music"].is_string() {
             options.music = Some(self.path_arg(args, "music")?);
         }
@@ -559,14 +587,13 @@ impl Server {
         }
         let gallery = projector::plan(&options, self.session.workdir())?;
         projector::build(&mut self.session, &gallery, &options).map_err(|e| e.to_string())?;
-        let mut said = json!({ "comp": projector::COMP, "slides": gallery.slides.len(), "seconds": gallery.length,
+        let comp = projector::output_comp(&mut self.session).map_err(|e| e.to_string())?;
+        let mut said = json!({ "comp": comp, "slides": gallery.slides.len(), "seconds": gallery.length,
             "changes": gallery.slides.iter().map(|s| s.change).collect::<Vec<_>>() });
         if args["out"].is_string() {
             let out = self.path_arg(args, "out")?;
             self.session.save(&out.with_extension("ecproj")).map_err(|e| e.to_string())?;
-            self.session
-                .render_mp4_watching(Some(projector::COMP), &out, watch)
-                .map_err(|e| e.to_string())?;
+            self.session.render_mp4_watching(Some(comp), &out, watch).map_err(|e| e.to_string())?;
             said["out"] = json!(out);
         }
         Ok(said)

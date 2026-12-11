@@ -19,6 +19,7 @@
 //! | [`pieces`] | The engine's templates filled in one call (lower third, logo reveal), the brand, the export formats. |
 //! | [`pipeline`] | From a request to a rendered video that was looked at. |
 //! | [`sound`] | The clack and the fan, calculated. |
+//! | [`storyboard`] | Scenes in order, each a title card over a colour or a photo, joined by a dissolve. |
 //! | [`templates`] | Ready pieces (a title card) that spend one turn instead of ten. |
 //! | [`video`] | What an MP4 holds, read from its boxes. |
 
@@ -29,6 +30,7 @@ pub mod pipeline;
 pub mod projector;
 pub mod server;
 pub mod sound;
+pub mod storyboard;
 pub mod templates;
 pub mod video;
 
