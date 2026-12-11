@@ -114,6 +114,8 @@ pub enum EngineError {
     },
     /// A tool ran and failed (`isError`), with what it said.
     Tool(String),
+    /// The request was cancelled before it ended (the engine removed any half-written file).
+    Cancelled,
 }
 
 impl std::fmt::Display for EngineError {
@@ -123,6 +125,7 @@ impl std::fmt::Display for EngineError {
             Self::Protocol(why) => write!(f, "o motor respondeu fora do protocolo: {why}"),
             Self::Rpc { code, message } => write!(f, "o motor recusou ({code}): {message}"),
             Self::Tool(why) => write!(f, "{why}"),
+            Self::Cancelled => write!(f, "cancelado; o motor apagou o arquivo pela metade"),
         }
     }
 }
@@ -181,6 +184,63 @@ impl Reply {
 /// How long one request may take: a render of a long gallery takes minutes.
 const REQUEST_LIMIT: Duration = Duration::from_secs(60 * 60);
 
+/// How often a watched request looks at its cancel switch.
+const POLL: Duration = Duration::from_millis(100);
+
+/// How far a long request has gone, from the engine's `notifications/progress`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Advance {
+    /// Done so far, growing: queue items, with the frames of the current one as a fraction.
+    pub progress: f64,
+    /// The whole, when the engine says it (the queue items).
+    pub total: Option<f64>,
+    /// What the engine says it is doing, as "Rendering item 1 of 1: frame 30 of 240".
+    pub message: String,
+}
+
+impl Advance {
+    /// Read from the `params` of a `notifications/progress`.
+    pub fn from_params(params: &Value) -> Self {
+        Self {
+            progress: params["progress"].as_f64().unwrap_or_default(),
+            total: params["total"].as_f64(),
+            message: params["message"].as_str().unwrap_or_default().to_owned(),
+        }
+    }
+
+    /// From 0 to 1, when the whole is known.
+    pub fn fraction(&self) -> Option<f64> {
+        self.total.filter(|t| *t > 0.0).map(|t| (self.progress / t).clamp(0.0, 1.0))
+    }
+}
+
+/// What watches a long request: `cancelled` is asked every tenth of a second and, once it says
+/// yes, the request is cancelled; `advance` hears each progress of the engine.
+pub struct Watch<'a> {
+    /// Whether to stop now.
+    pub cancelled: &'a mut dyn FnMut() -> bool,
+    /// Each progress, as it comes.
+    pub advance: &'a mut dyn FnMut(&Advance),
+}
+
+impl std::fmt::Debug for Watch<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Watch")
+    }
+}
+
+/// How a [`Session`] starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Start {
+    /// Auto-save the engine's work, so a dropped session loses nothing.
+    pub autosave: bool,
+    /// Let `run_script` run, held to the folder like every other command: each command the
+    /// script runs is checked, and its files are read and written only inside the folder.
+    pub allow_scripts: bool,
+    /// Render on the GPU (the engine's `--gpu`), where it has one.
+    pub gpu: bool,
+}
+
 /// A headless session of the engine, confined to one folder: it reads and writes only there.
 #[derive(Debug)]
 pub struct Session {
@@ -196,6 +256,11 @@ impl Session {
     /// Starts `program`'s MCP server with no window, confined to `workdir` (created when it is
     /// not there), with auto-save when `autosave`.
     pub fn start(program: &Path, workdir: &Path, autosave: bool) -> Result<Self, EngineError> {
+        Self::start_with(program, workdir, Start { autosave, ..Start::default() })
+    }
+
+    /// [`Session::start`] with every choice of [`Start`].
+    pub fn start_with(program: &Path, workdir: &Path, start: Start) -> Result<Self, EngineError> {
         std::fs::create_dir_all(workdir).map_err(|e| EngineError::Start(e.to_string()))?;
         let workdir = workdir.canonicalize().map_err(|e| EngineError::Start(e.to_string()))?;
         let root = workdir.to_string_lossy().into_owned();
@@ -209,8 +274,14 @@ impl Session {
             "--automation-write-root",
             &root,
         ]);
-        if autosave {
+        if start.autosave {
             command.arg("--autosave");
+        }
+        if start.allow_scripts {
+            command.arg("--automation-allow-scripts");
+        }
+        if start.gpu {
+            command.arg("--gpu");
         }
         let mut child = command
             .current_dir(&workdir)
@@ -262,21 +333,59 @@ impl Session {
 
     /// Sends a request and waits for its result.
     pub fn request(&mut self, method: &str, params: Value) -> Result<Value, EngineError> {
+        self.request_watching(method, params, None)
+    }
+
+    /// Sends a request and waits for its result; with `watch`, the request asks for progress
+    /// (`_meta.progressToken`), passes each `notifications/progress` on, and is cancelled
+    /// (`notifications/cancelled`) when `watch` says so: the engine stops at the next batch of
+    /// frames, removes the files it was writing and sends no answer.
+    pub fn request_watching(
+        &mut self,
+        method: &str,
+        mut params: Value,
+        mut watch: Option<&mut Watch<'_>>,
+    ) -> Result<Value, EngineError> {
         self.next_id += 1;
         let id = self.next_id;
+        let token = format!("ravenrs-{id}");
+        if watch.is_some()
+            && let Some(object) = params.as_object_mut()
+        {
+            object.insert("_meta".into(), json!({ "progressToken": token }));
+        }
         self.write(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))?;
+        let started = std::time::Instant::now();
         loop {
-            let line = match self.lines.recv_timeout(REQUEST_LIMIT) {
+            if let Some(watch) = watch.as_deref_mut()
+                && (watch.cancelled)()
+            {
+                self.notify(
+                    "notifications/cancelled",
+                    json!({ "requestId": id, "reason": "cancelado por quem pediu" }),
+                )?;
+                self.wait_until_still()?;
+                return Err(EngineError::Cancelled);
+            }
+            if started.elapsed() > REQUEST_LIMIT {
+                return Err(EngineError::Protocol(format!("{method}: sem resposta")));
+            }
+            let line = match self.lines.recv_timeout(if watch.is_some() { POLL } else { REQUEST_LIMIT }) {
                 Ok(line) => line,
-                Err(RecvTimeoutError::Timeout) => {
-                    return Err(EngineError::Protocol(format!("{method}: sem resposta")));
-                }
+                Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => {
                     return Err(EngineError::Protocol(format!("{method}: o motor fechou")));
                 }
             };
             let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
-            // Notifications (progress) and answers to other ids are not this answer.
+            if value["method"] == "notifications/progress" && value["params"]["progressToken"] == json!(token)
+            {
+                if let Some(watch) = watch.as_deref_mut() {
+                    (watch.advance)(&Advance::from_params(&value["params"]));
+                }
+                continue;
+            }
+            // Other notifications and answers to other ids (one cancelled before) are not this answer.
             if value.get("id").and_then(Value::as_u64) != Some(id) {
                 continue;
             }
@@ -290,9 +399,35 @@ impl Session {
         }
     }
 
+    /// Waits until no render runs: a cancelled one stops at its next batch of frames and only
+    /// then removes its files, so the caller finds no half file and can render again.
+    fn wait_until_still(&mut self) -> Result<(), EngineError> {
+        let started = std::time::Instant::now();
+        while started.elapsed() < Duration::from_secs(60) {
+            let state = self.command("renderQueue.progress", json!({}))?;
+            if state["rendering"] != json!(true) {
+                return Ok(());
+            }
+            std::thread::sleep(POLL);
+        }
+        Err(EngineError::Protocol("o render cancelado não parou em 60 s".into()))
+    }
+
     /// Calls a tool of the engine.
     pub fn call(&mut self, tool: &str, arguments: Value) -> Result<Reply, EngineError> {
-        let result = self.request("tools/call", json!({ "name": tool, "arguments": arguments }))?;
+        self.call_watching(tool, arguments, None)
+    }
+
+    /// Calls a tool of the engine, watched as [`Self::request_watching`] says (only a blocking
+    /// `renderQueue.render` reports progress and can be cancelled; other tools just answer).
+    pub fn call_watching(
+        &mut self,
+        tool: &str,
+        arguments: Value,
+        watch: Option<&mut Watch<'_>>,
+    ) -> Result<Reply, EngineError> {
+        let result =
+            self.request_watching("tools/call", json!({ "name": tool, "arguments": arguments }), watch)?;
         Ok(Reply {
             content: result["content"].as_array().cloned().unwrap_or_default(),
             is_error: result["isError"].as_bool().unwrap_or(false),
@@ -332,12 +467,36 @@ impl Session {
     /// Renders the active composition (`comp` names another) to `out` as H.264 with sound, and
     /// waits for it. The project must be saved first, the engine's own rule.
     pub fn render_mp4(&mut self, comp: Option<&str>, out: &Path) -> Result<Value, EngineError> {
+        self.render_mp4_watching(comp, out, None)
+    }
+
+    /// [`Self::render_mp4`] with progress and cancelling: a cancelled render leaves no `out`
+    /// behind (the engine removes it) and gives [`EngineError::Cancelled`].
+    pub fn render_mp4_watching(
+        &mut self,
+        comp: Option<&str>,
+        out: &Path,
+        watch: Option<&mut Watch<'_>>,
+    ) -> Result<Value, EngineError> {
         let mut add = json!({ "format": "h264", "output": out, "audio": "auto", "bitrate": 8000 });
         if let Some(comp) = comp {
             add["comp"] = json!(comp);
         }
+        self.render_watching(add, watch)
+    }
+
+    /// Adds one item to the render queue with the engine's `renderQueue.add` parameters `add`
+    /// and renders it, watched as [`Self::render_mp4_watching`] says.
+    pub fn render_watching(
+        &mut self,
+        add: Value,
+        watch: Option<&mut Watch<'_>>,
+    ) -> Result<Value, EngineError> {
         self.command("renderQueue.add", add)?;
-        let rendered = self.command("renderQueue.render", json!({}))?;
+        let rendered = self
+            .call_watching("command_run", json!({ "id": "renderQueue.render", "params": {} }), watch)?
+            .ok()?
+            .json();
         if rendered["failed"].as_u64().unwrap_or_default() > 0 {
             return Err(EngineError::Tool(format!("o render falhou: {rendered}")));
         }

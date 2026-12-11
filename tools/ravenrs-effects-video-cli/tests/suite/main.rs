@@ -331,8 +331,13 @@ fn rpc(server: &mut Server, id: u64, method: &str, params: Value) -> Value {
 fn the_mcp_server_has_every_command_of_the_engine_its_prompts_and_resources_and_refuses_outside() {
     let Some(program) = engine_or_skip("mcp") else { return };
     let dir = folder("mcp");
-    let options =
-        ServerOptions { engine: program.clone(), workdir: dir.clone(), project: None, autosave: false };
+    let options = ServerOptions {
+        engine: program.clone(),
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: false,
+    };
     let mut server = Server::start(options).unwrap();
     let hello = rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
     assert!(
@@ -581,4 +586,501 @@ fn the_real_claude_makes_the_greeting_when_asked_and_logged_in() {
             .as_ref()
             .is_some_and(|l| ravenrs_lottie::Animation::from_json(&std::fs::read(l).unwrap()).is_ok())
     );
+}
+
+/// One JSON line from the server's stdout, waiting at most `limit`.
+fn next_line(lines: &std::sync::mpsc::Receiver<String>, limit: std::time::Duration) -> Option<Value> {
+    lines.recv_timeout(limit).ok().map(|line| serde_json::from_str(&line).unwrap())
+}
+
+#[test]
+fn a_long_render_through_the_mcp_server_reports_progress_and_cancelling_leaves_no_half_file() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    let Some(_) = engine_or_skip("progresso e cancelar") else { return };
+    let dir = folder("progresso");
+    photos(&dir);
+    let mut child = Command::new(CLI)
+        .args(["mcp", "--workdir"])
+        .arg(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (send, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let _ = send.send(line);
+        }
+    });
+    let mut write = |message: Value| writeln!(stdin, "{message}").and_then(|()| stdin.flush()).unwrap();
+    let minute = std::time::Duration::from_secs(60);
+    let answer = |lines: &std::sync::mpsc::Receiver<String>, id: u64, notes: &mut Vec<Value>| loop {
+        let value = next_line(lines, std::time::Duration::from_secs(300)).expect("an answer");
+        if value["id"] == id {
+            return value;
+        }
+        notes.push(value);
+    };
+    write(
+        json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }),
+    );
+    answer(&lines, 1, &mut Vec::new());
+    write(
+        json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "projector_gallery",
+        "arguments": { "folder": "fotos", "seconds": 3 } } }),
+    );
+    assert_eq!(answer(&lines, 2, &mut Vec::new())["result"]["isError"], false);
+
+    // With a progress token: notifications, growing, then the answer and the video.
+    write(json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": { "name": "export",
+        "arguments": { "out": "inteiro.mp4" }, "_meta": { "progressToken": "p3" } } }));
+    let mut notes = Vec::new();
+    let done = answer(&lines, 3, &mut notes);
+    assert_eq!(done["result"]["isError"], false, "{done}");
+    let progress: Vec<f64> = notes
+        .iter()
+        .filter(|n| n["method"] == "notifications/progress" && n["params"]["progressToken"] == "p3")
+        .map(|n| n["params"]["progress"].as_f64().unwrap())
+        .collect();
+    assert!(progress.len() >= 2, "progress came: {notes:?}");
+    assert!(progress.windows(2).all(|w| w[0] < w[1]), "growing: {progress:?}");
+    assert!(dir.join("inteiro.mp4").is_file());
+
+    // Cancelled after the first progress: no answer for it, no half file, and the server goes on.
+    write(json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "export",
+        "arguments": { "out": "metade.mp4" }, "_meta": { "progressToken": "p4" } } }));
+    loop {
+        let value = next_line(&lines, minute).expect("a progress before the end");
+        assert_ne!(value["id"], 4, "the render ended before it could be cancelled");
+        if value["method"] == "notifications/progress" && value["params"]["progress"].as_f64() > Some(0.0) {
+            break;
+        }
+    }
+    write(json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 4 } }));
+    write(json!({ "jsonrpc": "2.0", "id": 5, "method": "ping" }));
+    let mut after = Vec::new();
+    let pong = answer(&lines, 5, &mut after);
+    assert_eq!(pong["result"], json!({}));
+    assert!(after.iter().all(|v| v["id"] != 4), "a cancelled request gets no answer: {after:?}");
+    assert!(!dir.join("metade.mp4").exists(), "the half file was removed");
+    drop(write);
+    drop(stdin);
+    assert!(child.wait().unwrap().success(), "the server ends when its input closes");
+}
+
+#[test]
+fn a_cancelled_render_of_the_library_says_so_and_leaves_no_file() {
+    let Some(program) = engine_or_skip("cancelar pela biblioteca") else { return };
+    let dir = folder("cancelar-biblioteca");
+    let (_, project) = built(&program, &dir);
+    let mut session = Session::start(&program, &dir, false).unwrap();
+    session.open(&project.file).unwrap();
+    let out = session.workdir().join("parado.mp4");
+    let heard_count = std::cell::Cell::new(0);
+    let mut stop = || heard_count.get() > 0;
+    let mut count = |_: &engine::Advance| heard_count.set(heard_count.get() + 1);
+    let mut watch = engine::Watch { cancelled: &mut stop, advance: &mut count };
+    let result = session.render_mp4_watching(Some(projector::COMP), &out, Some(&mut watch));
+    assert_eq!(result, Err(engine::EngineError::Cancelled));
+    assert!(heard_count.get() > 0);
+    assert!(!out.exists(), "no half file");
+    // The session goes on: the next render ends.
+    session.render_mp4(Some(projector::COMP), &out).unwrap();
+    assert!(out.is_file());
+}
+
+#[test]
+fn captions_come_from_a_csv_by_file_name_with_quotes_and_semicolons() {
+    let dir = folder("legendas-csv");
+    let csv = dir.join("legendas.csv");
+    std::fs::write(&csv, "foto,legenda\n01.jpg,\"Gramado, 1974\"\n02,Vovó na varanda\n").unwrap();
+    assert_eq!(
+        projector::read_captions(&csv).unwrap(),
+        vec![("01.jpg".into(), "Gramado, 1974".into()), ("02".into(), "Vovó na varanda".into())]
+    );
+    std::fs::write(&csv, "\u{feff}03.PNG;\"O \"\"fusca\"\" novo\"\n").unwrap();
+    assert_eq!(projector::read_captions(&csv).unwrap(), vec![("03.PNG".into(), "O \"fusca\" novo".into())]);
+    std::fs::write(&csv, "01.jpg,\n").unwrap();
+    assert!(projector::read_captions(&csv).unwrap_err().contains("linha 1"));
+}
+
+#[test]
+fn each_caption_is_written_under_its_slide_and_a_caption_without_photo_is_refused() {
+    let Some(program) = engine_or_skip("legendas") else { return };
+    let dir = folder("legendas");
+    let photos = photos(&dir);
+    std::fs::write(dir.join("legendas.csv"), "foto,legenda\n01.jpg,Gramado 1974\n03,Natal\n").unwrap();
+    let mut options = Options::new(&photos);
+    options.seconds = 1.0;
+    options.captions = Some(dir.join("legendas.csv"));
+    let mut session = Session::start(&program, &dir, false).unwrap();
+    let gallery = projector::plan(&options, session.workdir()).unwrap();
+    let captions: Vec<Option<&str>> = gallery.slides.iter().map(|s| s.caption.as_deref()).collect();
+    assert_eq!(captions, [Some("Gramado 1974"), None, Some("Natal"), None]);
+    projector::build(&mut session, &gallery, &options).unwrap();
+    // The caption's layer holds its text, and the frame shows it under the slide, only on its slide.
+    let layer = session
+        .call("get_layer", json!({ "comp": projector::COMP, "layer": projector::caption_name(1) }))
+        .unwrap()
+        .ok()
+        .unwrap()
+        .json();
+    assert!(layer.to_string().contains("Gramado 1974"), "{layer}");
+    // What the caption adds to a frame: the same frame with its layer on and off, compared in
+    // the band under the mount.
+    let added = |session: &mut Session, time: f64| {
+        let on = frame(session, time);
+        let switch = |session: &mut Session, value: bool| {
+            session
+                .command(
+                    "layer.setSwitch",
+                    json!({ "layers": [projector::caption_name(1)], "switch": "video", "value": value }),
+                )
+                .unwrap()
+        };
+        switch(session, false);
+        let off = frame(session, time);
+        switch(session, true);
+        let (w, h) = on.dimensions();
+        let mut changed = 0;
+        for y in h * 85 / 100..h {
+            for x in 0..w {
+                let (a, b) = (on.get_pixel(x, y).0[0], off.get_pixel(x, y).0[0]);
+                changed += u32::from(a.abs_diff(b) > 40);
+            }
+        }
+        changed
+    };
+    let with = added(&mut session, gallery.slides[0].leaves - 0.2);
+    let without = added(&mut session, gallery.slides[1].leaves - 0.2);
+    assert!(with > 100, "the letters of slide 1's caption show under it ({with} pixels)");
+    assert_eq!(without, 0, "and not under slide 2");
+    // A caption naming no photo is refused before anything is built.
+    std::fs::write(dir.join("legendas.csv"), "09.jpg,Ninguém\n").unwrap();
+    assert!(projector::plan(&options, session.workdir()).unwrap_err().contains("09.jpg"));
+}
+
+#[test]
+fn the_music_ducks_under_each_clack_and_the_lens_goes_on_the_light() {
+    let Some(program) = engine_or_skip("ducking") else { return };
+    let dir = folder("ducking");
+    let photos = photos(&dir);
+    let music = dir.join("trilha.wav");
+    let samples: Vec<f32> =
+        (0..48_000 * 6).map(|i| (i as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.3).collect();
+    sound::write_wav(&music, &samples).unwrap();
+    let mut options = Options::new(&photos);
+    options.seconds = 1.0;
+    options.music = Some(music);
+    options.lens = true;
+    let mut session = Session::start(&program, &dir, false).unwrap();
+    let gallery = projector::plan(&options, session.workdir()).unwrap();
+    projector::build(&mut session, &gallery, &options).unwrap();
+    let comp = session.call("get_comp", json!({ "comp": projector::COMP })).unwrap().ok().unwrap().json();
+    let music = comp["layers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "trilha.wav")
+        .expect("the music layer");
+    let mut level = |time: f64| {
+        let value = session
+            .call("get_property", json!({ "comp": projector::COMP, "layer": music["id"], "path": "audio/levels", "time": time }))
+            .unwrap()
+            .ok()
+            .unwrap()
+            .json();
+        value["value"][0].as_f64().unwrap_or_else(|| panic!("{value}"))
+    };
+    let change = gallery.slides[1].change;
+    assert!((level(change - 0.5) - projector::MUSIC_DB).abs() < 0.01, "at its level between clacks");
+    assert!(
+        (level(change + 0.1) - (projector::MUSIC_DB - projector::DUCK_DB)).abs() < 0.01,
+        "down under the clack"
+    );
+    assert!(
+        (level(gallery.slides[1].enters + 0.6) - projector::MUSIC_DB).abs() < 0.01,
+        "back once the slide is in"
+    );
+    let light = comp["layers"].as_array().unwrap().iter().find(|l| l["name"] == "Luz").unwrap();
+    let light = session
+        .call("get_layer", json!({ "comp": projector::COMP, "layer": light["id"] }))
+        .unwrap()
+        .ok()
+        .unwrap()
+        .json();
+    assert!(light.to_string().contains("Optics Compensation"), "the lens is on the light: {light}");
+}
+
+/// The text of a `tools/call` answer, failing the test when the tool failed.
+fn called(server: &mut Server, id: u64, name: &str, arguments: Value) -> Value {
+    let answer = rpc(server, id, "tools/call", json!({ "name": name, "arguments": arguments }));
+    assert_eq!(answer["result"]["isError"], false, "{name}: {answer}");
+    serde_json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap_or(Value::Null)
+}
+
+#[test]
+fn the_brand_colours_the_lower_third_over_a_photo_and_the_logo_picture_follows_the_reveal() {
+    let Some(program) = engine_or_skip("peças") else { return };
+    let dir = folder("pecas");
+    photo(1280, 720, 5).save(dir.join("fundo.png")).unwrap();
+    RgbImage::from_pixel(400, 200, Rgb([250, 250, 250])).save(dir.join("logo.png")).unwrap();
+    let options = ServerOptions {
+        engine: program,
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: false,
+    };
+    let mut server = Server::start(options).unwrap();
+    rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
+
+    // The brand is kept in the folder and given back.
+    let refused =
+        rpc(&mut server, 2, "tools/call", json!({ "name": "brand", "arguments": { "colors": ["laranja"] } }));
+    assert_eq!(refused["result"]["isError"], true, "a colour that is not #rrggbb is refused");
+    called(&mut server, 3, "brand", json!({ "colors": ["#d97757", "#141413"], "logo": "logo.png" }));
+    let kept = called(&mut server, 4, "brand", json!({}));
+    assert_eq!(kept["brand"]["colors"][0], "#d97757");
+    assert!(dir.join("marca.json").is_file());
+
+    // The lower third: the name and the line in their layers, the bar in the brand's colour,
+    // over the photo, with the template's preview background gone.
+    called(
+        &mut server,
+        5,
+        "lower_third",
+        json!({ "name": "Maria Souza", "title": "Fotógrafa", "over": "fundo.png" }),
+    );
+    let controls = server.session().command("essential.list", json!({})).unwrap();
+    let value = |name: &str| {
+        controls["controls"].as_array().unwrap().iter().find(|c| c["name"] == name).unwrap()["value"].clone()
+    };
+    assert_eq!(value("Name"), "Maria Souza");
+    assert_eq!(value("Title"), "Fotógrafa");
+    let bar = value("Bar Color");
+    assert!((bar[0].as_f64().unwrap() - 0xd9 as f64 / 255.0).abs() < 0.01, "the brand's colour: {bar}");
+    let comp = server.session().call("get_comp", json!({})).unwrap().json();
+    let names: Vec<&str> =
+        comp["layers"].as_array().unwrap().iter().filter_map(|l| l["name"].as_str()).collect();
+    assert!(
+        names.contains(&"fundo.png") && !names.iter().any(|n| n.starts_with("Preview Background")),
+        "{names:?}"
+    );
+
+    // The logo reveal with the brand's picture: the picture shows at the end, the shape does not.
+    called(&mut server, 6, "logo_reveal", json!({ "name": "Recordar" }));
+    let comp = server.session().call("get_comp", json!({})).unwrap().json();
+    let layers = comp["layers"].as_array().unwrap();
+    let picture = layers.iter().find(|l| l["name"] == "logo.png").expect("the logo picture is in");
+    let shape = layers.iter().find(|l| l["name"].as_str().is_some_and(|n| n.starts_with("Logo"))).unwrap();
+    assert_eq!(picture["parent"], shape["id"], "it follows the shape's animation");
+    assert_eq!(shape["switches"]["video"], false, "the shape is hidden");
+    let end = comp["duration"].as_f64().unwrap() - 0.1;
+    let png = server.session().frame_png(end, 640).unwrap();
+    let gray = image::load_from_memory(&png).unwrap().to_luma8();
+    // Above the name, where the shape was: the white picture.
+    let (w, h) = gray.dimensions();
+    let mut white = 0;
+    for y in h / 4..h * 55 / 100 {
+        for x in 0..w {
+            white += usize::from(gray.get_pixel(x, y).0[0] > 240);
+        }
+    }
+    assert!(white > 3000, "the white logo shows above the name at the end ({white} white pixels)");
+    let kept: Value = serde_json::from_slice(&std::fs::read(dir.join("marca.json")).unwrap()).unwrap();
+    assert_eq!(kept["logo"], "logo.png", "kept relative to the folder");
+}
+
+#[test]
+fn export_writes_each_format_and_the_resources_list_every_effect_and_command() {
+    let Some(program) = engine_or_skip("formatos") else { return };
+    let dir = folder("formatos");
+    let options = ServerOptions {
+        engine: program.clone(),
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: false,
+    };
+    let mut server = Server::start(options).unwrap();
+    rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
+    called(&mut server, 2, "title", json!({ "text": "Olá", "seconds": 1, "width": 320, "height": 180 }));
+    for (id, (format, out)) in [
+        ("mp4", "v.mp4"),
+        ("prores", "v.mov"),
+        ("webm", "v.webm"),
+        ("gif", "v.gif"),
+        ("png", "quadros"),
+        ("lottie", "v.json"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        called(&mut server, 10 + id as u64, "export", json!({ "out": out, "format": format }));
+        let path = dir.join(out);
+        if format == "png" {
+            let frames = std::fs::read_dir(&path).unwrap().count();
+            assert!(frames >= 30, "one PNG a frame: {frames}");
+        } else {
+            assert!(std::fs::metadata(&path).unwrap().len() > 100, "{format}: {}", path.display());
+        }
+    }
+    let refused = rpc(
+        &mut server,
+        20,
+        "tools/call",
+        json!({ "name": "export", "arguments": { "out": "v.avi", "format": "avi" } }),
+    );
+    assert!(refused["result"]["content"][0]["text"].as_str().unwrap().contains("prores"), "{refused}");
+
+    let info = engine::info(&program).unwrap();
+    let effects = rpc(&mut server, 21, "resources/read", json!({ "uri": "ravenrs-effects://efeitos" }));
+    let effects: Value =
+        serde_json::from_str(effects["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(effects.as_array().unwrap().len() as u64, info.effects, "all {} effects", info.effects);
+    assert!(effects[0]["params"].is_array(), "with their parameters");
+    let commands = rpc(&mut server, 22, "resources/read", json!({ "uri": "ravenrs-effects://comandos" }));
+    let commands: Value =
+        serde_json::from_str(commands["result"]["contents"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(commands.as_array().unwrap().len() as u64, info.commands);
+
+    let prompts = rpc(&mut server, 23, "prompts/list", json!({}));
+    let names: Vec<&str> =
+        prompts["result"]["prompts"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
+    for name in ["terco_inferior", "abertura_de_canal", "slideshow"] {
+        assert!(names.contains(&name), "{name} in {names:?}");
+    }
+    let used = rpc(
+        &mut server,
+        24,
+        "prompts/get",
+        json!({ "name": "abertura_de_canal", "arguments": { "canal": "Recordar", "cor": "#d97757" } }),
+    );
+    let text = used["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(
+        text.contains("logo_reveal") && text.contains("#d97757") && text.contains("check_video"),
+        "{text}"
+    );
+}
+
+/// Whether the engine knows `option` (an older one does not): `None`, with the reason printed,
+/// when it does not.
+fn engine_with(test: &str, option: &str) -> Option<PathBuf> {
+    let program = engine_or_skip(test)?;
+    let help = Command::new(&program).arg("help").output().ok()?;
+    let text = String::from_utf8_lossy(&help.stdout).into_owned() + &String::from_utf8_lossy(&help.stderr);
+    if text.contains(option) {
+        return Some(program);
+    }
+    eprintln!("{test}: pulado, o effectcraft-cli não tem {option} (atualize o fork alexkads/effectcraft)");
+    None
+}
+
+#[test]
+fn a_script_runs_only_with_allow_scripts_and_one_undo_takes_back_its_ten_layers() {
+    let Some(program) = engine_with("scripts", "--automation-allow-scripts") else { return };
+    let dir = folder("scripts");
+    let loop_code = "app.beginUndoGroup('Laço'); var c = app.project.items.addComp('Laço', 320, 180, 1, 2, 30); \
+                     for (var i = 0; i < 10; i++) c.layers.addSolid([1, 0, 0], 'S' + i, 320, 180, 1); \
+                     app.endUndoGroup(); c.numLayers";
+
+    // Off by default: refused, saying how to turn it on.
+    let options = ServerOptions {
+        engine: program.clone(),
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: false,
+    };
+    let mut server = Server::start(options).unwrap();
+    let refused = rpc(
+        &mut server,
+        1,
+        "tools/call",
+        json!({ "name": "run_script", "arguments": { "code": loop_code } }),
+    );
+    assert_eq!(refused["result"]["isError"], true);
+    assert!(refused.to_string().contains("--allow-scripts"), "{refused}");
+    drop(server);
+
+    let options = ServerOptions {
+        engine: program,
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: true,
+    };
+    let mut server = Server::start(options).unwrap();
+    let ran = called(&mut server, 2, "run_script", json!({ "code": loop_code }));
+    assert_eq!(ran["result"], 10, "{ran}");
+    let layers = |server: &mut Server| {
+        let project = server.session().command("project.summary", json!({})).unwrap();
+        project["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["name"] == "Laço")
+            .map(|i| i["layers"].as_u64().unwrap_or(0))
+            .sum::<u64>()
+    };
+    assert_eq!(layers(&mut server), 10);
+    called(&mut server, 3, "undo", json!({}));
+    assert_eq!(layers(&mut server), 0, "um undo desfaz o script inteiro");
+
+    // Its files stay in the folder.
+    let inside = dir.join("dentro.txt");
+    let code = format!(
+        "var f = new File({}); f.open('w'); f.write('ok'); f.close(); 1",
+        serde_json::to_string(&inside).unwrap()
+    );
+    called(&mut server, 4, "run_script", json!({ "code": code }));
+    assert_eq!(std::fs::read_to_string(&inside).unwrap(), "ok");
+    let outside = dir.parent().unwrap().join(format!("fora-{}.txt", std::process::id()));
+    let code = format!(
+        "var f = new File({}); if (!f.open('w')) throw 'recusado'; f.write('x'); f.close(); 1",
+        serde_json::to_string(&outside).unwrap()
+    );
+    let answer = called(&mut server, 5, "run_script", json!({ "code": code }));
+    assert_eq!(answer["ok"], false, "{answer}");
+    assert!(!outside.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_dust_on_a_slide_only_darkens_specks_of_it() {
+    let Some(program) = engine_or_skip("poeira") else { return };
+    let dir = folder("poeira");
+    let photos = photos(&dir);
+    let mut session = Session::start(&program, &dir, false).unwrap();
+    let effects = session.call("list_effects", json!({})).unwrap().ok().unwrap().json();
+    if !effects.to_string().contains("Film Dust") {
+        eprintln!(
+            "poeira: pulado, o effectcraft-cli não tem o efeito Film Dust (atualize o fork alexkads/effectcraft)"
+        );
+        return;
+    }
+    let mut options = Options::new(&photos);
+    options.seconds = 1.0;
+    options.dust = true;
+    let gallery = projector::plan(&options, session.workdir()).unwrap();
+    projector::build(&mut session, &gallery, &options).unwrap();
+    // The same frame of the settled first slide with its dust on and off.
+    let slide = projector::slide_layers(&mut session).unwrap()[0]["id"].clone();
+    let time = gallery.slides[0].leaves - 0.3;
+    let dusty = frame(&mut session, time);
+    session.command("effect.toggle", json!({ "layer": slide, "effect": 1, "value": false })).unwrap();
+    let clean = frame(&mut session, time);
+    let (mut darker, mut lighter) = (0, 0);
+    for (a, b) in clean.pixels().zip(dusty.pixels()) {
+        let (a, b) = (a.0[0], b.0[0]);
+        darker += u32::from(b.saturating_add(25) < a);
+        lighter += u32::from(a.saturating_add(25) < b);
+    }
+    assert!(darker > 20, "the dust shows ({darker} darker pixels)");
+    assert!(lighter * 4 < darker, "dark dirt only darkens ({lighter} lighter, {darker} darker)");
+    let _ = std::fs::remove_dir_all(&dir);
 }

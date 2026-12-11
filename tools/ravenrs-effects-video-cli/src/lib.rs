@@ -16,6 +16,7 @@
 //! | [`agent`] | [`Agent::prompt`]: the brains, the steps, cancelling. |
 //! | [`server`] | The MCP server of `ravenrs-effects-video-cli mcp`. |
 //! | [`projector`] | The vintage slide projector, with no AI and the same video for the same photos. |
+//! | [`pieces`] | The engine's templates filled in one call (lower third, logo reveal), the brand, the export formats. |
 //! | [`pipeline`] | From a request to a rendered video that was looked at. |
 //! | [`sound`] | The clack and the fan, calculated. |
 //! | [`templates`] | Ready pieces (a title card) that spend one turn instead of ten. |
@@ -23,6 +24,7 @@
 
 pub mod agent;
 pub mod engine;
+pub mod pieces;
 pub mod pipeline;
 pub mod projector;
 pub mod server;

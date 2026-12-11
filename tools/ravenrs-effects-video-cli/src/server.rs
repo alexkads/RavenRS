@@ -3,13 +3,17 @@
 //! `make_video`), prompts any MCP client lists and uses (`projetor_vintage`, `ajustar_estilo`,
 //! `trocar_trilha`) and resources (the recipes, the open project and the last preview).
 
+use std::cell::Cell;
+use std::collections::VecDeque;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, channel};
 
 use serde_json::{Value, json};
 
 use crate::agent::{Agent, Brain, Cancel};
-use crate::engine::{self, EngineError, Reply, Session};
+use crate::engine::{self, Advance, EngineError, Reply, Session, Start, Watch};
+use crate::pieces::{self, Brand, ExportFormat, LogoReveal, LowerThird};
 use crate::pipeline::{self, VideoRequest};
 use crate::projector::{self, Format, Options, Order, Style};
 use crate::templates::{self, Entry, TitleCard};
@@ -25,7 +29,12 @@ pub struct ServerOptions {
     pub project: Option<PathBuf>,
     /// Auto-save the engine's work, so a dropped session loses nothing.
     pub autosave: bool,
+    /// Let `run_script` run, inside the folder only (`mcp --allow-scripts`).
+    pub allow_scripts: bool,
 }
+
+/// What `run_script` answers when the server was started without `--allow-scripts`.
+pub const SCRIPTS_OFF: &str = "run_script está desligado: inicie com `ravenrs-effects-video-cli mcp --allow-scripts` (o script só lê e grava dentro da pasta de trabalho, e cada comando dele é conferido)";
 
 /// The recipes and pitfalls of the engine, summed up for a model.
 pub const RECIPES: &str = include_str!("receitas.md");
@@ -52,7 +61,11 @@ fn own_tools() -> Vec<Value> {
                 "seconds": { "type": "number", "description": "segundos de cada slide (padrão 5)" },
                 "order": { "type": "string", "enum": ["nome", "data", "aleatória"] },
                 "format": { "type": "string", "enum": ["16:9", "9:16", "1:1"] },
-                "burn_last": { "type": "boolean", "description": "o último slide emperra e queima" } } } }),
+                "burn_last": { "type": "boolean", "description": "o último slide emperra e queima" },
+                "music": text("trilha sob o projetor, dentro da pasta de trabalho; abaixa a cada clack"),
+                "captions": text("CSV de legendas (foto,legenda), dentro da pasta de trabalho"),
+                "lens": { "type": "boolean", "description": "a lente do projetor curva um pouco a imagem" },
+                "dust": { "type": "boolean", "description": "poeira e fiapo presos a cada slide (efeito Film Dust)" } } } }),
         json!({ "name": "projector_style", "title": "Estilo da galeria",
             "description": "Muda só a cor da galeria aberta (uma camada de ajuste), sem refazer o resto; um undo desfaz.",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["style"], "properties": {
@@ -66,8 +79,25 @@ fn own_tools() -> Vec<Value> {
             "annotations": { "readOnlyHint": false },
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["path"], "properties": { "path": text("o MP4") } } }),
         json!({ "name": "export", "title": "Renderizar",
-            "description": "Salva o projeto aberto ao lado do MP4 e renderiza a composição ativa em H.264 com som; depois chame check_video.",
-            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["out"], "properties": { "out": text("o MP4, dentro da pasta de trabalho"), "comp": text("a composição (padrão a ativa)") } } }),
+            "description": "Salva o projeto aberto ao lado da saída e renderiza a composição ativa: mp4 (H.264 com som, o padrão; depois chame check_video), prores (MOV para edição), webm, gif, png (uma pasta com um PNG por quadro) ou lottie (JSON vetorial; avisa o que fica de fora).",
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["out"], "properties": {
+                "out": text("o arquivo (ou a pasta, para png), dentro da pasta de trabalho"),
+                "format": { "type": "string", "enum": ExportFormat::NAMES },
+                "comp": text("a composição (padrão a ativa)") } } }),
+        json!({ "name": "brand", "title": "Marca",
+            "description": "Guarda a marca na pasta de trabalho (marca.json): cores (#rrggbb, a principal primeiro), fonte (de list_fonts) e logo (uma imagem da pasta). lower_third e logo_reveal a usam quando o pedido não diz. Sem argumentos, devolve a marca guardada.",
+            "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
+                "colors": { "type": "array", "items": { "type": "string" } }, "font": text("família da fonte"), "logo": text("imagem do logo, dentro da pasta de trabalho") } } }),
+        json!({ "name": "lower_third", "title": "Terço inferior",
+            "description": "Numa chamada, um projeto novo do modelo lower-third do motor (substitui o projeto aberto): nome, linha de baixo e barra na cor da marca; com over, sobre um vídeo ou foto da pasta.",
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": {
+                "name": text("o nome, em cima"), "title": text("a linha de baixo"), "color": text("cor da barra, #rrggbb (padrão a da marca)"),
+                "over": text("vídeo ou foto por baixo, dentro da pasta de trabalho") } } }),
+        json!({ "name": "logo_reveal", "title": "Revelação de logo",
+            "description": "Numa chamada, um projeto novo do modelo logo-reveal do motor (substitui o projeto aberto): o nome da marca e o logo (a forma na cor da marca, ou a imagem do logo, que segue a animação da forma); com over, sobre um vídeo ou foto.",
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": {
+                "name": text("o nome da marca"), "color": text("cor do logo, #rrggbb (padrão a da marca)"),
+                "logo": text("imagem do logo, dentro da pasta de trabalho (padrão a da marca)"), "over": text("vídeo ou foto por baixo") } } }),
         json!({ "name": "title", "title": "Vídeo de título",
             "description": "Numa chamada (um undo): composição nova Título, fundo, título entrando com easy ease, efeito nele e subtítulo aparecendo em 1,5 s.",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["text"], "properties": {
@@ -96,6 +126,15 @@ fn prompts() -> Vec<Value> {
         json!({ "name": "trocar_trilha", "title": "Trocar a trilha",
             "description": "Põe outra música sob o projetor, abaixo do clack.",
             "arguments": [ arg("arquivo", "o arquivo de áudio, dentro da pasta de trabalho", true) ] }),
+        json!({ "name": "terco_inferior", "title": "Terço inferior",
+            "description": "O nome e a função de quem fala, na barra de baixo, na cor da marca.",
+            "arguments": [ arg("nome", "o nome", true), arg("funcao", "a linha de baixo", false), arg("video", "vídeo por baixo, na pasta de trabalho", false) ] }),
+        json!({ "name": "abertura_de_canal", "title": "Abertura de canal",
+            "description": "A vinheta de abertura de um canal: o logo se revela com o nome, nas cores da marca, e sai em MP4.",
+            "arguments": [ arg("canal", "o nome do canal", true), arg("cor", "a cor principal, #rrggbb", false) ] }),
+        json!({ "name": "slideshow", "title": "Apresentação de fotos",
+            "description": "Uma pasta de fotos vira uma apresentação com legenda em cada foto.",
+            "arguments": [ arg("pasta", "a pasta das fotos", true), arg("legendas", "CSV foto,legenda na pasta de trabalho", false) ] }),
     ]
 }
 
@@ -117,9 +156,40 @@ pub fn prompt_text(name: &str, args: &Value) -> Option<String> {
         ),
         "trocar_trilha" => format!(
             "Troque a trilha da galeria aberta por {arquivo}: importe com command_run file.import, ponha na composição Projetor com layer.addItem em time 0, \
-             abaixe com set_property audio/audioLevels [-12, -12] e apague a trilha anterior (não o som do projetor, projetor.wav) com command_run edit.clear. \
+             abaixe com set_property audio/levels [-12, -12] e apague a trilha anterior (não o som do projetor, projetor.wav) com command_run edit.clear. \
              Confira o projeto com get_comp.",
             arquivo = get("arquivo", "trilha.mp3")
+        ),
+        "terco_inferior" => format!(
+            "Faça um terço inferior com lower_third: name \"{nome}\", title \"{funcao}\"{video}. \
+             Confira com render_preview (times: 1, 3, 5) que o nome e a linha aparecem inteiros. Depois export {{out: \"terco.mp4\"}} e check_video.",
+            nome = get("nome", "Nome"),
+            funcao = get("funcao", ""),
+            video = args["video"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .map(|v| format!(", over \"{v}\""))
+                .unwrap_or_default(),
+        ),
+        "abertura_de_canal" => format!(
+            "Faça a abertura do canal {canal}: {marca}chame logo_reveal com name \"{canal}\". Confira com render_preview (times: 0.5, 2.5, 4.5), \
+             depois export {{out: \"abertura.mp4\"}} e check_video antes de dizer que está pronto.",
+            canal = get("canal", "Canal"),
+            marca = args["cor"]
+                .as_str()
+                .filter(|c| !c.is_empty())
+                .map(|c| format!("guarde a cor com brand {{colors: [\"{c}\"]}}, então "))
+                .unwrap_or_default(),
+        ),
+        "slideshow" => format!(
+            "Faça uma apresentação das fotos de {pasta}: projector_gallery com folder \"{pasta}\"{legendas}, style \"quente\" e seconds 4. \
+             Confira com render_preview no meio de dois slides. Depois export {{out: \"apresentacao.mp4\"}} e check_video.",
+            pasta = get("pasta", "fotos"),
+            legendas = args["legendas"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .map(|v| format!(", captions \"{v}\""))
+                .unwrap_or_default(),
         ),
         _ => return None,
     })
@@ -132,7 +202,8 @@ fn rpc_error(code: i64, message: impl Into<String>) -> Value {
 impl Server {
     /// Starts the engine session.
     pub fn start(options: ServerOptions) -> Result<Self, EngineError> {
-        let mut session = Session::start(&options.engine, &options.workdir, options.autosave)?;
+        let start = Start { autosave: options.autosave, allow_scripts: options.allow_scripts, gpu: false };
+        let mut session = Session::start_with(&options.engine, &options.workdir, start)?;
         if let Some(project) = &options.project
             && project.exists()
         {
@@ -152,36 +223,104 @@ impl Server {
         self.engine_tools.iter().cloned().chain(own_tools()).collect()
     }
 
-    /// Serves stdin and stdout until stdin closes.
-    pub fn serve(&mut self, input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
-        for line in input.lines() {
-            let line = line?;
+    /// Serves `input` and `output` until `input` closes. The input is read on a thread of its
+    /// own, so a long render keeps hearing the client: its `notifications/cancelled` stops the
+    /// render, and the other requests that came meanwhile are answered after it.
+    pub fn serve(
+        &mut self,
+        input: impl BufRead + Send + 'static,
+        mut output: impl Write,
+    ) -> std::io::Result<()> {
+        let (send, inbox) = channel();
+        std::thread::spawn(move || {
+            for line in input.lines().map_while(Result::ok) {
+                if send.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        let mut waiting = VecDeque::new();
+        loop {
+            let line = match waiting.pop_front() {
+                Some(line) => line,
+                None => match inbox.recv() {
+                    Ok(line) => line,
+                    Err(_) => return Ok(()),
+                },
+            };
             if line.trim().is_empty() {
                 continue;
             }
-            if let Some(answer) = self.handle_line(&line) {
+            if let Some(answer) = self.handle_line_watching(&line, &inbox, &mut waiting, &mut output)? {
                 writeln!(output, "{answer}")?;
                 output.flush()?;
             }
         }
-        Ok(())
     }
 
     /// The answer to one JSON-RPC line; `None` for a notification.
     pub fn handle_line(&mut self, line: &str) -> Option<Value> {
+        let (_send, inbox) = channel();
+        self.handle_line_watching(line, &inbox, &mut VecDeque::new(), &mut std::io::sink()).ok().flatten()
+    }
+
+    /// [`Self::handle_line`] for a line of [`Self::serve`]: a `tools/call` reports progress to
+    /// `output` when it carries `_meta.progressToken`, and stops when `inbox` brings its
+    /// `notifications/cancelled` (no answer is sent then, as MCP says); every other line that
+    /// comes meanwhile goes to `waiting`.
+    fn handle_line_watching(
+        &mut self,
+        line: &str,
+        inbox: &Receiver<String>,
+        waiting: &mut VecDeque<String>,
+        output: &mut impl Write,
+    ) -> std::io::Result<Option<Value>> {
         let Ok(message) = serde_json::from_str::<Value>(line) else {
-            return Some(
+            return Ok(Some(
                 json!({ "jsonrpc": "2.0", "id": null, "error": rpc_error(-32700, "JSON inválido") }),
-            );
+            ));
         };
-        let id = message.get("id").cloned()?;
+        let Some(id) = message.get("id").cloned() else { return Ok(None) };
         let method = message["method"].as_str().unwrap_or_default();
         let params = message.get("params").cloned().unwrap_or(json!({}));
-        let answer = match self.handle(method, &params) {
+        let result = if method == "tools/call" {
+            let token = params["_meta"]["progressToken"].clone();
+            let cancelled = Cell::new(false);
+            let mut written: std::io::Result<()> = Ok(());
+            let mut ask = || {
+                while let Ok(line) = inbox.try_recv() {
+                    let note = serde_json::from_str::<Value>(&line).unwrap_or(Value::Null);
+                    if note["method"] == "notifications/cancelled" && note["params"]["requestId"] == id {
+                        cancelled.set(true);
+                    } else {
+                        waiting.push_back(line);
+                    }
+                }
+                cancelled.get()
+            };
+            let mut tell = |advance: &Advance| {
+                if (token.is_string() || token.is_number()) && written.is_ok() {
+                    let note = json!({ "jsonrpc": "2.0", "method": "notifications/progress", "params": {
+                        "progressToken": token, "progress": advance.progress, "total": advance.total, "message": advance.message } });
+                    written = writeln!(output, "{note}").and_then(|()| output.flush());
+                }
+            };
+            let mut watch = Watch { cancelled: &mut ask, advance: &mut tell };
+            let name = params["name"].as_str().unwrap_or_default();
+            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+            let reply = self.call_tool_watching(name, &args, Some(&mut watch));
+            written?;
+            if cancelled.get() {
+                return Ok(None);
+            }
+            reply.map(|r| r.to_result()).map_err(|e| rpc_error(-32603, e.to_string()))
+        } else {
+            self.handle(method, &params)
+        };
+        Ok(Some(match result {
             Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
             Err(error) => json!({ "jsonrpc": "2.0", "id": id, "error": error }),
-        };
-        Some(answer)
+        }))
     }
 
     fn handle(&mut self, method: &str, params: &Value) -> Result<Value, Value> {
@@ -216,6 +355,8 @@ impl Server {
                 { "uri": "ravenrs-effects://receitas", "name": "receitas", "title": "Receitas e armadilhas do motor", "mimeType": "text/markdown" },
                 { "uri": "ravenrs-effects://projeto", "name": "projeto", "title": "O projeto aberto", "mimeType": "application/json" },
                 { "uri": "ravenrs-effects://previa", "name": "previa", "title": "A última prévia renderizada", "mimeType": "image/png" },
+                { "uri": "ravenrs-effects://efeitos", "name": "efeitos", "title": "Os efeitos do motor, com os parâmetros", "mimeType": "application/json" },
+                { "uri": "ravenrs-effects://comandos", "name": "comandos", "title": "Os comandos do motor, com os parâmetros", "mimeType": "application/json" },
             ] })),
             "resources/read" => {
                 let uri = params["uri"].as_str().unwrap_or_default();
@@ -239,6 +380,15 @@ impl Server {
                             ));
                         }
                     },
+                    "ravenrs-effects://efeitos" | "ravenrs-effects://comandos" => {
+                        let tool = if uri.ends_with("efeitos") { "list_effects" } else { "command_list" };
+                        let list = self
+                            .session
+                            .call(tool, json!({}))
+                            .and_then(Reply::ok)
+                            .map_err(|e| rpc_error(-32603, e.to_string()))?;
+                        json!({ "uri": uri, "mimeType": "application/json", "text": list.text() })
+                    }
                     _ => return Err(rpc_error(-32002, format!("recurso desconhecido: {uri}"))),
                 };
                 Ok(json!({ "contents": [contents] }))
@@ -265,12 +415,24 @@ impl Server {
 
     /// Calls a tool: this crate's, or the engine's as it is.
     pub fn call_tool(&mut self, name: &str, args: &Value) -> Result<Reply, EngineError> {
+        self.call_tool_watching(name, args, None)
+    }
+
+    /// [`Self::call_tool`] with a [`Watch`]: the renders inside it (`export`, the gallery with
+    /// `out`, the engine's own `renderQueue.render`) report progress and can be cancelled.
+    pub fn call_tool_watching(
+        &mut self,
+        name: &str,
+        args: &Value,
+        mut watch: Option<&mut Watch<'_>>,
+    ) -> Result<Reply, EngineError> {
         let own = |result: Result<Value, String>| match result {
             Ok(value) => Reply::text_reply(value.to_string(), false),
             Err(why) => Reply::text_reply(why, true),
         };
         Ok(match name {
-            "projector_gallery" => own(self.projector_gallery(args)),
+            "run_script" if !self.options.allow_scripts => Reply::text_reply(SCRIPTS_OFF.to_owned(), true),
+            "projector_gallery" => own(self.projector_gallery(args, watch)),
             "projector_style" => own(match args["style"].as_str().and_then(Style::parse) {
                 Some(style) => projector::set_style(&mut self.session, style)
                     .map(|()| json!({ "style": style.name() }))
@@ -307,10 +469,43 @@ impl Server {
             },
             "export" => own((|| {
                 let out = self.path_arg(args, "out")?;
+                let format = match args["format"].as_str() {
+                    Some(name) => ExportFormat::parse(name)
+                        .ok_or_else(|| format!("format: {}", ExportFormat::NAMES.join(", ")))?,
+                    None => ExportFormat::Mp4,
+                };
                 self.session.save(&out.with_extension("ecproj")).map_err(|e| e.to_string())?;
-                self.session.render_mp4(args["comp"].as_str(), &out).map_err(|e| e.to_string())
+                if format != ExportFormat::Mp4 {
+                    return pieces::export(&mut self.session, format, args["comp"].as_str(), &out, watch)
+                        .map(|done| json!({ "out": out, "format": args["format"], "engine": done }))
+                        .map_err(|e| e.to_string());
+                }
+                self.session
+                    .render_mp4_watching(args["comp"].as_str(), &out, watch)
+                    .map_err(|e| e.to_string())
             })()),
             "make_video" => own(self.make_video(args)),
+            "brand" => own(self.brand(args)),
+            "lower_third" => own((|| {
+                let brand = Brand::load(self.session.workdir())?;
+                let piece = LowerThird {
+                    name: args["name"].as_str().unwrap_or_default().to_owned(),
+                    title: args["title"].as_str().map(str::to_owned),
+                    color: args["color"].as_str().map(str::to_owned),
+                    over: if args["over"].is_string() { Some(self.path_arg(args, "over")?) } else { None },
+                };
+                pieces::lower_third(&mut self.session, &piece, brand.as_ref()).map_err(|e| e.to_string())
+            })()),
+            "logo_reveal" => own((|| {
+                let brand = Brand::load(self.session.workdir())?;
+                let piece = LogoReveal {
+                    name: args["name"].as_str().unwrap_or_default().to_owned(),
+                    color: args["color"].as_str().map(str::to_owned),
+                    logo: if args["logo"].is_string() { Some(self.path_arg(args, "logo")?) } else { None },
+                    over: if args["over"].is_string() { Some(self.path_arg(args, "over")?) } else { None },
+                };
+                pieces::logo_reveal(&mut self.session, &piece, brand.as_ref()).map_err(|e| e.to_string())
+            })()),
             "title" => own({
                 let card = TitleCard {
                     title: args["text"].as_str().unwrap_or_default().to_owned(),
@@ -328,7 +523,7 @@ impl Server {
                 templates::title_card(&mut self.session, &card).map_err(|e| e.to_string())
             }),
             _ => {
-                let reply = self.session.call(name, args.clone())?;
+                let reply = self.session.call_watching(name, args.clone(), watch.take())?;
                 if matches!(name, "render_frame" | "render_preview")
                     && let Some(image) = reply.image()
                 {
@@ -339,7 +534,7 @@ impl Server {
         })
     }
 
-    fn projector_gallery(&mut self, args: &Value) -> Result<Value, String> {
+    fn projector_gallery(&mut self, args: &Value, watch: Option<&mut Watch<'_>>) -> Result<Value, String> {
         let mut options = Options::new(self.path_arg(args, "folder")?);
         if let Some(style) = args["style"].as_str() {
             options.style = Style::parse(style).ok_or("style: quente, desbotado ou prata")?;
@@ -354,6 +549,14 @@ impl Server {
             options.format = Format::parse(format).ok_or("format: 16:9, 9:16 ou 1:1")?;
         }
         options.burn_last = args["burn_last"].as_bool().unwrap_or(false);
+        options.lens = args["lens"].as_bool().unwrap_or(false);
+        options.dust = args["dust"].as_bool().unwrap_or(false);
+        if args["music"].is_string() {
+            options.music = Some(self.path_arg(args, "music")?);
+        }
+        if args["captions"].is_string() {
+            options.captions = Some(self.path_arg(args, "captions")?);
+        }
         let gallery = projector::plan(&options, self.session.workdir())?;
         projector::build(&mut self.session, &gallery, &options).map_err(|e| e.to_string())?;
         let mut said = json!({ "comp": projector::COMP, "slides": gallery.slides.len(), "seconds": gallery.length,
@@ -361,10 +564,34 @@ impl Server {
         if args["out"].is_string() {
             let out = self.path_arg(args, "out")?;
             self.session.save(&out.with_extension("ecproj")).map_err(|e| e.to_string())?;
-            self.session.render_mp4(Some(projector::COMP), &out).map_err(|e| e.to_string())?;
+            self.session
+                .render_mp4_watching(Some(projector::COMP), &out, watch)
+                .map_err(|e| e.to_string())?;
             said["out"] = json!(out);
         }
         Ok(said)
+    }
+
+    fn brand(&mut self, args: &Value) -> Result<Value, String> {
+        let workdir = self.session.workdir().to_path_buf();
+        let given = ["colors", "font", "logo"].iter().any(|k| !args[*k].is_null());
+        if !given {
+            return Ok(json!({ "brand": Brand::load(&workdir)? }));
+        }
+        let mut brand = Brand::load(&workdir)?.unwrap_or_default();
+        if let Some(colors) = args["colors"].as_array() {
+            brand.colors = colors.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+        }
+        if let Some(font) = args["font"].as_str() {
+            brand.font = Some(font.to_owned());
+        }
+        if args["logo"].is_string() {
+            // Kept relative to the folder, so the folder can move.
+            let logo = self.path_arg(args, "logo")?;
+            brand.logo = Some(logo.strip_prefix(&workdir).map(Path::to_path_buf).unwrap_or(logo));
+        }
+        let file = brand.save(&workdir)?;
+        Ok(json!({ "brand": brand, "file": file }))
     }
 
     fn make_video(&mut self, args: &Value) -> Result<Value, String> {

@@ -707,12 +707,66 @@ fn json_arg(call: &ToolCall, name: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
+/// The arguments each of [`LOCAL_TOOLS`] reads (`pronto` aside).
+fn arguments_of(tool: &str) -> &'static [&'static str] {
+    match tool {
+        "estilo" => &["estilo"],
+        "queimar" => &["slide"],
+        "titulo" => &["texto", "subtitulo", "fundo", "entrada", "efeito"],
+        "comando" => &["id", "params"],
+        "efeito" => &["camada", "efeito", "valores"],
+        "propriedade" => &["camada", "caminho", "valor"],
+        "conferir" => &["tempo"],
+        _ => &[],
+    }
+}
+
+/// How many letters a misspelt argument must share with the one it means.
+const SAME_START: usize = 4;
+
+/// The call with a misspelt argument (`fundoo`, `fundocor`) read as the one it starts like, so a
+/// small model's slip does not drop the background for the default; an argument that starts like
+/// none, or like two, is refused with the right names.
+fn fix_arguments(call: &ToolCall) -> Result<ToolCall, String> {
+    let known = arguments_of(&call.name);
+    if known.is_empty() {
+        return Ok(call.clone());
+    }
+    let mut fixed = ToolCall { name: call.name.clone(), arguments: Default::default() };
+    let mut names: Vec<&String> = call.arguments.keys().collect();
+    names.sort_unstable();
+    for name in names {
+        let value = call.arguments[name].clone();
+        if known.contains(&name.as_str()) {
+            fixed.arguments.insert(name.clone(), value);
+            continue;
+        }
+        let start: String = name.chars().take(SAME_START).collect();
+        let like: Vec<&&str> =
+            known.iter().filter(|k| start.chars().count() == SAME_START && k.starts_with(&start)).collect();
+        match like.as_slice() {
+            [one] if !call.arguments.contains_key(**one) => {
+                fixed.arguments.insert((**one).to_owned(), value);
+            }
+            _ => {
+                return Err(format!(
+                    "argumento desconhecido: {name}; os de {} são: {}",
+                    call.name,
+                    known.join(", ")
+                ));
+            }
+        }
+    }
+    Ok(fixed)
+}
+
 /// Runs one of [`LOCAL_TOOLS`] (not `pronto`) and says what the engine answered.
 fn run_local_tool(
     session: &mut Session,
     call: &ToolCall,
     canvas: (u32, u32, u32, f64),
 ) -> Result<String, String> {
+    let call = &fix_arguments(call)?;
     let need = |name: &str| call.argument(name).ok_or_else(|| format!("falta o argumento {name}"));
     let err = |e: engine::EngineError| e.to_string();
     match call.name.as_str() {
@@ -872,5 +926,44 @@ impl Model for LocalBrain {
             })
             .map_err(|e| e.to_string())?;
         Ok(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(name: &str, args: &[(&str, &str)]) -> ToolCall {
+        ToolCall {
+            name: name.into(),
+            arguments: args.iter().map(|(n, v)| ((*n).to_owned(), (*v).to_owned())).collect(),
+        }
+    }
+
+    #[test]
+    fn a_misspelt_argument_is_read_as_the_one_it_starts_like() {
+        for slip in ["fundoo", "fundocor", "fundido"] {
+            let fixed = fix_arguments(&call("titulo", &[("texto", "Olá"), (slip, "#0000FF")])).unwrap();
+            assert_eq!(fixed.argument("fundo"), Some("#0000FF"), "{slip}");
+            assert_eq!(fixed.arguments.len(), 2);
+        }
+        assert_eq!(
+            fix_arguments(&call("titulo", &[("texto", "Olá"), ("cor", "azul")])).map(|c| c.arguments.len()),
+            Err("argumento desconhecido: cor; os de titulo são: texto, subtitulo, fundo, entrada, efeito"
+                .into())
+        );
+        let both =
+            fix_arguments(&call("titulo", &[("texto", "Olá"), ("fundo", "azul"), ("fundoo", "verde")]));
+        assert!(both.is_err(), "the right one already came: the slip is refused, not swapped in");
+        assert!(fix_arguments(&call("pronto", &[("qualquer", "coisa")])).is_ok());
+    }
+
+    #[test]
+    fn every_local_tool_but_pronto_lists_its_arguments() {
+        for tool in LOCAL_TOOLS.iter().filter(|t| t.name != "pronto") {
+            for argument in arguments_of(tool.name) {
+                assert!(tool.description.contains(argument), "{} does not mention {argument}", tool.name);
+            }
+        }
     }
 }

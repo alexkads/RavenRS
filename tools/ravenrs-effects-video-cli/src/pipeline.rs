@@ -28,6 +28,42 @@ pub struct VideoRequest {
     pub lottie: bool,
 }
 
+/// The length a brief asks for, as "vinheta de 5 s", "3 segundos", "4s" or "2,5 s", when it says
+/// one: the first number followed by a unit of seconds.
+pub fn seconds_in(brief: &str) -> Option<f64> {
+    const UNITS: [&str; 6] = ["segundos", "segundo", "seconds", "seg", "sec", "s"];
+    let chars: Vec<char> = brief.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let starts = chars[i].is_ascii_digit() && (i == 0 || !chars[i - 1].is_alphanumeric());
+        if !starts {
+            i += 1;
+            continue;
+        }
+        let begin = i;
+        while i < chars.len() && (chars[i].is_ascii_digit() || matches!(chars[i], '.' | ',')) {
+            i += 1;
+        }
+        let number: String =
+            chars[begin..i].iter().collect::<String>().trim_end_matches(['.', ',']).replace(',', ".");
+        let mut j = i;
+        while j < chars.len() && chars[j] == ' ' {
+            j += 1;
+        }
+        let rest: String = chars[j..].iter().collect::<String>().to_lowercase();
+        let unit = UNITS.iter().find(|u| {
+            rest.starts_with(**u) && !rest[u.len()..].chars().next().is_some_and(char::is_alphanumeric)
+        });
+        if let (Some(_), Ok(value)) = (unit, number.parse::<f64>())
+            && value > 0.0
+            && value.is_finite()
+        {
+            return Some(value);
+        }
+    }
+    None
+}
+
 /// What a request made.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Made {
@@ -152,4 +188,20 @@ pub fn check_video(
         .contact_sheet(&video::sheet_times(facts.seconds, 8), sheet, 320)
         .map_err(|e| format!("folha de contato: {e} ({imported})"))?;
     Ok((facts, layout))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::seconds_in;
+
+    #[test]
+    fn the_length_is_read_from_the_brief_and_nothing_else_counts_as_one() {
+        assert_eq!(seconds_in("vinheta de 5 s, fundo azul"), Some(5.0));
+        assert_eq!(seconds_in("3 segundos, fundo verde"), Some(3.0));
+        assert_eq!(seconds_in("abertura de 4s"), Some(4.0));
+        assert_eq!(seconds_in("2,5 s de título"), Some(2.5));
+        assert_eq!(seconds_in("'Natal' e '2026' embaixo, 6 s"), Some(6.0));
+        assert_eq!(seconds_in("título 'Olá' com 3 sombras"), None);
+        assert_eq!(seconds_in("fundo azul"), None);
+    }
 }
