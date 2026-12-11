@@ -3293,6 +3293,8 @@ fn the_theme_menu_offers_the_darkroom_for_looking_at_photos() {
     assert_eq!(theme.color(Semantic::Accent), Theme::raven_dark().color(Semantic::Accent));
     // The center goes on working in it: the navigation still opens a page.
     assert!(c.ui.access_tree().find(Role::Button, "Tema").is_some(), "{:?}", c.texts());
+}
+
 /// Timeline (#1287): the slideshow with the click of each change of slide as marks on a track of
 /// its own, the marker on the ruler, a stretch shaded, blocks that are selected, moved and
 /// trimmed, and the session of an hour fitted to the width.
@@ -3340,6 +3342,8 @@ fn the_timeline_has_marks_on_a_track_and_every_feature_of_its_own() {
     assert!(moved, "about two seconds later: {:?}", c.texts());
     // unit, fit, until_ms, grid, striped and playhead: the session reads hours and minutes.
     assert!(c.ui.access_tree().find(Role::Label, "0:30").is_some(), "{:?}", c.texts());
+}
+
 /// Filmstrip (#1287): the slideshow whose order people change, by dragging a slide (a line shows
 /// where it lands; letting go away from the strip calls it off) or with Alt and the arrows, heard
 /// by screen readers; the strips of several choices and of none; and the opening of a cell.
@@ -3409,6 +3413,8 @@ fn the_filmstrip_changes_its_order_by_dragging_or_with_alt_and_the_arrows() {
     // on_activate: Enter opens the cell the keyboard is on, which went with the slide.
     c.key(ravenrs_core::Key::Enter);
     assert!(c.says("Aberto o slide na posição 2"), "{:?}", c.texts());
+}
+
 /// VideoPreview (#1287): the slideshow of 48 frames plays and pauses from outside and with Space,
 /// goes to the middle, steps a frame with the arrows and tells on_seek; the slow source keeps a
 /// frame on its stage; the empty preview says there is nothing to play.
