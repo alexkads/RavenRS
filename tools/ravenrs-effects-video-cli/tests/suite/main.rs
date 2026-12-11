@@ -1131,8 +1131,16 @@ fn the_window_mode_drives_the_open_window_or_says_how_to_open_it() {
             .unwrap();
         let comps = session.command("project.summary", json!({})).unwrap();
         assert!(comps.to_string().contains("Na janela"), "{comps}");
-        let shot = session.call("screenshot", json!({})).unwrap().ok().unwrap();
-        assert!(shot.image().is_some(), "a janela devolve a imagem dela");
+        // A window behind others or on a sleeping display takes the edits and shows no picture;
+        // one in view sends its picture.
+        let shot = session.call("screenshot", json!({})).unwrap();
+        if shot.is_error {
+            let why = shot.text();
+            assert!(why.contains("covered") || why.contains("no frame"), "{why}");
+            eprintln!("window: a janela recebeu a composição, mas está coberta: {why}");
+        } else {
+            assert!(shot.image().is_some(), "a janela devolve a imagem dela");
+        }
         session.call("undo", json!({})).unwrap().ok().unwrap();
     }
     // Scripts and auto-save need a session without a window: refused before anything starts.
