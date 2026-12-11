@@ -2625,6 +2625,23 @@ fn choices_skip_what_cannot_be_chosen_and_stay_put_when_read_only_or_off() {
     assert_eq!(locked, Some((true, false)));
     let off = c.ui.access_tree().find(Role::Slider, "Volume desligado").map(|n| n.disabled);
     assert_eq!(off, Some(true));
+    // inline_label and label_width: the panel of adjustments, label, track and value in a row,
+    // the tracks starting together; the label is what screen readers hear, the keys as always.
+    let tree = c.ui.access_tree();
+    let rows: Vec<_> = ["Exposição", "Contraste", "Granulação do filme"]
+        .iter()
+        .map(|name| tree.find(Role::Slider, name).map(|n| (n.id, n.bounds, n.value.clone())))
+        .collect();
+    let rows: Vec<_> = rows.into_iter().map(|row| row.unwrap_or_else(|| panic!("{:?}", c.texts()))).collect();
+    assert!(rows.iter().all(|(_, b, _)| (b.x() - rows[0].1.x()).abs() < 0.5), "the tracks line up: {rows:?}");
+    assert_eq!(rows[0].2.as_deref(), Some("+0.0 EV"), "the value at the right, in its format");
+    assert!(c.says("Exposição") && c.says("Granulação do filme"), "the labels drawn: {:?}", c.texts());
+    c.ui.perform_action(rows[1].0, AccessAction::Focus);
+    c.key(ravenrs_core::Key::ArrowRight);
+    assert!(c.says("contraste 13"), "the arrows step: {:?}", c.texts());
+    c.ui.handle_event(&Event::DoubleClick { position: rows[1].1.center() });
+    c.settle();
+    assert!(c.says("contraste 0"), "a double click goes back to the neutral value: {:?}", c.texts());
 }
 
 #[test]

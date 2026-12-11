@@ -814,3 +814,74 @@ fn a_slider_can_show_its_value_at_the_right() {
     let quiet = in_column(Slider::new(gain.binding()));
     assert!(glyph_colors(&quiet).is_empty(), "no text unless asked for");
 }
+
+/// The x of each run of text drawn, left to right.
+fn runs_x(ui: &Ui) -> Vec<f32> {
+    let mut xs: Vec<f32> = ui
+        .scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| if let Primitive::Glyphs(g) = p { g.glyphs.first().map(|g| g.x) } else { None })
+        .collect();
+    xs.sort_by(f32::total_cmp);
+    xs
+}
+
+/// The row of a panel of adjustments (#1287): the label at the left, the track in the middle and
+/// the value at the right, in a row of fixed height, with the keys, the double click and the
+/// screen reader of the slider of always.
+#[test]
+fn a_slider_can_have_its_label_in_the_same_row() {
+    let value = State::new(0.0_f32);
+    let mut ui = in_column(
+        Slider::new(value.binding())
+            .range(-100.0, 100.0)
+            .step(1.0)
+            .neutral(0.0)
+            .inline_label("Contrast")
+            .label_width(96.0)
+            .show_value(),
+    );
+    let track = named(&ui.access_tree(), Role::Slider, "Contrast").clone();
+    assert_eq!(track.value.as_deref(), Some("0"), "named by its label, its value read");
+    let xs = runs_x(&ui);
+    assert_eq!(xs.len(), 2, "the label and the value: {xs:?}");
+    assert!(xs[0] < track.bounds.x(), "the label at the left of the track: {xs:?} {:?}", track.bounds);
+    assert!(xs[1] >= track.bounds.max_x(), "the value at the right: {xs:?}");
+    assert!(track.bounds.x() >= 96.0, "after the column of the label: {:?}", track.bounds);
+    assert!(track.bounds.height() <= 32.0, "one row: {:?}", track.bounds);
+
+    // The keys, Shift with them, the double click and Delete as always.
+    ui.handle_event(&Event::KeyDown { key: Key::Tab, modifiers: Modifiers::default() });
+    ui.update();
+    key(&mut ui, Key::ArrowRight);
+    assert_eq!(value.get(), 1.0);
+    ui.handle_event(&Event::KeyDown {
+        key: Key::ArrowRight,
+        modifiers: Modifiers { shift: true, ..Modifiers::default() },
+    });
+    ui.update();
+    assert_eq!(value.get(), 2.0, "Shift with an arrow steps as the arrow does");
+    ui.handle_event(&Event::DoubleClick { position: track.bounds.center() });
+    ui.update();
+    assert_eq!(value.get(), 0.0, "a double click goes back to the neutral value");
+
+    // Two sliders of a panel, with labels of different lengths, start their tracks together.
+    let (a, b) = (State::new(0.5_f32), State::new(0.5_f32));
+    let mut panel = ui_of_panel(
+        Slider::new(a.binding()).inline_label("Grain").label_width(96.0),
+        Slider::new(b.binding()).inline_label("Vignette amount").label_width(96.0),
+    );
+    let tree = panel.access_tree();
+    let (one, two) =
+        (named(&tree, Role::Slider, "Grain").bounds, named(&tree, Role::Slider, "Vignette amount").bounds);
+    assert!((one.x() - two.x()).abs() < 0.5, "the tracks line up: {one:?} {two:?}");
+
+    // Without it, nothing changes: the label stays only for screen readers.
+    let plain = in_column(Slider::new(value.binding()).label("Contrast"));
+    assert!(glyph_colors(&plain).is_empty(), "no text drawn");
+}
+
+fn ui_of_panel(first: Slider, second: Slider) -> Ui {
+    ui(VStack::new((first, second)).align(Align::Stretch))
+}
