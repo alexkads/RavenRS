@@ -125,7 +125,11 @@ The three walls, a slide on the left and the dark between two on the right: the 
 
 A scene lasts at least 1 s and twice the dissolve; one too short is refused saying which, before anything is built.
 
-![Three scenes joined by dissolves](docs/storyboard.jpg)
+A photo goes in whole, in its own proportion, never cut nor stretched; the scene's colour shows where it does not reach.
+
+![Three scenes joined by dissolves, with photos from recordarfotos.com.br](docs/storyboard.jpg)
+
+The pictures in this README are made from the photos on the home page of [recordarfotos.com.br](https://recordarfotos.com.br), the studio this tool was first made for.
 
 ## In the open window
 

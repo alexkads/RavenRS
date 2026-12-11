@@ -29,7 +29,8 @@ pub struct Scene {
     pub subtitle: Option<String>,
     /// The background colour, `#rrggbb` or a name ([`templates::colour`]).
     pub background: String,
-    /// A photo or video of the working folder under the words, instead of the colour.
+    /// A photo or video of the working folder under the words, whole (never cut nor stretched),
+    /// with the colour where it does not reach.
     pub photo: Option<PathBuf>,
     /// Where the words come in from.
     pub entry: Entry,
@@ -146,7 +147,8 @@ pub fn build(session: &mut Session, board: &Storyboard) -> Result<Value, EngineE
         };
         templates::title_card_named(session, &card, &scene_name(i + 1))?;
         if let Some(photo) = &scene.photo {
-            // The photo under the words, filling the picture, in place of the colour.
+            // The photo under the words, whole and in its proportion; the scene's colour shows
+            // where it does not reach.
             pieces::over(session, photo)?;
             let comp = session.call("get_comp", json!({}))?.ok()?.json();
             let fill: Vec<Value> = comp["layers"]
@@ -156,7 +158,7 @@ pub fn build(session: &mut Session, board: &Storyboard) -> Result<Value, EngineE
                 .filter(|l| l["name"] == "Fundo")
                 .map(|l| l["id"].clone())
                 .collect();
-            session.command("edit.clear", json!({ "layers": fill }))?;
+            session.command("layer.arrange", json!({ "layers": fill, "to": "back" }))?;
         }
     }
     let (starts, length) = board.timing();

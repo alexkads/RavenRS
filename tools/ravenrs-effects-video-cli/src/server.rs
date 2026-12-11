@@ -109,7 +109,7 @@ fn own_tools() -> Vec<Value> {
                 "scenes": { "type": "array", "minItems": 1, "items": { "type": "object", "additionalProperties": false, "required": ["text"], "properties": {
                     "text": text("as palavras da cena"), "subtitle": text("a linha de baixo"),
                     "background": text("cor: #rrggbb ou azul, preto, branco… (padrão preto)"),
-                    "photo": text("foto ou vídeo por baixo, dentro da pasta de trabalho (no lugar da cor)"),
+                    "photo": text("foto ou vídeo por baixo, dentro da pasta de trabalho: inteira, sem cortar nem esticar; a cor aparece onde ela não chega"),
                     "entry": { "type": "string", "enum": ["esquerda", "direita", "baixo", "fade"] }, "effect": text("efeito nas palavras, ex. Glow"),
                     "seconds": { "type": "number", "description": "duração da cena, com a fusão (padrão 3)" } } } },
                 "width": { "type": "integer" }, "height": { "type": "integer" }, "fps": { "type": "integer" },

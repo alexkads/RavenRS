@@ -1184,7 +1184,8 @@ fn the_template_in_the_crate_opens_anywhere_with_four_slides_to_replace() {
 fn a_storyboard_joins_its_scenes_in_order_with_a_dissolve_and_a_photo_under_one() {
     let Some(program) = engine_or_skip("storyboard") else { return };
     let dir = folder("storyboard");
-    RgbImage::from_pixel(1280, 720, Rgb([230, 120, 20])).save(dir.join("laranja.png")).unwrap();
+    // Square: in a wide picture it must stay square, whole, with the scene's colour beside it.
+    RgbImage::from_pixel(720, 720, Rgb([230, 120, 20])).save(dir.join("laranja.png")).unwrap();
     let options = ServerOptions {
         engine: program,
         workdir: dir.clone(),
@@ -1196,7 +1197,7 @@ fn a_storyboard_joins_its_scenes_in_order_with_a_dissolve_and_a_photo_under_one(
     let mut server = Server::start(options).unwrap();
     let scenes = json!([
         { "text": "Um", "background": "#204080", "seconds": 3 },
-        { "text": "Dois", "photo": "laranja.png", "entry": "fade", "seconds": 3 },
+        { "text": "Dois", "photo": "laranja.png", "background": "#20a040", "entry": "fade", "seconds": 3 },
         { "text": "Três", "background": "preto", "entry": "baixo", "seconds": 2 }
     ]);
     let made = called(
@@ -1217,14 +1218,22 @@ fn a_storyboard_joins_its_scenes_in_order_with_a_dissolve_and_a_photo_under_one(
     layers.sort_by(|a, b| a.1.total_cmp(&b.1));
     assert_eq!(layers, [("Cena 1".into(), 0.0), ("Cena 2".into(), 2.5), ("Cena 3".into(), 5.0)]);
     let session = server.session();
-    // In scene 2, after its dissolve: the orange photo is under the words, at the edge.
+    // In scene 2, after its dissolve: the square orange photo whole in the middle, top to
+    // bottom, not stretched to the sides, where the scene's green shows.
     let middle = image::load_from_memory(&session.frame_png(4.0, 320).unwrap()).unwrap().to_rgb8();
-    let corner = middle.get_pixel(4, 4);
-    assert!(corner[0] > 180 && corner[2] < 80, "a foto laranja por baixo: {corner:?}");
-    // Halfway through the dissolve into scene 2: between the blue and the orange.
+    let (w, h) = middle.dimensions();
+    let orange = |p: &Rgb<u8>| p[0] > 180 && p[2] < 80;
+    assert!(
+        orange(middle.get_pixel(w / 2, 2)) && orange(middle.get_pixel(w / 2, h - 3)),
+        "a foto de cima a baixo"
+    );
+    assert!(orange(middle.get_pixel(w / 2 - h / 2 + 4, h - 3)), "inteira na largura");
+    let side = middle.get_pixel(4, h / 2);
+    assert!(side[1] > 120 && side[0] < 80, "o verde da cena ao lado: {side:?}");
+    // Halfway through the dissolve into scene 2: between the blue and the green.
     let half = image::load_from_memory(&session.frame_png(2.75, 320).unwrap()).unwrap().to_rgb8();
     let mixed = half.get_pixel(4, 4);
-    assert!(mixed[0] > 60 && mixed[0] < 200 && mixed[2] > 40, "metade de cada: {mixed:?}");
+    assert!(mixed[1] > 60 && mixed[2] > 60, "metade de cada: {mixed:?}");
     let short = rpc(
         &mut server,
         3,
