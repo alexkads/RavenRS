@@ -41,7 +41,7 @@ The engine reads and writes only inside the working folder (`--workdir`; by defa
 ## The brains
 
 | `--engine` | What thinks | Network | Cost |
-|---|---|---|---|
+|---|---|---|---|---|
 | `local` (default) | A local model of `ravenrs-ai`: `--model qwen3-1.7b-q4`, `lfm3-1.7b-q4`…, or the first installed. Models are looked for in `RAVENRS_AI_MODELS`, `FF_AI_MODELS`, `~/.ravenrs-effects-video-cli/modelos` and `~/.raven-financas/modelos`. | none | none |
 | `claude` | The Claude CLI of the computer, with the person's own login, only by explicit choice. It runs with `--mcp-config` pointing at `ravenrs-effects-video-cli mcp` and `--strict-mcp-config`, `--allowedTools mcp__ravenrs-effects__*` and the built-in tools denied, so it reaches only the engine. | yes | `--budget-usd` (1 by default) |
 
@@ -108,7 +108,7 @@ Gap, followed up: the wall, screen or 3D room (#1278).
 On a MacBook (Apple silicon), engine v0.26.0 on the CPU, 10/12/2026:
 
 | What | Turns | Time | Cost | Result |
-|---|---|---|---|---|
+|---|---|---|---|---|---|
 | `prompt "vinheta de 5 s, fundo azul, título 'Olá' entrando pela esquerda com glow"`, `--engine local` (LFM3 1.7B) | 4 (`titulo`, `conferir` twice, `pronto`) | 15.6 s | 0 | 5.00 s, 1280x720, 30 fps, checked |
 | the same, `--engine claude` (Sonnet) | 11 | 18.6 s | US$ 0.19 | 5.00 s, 1280x720, 30 fps, checked |
 | the same, local, before the high-level tools | 12 (stopped) | 43 s | 0 | refused at `--max-turns`, no MP4 |
@@ -120,27 +120,29 @@ The projector renders at about 30 frames a second on the CPU: 100 photos of 5 s 
 
 On the same Mac, 11/12/2026, `prompt "<brief>" --max-turns 40`, 1280x720, 30 fps. Each cell: turns, time, cost, and whether the contact sheet shows what the brief asked (colour, words, how they come in). Every MP4 written passed `check_video`.
 
-| # | Brief | Sonnet (`--engine claude`) | LFM3 1.7B (`--engine local`) |
-|---|---|---|---|
-| 1 | vinheta de 5 s, fundo azul, título 'Olá' entrando pela esquerda com glow | 6, 13.8 s, US$ 0.16, yes | 4, 14 s, yes |
-| 2 | abertura de 4 s com fundo preto e o texto 'Canal do Alex' aparecendo devagar no centro | 8, 18.1 s, US$ 0.14, yes | 24, 143 s, no: a stray "Text" layer |
-| 3 | vinheta de 5 s, fundo laranja, título 'Promoção' no centro e o subtítulo 'só hoje' embaixo | 18, 25.1 s, US$ 0.19, yes | stopped at 40 turns, 411 s, no MP4 |
-| 4 | 3 s, fundo verde escuro, texto 'Gramado' em branco descendo do alto até o centro | 8, 13.8 s, US$ 0.13, yes | stopped at 40 turns, 313 s, no MP4 |
-| 5 | vinheta de 6 s com fundo roxo e o título 'Festa' girando ao entrar | 15, 23.8 s, US$ 0.17, yes | 7, 21 s, partly: slides in, does not spin |
-| 6 | 5 s, fundo branco, título 'Recordar Fotos' em preto com sombra | 12, 17.5 s, US$ 0.15, yes | 4, 13 s, no: writes "preto com sombra", no title |
-| 7 | 4 s, fundo vermelho, texto 'Inscreva-se' crescendo do zero até o tamanho normal | 10, 18.1 s, US$ 0.15, yes | stopped at 40 turns, 982 s, no MP4 |
-| 8 | vinheta de 5 s, fundo cinza, título 'Memórias' desfocado entrando em foco | 12, 18.1 s, US$ 0.16, yes | stopped at 40 turns, 703 s, no MP4 |
-| 9 | 5 s, fundo amarelo, 'Natal' no alto e '2026' embaixo, um entrando depois do outro | 10, 17.3 s, US$ 0.15, yes | stopped at 40 turns, 303 s, no MP4 |
-| 10 | 3 s, fundo azul-marinho, título 'Fim' com um brilho que pulsa | 12, 21.5 s, US$ 0.17, yes | 4, 15 s, no: a stray word "pulsa" |
-| | **Total** | **10 MP4, 10 faithful; 111 turns, 3.1 min, US$ 1.57** | **5 MP4, 1 faithful; 49 min, US$ 0** |
+| # | Brief | Sonnet (`--engine claude`) | LFM3 1.7B (`--engine local`) | Qwen3 1.7B (`--engine local`) |
+|---|---|---|---|---|
+| 1 | vinheta de 5 s, fundo azul, título 'Olá' entrando pela esquerda com glow | 6, 13.8 s, US$ 0.16, yes | 4, 14 s, yes | 4, 18 s, yes |
+| 2 | abertura de 4 s com fundo preto e o texto 'Canal do Alex' aparecendo devagar no centro | 8, 18.1 s, US$ 0.14, yes | 24, 143 s, no: a stray "Text" layer | 5, 18 s, partly: black, but slides in instead of fading |
+| 3 | vinheta de 5 s, fundo laranja, título 'Promoção' no centro e o subtítulo 'só hoje' embaixo | 18, 25.1 s, US$ 0.19, yes | stopped at 40 turns, 411 s, no MP4 | 4, 14 s, partly: no subtitle |
+| 4 | 3 s, fundo verde escuro, texto 'Gramado' em branco descendo do alto até o centro | 8, 13.8 s, US$ 0.13, yes | stopped at 40 turns, 313 s, no MP4 | 4, 17 s, partly: fades in, does not come down |
+| 5 | vinheta de 6 s com fundo roxo e o título 'Festa' girando ao entrar | 15, 23.8 s, US$ 0.17, yes | 7, 21 s, partly: slides in, does not spin | 7, 26 s, partly: slides in, does not spin |
+| 6 | 5 s, fundo branco, título 'Recordar Fotos' em preto com sombra | 12, 17.5 s, US$ 0.15, yes | 4, 13 s, no: writes "preto com sombra", no title | 4, 14 s, no: white only, no title (it asked for a "Sombra" effect) |
+| 7 | 4 s, fundo vermelho, texto 'Inscreva-se' crescendo do zero até o tamanho normal | 10, 18.1 s, US$ 0.15, yes | stopped at 40 turns, 982 s, no MP4 | 7, 26 s, partly: slides in, does not grow |
+| 8 | vinheta de 5 s, fundo cinza, título 'Memórias' desfocado entrando em foco | 12, 18.1 s, US$ 0.16, yes | stopped at 40 turns, 703 s, no MP4 | 4, 14 s, partly: glows, does not come into focus |
+| 9 | 5 s, fundo amarelo, 'Natal' no alto e '2026' embaixo, um entrando depois do outro | 10, 17.3 s, US$ 0.15, yes | stopped at 40 turns, 303 s, no MP4 | 7, 25 s, yes |
+| 10 | 3 s, fundo azul-marinho, título 'Fim' com um brilho que pulsa | 12, 21.5 s, US$ 0.17, yes | 4, 15 s, no: a stray word "pulsa" | 4, 17 s, partly: bright blue, the glow does not pulse |
+| | **Total** | **10 MP4, 10 faithful; 111 turns, 3.1 min, US$ 1.57** | **5 MP4, 1 faithful; 49 min, US$ 0** | **10 MP4, 2 faithful, the right colour in 9; 50 turns, 3.1 min, US$ 0** |
 
-Qwen3 1.7B is not in the table: it was not installed on this Mac, and downloading it (1.1 GB) waits for the owner's OK.
+Qwen3 1.7B ran after the two fixes below, so its videos have the length the brief asks for.
 
 What it showed:
 
 - Sonnet does it every time, at about US$ 0.16 and 19 s a brief.
 - LFM3 1.7B is good only for what `titulo` does in one call (briefs 1 and 10 in 4 turns); past that it loops on `efeito` or `propriedade` until `--max-turns`, or leaves stray text layers. The local model stays for the projector and the short titles; anything else goes to Claude.
-- All twenty runs made 5 s videos: `prompt` took the length from `--duration` (5 by default), not from the brief, so the 3, 4 and 6 s briefs came out at 5 s. `prompt` now reads it from the brief ("3 s", "4 segundos") when `--duration` is not given.
+- Qwen3 1.7B is the better local model: one `titulo` call and an MP4 every time, in about 19 s, the same as Sonnet. It gets the words and the colour right, but not the motion past what `titulo` does (spin, grow, focus, pulse), and gives up on `efeito` after a few tries instead of looping.
+- Qwen3 writes the background as `fundoo`, `fundocor` or `fundido` in 7 of 10 briefs. `titulo` used to drop the unknown argument and fall back to blue, so only brief 1 came out right; refused, the model did not fix it and answered `pronto` with nothing made. A local tool now reads an argument that starts like exactly one of its own (4 letters) as that one, and refuses anything else with the right names.
+- The Sonnet and LFM3 runs made 5 s videos: `prompt` took the length from `--duration` (5 by default), not from the brief, so the 3, 4 and 6 s briefs came out at 5 s. `prompt` now reads it from the brief ("3 s", "4 segundos") when `--duration` is not given.
 
 ### On the GPU
 
