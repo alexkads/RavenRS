@@ -101,7 +101,7 @@ Already have the repository? `cargo run --manifest-path examples/family-finance/
 
 - **One UI, every platform.** Desktop windows and a browser `<canvas>` share the renderer, the layout engine and every component. No webview, no DOM widgets, and the same pixels everywhere.
 - **Fast, and quiet when idle.** A form with 40 cards takes 1.6 ms a frame, against a 16.7 ms budget at 60 Hz. `State<T>` knows who reads it, so a change redraws only what depends on it, and an idle app uses no CPU or GPU.
-- **Finished by default.** Three themes (Raven Dark, Raven Light, Raven Glass) built from semantic design tokens, with text contrast checked against WCAG AA in the test suite. `ThemeEditor` changes any token live and copies the result as JSON.
+- **Finished by default.** Four themes (Raven Dark, Raven Light, Raven Glass and Raven Darkroom, for looking at photos) built from semantic design tokens, with text contrast checked against WCAG AA in the test suite. `ThemeEditor` changes any token live and copies the result as JSON.
 - **Accessible.** Keyboard operation follows the WAI-ARIA patterns, and screen readers get a real tree: AccessKit on the desktop, an ARIA mirror on the web. The gallery's test suite fails on any unnamed control.
 - **Built to be extended.** Your components use the same public API as the built-in ones, from a simple `Component` to a fully custom `View` that draws, scrolls, opens overlays and handles input.
 - **Ready for coding assistants.** A skill and an offline MCP server let them write against the real API instead of guessing it.

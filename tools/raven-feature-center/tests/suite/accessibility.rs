@@ -60,7 +60,12 @@ fn signed_in() -> Ui {
 
 /// What every screen is audited for: the themes the center offers, and the form behind `Novo`.
 fn audit() -> Audit {
-    Audit::new().theme(Theme::raven_light()).theme(Theme::raven_glass()).open("Novo").skip("Sair")
+    Audit::new()
+        .theme(Theme::raven_light())
+        .theme(Theme::raven_glass())
+        .theme(Theme::raven_darkroom())
+        .open("Novo")
+        .skip("Sair")
 }
 
 #[test]

@@ -856,6 +856,7 @@ field Labels::theme_charts
 field Labels::theme_contrast
 field Labels::theme_copy
 field Labels::theme_dark
+field Labels::theme_darkroom
 field Labels::theme_glass
 field Labels::theme_invalid
 field Labels::theme_light

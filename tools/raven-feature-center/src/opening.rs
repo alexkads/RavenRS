@@ -28,6 +28,8 @@ pub enum Look {
     Light,
     /// `vidro`
     Glass,
+    /// `sala-escura`
+    Darkroom,
 }
 
 impl Look {
@@ -37,6 +39,7 @@ impl Look {
             Self::Dark => ravenrs::prelude::Theme::raven_dark(),
             Self::Light => ravenrs::prelude::Theme::raven_light(),
             Self::Glass => ravenrs::prelude::Theme::raven_glass(),
+            Self::Darkroom => ravenrs::prelude::Theme::raven_darkroom(),
         }
     }
 }
@@ -71,7 +74,7 @@ pub struct Opening {
 
 /// What each parameter takes, for the message that refuses a wrong one.
 const MODES: &str = "completo, vitrine, componentes, playground";
-const LOOKS: &str = "escuro, claro, vidro";
+const LOOKS: &str = "escuro, claro, vidro, sala-escura";
 const SPEECHES: &str = "pt-BR, en";
 
 impl Opening {
@@ -131,6 +134,7 @@ impl Opening {
                     "escuro" => Look::Dark,
                     "claro" => Look::Light,
                     "vidro" => Look::Glass,
+                    "sala-escura" => Look::Darkroom,
                     _ => return Err(format!("tema {value} não existe; use {LOOKS}")),
                 })
             }
@@ -212,6 +216,8 @@ mod tests {
         assert!(Opening::from_pairs([("incorporado", "")]).expect("on").embedded);
         assert!(!Opening::from_pairs([("incorporado", "0")]).expect("off").embedded);
         assert!(Opening::from_pairs([("modo", "x")]).is_err());
+        let room = Opening::from_pairs([("tema", "sala-escura")]).expect("the darkroom");
+        assert_eq!(room.look.map(|look| look.theme().name), Some("Raven Darkroom"));
     }
 
     #[test]

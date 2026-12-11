@@ -324,3 +324,17 @@ visual!(data_grid_sorted_selected, data_grid(), 520.0, 404.0);
 visual!(ribbon_home_page, ribbon(), 700.0, 160.0);
 visual!(charts_of_every_family, charts(), 720.0, 500.0);
 visual!(flow_canvas_selected_and_warned, flow_canvas(), 900.0, 500.0);
+
+/// Raven Darkroom (#1287): the controls and the cards on its neutral grays, the panel lighter
+/// than the canvas where a photo sits.
+#[test]
+fn darkroom_controls_and_cards() {
+    let Some(gpu) = gpu() else { return };
+    let img = render(&gpu, inputs(), Theme::raven_darkroom(), Size::new(480.0, 420.0));
+    check("darkroom_inputs_and_choices", &img);
+    let img = render(&gpu, cards_and_feedback(), Theme::raven_darkroom(), Size::new(480.0, 330.0));
+    check("darkroom_cards_alerts_badges", &img);
+    // The canvas has no tint: red, green and blue the same in the corner.
+    let corner = img.get_pixel(1, 1).0;
+    assert!(corner[0].abs_diff(corner[1]) <= 1 && corner[1].abs_diff(corner[2]) <= 1, "{corner:?}");
+}

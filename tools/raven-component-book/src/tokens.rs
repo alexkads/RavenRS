@@ -1,5 +1,5 @@
 //! The tokens of the design system, as RavenRS draws with them: every value read from
-//! `ravenrs-style` (the three themes, the type scale, the spacing, the corners, the shadows and
+//! `ravenrs-style` (the four themes, the type scale, the spacing, the corners, the shadows and
 //! the motion), never typed. `docs/design-system/tokens.json` gives only what people write about
 //! them: what each token is for, the samples of the type scale, the fonts and the notes.
 
@@ -20,13 +20,14 @@ pub const APP_THEMES: [(&str, &str); 3] = [
     ("financas-vidro", include_str!("../../../examples/family-finance/design/vidro.theme.json")),
 ];
 
-/// The themes, the first one first, as the design tool reads them: the three of RavenRS, then
+/// The themes, the first one first, as the design tool reads them: the four of RavenRS, then
 /// those of the applications, so a screen designed for one of them has its colors.
 pub fn themes() -> Vec<(&'static str, &'static str, Theme)> {
     let mut all = vec![
         ("dark", "Raven Dark", Theme::raven_dark()),
         ("light", "Raven Light", Theme::raven_light()),
         ("glass", "Raven Glass", Theme::raven_glass()),
+        ("darkroom", "Raven Darkroom", Theme::raven_darkroom()),
     ];
     for (id, json) in APP_THEMES {
         // A file that does not read is caught by the test of the book; the system goes without it.

@@ -3256,3 +3256,24 @@ fn a_picture_and_a_drawn_map_zoom_and_pan_and_the_marker_stops_when_asked() {
     c.activate("Marcador pulsando");
     assert!(c.says("O marcador está parado."), "{:?}", c.texts());
 }
+
+/// Raven Darkroom (#1287): the theme menu at the foot of the navigation offers it among the
+/// themes that come with RavenRS, and choosing it gives the center neutral grays, with the panels
+/// lighter than the ground where a photo sits and the accent of Raven Dark.
+#[test]
+fn the_theme_menu_offers_the_darkroom_for_looking_at_photos() {
+    let mut c = Center::memory("ana");
+    c.press("Tema");
+    let room = c.ui.access_tree().find(Role::MenuItem, "Sala escura").map(|n| n.id);
+    let room = room.unwrap_or_else(|| panic!("the darkroom in the menu: {:?}", c.texts()));
+    c.ui.perform_action(room, AccessAction::Click);
+    c.settle();
+    let theme = c.ui.theme();
+    assert_eq!(theme.name, Theme::raven_darkroom().name);
+    let (canvas, panel) = (theme.color(Semantic::Canvas), theme.color(Semantic::Surface));
+    assert!(panel.luminance() > canvas.luminance(), "the panel is lighter than the photo's ground");
+    assert!((canvas.r - canvas.g).abs() < 0.01 && (canvas.g - canvas.b).abs() < 0.01, "no tint");
+    assert_eq!(theme.color(Semantic::Accent), Theme::raven_dark().color(Semantic::Accent));
+    // The center goes on working in it: the navigation still opens a page.
+    assert!(c.ui.access_tree().find(Role::Button, "Tema").is_some(), "{:?}", c.texts());
+}

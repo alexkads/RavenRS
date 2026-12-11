@@ -456,6 +456,8 @@ pub struct Labels {
     pub theme_light: String,
     /// The glass theme.
     pub theme_glass: String,
+    /// The darkroom theme, of neutral grays for looking at photos.
+    pub theme_darkroom: String,
     /// Following the system between light and dark.
     pub theme_system: String,
     /// A theme editor's group: backgrounds and borders.
@@ -1622,6 +1624,7 @@ impl Labels {
             theme_dark: texts.get("widgets.theme_dark"),
             theme_light: texts.get("widgets.theme_light"),
             theme_glass: texts.get("widgets.theme_glass"),
+            theme_darkroom: texts.get("widgets.theme_darkroom"),
             theme_system: texts.get("widgets.theme_system"),
             theme_surfaces: texts.get("widgets.theme_surfaces"),
             theme_text: texts.get("widgets.theme_text"),

@@ -764,6 +764,7 @@
  "widgets.theme_contrast": "Contrast {0}:1 on {1}",
  "widgets.theme_copy": "Copy tokens",
  "widgets.theme_dark": "Dark",
+ "widgets.theme_darkroom": "Darkroom",
  "widgets.theme_glass": "Glass",
  "widgets.theme_invalid": "The clipboard does not hold the tokens of a theme.",
  "widgets.theme_light": "Light",

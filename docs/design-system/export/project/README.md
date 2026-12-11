@@ -319,6 +319,7 @@ Applications made with RavenRS choose their own colors. A screen designed for on
 
 | Theme | `data-theme` | Accent |
 |---|---|---|
+| Raven Darkroom | `darkroom` | `#4c66ee` |
 | Raven Finanças Claro | `financas-claro` | `#7ac70c` |
 | Raven Finanças Escuro | `financas-escuro` | `#b2ea3c` |
 | Raven Finanças Vidro | `financas-vidro` | `#b2ea3c` |

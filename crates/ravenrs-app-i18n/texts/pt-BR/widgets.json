@@ -764,6 +764,7 @@
  "widgets.theme_contrast": "Contraste {0}:1 sobre {1}",
  "widgets.theme_copy": "Copiar tokens",
  "widgets.theme_dark": "Escuro",
+ "widgets.theme_darkroom": "Sala escura",
  "widgets.theme_glass": "Vidro",
  "widgets.theme_invalid": "A área de transferência não tem os tokens de um tema.",
  "widgets.theme_light": "Claro",

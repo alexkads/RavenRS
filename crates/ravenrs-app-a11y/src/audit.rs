@@ -571,7 +571,7 @@ mod tests {
 
     #[test]
     fn the_themes_that_come_with_the_library_read_well() {
-        for theme in [Theme::raven_dark(), Theme::raven_light(), Theme::raven_glass()] {
+        for theme in Theme::builtin() {
             let found = check_theme(&theme);
             assert!(found.is_empty(), "{found:?}");
         }
