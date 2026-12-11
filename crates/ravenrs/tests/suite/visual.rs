@@ -324,3 +324,17 @@ visual!(data_grid_sorted_selected, data_grid(), 520.0, 404.0);
 visual!(ribbon_home_page, ribbon(), 700.0, 160.0);
 visual!(charts_of_every_family, charts(), 720.0, 500.0);
 visual!(flow_canvas_selected_and_warned, flow_canvas(), 900.0, 500.0);
+
+/// A strip of slides whose order people change (#1287), at rest: its cells and its frames.
+fn reorderable_strip() -> impl View {
+    let selected = State::new(std::collections::BTreeSet::from([2_usize]));
+    Filmstrip::new(8, |cell: FilmstripCell| Text::new(format!("{}", cell.index + 1)))
+        .cell_name(|index| format!("Slide {}", index + 1))
+        .selection(selected.binding())
+        .cell_width(64.0)
+        .height(72.0)
+        .reorderable(true)
+        .on_reorder(|_, _| {})
+}
+
+visual!(filmstrip_reorderable, reorderable_strip(), 560.0, 72.0);

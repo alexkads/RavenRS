@@ -104,6 +104,7 @@ demonstrations! {
     formulario_de_parametros => "Formulário de parâmetros",
     editor_de_expressoes => "Editor de expressões",
     cronologia => "Cronologia",
+    tira_de_filme => "Tira de filme",
     inspetor_de_dados => "Inspetor de dados",
     log_de_build => "Log de build",
     regras => "Regras",

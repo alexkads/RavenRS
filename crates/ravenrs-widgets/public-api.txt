@@ -711,6 +711,7 @@ field Labels::minimap
 field Labels::month_year
 field Labels::months
 field Labels::more_commands
+field Labels::moved_named_to
 field Labels::moved_to
 field Labels::navigation
 field Labels::new_tab
@@ -3809,6 +3810,8 @@ method Filmstrip::label
 method Filmstrip::mode
 method Filmstrip::new
 method Filmstrip::on_activate
+method Filmstrip::on_reorder
+method Filmstrip::reorderable
 method Filmstrip::selection
 method Filmstrip::spacing
 method FilterBuilder::new
@@ -4158,6 +4161,7 @@ method Labels::long_date
 method Labels::month_abbr
 method Labels::month_title
 method Labels::moved_to_position
+method Labels::named_moved_to_position
 method Labels::page_name
 method Labels::pt_br
 method Labels::rating_value

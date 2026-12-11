@@ -629,6 +629,7 @@
  "widgets.months.8": "September",
  "widgets.months.9": "October",
  "widgets.more_commands": "More",
+ "widgets.moved_named_to": "{name} moved to position {position} of {total}",
  "widgets.moved_to": "Moved to position {position} of {total}",
  "widgets.navigation": "Navigation",
  "widgets.new_tab": "New tab",
