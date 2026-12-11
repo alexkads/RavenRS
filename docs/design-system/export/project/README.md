@@ -275,7 +275,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Icon` | Vector icon from the built-in Lucide set | 2 |
 | Media | `Image` | Shows an image, with fit modes | 5 |
 | Media | `ZoomControl` | Fit, 1:1, the percentage and buttons that zoom in and out | 4 |
-| Media | `Filmstrip` | A strip of thumbnails of any length, whose cells come from the app | 3 |
+| Media | `Filmstrip` | A strip of thumbnails of any length, whose cells come from the app | 4 |
 | Media | `PagedDocumentView` | A bar with page and zoom over pages built only when they show | 1 |
 | Media | `ColorWheel` | Hue and saturation on a disc, by a drag or the arrow keys | 2 |
 | Media | `CompareView` | Two pictures side by side or across a divider you drag | 3 |

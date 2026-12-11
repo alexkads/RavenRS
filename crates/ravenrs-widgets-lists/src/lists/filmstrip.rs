@@ -211,6 +211,7 @@ struct Mover {
     apply: Rc<dyn Fn(usize, usize)>,
 }
 
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Mover {
     /// The drag of the cell at `index`: the one of [`reorder`], called off away from the strip.
     fn handler(&self, index: usize) -> DragHandler {
