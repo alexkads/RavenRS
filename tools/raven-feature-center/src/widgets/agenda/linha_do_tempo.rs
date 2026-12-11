@@ -72,7 +72,7 @@ impl View for TimelinePage {
             }
         })
         .on_edit({
-            let (music, said) = (music.clone(), said.clone());
+            let music = music.clone();
             move |edit| {
                 let (start, length) = music.get();
                 let next = match edit {
@@ -86,8 +86,8 @@ impl View for TimelinePage {
                     }
                     _ => (start, length),
                 };
+                // A line of its own: letting go also selects the block, and that writes the other one.
                 music.set(next);
-                said.set(format!("Música de {} a {} ms", next.0, next.0 + next.1));
             }
         });
         let height = slideshow.total_height();
@@ -125,6 +125,7 @@ impl View for TimelinePage {
                 slideshow,
                 Text::new(format!("Altura: {height:.0} pt")),
                 Text::new(said.get()),
+                Text::new(format!("Música de {start} a {} ms", start + length)),
                 Text::new("Sessão de uma hora").style(TextStyle::Headline),
                 session,
             ))
