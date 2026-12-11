@@ -882,6 +882,11 @@ field Labels::unsaved
 field Labels::value_adjust
 field Labels::verification_code
 field Labels::verification_code_digits
+field Labels::video_empty
+field Labels::video_pause
+field Labels::video_play
+field Labels::video_position
+field Labels::video_preview
 field Labels::weekday_names
 field Labels::weekdays
 field Labels::window_maximize
@@ -1628,6 +1633,7 @@ impl ComponentBook for TransformHandles
 impl ComponentBook for TreeView
 impl ComponentBook for VStack
 impl ComponentBook for ValueSlider
+impl ComponentBook for VideoPreview
 impl ComponentBook for VirtualList
 impl ComponentBook for Wizard
 impl ComponentBook for YearView
@@ -2167,6 +2173,7 @@ impl Debug for UiWaker
 impl Debug for VStack
 impl Debug for Value
 impl Debug for ValueSlider
+impl Debug for VideoPreview
 impl Debug for VirtualList
 impl Debug for Weather
 impl Debug for WidgetId
@@ -2957,6 +2964,7 @@ impl View for TransformHandles
 impl View for TreeView
 impl View for VStack
 impl View for ValueSlider
+impl View for VideoPreview
 impl View for VirtualList
 impl View for Wizard
 impl View for YearView
@@ -5302,6 +5310,15 @@ method ValueSlider::slider_width
 method ValueSlider::step
 method ValueSlider::unit
 method ValueSlider::value_format
+method VideoPreview::empty
+method VideoPreview::frame_rate
+method VideoPreview::height
+method VideoPreview::label
+method VideoPreview::looping
+method VideoPreview::new
+method VideoPreview::on_seek
+method VideoPreview::playing
+method VideoPreview::position_ms
 method VirtualList::estimated_height
 method VirtualList::follow_end
 method VirtualList::height
@@ -5907,6 +5924,7 @@ struct UiStats
 struct UiWaker
 struct VStack
 struct ValueSlider
+struct VideoPreview
 struct VirtualList
 struct WidgetId
 struct WindowCloser
@@ -6014,6 +6032,7 @@ type FlowExporter
 type FlowGuard
 type FlowNext
 type FlowValidator
+type FrameSource
 type KeyHandler
 type LiveFn
 type RichFn

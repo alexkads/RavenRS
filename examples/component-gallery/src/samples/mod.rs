@@ -257,6 +257,7 @@ catalog! {
     "Lottie" => media,
     "Carousel" => media,
     "Canvas" => media,
+    "VideoPreview" => media,
 }
 
 /// The files of examples, where the code of each one is read from.
