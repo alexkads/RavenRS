@@ -85,6 +85,7 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `Slider::inline_label` and `Slider::label_width`: the label at the left of the track, in the same row of 32 points, with the value at the right, as in a panel of adjustments; the label column can be fixed so the tracks of a panel line up. Without them the slider is drawn as before ([#1287](https://github.com/alexkads/RavenRS/issues/1287)).
 - `PageFan::tilt(degrees)` sets how far each page turns from its neighbor once the fan is open; by default a ninth of the spread, and `0.0` lays the pages side by side ([#1272](https://github.com/alexkads/RavenRS/issues/1272)).
 - `ravenrs-app-update`: a server that updates itself. `install_while` runs the installer for as long as it is told to go on, and stops it with the compiler it started; `service_of_this_process` says which service of systemd or launchd this process is the main one of, so a server that ends to come back as the new version knows there is something to start it again ([#1168](https://github.com/alexkads/RavenRS/issues/1168)).
 - `ravenrs-metrics`: the feature `machine` has `MachineSampler`, how busy the whole machine is (load of 1 and 5 minutes, CPUs, CPU and memory free) on Linux, macOS and Windows with no program started, and `parse_load_average` reads the load a machine gives over SSH ([#1215](https://github.com/alexkads/RavenRS/issues/1215)).

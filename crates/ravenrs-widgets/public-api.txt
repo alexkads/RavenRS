@@ -4781,7 +4781,9 @@ method Skeleton::block
 method Skeleton::circle
 method Skeleton::line
 method Slider::disabled
+method Slider::inline_label
 method Slider::label
+method Slider::label_width
 method Slider::marks
 method Slider::neutral
 method Slider::new

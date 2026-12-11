@@ -324,3 +324,23 @@ visual!(data_grid_sorted_selected, data_grid(), 520.0, 404.0);
 visual!(ribbon_home_page, ribbon(), 700.0, 160.0);
 visual!(charts_of_every_family, charts(), 720.0, 500.0);
 visual!(flow_canvas_selected_and_warned, flow_canvas(), 900.0, 500.0);
+
+/// A panel of adjustments (#1287): sliders with their label in the same row, the tracks starting
+/// together and the value at the right.
+fn adjustments_panel() -> impl View {
+    let row = |label: &'static str, value: f32| {
+        Slider::new(State::new(value).binding())
+            .range(-100.0, 100.0)
+            .step(1.0)
+            .neutral(0.0)
+            .inline_label(label)
+            .label_width(96.0)
+            .show_value()
+    };
+    VStack::new((row("Exposure", 12.0), row("Contrast", -30.0), row("Film grain", 55.0)))
+        .spacing(4.0)
+        .padding(20.0)
+        .align(Align::Stretch)
+}
+
+visual!(slider_inline_label_panel, adjustments_panel(), 420.0, 150.0);
