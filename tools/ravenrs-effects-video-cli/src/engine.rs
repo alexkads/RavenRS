@@ -229,6 +229,18 @@ impl std::fmt::Debug for Watch<'_> {
     }
 }
 
+/// How a [`Session`] starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Start {
+    /// Auto-save the engine's work, so a dropped session loses nothing.
+    pub autosave: bool,
+    /// Let `run_script` run, held to the folder like every other command: each command the
+    /// script runs is checked, and its files are read and written only inside the folder.
+    pub allow_scripts: bool,
+    /// Render on the GPU (the engine's `--gpu`), where it has one.
+    pub gpu: bool,
+}
+
 /// A headless session of the engine, confined to one folder: it reads and writes only there.
 #[derive(Debug)]
 pub struct Session {
@@ -244,6 +256,11 @@ impl Session {
     /// Starts `program`'s MCP server with no window, confined to `workdir` (created when it is
     /// not there), with auto-save when `autosave`.
     pub fn start(program: &Path, workdir: &Path, autosave: bool) -> Result<Self, EngineError> {
+        Self::start_with(program, workdir, Start { autosave, ..Start::default() })
+    }
+
+    /// [`Session::start`] with every choice of [`Start`].
+    pub fn start_with(program: &Path, workdir: &Path, start: Start) -> Result<Self, EngineError> {
         std::fs::create_dir_all(workdir).map_err(|e| EngineError::Start(e.to_string()))?;
         let workdir = workdir.canonicalize().map_err(|e| EngineError::Start(e.to_string()))?;
         let root = workdir.to_string_lossy().into_owned();
@@ -257,8 +274,14 @@ impl Session {
             "--automation-write-root",
             &root,
         ]);
-        if autosave {
+        if start.autosave {
             command.arg("--autosave");
+        }
+        if start.allow_scripts {
+            command.arg("--automation-allow-scripts");
+        }
+        if start.gpu {
+            command.arg("--gpu");
         }
         let mut child = command
             .current_dir(&workdir)

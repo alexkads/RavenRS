@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ravenrs_effects_video_cli::agent::{self, Agent, AgentError, Brain, Cancel, Progress};
-use ravenrs_effects_video_cli::engine::{self, Advance, Session, Watch};
+use ravenrs_effects_video_cli::engine::{self, Advance, Session, Start, Watch};
 use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
 use ravenrs_effects_video_cli::projector::{self, Format, Options, Order, Style};
 use ravenrs_effects_video_cli::server::{Server, ServerOptions};
@@ -16,11 +16,11 @@ mod versao;
 const USAGE: &str = "uso: ravenrs-effects-video-cli <comando>
   prompt \"<texto>\" --out video.mp4 [--size 1280x720] [--fps 30] [--duration 5] [--lottie]
          [--engine local|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR]
-  mcp [--workdir DIR] [--project P.ecproj] [--autosave]
+  mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts]
   projector <pasta> --out galeria.mp4 [--style quente|desbotado|prata] [--seconds 5]
          [--order nome|data|aleatória] [--format 16:9|9:16|1:1] [--burn-last] [--music trilha.mp3]
-         [--captions legendas.csv] [--lens] [--workdir DIR]
-  render <projeto.ecproj> --out x.mp4
+         [--captions legendas.csv] [--lens] [--dust] [--gpu] [--workdir DIR]
+  render <projeto.ecproj> --out x.mp4 [--gpu]
   frames <projeto.ecproj> --times 0,1,2 --out folha.png
   check <video.mp4>
   doctor
@@ -33,7 +33,8 @@ struct Args {
 }
 
 /// The flags that take no value.
-const FLAGS: &[&str] = &["--lottie", "--burn-last", "--autosave", "--json", "--lens"];
+const FLAGS: &[&str] =
+    &["--lottie", "--burn-last", "--autosave", "--allow-scripts", "--json", "--lens", "--dust", "--gpu"];
 
 impl Args {
     fn parse(list: &[String]) -> Self {
@@ -144,11 +145,15 @@ fn prompt(args: &Args) -> Result<(), Failure> {
         None => (1280, 720),
     };
     let request = VideoRequest {
-        brief,
+        brief: brief.clone(),
         out: out.clone(),
         size: (width, height),
         fps: args.number("--fps", 30).map_err(Failure::Failed)?,
-        seconds: args.number("--duration", 5.0).map_err(Failure::Failed)?,
+        // `--duration` wins; otherwise the length the brief asks for, else 5 s.
+        seconds: match args.get("--duration") {
+            Some(_) => args.number("--duration", 5.0).map_err(Failure::Failed)?,
+            None => pipeline::seconds_in(&brief).unwrap_or(5.0),
+        },
         lottie: args.has("--lottie"),
     };
     let engine = engine_program()?;
@@ -204,6 +209,7 @@ fn mcp(args: &Args) -> Result<(), Failure> {
         workdir: dir,
         project: args.get("--project").map(|p| absolute(Path::new(p))),
         autosave: args.has("--autosave"),
+        allow_scripts: args.has("--allow-scripts"),
     };
     let mut server = Server::start(options).map_err(|e| Failure::Failed(e.to_string()))?;
     server
@@ -232,10 +238,13 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
     options.music = args.get("--music").map(|m| absolute(Path::new(m)));
     options.captions = args.get("--captions").map(|c| absolute(Path::new(c)));
     options.lens = args.has("--lens");
+    options.dust = args.has("--dust");
     // The engine reads the photos and writes the video: the folder holds both.
     let dir = args.get("--workdir").map_or_else(|| common_folder(&folder, &out), |d| absolute(Path::new(d)));
     let engine = engine_program()?;
-    let mut session = Session::start(&engine, &dir, false).map_err(|e| Failure::Failed(e.to_string()))?;
+    let start = Start { gpu: args.has("--gpu"), ..Start::default() };
+    let mut session =
+        Session::start_with(&engine, &dir, start).map_err(|e| Failure::Failed(e.to_string()))?;
     let started = std::time::Instant::now();
     let (mut never, mut show) = (|| false, show_advance);
     let watch = &mut Watch { cancelled: &mut never, advance: &mut show };
@@ -289,8 +298,9 @@ fn render(args: &Args) -> Result<(), Failure> {
     let project = absolute(Path::new(args.words.first().ok_or_else(|| Failure::Failed(USAGE.into()))?));
     let out = absolute(Path::new(args.get("--out").ok_or_else(|| Failure::Failed("falta --out".into()))?));
     let dir = args.get("--workdir").map_or_else(|| common_folder(&project, &out), |d| absolute(Path::new(d)));
+    let start = Start { gpu: args.has("--gpu"), ..Start::default() };
     let mut session =
-        Session::start(&engine_program()?, &dir, false).map_err(|e| Failure::Failed(e.to_string()))?;
+        Session::start_with(&engine_program()?, &dir, start).map_err(|e| Failure::Failed(e.to_string()))?;
     session.open(&project).map_err(|e| Failure::Failed(e.to_string()))?;
     let (mut never, mut show) = (|| false, show_advance);
     let watch = &mut Watch { cancelled: &mut never, advance: &mut show };

@@ -12,7 +12,7 @@ use std::sync::mpsc::{Receiver, channel};
 use serde_json::{Value, json};
 
 use crate::agent::{Agent, Brain, Cancel};
-use crate::engine::{self, Advance, EngineError, Reply, Session, Watch};
+use crate::engine::{self, Advance, EngineError, Reply, Session, Start, Watch};
 use crate::pieces::{self, Brand, ExportFormat, LogoReveal, LowerThird};
 use crate::pipeline::{self, VideoRequest};
 use crate::projector::{self, Format, Options, Order, Style};
@@ -29,7 +29,12 @@ pub struct ServerOptions {
     pub project: Option<PathBuf>,
     /// Auto-save the engine's work, so a dropped session loses nothing.
     pub autosave: bool,
+    /// Let `run_script` run, inside the folder only (`mcp --allow-scripts`).
+    pub allow_scripts: bool,
 }
+
+/// What `run_script` answers when the server was started without `--allow-scripts`.
+pub const SCRIPTS_OFF: &str = "run_script está desligado: inicie com `ravenrs-effects-video-cli mcp --allow-scripts` (o script só lê e grava dentro da pasta de trabalho, e cada comando dele é conferido)";
 
 /// The recipes and pitfalls of the engine, summed up for a model.
 pub const RECIPES: &str = include_str!("receitas.md");
@@ -59,7 +64,8 @@ fn own_tools() -> Vec<Value> {
                 "burn_last": { "type": "boolean", "description": "o último slide emperra e queima" },
                 "music": text("trilha sob o projetor, dentro da pasta de trabalho; abaixa a cada clack"),
                 "captions": text("CSV de legendas (foto,legenda), dentro da pasta de trabalho"),
-                "lens": { "type": "boolean", "description": "a lente do projetor curva um pouco a imagem" } } } }),
+                "lens": { "type": "boolean", "description": "a lente do projetor curva um pouco a imagem" },
+                "dust": { "type": "boolean", "description": "poeira e fiapo presos a cada slide (efeito Film Dust)" } } } }),
         json!({ "name": "projector_style", "title": "Estilo da galeria",
             "description": "Muda só a cor da galeria aberta (uma camada de ajuste), sem refazer o resto; um undo desfaz.",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["style"], "properties": {
@@ -196,7 +202,8 @@ fn rpc_error(code: i64, message: impl Into<String>) -> Value {
 impl Server {
     /// Starts the engine session.
     pub fn start(options: ServerOptions) -> Result<Self, EngineError> {
-        let mut session = Session::start(&options.engine, &options.workdir, options.autosave)?;
+        let start = Start { autosave: options.autosave, allow_scripts: options.allow_scripts, gpu: false };
+        let mut session = Session::start_with(&options.engine, &options.workdir, start)?;
         if let Some(project) = &options.project
             && project.exists()
         {
@@ -424,6 +431,7 @@ impl Server {
             Err(why) => Reply::text_reply(why, true),
         };
         Ok(match name {
+            "run_script" if !self.options.allow_scripts => Reply::text_reply(SCRIPTS_OFF.to_owned(), true),
             "projector_gallery" => own(self.projector_gallery(args, watch)),
             "projector_style" => own(match args["style"].as_str().and_then(Style::parse) {
                 Some(style) => projector::set_style(&mut self.session, style)
@@ -542,6 +550,7 @@ impl Server {
         }
         options.burn_last = args["burn_last"].as_bool().unwrap_or(false);
         options.lens = args["lens"].as_bool().unwrap_or(false);
+        options.dust = args["dust"].as_bool().unwrap_or(false);
         if args["music"].is_string() {
             options.music = Some(self.path_arg(args, "music")?);
         }

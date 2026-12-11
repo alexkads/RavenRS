@@ -331,8 +331,13 @@ fn rpc(server: &mut Server, id: u64, method: &str, params: Value) -> Value {
 fn the_mcp_server_has_every_command_of_the_engine_its_prompts_and_resources_and_refuses_outside() {
     let Some(program) = engine_or_skip("mcp") else { return };
     let dir = folder("mcp");
-    let options =
-        ServerOptions { engine: program.clone(), workdir: dir.clone(), project: None, autosave: false };
+    let options = ServerOptions {
+        engine: program.clone(),
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: false,
+    };
     let mut server = Server::start(options).unwrap();
     let hello = rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
     assert!(
@@ -823,7 +828,13 @@ fn the_brand_colours_the_lower_third_over_a_photo_and_the_logo_picture_follows_t
     let dir = folder("pecas");
     photo(1280, 720, 5).save(dir.join("fundo.png")).unwrap();
     RgbImage::from_pixel(400, 200, Rgb([250, 250, 250])).save(dir.join("logo.png")).unwrap();
-    let options = ServerOptions { engine: program, workdir: dir.clone(), project: None, autosave: false };
+    let options = ServerOptions {
+        engine: program,
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: false,
+    };
     let mut server = Server::start(options).unwrap();
     rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
 
@@ -888,8 +899,13 @@ fn the_brand_colours_the_lower_third_over_a_photo_and_the_logo_picture_follows_t
 fn export_writes_each_format_and_the_resources_list_every_effect_and_command() {
     let Some(program) = engine_or_skip("formatos") else { return };
     let dir = folder("formatos");
-    let options =
-        ServerOptions { engine: program.clone(), workdir: dir.clone(), project: None, autosave: false };
+    let options = ServerOptions {
+        engine: program.clone(),
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: false,
+    };
     let mut server = Server::start(options).unwrap();
     rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
     called(&mut server, 2, "title", json!({ "text": "Olá", "seconds": 1, "width": 320, "height": 180 }));
@@ -949,4 +965,122 @@ fn export_writes_each_format_and_the_resources_list_every_effect_and_command() {
         text.contains("logo_reveal") && text.contains("#d97757") && text.contains("check_video"),
         "{text}"
     );
+}
+
+/// Whether the engine knows `option` (an older one does not): `None`, with the reason printed,
+/// when it does not.
+fn engine_with(test: &str, option: &str) -> Option<PathBuf> {
+    let program = engine_or_skip(test)?;
+    let help = Command::new(&program).arg("help").output().ok()?;
+    let text = String::from_utf8_lossy(&help.stdout).into_owned() + &String::from_utf8_lossy(&help.stderr);
+    if text.contains(option) {
+        return Some(program);
+    }
+    eprintln!("{test}: pulado, o effectcraft-cli não tem {option} (atualize o fork alexkads/effectcraft)");
+    None
+}
+
+#[test]
+fn a_script_runs_only_with_allow_scripts_and_one_undo_takes_back_its_ten_layers() {
+    let Some(program) = engine_with("scripts", "--automation-allow-scripts") else { return };
+    let dir = folder("scripts");
+    let loop_code = "app.beginUndoGroup('Laço'); var c = app.project.items.addComp('Laço', 320, 180, 1, 2, 30); \
+                     for (var i = 0; i < 10; i++) c.layers.addSolid([1, 0, 0], 'S' + i, 320, 180, 1); \
+                     app.endUndoGroup(); c.numLayers";
+
+    // Off by default: refused, saying how to turn it on.
+    let options = ServerOptions {
+        engine: program.clone(),
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: false,
+    };
+    let mut server = Server::start(options).unwrap();
+    let refused = rpc(
+        &mut server,
+        1,
+        "tools/call",
+        json!({ "name": "run_script", "arguments": { "code": loop_code } }),
+    );
+    assert_eq!(refused["result"]["isError"], true);
+    assert!(refused.to_string().contains("--allow-scripts"), "{refused}");
+    drop(server);
+
+    let options = ServerOptions {
+        engine: program,
+        workdir: dir.clone(),
+        project: None,
+        autosave: false,
+        allow_scripts: true,
+    };
+    let mut server = Server::start(options).unwrap();
+    let ran = called(&mut server, 2, "run_script", json!({ "code": loop_code }));
+    assert_eq!(ran["result"], 10, "{ran}");
+    let layers = |server: &mut Server| {
+        let project = server.session().command("project.summary", json!({})).unwrap();
+        project["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["name"] == "Laço")
+            .map(|i| i["layers"].as_u64().unwrap_or(0))
+            .sum::<u64>()
+    };
+    assert_eq!(layers(&mut server), 10);
+    called(&mut server, 3, "undo", json!({}));
+    assert_eq!(layers(&mut server), 0, "um undo desfaz o script inteiro");
+
+    // Its files stay in the folder.
+    let inside = dir.join("dentro.txt");
+    let code = format!(
+        "var f = new File({}); f.open('w'); f.write('ok'); f.close(); 1",
+        serde_json::to_string(&inside).unwrap()
+    );
+    called(&mut server, 4, "run_script", json!({ "code": code }));
+    assert_eq!(std::fs::read_to_string(&inside).unwrap(), "ok");
+    let outside = dir.parent().unwrap().join(format!("fora-{}.txt", std::process::id()));
+    let code = format!(
+        "var f = new File({}); if (!f.open('w')) throw 'recusado'; f.write('x'); f.close(); 1",
+        serde_json::to_string(&outside).unwrap()
+    );
+    let answer = called(&mut server, 5, "run_script", json!({ "code": code }));
+    assert_eq!(answer["ok"], false, "{answer}");
+    assert!(!outside.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_dust_on_a_slide_only_darkens_specks_of_it() {
+    let Some(program) = engine_or_skip("poeira") else { return };
+    let dir = folder("poeira");
+    let photos = photos(&dir);
+    let mut session = Session::start(&program, &dir, false).unwrap();
+    let effects = session.call("list_effects", json!({})).unwrap().ok().unwrap().json();
+    if !effects.to_string().contains("Film Dust") {
+        eprintln!(
+            "poeira: pulado, o effectcraft-cli não tem o efeito Film Dust (atualize o fork alexkads/effectcraft)"
+        );
+        return;
+    }
+    let mut options = Options::new(&photos);
+    options.seconds = 1.0;
+    options.dust = true;
+    let gallery = projector::plan(&options, session.workdir()).unwrap();
+    projector::build(&mut session, &gallery, &options).unwrap();
+    // The same frame of the settled first slide with its dust on and off.
+    let slide = projector::slide_layers(&mut session).unwrap()[0]["id"].clone();
+    let time = gallery.slides[0].leaves - 0.3;
+    let dusty = frame(&mut session, time);
+    session.command("effect.toggle", json!({ "layer": slide, "effect": 1, "value": false })).unwrap();
+    let clean = frame(&mut session, time);
+    let (mut darker, mut lighter) = (0, 0);
+    for (a, b) in clean.pixels().zip(dusty.pixels()) {
+        let (a, b) = (a.0[0], b.0[0]);
+        darker += u32::from(b.saturating_add(25) < a);
+        lighter += u32::from(a.saturating_add(25) < b);
+    }
+    assert!(darker > 20, "the dust shows ({darker} darker pixels)");
+    assert!(lighter * 4 < darker, "dark dirt only darkens ({lighter} lighter, {darker} darker)");
+    let _ = std::fs::remove_dir_all(&dir);
 }

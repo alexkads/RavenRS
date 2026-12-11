@@ -169,6 +169,8 @@ pub struct Options {
     pub captions: Option<PathBuf>,
     /// The projector's lens: the picture bulges a little toward the corners.
     pub lens: bool,
+    /// Dust and a hair or two on each slide, moving with it (`Film Dust`, from the engine's fork).
+    pub dust: bool,
 }
 
 impl Options {
@@ -185,6 +187,7 @@ impl Options {
             music: None,
             captions: None,
             lens: false,
+            dust: false,
         }
     }
 }
@@ -480,6 +483,17 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
             "set_property",
             json!({ "layer": layer, "path": "masks/mask/feather", "value": [3, 3] }),
         )?;
+        // The slide's own dirt, which goes where the slide goes; the lens blurs it with the photo.
+        if options.dust {
+            let px = 100.0 / scale;
+            call(
+                session,
+                "add_effect",
+                json!({ "layer": layer, "effect": "Film Dust", "values": {
+                    "dust": DUST_SPECKS, "hairs": 1 + i % 2, "size": DUST_SIZE * px, "opacity": 75,
+                    "holdFrames": 0, "randomSeed": i * 7 + 1 } }),
+            )?;
+        }
         // Out of focus, then focused; every third slide the focus is touched again.
         let blur = session
             .call(
@@ -543,6 +557,10 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
 
 /// How much the projector's lens bulges the picture (`Optics Compensation`'s field of view).
 pub const LENS_FOV: f64 = 18.0;
+/// Specks of dust on each slide.
+pub const DUST_SPECKS: u32 = 40;
+/// The biggest speck, in pixels of the video.
+pub const DUST_SIZE: f64 = 3.0;
 
 /// The name of a slide's caption layer: `Legenda 3`.
 pub fn caption_name(number: usize) -> String {

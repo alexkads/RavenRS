@@ -28,9 +28,9 @@ ravenrs-effects-video-cli doctor
 | Command | What it does |
 |---|---|
 | `prompt "<texto>" --out video.mp4 [--size 1280x720] [--fps 30] [--duration 5] [--lottie] [--engine local\|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR]` | The agent edits `video.ecproj`; then the CLI renders `video.mp4`, checks it and draws `video.frames.png`; with `--lottie` it exports `video.json` and prints the export's warnings and what `ravenrs-lottie` does not draw. |
-| `mcp [--workdir DIR] [--project P.ecproj] [--autosave]` | The MCP server on stdio. |
-| `projector <pasta> --out galeria.mp4 [--style quente\|desbotado\|prata] [--seconds 5] [--order nome\|data\|aleatória] [--format 16:9\|9:16\|1:1] [--burn-last] [--music trilha.mp3] [--captions legendas.csv] [--lens] [--workdir DIR]` | The projector gallery, rendered, with its project and contact sheet. |
-| `render <projeto.ecproj> --out x.mp4` | Renders a project, with no AI. |
+| `mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts]` | The MCP server on stdio. With `--allow-scripts`, `run_script` runs JavaScript in the engine, held to the folder like everything else: each command the script runs is checked, and its files are read and written only inside the folder (it needs the fork's `--automation-allow-scripts`). Without it, `run_script` says how to turn it on. |
+| `projector <pasta> --out galeria.mp4 [--style quente\|desbotado\|prata] [--seconds 5] [--order nome\|data\|aleatória] [--format 16:9\|9:16\|1:1] [--burn-last] [--music trilha.mp3] [--captions legendas.csv] [--lens] [--dust] [--gpu] [--workdir DIR]` | The projector gallery, rendered, with its project and contact sheet. |
+| `render <projeto.ecproj> --out x.mp4 [--gpu]` | Renders a project, with no AI. |
 | `frames <projeto.ecproj> --times 0,1,2 --out folha.png` | A contact sheet of a project. |
 | `check <video.mp4>` | Duration, size, fps and sound read from the MP4, and a contact sheet drawn from the file. |
 | `doctor` | What is installed, as above. |
@@ -85,6 +85,7 @@ claude mcp add ravenrs-effects -- ravenrs-effects-video-cli mcp --workdir ~/Vide
 | Sound | the clack at each change, the fan underneath, music 12 dB down that ducks 10 dB more under each clack and comes back once the slide is in | a WAV calculated by this crate (`sound.rs`); the engine only makes `Tone`; the ducking is keyframes of `audio/levels` (the engine's `Compressor` has no side-chain) |
 | Captions | `--captions legendas.csv`: each photo's caption in light type under its slide, fading in once it settles; the slides step back a little to leave the band for it | one text layer per caption (`Legenda N`) |
 | Lens | `--lens`: the picture bulges a little toward the corners | `Optics Compensation` on the light |
+| Dust | `--dust`: specks and a hair or two on each slide, going where the slide goes and blurred with it | `Film Dust` (from the fork) on each slide, held still |
 
 ![A gallery of six photos, one every 0.8 s](docs/projetor-inteiro.jpg)
 
@@ -98,7 +99,9 @@ The captions file has one line per photo, its file name (with or without the ext
 
 Photos are reduced to the size of the video (proxies in `.projetor/` of the working folder), so a hundred photos do not weigh as a hundred originals.
 
-Gaps, each followed up: dust and lint stuck to the slide (`Fractal Noise` with `Levels` only lifts the blacks, so an effect `Film Dust` is asked of the fork) and the wall, screen or 3D room (#1278).
+![Dust and a hair on a slide](docs/projetor-poeira.jpg)
+
+Gap, followed up: the wall, screen or 3D room (#1278).
 
 ## Measured
 
@@ -111,7 +114,45 @@ On a MacBook (Apple silicon), engine v0.26.0 on the CPU, 10/12/2026:
 | the same, local, before the high-level tools | 12 (stopped) | 43 s | 0 | refused at `--max-turns`, no MP4 |
 | `projector` of 6 photos, 3 s each, `--burn-last` | — | 15.1 s | 0 | 19.52 s, 468 frames, with sound |
 
-The projector renders at about 30 frames a second on the CPU: 100 photos of 5 s (8.75 min) take about 7 min. The measurement of ten prompts with Sonnet, Qwen3 1.7B and LFM3 1.7B, and the render with `--gpu`, are in #1278.
+The projector renders at about 30 frames a second on the CPU: 100 photos of 5 s (8.75 min) take about 7 min.
+
+### Ten briefs
+
+On the same Mac, 11/12/2026, `prompt "<brief>" --max-turns 40`, 1280x720, 30 fps. Each cell: turns, time, cost, and whether the contact sheet shows what the brief asked (colour, words, how they come in). Every MP4 written passed `check_video`.
+
+| # | Brief | Sonnet (`--engine claude`) | LFM3 1.7B (`--engine local`) |
+|---|---|---|---|
+| 1 | vinheta de 5 s, fundo azul, título 'Olá' entrando pela esquerda com glow | 6, 13.8 s, US$ 0.16, yes | 4, 14 s, yes |
+| 2 | abertura de 4 s com fundo preto e o texto 'Canal do Alex' aparecendo devagar no centro | 8, 18.1 s, US$ 0.14, yes | 24, 143 s, no: a stray "Text" layer |
+| 3 | vinheta de 5 s, fundo laranja, título 'Promoção' no centro e o subtítulo 'só hoje' embaixo | 18, 25.1 s, US$ 0.19, yes | stopped at 40 turns, 411 s, no MP4 |
+| 4 | 3 s, fundo verde escuro, texto 'Gramado' em branco descendo do alto até o centro | 8, 13.8 s, US$ 0.13, yes | stopped at 40 turns, 313 s, no MP4 |
+| 5 | vinheta de 6 s com fundo roxo e o título 'Festa' girando ao entrar | 15, 23.8 s, US$ 0.17, yes | 7, 21 s, partly: slides in, does not spin |
+| 6 | 5 s, fundo branco, título 'Recordar Fotos' em preto com sombra | 12, 17.5 s, US$ 0.15, yes | 4, 13 s, no: writes "preto com sombra", no title |
+| 7 | 4 s, fundo vermelho, texto 'Inscreva-se' crescendo do zero até o tamanho normal | 10, 18.1 s, US$ 0.15, yes | stopped at 40 turns, 982 s, no MP4 |
+| 8 | vinheta de 5 s, fundo cinza, título 'Memórias' desfocado entrando em foco | 12, 18.1 s, US$ 0.16, yes | stopped at 40 turns, 703 s, no MP4 |
+| 9 | 5 s, fundo amarelo, 'Natal' no alto e '2026' embaixo, um entrando depois do outro | 10, 17.3 s, US$ 0.15, yes | stopped at 40 turns, 303 s, no MP4 |
+| 10 | 3 s, fundo azul-marinho, título 'Fim' com um brilho que pulsa | 12, 21.5 s, US$ 0.17, yes | 4, 15 s, no: a stray word "pulsa" |
+| | **Total** | **10 MP4, 10 faithful; 111 turns, 3.1 min, US$ 1.57** | **5 MP4, 1 faithful; 49 min, US$ 0** |
+
+Qwen3 1.7B is not in the table: it was not installed on this Mac, and downloading it (1.1 GB) waits for the owner's OK.
+
+What it showed:
+
+- Sonnet does it every time, at about US$ 0.16 and 19 s a brief.
+- LFM3 1.7B is good only for what `titulo` does in one call (briefs 1 and 10 in 4 turns); past that it loops on `efeito` or `propriedade` until `--max-turns`, or leaves stray text layers. The local model stays for the projector and the short titles; anything else goes to Claude.
+- All twenty runs made 5 s videos: `prompt` took the length from `--duration` (5 by default), not from the brief, so the 3, 4 and 6 s briefs came out at 5 s. `prompt` now reads it from the brief ("3 s", "4 segundos") when `--duration` is not given.
+
+### On the GPU
+
+`projector` of 6 photos (3000x2000), 3 s each, `--burn-last --dust --lens`, 19.52 s at 1280x720, twice each, alternating:
+
+| | Render |
+|---|---|
+| CPU | 16.7 s, 16.8 s |
+| `--gpu` | 19.0 s, 19.1 s |
+
+`--gpu` is about 14% slower here: `Camera Lens Blur` (the focus) and `Film Dust` run on the CPU, so each frame goes to the GPU and back. It stays off by default.
+
 
 ## As a library
 
