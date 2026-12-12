@@ -7,3 +7,7 @@ xtask = "run -q -p xtask --"
 # CARGO_TARGET_DIR still wins over this.
 [build]
 target-dir = "target"
+# The intermediate files stay there too, whatever `build-dir` the machine's own ~/.cargo/config.toml
+# sets: a `{workspace-path-hash}` in it gives each of the 45 workspaces a cache of its own, and
+# `cargo clean` and `git worktree remove` leave the others behind.
+build-dir = "target"
