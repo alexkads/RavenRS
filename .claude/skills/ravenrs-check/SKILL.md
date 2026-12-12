@@ -108,7 +108,7 @@ As 13 camadas da biblioteca (`camadas/<nome>/Cargo.toml`, membros em `crates/`, 
 
 - `camadas.py workspaces` lista as pastas; `--mudados` dá só as que a mudança toca. O `lint`, o `dev` e o `pr` rodam rustfmt, clippy e (menos no `lint`) os testes só nos workspaces tocados. Uma mudança na biblioteca não compila app nenhum; o `release` percorre todos.
 - `camadas.py deps` confere que cada workspace separado tem a cópia em dia do `Cargo.toml` da raiz: versão, `[workspace.dependencies]` com os `path` reescritos, lints e perfis, entre as marcas `>>> camadas.py` e `<<< camadas.py`. Confere também que dois `Cargo.lock` não resolvem versões diferentes da mesma série de um crate externo. Depois de mudar a raiz (versão nova, dependência nova), rode `python3 scripts/camadas.py deps --write`. Ele escreve também o `members` e o `exclude` da raiz e o `workspace = "../../camadas/<nome>"` de cada crate da biblioteca: um crate novo entra numa seção de `camadas.toml` e o `--write` faz o resto. Ele também cria o `Cargo.lock` que faltar, copiando o da raiz para as versões serem as mesmas.
-- Todos compilam no `target/` da raiz (`[build] target-dir` em `.cargo/config.toml`), o da worktree.
+- Todos compilam no `target/` da raiz (`[build] target-dir` e `build-dir` em `.cargo/config.toml`), o da worktree. O `build-dir` vence o do `~/.cargo/config.toml` da máquina: com um hash por workspace, cada worktree abria até 45 caches, e o `cargo clean` só apagava um deles.
 - Um app se roda pela raiz com `cargo run --manifest-path examples/<app>/Cargo.toml`, ou de dentro da pasta dele. `cargo run -p <app>` na raiz não acha mais o app.
 
 ## Uma worktree por tarefa ou lote
@@ -131,6 +131,10 @@ git worktree remove .claude/worktrees/<assunto>         # depois de conferir que
 - O revisor não compila: lê o diff e o retorno de quem implementou. O `cargo xtask pr` roda uma vez por lote.
 - O trabalho que não compila (issues, docs, conferências) não precisa de target.
 - Os slots fixos `slot-a` e `slot-b` (#1075) foram abandonados em 02/12/2026, por decisão do Alex. Não os recrie.
+
+**A worktree nova não começa do zero no Mac do Alex.** O `~/.local/bin/rust-aquecer-worktree`, chamado pelos hooks do Claude Code, copia (clone do APFS) as dependências já compiladas do checkout principal ou da worktree usada por último. Os crates do repositório sempre compilam de novo: o Cargo guarda o caminho deles relativo ao workspace, e uma cópia inteira rodaria o binário da outra pasta sem erro. Medido em 12/12/2026, com `cargo test --no-run -p ravenrs-widgets-base` e o build da calculadora e do family-finance: 256 s do zero, 82 s com a cópia; 5,2 GB de disco contra 2,8 GB.
+
+**Branch antigo, sem o `build-dir` daqui, herda o `.cargo/config.toml` do checkout principal** (a worktree fica dentro dele) e compila no `target/` de lá. O hook recusa o `cargo` nesse caso: traga o master para o branch.
 
 **Nunca dois checkouts no mesmo target.** O Cargo não põe o caminho de um crate local no hash dos artefatos, então duas pastas que dividem um `CARGO_TARGET_DIR` trocam artefatos. Isso já deu dois sintomas:
 
