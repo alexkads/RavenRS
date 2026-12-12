@@ -237,6 +237,9 @@ impl View for Cockpit {
         let inclinada = cx.use_state(|| true);
         // O tema vale para o gráfico do Foco, que só aceita `Color` nas séries.
         let tema = *cx.theme();
+        // A rolagem volta ao topo quando muda o layout ou a sessão; um retrato novo da mesma sessão,
+        // a cada segundo, não mexe nela (#1190).
+        let chave = chave_da_rolagem(aba.get(), dados.get().as_ref().map(|f| f.sessao.as_str()));
         let corpo: Box<dyn View> = match dados.get() {
             Some(f) => {
                 let p = painel(&f, agora);
@@ -253,11 +256,22 @@ impl View for Cockpit {
             }
             None => Box::new(tela_vazia()),
         };
+        // A barra fica fixa no topo; só o corpo rola, em qualquer layout.
+        let rolagem = Keyed::new(chave, ScrollView::new((corpo,)).align(Align::Stretch).grow(1.0));
         // A tela ocupa a janela inteira, com a margem lateral que cada layout já põe.
-        let tela = VStack::new((barra, corpo)).spacing(0.0).align(Align::Stretch).grow(1.0);
+        let tela = VStack::new((barra, rolagem)).spacing(0.0).align(Align::Stretch).grow(1.0);
         let raiz = VStack::new((tela,)).align(Align::Stretch).grow(1.0).background(Semantic::Canvas);
         cx.child(&raiz)
     }
+}
+
+/// A identidade da rolagem do corpo: muda com o layout e com a sessão, e só com eles.
+fn chave_da_rolagem(layout: usize, sessao: Option<&str>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    layout.hash(&mut h);
+    sessao.hash(&mut h);
+    h.finish()
 }
 
 /// O título pequeno em caixa alta de um grupo ("AGORA", "DEPOIS"). O RavenRS não tem um estilo
@@ -564,20 +578,25 @@ fn tela_cockpit(
     .spacing(6.0);
     let radio = Alert::new(radio_t, radio_m).tone(radio_tom);
     let lista = List::new(setores).compact();
-    // Numa janela baixa, o cockpit rola em vez de cortar o rádio.
+    // A rolagem é a do corpo, em `Cockpit::build`, a mesma dos outros layouts (#1190).
     if tela.larga() {
         // À esquerda o carro (placar, luzes, pista e telemetria); à direita os setores e o rádio.
         let esquerda = VStack::new((placar, luzes(p.leds, p.nivel), mapa, telemetria))
             .spacing(8.0)
             .align(Align::Stretch);
         let direita = VStack::new((lista, radio)).spacing(8.0).align(Align::Stretch);
-        Box::new(ScrollView::new((colunas(tela, esquerda, direita),)).spacing(8.0).padding(MARGEM).grow(1.0))
-    } else {
         Box::new(
-            ScrollView::new((placar, luzes(p.leds, p.nivel), mapa, lista, telemetria, radio))
+            VStack::new((colunas(tela, esquerda, direita),))
                 .spacing(8.0)
                 .padding(MARGEM)
-                .grow(1.0),
+                .align(Align::Stretch),
+        )
+    } else {
+        Box::new(
+            VStack::new((placar, luzes(p.leds, p.nivel), mapa, lista, telemetria, radio))
+                .spacing(8.0)
+                .padding(MARGEM)
+                .align(Align::Stretch),
         )
     }
 }
