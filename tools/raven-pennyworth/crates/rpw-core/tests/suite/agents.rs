@@ -370,6 +370,29 @@ fn a_build_goes_only_to_an_agent_with_its_label_and_never_to_the_servers_executo
     assert_eq!(ci.work_once("executor-1").expect("ran"), Some(("apps/livre".to_owned(), free)));
 }
 
+/// Two executors of one agent ask at the same moment: the second found the build held and not yet
+/// given, took it for one the agent had lost, and ran it too (#964).
+#[test]
+fn two_executors_that_ask_together_never_get_the_same_build() {
+    let disk = OnDisk::new("agentes-juntos");
+    let ci = core(&disk, None);
+    join(&ci, "linux-1", &["linux"]);
+    for round in 0..150 {
+        job(&ci, &format!("apps/site-{round}"), json!({ "agent": "linux", "steps": [{}] }));
+        let together = std::sync::Barrier::new(4);
+        let given: usize = std::thread::scope(|scope| {
+            let ask = || {
+                together.wait();
+                // Over and over, so that some ask while another is being given it.
+                (0..20).filter(|_| ci.agent_take("linux-1").expect("looked").is_some()).count()
+            };
+            let asking: Vec<_> = (0..4).map(|_| scope.spawn(ask)).collect();
+            asking.into_iter().map(|one| one.join().expect("asked")).sum()
+        });
+        assert_eq!(given, 1, "round {round}");
+    }
+}
+
 #[test]
 fn a_build_run_on_an_agent_ends_on_the_server_with_its_log_once_and_its_attachment_whole() {
     let disk = OnDisk::new("agentes-fim");
