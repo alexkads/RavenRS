@@ -124,7 +124,7 @@ fn one_that_ignores_the_polite_stop_is_stopped_by_force_and_the_log_says_so() {
     let mark = marker("teimosa");
     server.job("teimosa", &pipeline("", &[daemon(&mark, "trap : TERM; while :; do sleep 1; done; ")], ""));
     let n = server.request("teimosa");
-    assert_eq!(end(&server, "teimosa", n, LONG), BuildStatus::Succeeded);
+    assert_eq!(end(&server, "teimosa", n, LONG), BuildStatus::Succeeded, "{:#?}", server.log("teimosa", n));
     let log = server.log("teimosa", n);
     assert!(log.iter().any(|line| line.ends_with("encerrado à força (KILL)")), "{log:#?}");
     assert!(!alive(&mark));
@@ -136,7 +136,7 @@ fn the_pipeline_may_keep_them_and_the_log_says_which() {
     let mark = marker("fica");
     server.job("fica", &pipeline("[pipeline]\nkeep_daemons = true\n", &[daemon(&mark, "")], ""));
     let n = server.request("fica");
-    assert_eq!(end(&server, "fica", n, LONG), BuildStatus::Succeeded);
+    assert_eq!(end(&server, "fica", n, LONG), BuildStatus::Succeeded, "{:#?}", server.log("fica", n));
     let log = server.log("fica", n);
     let lives = alive(&mark);
     let _ = Command::new("pkill").args(["-f", &mark]).status();
