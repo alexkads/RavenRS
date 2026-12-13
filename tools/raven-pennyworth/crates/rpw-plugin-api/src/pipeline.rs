@@ -115,6 +115,8 @@ pub struct Pipeline {
     /// How much of a machine a build takes, when the pipeline says (#1162): the first that holds for
     /// its parameters.
     pub resources: Vec<crate::Resources>,
+    /// Whether what a build leaves running stays once it ended, and is only listed (#964).
+    pub keep_daemons: bool,
 }
 
 impl Pipeline {
@@ -132,6 +134,7 @@ impl Pipeline {
             agent: None,
             description: None,
             resources: Vec::new(),
+            keep_daemons: false,
         }
     }
 

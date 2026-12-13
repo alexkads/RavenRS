@@ -37,6 +37,23 @@ pub struct CiSnapshot {
     /// When the core began counting `totals`, in milliseconds since 1970.
     #[serde(default)]
     pub totals_since_ms: Option<i64>,
+    /// The processes the builds of each job left running, since `totals_since_ms` or the first start of a
+    /// server that counts them (#964). Empty from an older core.
+    #[serde(default)]
+    pub leftovers: Vec<LeftoverTotal>,
+}
+
+/// The processes the builds of one job left running that had one end, since the core counts (#964).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LeftoverTotal {
+    /// The job.
+    pub job: String,
+    /// What was done with them: `stopped` or `kept`.
+    pub action: String,
+    /// How many.
+    pub processes: u64,
+    /// The sum of the memory they held, in bytes.
+    pub bytes: u64,
 }
 
 /// The builds of one job that ended one way, since the core began counting (#970).

@@ -247,6 +247,7 @@ pub fn schema() -> Value {
                 ),
                 "timeout" => duration("O limite do build inteiro"),
                 "keep" => integer("Quantos builds o job guarda"),
+                "keep_daemons" => boolean("Deixa vivo o que o build deixou rodando, só dizendo o quê"),
                 "agent" => json!({ "description": "Onde o build roda", "oneOf": [
                     { "const": "any" },
                     table(AGENT, &[], "No máximo um de label, docker ou kubernetes; ou o que a máquina precisa ter", |field| match field {

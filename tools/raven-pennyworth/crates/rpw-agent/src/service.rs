@@ -59,7 +59,8 @@ fn spec(args: &[String]) -> Result<ServiceSpec, String> {
         format!("Agente {name} do Raven Pennyworth"),
         program,
     );
-    let spec = spec.args(words).logs(folder.join("logs"));
+    // Each build gets a cgroup of its own under the service's (#964).
+    let spec = spec.args(words).logs(folder.join("logs")).delegate(true);
     spec.check()?;
     Ok(spec)
 }
@@ -209,6 +210,7 @@ mod tests {
         assert_eq!(code, 0, "{said}");
         let unit = std::fs::read_to_string(folder.join("units/rpw-agente-mesa.service")).unwrap();
         assert!(unit.contains("\"--nome\" \"mesa\"") && !unit.contains("rva_x"), "{unit}");
+        assert!(unit.contains("Delegate=yes\n"), "{unit}");
         // With its key there, it is installed again with no token.
         assert_eq!(install("", &|_| Err("não era para entrar".to_owned())).0, 0);
         let _ = std::fs::remove_dir_all(&folder);

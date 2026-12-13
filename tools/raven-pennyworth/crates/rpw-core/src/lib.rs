@@ -46,6 +46,7 @@ pub mod external;
 pub mod first_access;
 pub mod fleet;
 mod host;
+pub mod leftovers;
 mod lifecycle;
 pub mod machines;
 mod model;
@@ -835,7 +836,14 @@ impl Ci {
             .runtime()
             .put_blob(&row.run_id, &attachment.mime, &attachment.bytes)
             .map_err(runtime_error)?;
-        model::insert_attachment(&self.db(), job, number, attachment, &blob.location)
+        let id = model::insert_attachment(&self.db(), job, number, attachment, &blob.location)?;
+        // What the build left running is also counted, for the metrics (#964).
+        if attachment.kind == leftovers::KIND
+            && let Ok(left) = serde_json::from_slice(&attachment.bytes)
+        {
+            model::count_leftovers(&self.db(), job, &left)?;
+        }
+        Ok(id)
     }
 
     /// What the build `number` of `job` left.
@@ -1226,6 +1234,9 @@ impl Executors {
     /// the server runs no build itself and leaves every one to its agents.
     pub fn start(ci: Arc<Ci>, count: usize, poll: Duration) -> Self {
         ci.set_own_executors(count);
+        for said in leftovers::sweep_abandoned() {
+            ci.log().write(&said);
+        }
         let stop = Arc::new(AtomicBool::new(false));
         let names: Vec<String> = (1..=count).map(|n| format!("executor-{n}")).collect();
         let threads = (1..=count)

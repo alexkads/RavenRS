@@ -21,6 +21,7 @@ use ravenrs_app::{ModelNode, Module, ModuleManifest};
 use ravenrs_app_remote::{RemoteClient, RemoteRequest, RemoteResponse, Transport};
 use ravenrs_app_server::{ApiRequest, ApiService};
 use rpw_core::api::{GivenPassword, create_person, create_user, service_with, users_file};
+use rpw_core::leftovers::{Action, Leftover, Leftovers};
 use rpw_core::panel::PanelOptions;
 use rpw_core::{Ci, JobSpec};
 use rpw_plugin_api::{BuildRequest, CiPlugin, HttpRequest, HttpResponse, ROLE_READ, ROLE_RUN, Route};
@@ -357,6 +358,20 @@ pub fn server_with(folder: &Path, extra: Vec<Arc<dyn CiPlugin>>) -> Result<(Arc<
     // timeline of the queue keeps the site's builds where its scenario looks.
     ci.request_build(BuildRequest::new("oficina/faxina", "Agenda · 05:50")).map_err(|e| failed(&e))?;
     ci.work_until_idle("executor-1").map_err(|e| failed(&e))?;
+    // What that build left running, as the sweep writes it (#964): the page of the build says it.
+    let left = Leftovers::new(
+        Action::Stopped,
+        vec![Leftover {
+            name: "java".to_owned(),
+            pid: 41_230,
+            rss_bytes: 3_650_722_202,
+            alive_s: 3720,
+            forced: false,
+        }],
+    );
+    if let Some(left) = left.attachment() {
+        ci.attach("oficina/faxina", 1, &left).map_err(|e| failed(&e))?;
+    }
     for job in ["apps/site", "apps/loja-web", "api-pedidos", "apps/site"] {
         ci.request_build(BuildRequest::new(job, "Webhook do GitHub")).map_err(|e| failed(&e))?;
         ci.work_until_idle("executor-1").map_err(|e| failed(&e))?;

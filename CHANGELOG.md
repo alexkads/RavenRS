@@ -6,6 +6,7 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 
 ### Breaking
 
+- `ravenrs-app-update`: `ServiceSpec` has the field `delegate`; a literal of it stops compiling, `ServiceSpec::new` does not change ([#964](https://github.com/alexkads/RavenRS/issues/964)).
 - `Theme::builtin` returns the four themes that come with RavenRS, `[Theme; 4]`: Raven Darkroom joined them ([#1287](https://github.com/alexkads/RavenRS/issues/1287)).
 - `ImageData` equals another only with the same id and revision, and `RenderStats` has the field `image_textures_created`: a literal of `RenderStats` without `..Default::default()` stops compiling ([#1287](https://github.com/alexkads/RavenRS/issues/1287)).
 - `DockArea`: a drag has one rule for a tab and for a floating window, and needs no key. It docks on the targets it shows and floats anywhere else; before, a tab floated only with Ctrl (Cmd on a Mac) held or outside the area, and a floating window split a group only with Shift. With Ctrl (Cmd on a Mac) held, nothing docks. An area that is not `floatable` still takes the nearest place ([#1235](https://github.com/alexkads/RavenRS/issues/1235)).
@@ -87,6 +88,8 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- `ravenrs-process`: `Kin` finds and stops every process a piece of work started, even the ones that left its process group: by a variable of the environment only that work has, by the descendants seen while it ran and, on Linux, by a `Cgroup` the child starts in (`Spec::cgroup`). It gives the name, the memory and the age of each ([#964](https://github.com/alexkads/RavenRS/issues/964)).
+- `ravenrs-app-update`: `ServiceSpec::delegate` writes `Delegate=yes` in the unit of systemd ([#964](https://github.com/alexkads/RavenRS/issues/964)).
 - `Theme::raven_darkroom`: a room for looking at photos, of neutral grays with no tint, the panels lighter than the canvas where the photo sits and the accent of Raven Dark. The `ThemePicker` offers it (Sala escura / Darkroom), the design system has it as `data-theme="darkroom"`, and the Feature Center opens in it with `--tema sala-escura` ([#1287](https://github.com/alexkads/RavenRS/issues/1287)).
 - `Slider::inline_label` and `Slider::label_width`: the label at the left of the track, in the same row of 32 points, with the value at the right, as in a panel of adjustments; the label column can be fixed so the tracks of a panel line up. Without them the slider is drawn as before ([#1287](https://github.com/alexkads/RavenRS/issues/1287)).
 - `TimelineTrack::marks`: moments with no length on a track, each a thin line at its exact time with its title in a tooltip, such as the click of each change of slide; a click takes the playhead there. The `Timeline` has its page in the Feature Center, with every feature ([#1287](https://github.com/alexkads/RavenRS/issues/1287)).

@@ -1128,6 +1128,10 @@ impl Ci {
         let Some(_taking) = self.agents.begin_take(name) else { return Ok(None) };
         self.known(name)?;
         let worker = worker_of(name);
+        // One at a time, until what is given is written down: between the claim and that, a second
+        // executor of the same agent found the build held and not given, as one the agent lost, and
+        // ran it too (#964).
+        let _admission = self.agents.admission.lock().unwrap_or_else(PoisonError::into_inner);
         let (labels, assigned) = {
             let state = self.agents.state();
             let seen = state
@@ -1158,7 +1162,6 @@ impl Ci {
         }
         let now = self.store.now_ms();
         self.place(&self.waiting_rows(&runtime)?, now)?;
-        let _admission = self.agents.admission.lock().unwrap_or_else(PoisonError::into_inner);
         let room = self.agent_rooms()?.remove(name).unwrap_or_default();
         for run in runtime.due().map_err(runtime_error)? {
             let Some(row) = model::build_by_run(&self.db(), &run)? else { continue };

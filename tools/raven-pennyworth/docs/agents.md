@@ -583,8 +583,11 @@ Nothing a build starts outlives it, on the server or on an agent:
   ends, what it left running in the background (`sleep 600 &`, the server of `sccache` a
   `cargo build` started) is stopped at once, and the log names it: `o comando deixou 1
   processo(s) rodando (sccache); parados`. A step with `keep_daemons = true` keeps them, and the
-  log says so. A daemon that leaves the group itself (`setsid`) is not reached; on Linux, a
-  template with limits (A-04) holds the agent in a cgroup of its own.
+  log says so. `cargo` and the steps of `docker` do the same.
+- **The processes that detached.** A daemon leaves the group of its step on purpose (`setsid`): the one
+  of Gradle stays for three hours with gigabytes of memory. At the end of the build, passed, failed, out of
+  time or cancelled, the build stops them too (#964): see
+  [How a build finds what detached](#how-a-build-finds-what-detached).
 - **The containers and pods** of `docker` and `kubernetes`, by their label.
 - **The folder** of the build and the secret files of its steps (`<pasta>.segredos`), at its end.
 - **The folder of an agent a template brought up** (`<pasta>/<nome>`), when the server takes it
@@ -598,6 +601,47 @@ Nothing a build starts outlives it, on the server or on an agent:
   when an agent says, in its next hello, that the folder is gone. One it left because it was in use
   is told again. A name no agent of the template removed in 30 days is forgotten, and the server's
   log says so; deleting the template forgets its list, saying how many folders were left.
+
+### How a build finds what detached
+
+After the `post` steps, the publishers and the hooks, and before a lock of the build is let go, the server or
+the agent looks for every process of the build that still runs. Each gets a `TERM`, up to 10 s to
+end, and then a `KILL`. The log names each one:
+
+```text
+o build deixou java (pid 41230, 3,4 GB, vivo há 1h02min) rodando; encerrado
+o build deixou 2 processo(s) vivo(s) (5,8 GB); encerrados
+```
+
+`rpw resumo`, `resumo.md`, the MCP (`leftovers`), the page of the build and the
+[metrics](operations.md#watching-it) say the same. No process is chosen by its name. It is of the build when one of
+these holds:
+
+| How | Where | What it misses |
+|---|---|---|
+| it is in the cgroup of the build | Linux, when the system lets the agent make one | nothing |
+| its environment has the mark of the build, `RPW_BUILD_COOKIE` | Linux and macOS | a program that cleaned its environment (`env -i`) |
+| it was seen below a step while the steps ran: looked at five times a second in the first 3 s of a step, then once a second | macOS, and Linux with no cgroup | one that detached between two looks |
+
+So the server, the agent, another build, another agent and whatever the person at the machine runs are left alone.
+
+- **On Linux, the cgroup** is `rpw-build-…`, under the one of the agent, with no limit of its own: those of the
+  agent still hold. It needs `Delegate=yes` in the service, which `rpw-agent servico instalar` and
+  the RPM write since 0.1.28. With no such right (a container, a terminal), the log says `sem cgroup do build` and the
+  mark is used. An agent or server that comes back after dying stops what is in the cgroups of the life before.
+- **On macOS there is no cgroup**, and the system hides the environment of Apple's own programs (`/bin/sh`,
+  `/bin/sleep`, `/usr/bin/perl`). Java, Node, Python and what Homebrew installs show theirs. What is not
+  reached: one that cleaned its environment, or is Apple's, and detached between two looks; what
+  `launchd` starts for the build (`open -a`, `launchctl`, `brew services`); a process of another user (`sudo`).
+- **On Windows** nothing is looked for yet ([#1297](https://github.com/alexkads/RavenRS/issues/1297)).
+
+**To keep them.** `keep_daemons = true` in `[pipeline]` leaves what detached running and only lists it
+(`keep_daemons: o build deixou …`). `keep_daemons = true` in one `sh` takes what that step starts out of
+the build: it goes on, in the group or out of it, and is not listed.
+
+**A tool with a shared daemon.** With more than one executor, build B may use the Gradle daemon that build
+A started, and loses it when A ends. In a pipeline, run Gradle with `--no-daemon` (or
+`org.gradle.daemon=false`), or give each build its own `GRADLE_USER_HOME`.
 
 What runs where, on the server of the RPM:
 

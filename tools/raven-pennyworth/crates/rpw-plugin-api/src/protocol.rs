@@ -772,6 +772,9 @@ pub struct PipelineWire {
     /// How much of a machine a build takes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<crate::Resources>,
+    /// Whether what a build leaves running stays (#964).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_daemons: bool,
 }
 
 impl PipelineWire {
@@ -799,6 +802,7 @@ impl PipelineWire {
             agent: pipeline.agent,
             description: pipeline.description,
             resources: pipeline.resources,
+            keep_daemons: pipeline.keep_daemons,
         })
     }
 
@@ -821,6 +825,7 @@ impl PipelineWire {
             agent: self.agent,
             description: self.description,
             resources: self.resources,
+            keep_daemons: self.keep_daemons,
         })
     }
 }

@@ -104,6 +104,11 @@ impl BuildContext {
     }
 }
 
+/// The variable every program of a build has, worth a text only that build has on that machine
+/// (#964): how the core knows, once the build ended, whose a process still running is. A plugin
+/// gives it to what it starts with the rest of [`StepScope::environment`].
+pub const COOKIE: &str = "RPW_BUILD_COOKIE";
+
 /// Where the lines of a build's log go. The core's log hides every secret before it keeps a
 /// line.
 pub trait BuildLog: Send + Sync {
@@ -142,6 +147,7 @@ pub struct BuildScope {
     variables: Mutex<Vec<StepVariable>>,
     at_end: Mutex<Vec<(String, AtEnd)>>,
     activity: Mutex<BTreeMap<String, Activity>>,
+    cgroup: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for BuildScope {
@@ -172,6 +178,7 @@ impl BuildScope {
             variables: Mutex::default(),
             at_end: Mutex::default(),
             activity: Mutex::default(),
+            cgroup: None,
         };
         drop(scope.variables());
         scope
@@ -182,6 +189,18 @@ impl BuildScope {
     pub fn sharing(mut self, names: impl IntoIterator<Item = String>) -> Self {
         self.shared = names.into_iter().collect();
         self
+    }
+
+    /// With the programs of its steps starting in the cgroup of `folder`, when there is one (#964).
+    pub fn in_cgroup(mut self, folder: Option<PathBuf>) -> Self {
+        self.cgroup = folder;
+        self
+    }
+
+    /// The cgroup the programs of its steps start in, on Linux, when the system lets the build have
+    /// one: what a step that starts a program itself gives to `ravenrs_process::Spec::cgroup`.
+    pub fn cgroup(&self) -> Option<&Path> {
+        self.cgroup.as_deref()
     }
 
     /// Keeps `value` as the variable `name` for the steps of `stage` from now on, over one of the

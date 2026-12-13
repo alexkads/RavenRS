@@ -8,7 +8,7 @@ use rpw_core::{Ci, JobSpec};
 use rpw_plugin_api::testing::FakeHost;
 use rpw_plugin_api::{
     AgentSnapshot, BuildRequest, BuildStatus, BuildTotal, CiPlugin, CiSnapshot, HttpRequest, JobSnapshot,
-    PluginSnapshot,
+    LeftoverTotal, PluginSnapshot,
 };
 use rpw_plugin_format_toml::TomlFormatPlugin;
 use rpw_plugin_metrics::{MetricsPlugin, OPEN_PATH, PATH, render};
@@ -60,6 +60,14 @@ fn a_picture_becomes_the_series_prometheus_reads() {
             seconds: 12.5,
         }],
         totals_since_ms: Some(1_700_000_000_000),
+        leftovers: [("stopped", 2, 6_000_000_000), ("kept", 1, 1_000)]
+            .map(|(action, processes, bytes)| LeftoverTotal {
+                job: "apps/site".into(),
+                action: action.into(),
+                processes,
+                bytes,
+            })
+            .to_vec(),
     };
     let text = render(&snapshot).expect("rendered");
     assert_eq!(value(&text, "rpw_queue_builds"), Some(2.0), "{text}");
@@ -82,6 +90,9 @@ fn a_picture_becomes_the_series_prometheus_reads() {
     assert_eq!(value(&text, r#"rpw_builds_total{job="apps/site",status="succeeded"}"#), Some(9.0));
     assert_eq!(value(&text, r#"rpw_build_seconds_total{job="apps/site",status="succeeded"}"#), Some(12.5));
     assert_eq!(value(&text, "rpw_totals_since_seconds"), Some(1_700_000_000.0));
+    let left = r#"rpw_build_leftover_processes_total{job="apps/site",action="stopped"}"#;
+    assert_eq!(value(&text, left), Some(2.0), "{text}");
+    assert_eq!(value(&text, r#"rpw_build_leftover_bytes_total{job="apps/site"}"#), Some(6_000_001_000.0));
     assert!(text.contains("# TYPE rpw_builds_total counter"), "{text}");
     assert!(text.contains("# TYPE rpw_build_seconds_total counter"), "{text}");
 }

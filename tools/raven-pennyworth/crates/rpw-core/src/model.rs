@@ -64,6 +64,13 @@ CREATE TABLE IF NOT EXISTS ci_build_totals (
     seconds REAL NOT NULL,
     PRIMARY KEY (job, status)
 );
+CREATE TABLE IF NOT EXISTS ci_leftover_totals (
+    job TEXT NOT NULL,
+    action TEXT NOT NULL,
+    processes INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    PRIMARY KEY (job, action)
+);
 CREATE TABLE IF NOT EXISTS ci_build_totals_since (
     one INTEGER PRIMARY KEY CHECK (one = 1),
     since_ms INTEGER NOT NULL
@@ -183,6 +190,41 @@ pub(crate) fn count_end(
     )
     .map_err(db)?;
     Ok(true)
+}
+
+/// Adds what a build of `job` left running to the totals (#964).
+pub(crate) fn count_leftovers(
+    conn: &Connection,
+    job: &str,
+    left: &crate::leftovers::Leftovers,
+) -> Result<(), CiError> {
+    let number = |n: u64| i64::try_from(n).unwrap_or(i64::MAX);
+    conn.execute(
+        "INSERT INTO ci_leftover_totals (job, action, processes, bytes) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (job, action) DO UPDATE SET processes = processes + excluded.processes, bytes = bytes + excluded.bytes",
+        params![job, left.action.label(), number(left.count), number(left.rss_bytes)],
+    )
+    .map_err(db)?;
+    Ok(())
+}
+
+/// The totals of what builds left running, by job and by what was done with it.
+pub(crate) fn leftover_totals(conn: &Connection) -> Result<Vec<rpw_plugin_api::LeftoverTotal>, CiError> {
+    let mut stmt = conn
+        .prepare("SELECT job, action, processes, bytes FROM ci_leftover_totals ORDER BY job, action")
+        .map_err(db)?;
+    let rows = stmt
+        .query_map([], |row| {
+            let (processes, bytes): (i64, i64) = (row.get(2)?, row.get(3)?);
+            Ok(rpw_plugin_api::LeftoverTotal {
+                job: row.get(0)?,
+                action: row.get(1)?,
+                processes: u64::try_from(processes).unwrap_or(0),
+                bytes: u64::try_from(bytes).unwrap_or(0),
+            })
+        })
+        .map_err(db)?;
+    rows.collect::<Result<_, _>>().map_err(db)
 }
 
 /// One row of the totals: `(job, status, builds, seconds)`.

@@ -145,6 +145,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Sun Dec 13 2026 Alex <alexkads@users.noreply.github.com> - 0.1.28-1
+- Nothing of a build outlives it, not even what detached from its step
+
 * Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.27-1
 - The builds that fit on a machine run together, and so do the branches of a parallel
 
