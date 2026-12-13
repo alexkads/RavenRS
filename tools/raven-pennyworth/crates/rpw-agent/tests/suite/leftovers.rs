@@ -186,3 +186,25 @@ fn on_macos_one_that_cleans_its_environment_and_detaches_at_once_stays() {
     let _ = Command::new("pkill").args(["-f", &mark]).status();
     assert!(lives, "reached after all: the limit in docs/agents.md can go. {:#?}", server.log("limite", n));
 }
+
+/// With the right to make one, the build runs in a cgroup of its own, which goes with it; with none,
+/// the log says why and the mark finds the daemon. Either way nothing stays and the build passes.
+#[test]
+#[cfg(target_os = "linux")]
+fn on_linux_the_cgroup_of_the_build_goes_with_it_or_the_log_says_why_there_is_none() {
+    let (server, _agent, _dir) = start("sobra-cgroup");
+    let mark = marker("cgroup");
+    server.job("cgroup", &pipeline("", &["cat /proc/self/cgroup".to_owned(), daemon(&mark, "")], ""));
+    let n = server.request("cgroup");
+    assert_eq!(end(&server, "cgroup", n, LONG), BuildStatus::Succeeded, "{:#?}", server.log("cgroup", n));
+    let log = server.log("cgroup", n);
+    assert!(!alive(&mark) && log.iter().any(|line| line.contains("processo(s) vivo(s)")), "{log:#?}");
+    let own = log.iter().find_map(|line| line.strip_prefix("0::")).expect("a cgroup of version 2");
+    if own.contains("/rpw-build-") {
+        let folder = std::path::Path::new("/sys/fs/cgroup").join(own.trim_start_matches('/'));
+        assert!(!folder.exists(), "{} stayed", folder.display());
+    } else {
+        eprintln!("no right to make a cgroup here: the mark was used");
+        assert!(log.iter().any(|line| line.starts_with("sem cgroup do build (")), "{log:#?}");
+    }
+}
