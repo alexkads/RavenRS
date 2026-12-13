@@ -633,7 +633,7 @@ So the server, the agent, another build, another agent and whatever the person a
   `/bin/sleep`, `/usr/bin/perl`). Java, Node, Python and what Homebrew installs show theirs. What is not
   reached: one that cleaned its environment, or is Apple's, and detached between two looks; what
   `launchd` starts for the build (`open -a`, `launchctl`, `brew services`); a process of another user (`sudo`).
-- **On Windows** nothing is looked for yet.
+- **On Windows** nothing is looked for yet ([#1297](https://github.com/alexkads/RavenRS/issues/1297)).
 
 **To keep them.** `keep_daemons = true` in `[pipeline]` leaves what detached running and only lists it
 (`keep_daemons: o build deixou …`). `keep_daemons = true` in one `sh` takes what that step starts out of

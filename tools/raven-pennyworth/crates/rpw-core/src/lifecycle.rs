@@ -473,6 +473,9 @@ impl Ci {
             let status = sweep.during(|| site.steps(&catalog));
             drop(stop_watch);
             status
+        })
+        .inspect_err(|_| {
+            sweep.end(log.as_ref());
         })?;
 
         let passed = status == BuildStatus::Succeeded;
