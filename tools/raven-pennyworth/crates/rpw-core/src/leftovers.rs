@@ -122,7 +122,8 @@ pub struct Leftovers {
 }
 
 impl Leftovers {
-    fn new(action: Action, found: Vec<Leftover>) -> Self {
+    /// The processes `found`, the oldest first, with what was done with them.
+    pub fn new(action: Action, found: Vec<Leftover>) -> Self {
         let rss_bytes = found.iter().map(|one| one.rss_bytes).sum();
         let count = u64::try_from(found.len()).unwrap_or(u64::MAX);
         Self { action, count, rss_bytes, processes: found.into_iter().take(MOST_NAMED).collect() }
@@ -137,7 +138,8 @@ impl Leftovers {
         format!("{} processo(s) vivo(s) ({}); {done}", self.count, memory_words(self.rss_bytes))
     }
 
-    fn attachment(&self) -> Option<Attachment> {
+    /// It as the attachment of the build, of kind [`KIND`].
+    pub fn attachment(&self) -> Option<Attachment> {
         let bytes = serde_json::to_vec_pretty(self).ok()?;
         let names: Vec<String> = self.processes.iter().map(Leftover::words).collect();
         Some(
@@ -183,7 +185,8 @@ impl Sweep {
     pub(crate) fn begin(context: &BuildContext, keep: bool, log: &dyn BuildLog) -> Self {
         let cookie = cookie(context);
         let kin = Kin::marked(COOKIE, &cookie);
-        let before = kin.stop(GRACE);
+        // Only a build that began here before left something: the others need no look at the machine.
+        let before = if context.workspace.exists() { kin.stop(GRACE) } else { Vec::new() };
         if !before.is_empty() {
             let names: Vec<String> = before.into_iter().map(|one| Leftover::from(one).words()).collect();
             log.line("", &format!("encerrei o que sobrou de antes deste build: {}", names.join(", ")));

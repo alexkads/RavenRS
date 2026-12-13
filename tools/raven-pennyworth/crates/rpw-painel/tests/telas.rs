@@ -94,6 +94,10 @@ fn pictures_of_the_screens() {
     snap(&mut ui, "1-jobs");
     open_row(&mut ui, "apps/site");
     snap(&mut ui, "2-build");
+    press(&mut ui, "Jobs");
+    open_row(&mut ui, "oficina/faxina");
+    press(&mut ui, "Detalhes");
+    snap(&mut ui, "2b-build-sobras");
     press(&mut ui, "Fila e agentes");
     snap(&mut ui, "3-fila");
     press(&mut ui, "Plugins");

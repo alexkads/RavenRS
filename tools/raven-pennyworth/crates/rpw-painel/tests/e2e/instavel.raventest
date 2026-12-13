@@ -10,3 +10,5 @@ check #cell:oficina/faxina:Estado = Instável          | O último build dela es
 duplo-clique #row:oficina/faxina                       | Abrir o build da faxina
 wait Build #1                                          | A página do build abre
 mention Instável = Instável                            | A página do build mostra o selo Instável
+click #panel:detalhes                                  | Abrir os detalhes do build
+mention O build deixou processos rodando = O build deixou processos rodando | Os detalhes dizem o que sobrou dele
