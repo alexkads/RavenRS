@@ -65,6 +65,7 @@ fn end(server: &Server, job: &str, number: u64, within: Duration) -> BuildStatus
         "{:#?}",
         server.log(job, number)
     );
+    eprintln!("{job}: {status:?} ({:?})", server.ci.build(job, number).map(|build| build.reason));
     status
 }
 
