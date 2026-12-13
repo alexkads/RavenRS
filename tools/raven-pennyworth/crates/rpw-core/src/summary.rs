@@ -30,6 +30,9 @@
 //! - **CPU e memória** (#1208): the peak and the average of the CPU and the peak of the memory of
 //!   each step that ran programs, from the series the build keeps, in `usage`.
 //!
+//! - **What it left running** (#964): the processes alive at its end, and whether they were stopped, in
+//!   `leftovers`; absent when there was none.
+//!
 //! [`to_markdown`] writes the same as a `resumo.md` for a pull request, a person or a session
 //! that prefers text.
 
@@ -39,6 +42,7 @@ use serde_json::Value;
 
 use crate::Ci;
 use crate::agents::BuildMachine;
+use crate::leftovers::Leftovers;
 
 /// How many of the last lines of the step that failed the summary keeps.
 pub const TAIL_LINES: usize = 30;
@@ -95,6 +99,9 @@ pub struct BuildSummary {
     /// What the steps measured, when the pipeline keeps it (#1157).
     #[serde(rename = "metricas", skip_serializing_if = "Vec::is_empty")]
     pub metrics: Vec<BuildMetric>,
+    /// What the build left running at its end, and whether it was stopped (#964).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftovers: Option<Leftovers>,
     /// What else the build kept, to download by id.
     pub attachments: Vec<AttachmentLine>,
     /// Some list was cut to keep the summary small.
@@ -395,6 +402,12 @@ impl BuildSummary {
                 self.metrics.truncate(most);
                 cut_any = true;
             }
+            if let Some(left) = &mut self.leftovers
+                && left.processes.len() > most
+            {
+                left.processes.truncate(most);
+                cut_any = true;
+            }
             if self.attachments.len() > most {
                 self.attachments.truncate(most);
                 cut_any = true;
@@ -521,6 +534,7 @@ impl Ci {
             tests: None,
             diagnostics: None,
             metrics: Vec::new(),
+            leftovers: None,
             attachments: Vec::new(),
             truncated: false,
         };
@@ -533,6 +547,9 @@ impl Ci {
             match attachment.kind.as_str() {
                 "junit" => summary.tests = read().map(|value| tests_of(&value)),
                 "cargo" => summary.diagnostics = read().map(|value| diagnostics_of(&value)),
+                crate::leftovers::KIND => {
+                    summary.leftovers = read().and_then(|value| serde_json::from_value(value).ok());
+                }
                 METRICS_KIND => {
                     summary.metrics = read()
                         .and_then(|value| serde_json::from_value(value["metricas"].clone()).ok())
@@ -638,6 +655,12 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
         out.push_str("\n## Métricas\n\n");
         for metric in &summary.metrics {
             out.push_str(&format!("- {}\n", metric.words()));
+        }
+    }
+    if let Some(left) = &summary.leftovers {
+        out.push_str(&format!("\n## O que ficou rodando\n\nO build deixou {}.\n\n", left.words()));
+        for one in &left.processes {
+            out.push_str(&format!("- {}{}\n", one.words(), if one.forced { ", à força (KILL)" } else { "" }));
         }
     }
     if let Some(tests) = &summary.tests {

@@ -1,5 +1,27 @@
 [
   {
+    "versao": "0.1.28",
+    "data": "2026-12-13",
+    "titulo": "Nada de um build fica vivo depois dele, nem o que se soltou do passo.",
+    "importante": true,
+    "novidades": [
+      "No fim de todo build, com sucesso, falha, prazo estourado ou cancelamento, o RPW encerra os processos que o build deixou, inclusive os que se soltaram do passo, como os daemons do Gradle e do Kotlin.",
+      "O log diz cada um: nome, pid, memória e há quanto tempo estava vivo. O resumo, o resumo.md, o MCP e a página do build mostram a lista.",
+      "No Linux, cada build roda num cgroup próprio, e nada escapa dele. No macOS, os processos são achados pela marca do build no ambiente e pelos descendentes vistos enquanto os passos rodam; docs/agents.md diz o que não é alcançado.",
+      "keep_daemons = true no [pipeline] deixa esses processos vivos e só lista. No passo, continua como era: o que ele deixa fica vivo, também depois do build.",
+      "O passo cargo e os passos do docker também param o que deixaram no próprio grupo, como o sh já fazia.",
+      "Métricas novas: rpw_build_leftover_processes_total e rpw_build_leftover_bytes_total, por job.",
+      "O serviço instalado por rpw-agent servico instalar e o do RPM ganham Delegate=yes. Para um agente já instalado, rode o instalar de novo."
+    ],
+    "por_que_atualizar": "Um daemon esquecido chegou a prender 6 GB na máquina dos builds e a atrasar uma subida para produção.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      964
+    ]
+  },
+  {
     "versao": "0.1.27",
     "data": "2026-12-03",
     "titulo": "Os builds que cabem juntos na máquina rodam juntos, e os ramos de um parallel também.",

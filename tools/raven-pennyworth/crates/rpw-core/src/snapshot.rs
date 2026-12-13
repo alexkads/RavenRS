@@ -91,6 +91,7 @@ impl Ci {
             server_memory_bytes: ravenrs_metrics::rss_bytes_of(std::process::id()),
             totals,
             totals_since_ms,
+            leftovers: crate::model::leftover_totals(&self.db())?,
         })
     }
 }

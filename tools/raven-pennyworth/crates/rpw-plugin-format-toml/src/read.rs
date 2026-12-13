@@ -32,7 +32,8 @@ pub(crate) const TOP: &[&str] = &[
     "junit",
     "metrics",
 ];
-pub(crate) const PIPELINE: &[&str] = &["description", "timeout", "keep", "agent", "weight", "resources"];
+pub(crate) const PIPELINE: &[&str] =
+    &["description", "timeout", "keep", "agent", "weight", "resources", "keep_daemons"];
 pub(crate) const RESOURCES: &[&str] = &["cpu", "memory", "when"];
 pub(crate) const STAGE: &[&str] = &[
     "name",
@@ -1053,6 +1054,10 @@ pub(crate) fn read(job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> 
             .get("keep")
             .and_then(|k| read.reader.integer(k, "keep"))
             .and_then(|k| u32::try_from(k).ok());
+        pipeline.keep_daemons = fields
+            .get("keep_daemons")
+            .and_then(|k| read.reader.boolean(k, "pipeline.keep_daemons"))
+            .unwrap_or(false);
         agent = fields.get("agent").copied();
         pipeline.resources =
             resources::of(&mut read.reader, fields.get("weight").copied(), fields.get("resources").copied());

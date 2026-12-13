@@ -42,13 +42,15 @@ use std::time::Duration;
 use ravenrs_flows::{Catalog, Executor, FlowDefinition, Item, NodeStatus, Plan};
 use ravenrs_flows_runtime::Runtime;
 use rpw_plugin_api::{
-    Attachment, BuildContext, BuildEvent, BuildInfo, BuildLog, BuildScope, BuildStatus, CORES_VARIABLES,
-    CheckoutRequest, CiError, CommitState, CommitStatus, PostSteps, PostWhen, Reference, Use, Weight,
+    Attachment, BuildContext, BuildEvent, BuildInfo, BuildLog, BuildScope, BuildStatus, COOKIE,
+    CORES_VARIABLES, CheckoutRequest, CiError, CommitState, CommitStatus, PostSteps, PostWhen, Reference,
+    Use, Weight,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::host::ServerLog;
+use crate::leftovers::Sweep;
 use crate::model::{self, BuildRow, LogLine};
 use crate::store::Store;
 use crate::{Ci, runtime_error};
@@ -85,6 +87,9 @@ pub(crate) struct Extras {
     /// How much of a machine it takes, when its pipeline says (#1162).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weight: Option<Weight>,
+    /// What the build leaves running stays, only listed (#964).
+    #[serde(default)]
+    pub keep_daemons: bool,
 }
 
 /// What a build of `pipeline` asked with `parameters` takes of a machine: the ones not given have
@@ -126,6 +131,7 @@ impl Extras {
                 .collect(),
             asked: crate::placement::Asked::default(),
             weight: None,
+            keep_daemons: pipeline.keep_daemons,
         }
     }
 
@@ -344,6 +350,7 @@ impl Ci {
         // What a server or agent that died in the middle left running is stopped first (#1172),
         // whether the build resumes here or starts again: never two copies of a step at once.
         stop_leftover_groups(&context.groups_dir(), log.as_ref());
+        let sweep = Sweep::begin(&context, extras.keep_daemons, log.as_ref());
         let resumed = Resume::read(&workspace).filter(|resume| resume.run == order.run);
         let commit = if let Some(resume) = &resumed {
             core(
@@ -360,6 +367,7 @@ impl Ci {
             if let Err(e) = std::fs::create_dir_all(&workspace) {
                 let reason = format!("a pasta do build {}: {e}", workspace.display());
                 core(log.as_ref(), &reason);
+                sweep.end(log.as_ref());
                 return site.fail(&reason);
             }
             core(log.as_ref(), &format!("build {} #{} em {}", order.job, order.number, workspace.display()));
@@ -373,6 +381,7 @@ impl Ci {
             }
             if let Err(reason) = self.hooks_before(settings, &context) {
                 core(log.as_ref(), &reason);
+                sweep.end(log.as_ref());
                 site.fail(&reason)?;
                 finish(&self.workspaces, &workspace, keep, log.as_ref());
                 return Ok(());
@@ -397,6 +406,7 @@ impl Ci {
                 Err(e) => {
                     let reason = format!("buscar o código: {e}");
                     core(log.as_ref(), &reason);
+                    sweep.end(log.as_ref());
                     site.fail(&reason)?;
                     finish(&self.workspaces, &workspace, keep, log.as_ref());
                     return Ok(());
@@ -443,7 +453,11 @@ impl Ci {
             None => Vec::new(),
         };
         environment.extend(extras.environment.clone());
-        let scope = BuildScope::new(context.clone(), log.clone(), environment).sharing(shared);
+        // The last, so nothing the pipeline says takes it away (#964).
+        environment.insert(COOKIE.to_owned(), sweep.cookie().to_owned());
+        let scope = BuildScope::new(context.clone(), log.clone(), environment)
+            .sharing(shared)
+            .in_cgroup(sweep.cgroup().map(Path::to_path_buf));
         let guard = rpw_plugin_api::enter(scope);
 
         let catalog = self.catalog();
@@ -456,16 +470,26 @@ impl Ci {
                     }
                 });
             }
-            let status = site.steps(&catalog);
+            let status = sweep.during(|| site.steps(&catalog));
             drop(stop_watch);
             status
         })?;
 
         let passed = status == BuildStatus::Succeeded;
         if status.ended() {
-            self.post(&extras, order, passed, log.as_ref());
+            sweep.during(|| self.post(&extras, order, passed, log.as_ref()));
             self.publish(&extras, &info(status), &workspace, site, log.as_ref());
             self.hooks_after(settings, &context, status, log.as_ref());
+            // After the post steps, which may still use a daemon of the build, and before what the
+            // build holds (a lock) is let go: whoever waits for it finds the machine free.
+            if let Some(left) = sweep.end(log.as_ref())
+                && let Err(e) = site.attach(&left)
+            {
+                core(log.as_ref(), &format!("guardar o que o build deixou rodando: {e}"));
+            }
+        } else {
+            // Lost to this worker, its steps are stopped: whoever takes it up starts clean.
+            sweep.end(log.as_ref());
         }
         drop(guard);
         if status.ended() {

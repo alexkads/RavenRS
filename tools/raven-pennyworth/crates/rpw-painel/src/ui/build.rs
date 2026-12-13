@@ -1174,6 +1174,16 @@ fn parameters(values: &Json) -> AnyView {
     Box::new(VStack::new(rows).spacing(4.0).align(Align::Stretch))
 }
 
+/// What the build left running at its end and what was done with it (#964); nothing when it left none.
+fn leftovers_view(body: &Json) -> AnyView {
+    let left = body["attachments"].as_array().into_iter().flatten().find(|one| one["kind"] == "processos");
+    let Some(left) = left.map(|one| &one["summary"]) else { return nada() };
+    let mut lines = vec![left["words"].as_str().unwrap_or_default().to_owned()];
+    let names = left["processes"].as_array();
+    lines.extend(names.into_iter().flatten().filter_map(|one| one.as_str().map(str::to_owned)));
+    Box::new(Alert::new("O build deixou processos rodando", lines.join("\n")).tone(Tone::Warning).compact())
+}
+
 /// The details of the build, in their panel: the agent, the lock, the folder, the status on the pull request,
 /// how it went and why it did not pass, and the plugins of the build.
 fn details(body: &Json) -> AnyView {
@@ -1215,6 +1225,7 @@ fn details(body: &Json) -> AnyView {
             VStack::new(rows).spacing(12.0).align(Align::Stretch),
             VStack::new(activity_rows(body)).spacing(12.0).align(Align::Stretch),
             reason,
+            leftovers_view(body),
             usage_view(body),
         ))
         .spacing(12.0)

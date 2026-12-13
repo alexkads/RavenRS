@@ -146,8 +146,8 @@ pub use agent::{
     TOKEN_VARIABLE,
 };
 pub use build::{
-    BuildContext, BuildLog, BuildScope, FILL_DEPTH, MemoryLog, ScopeGuard, StepScope, enter, fill_variables,
-    variable_name,
+    BuildContext, BuildLog, BuildScope, COOKIE, FILL_DEPTH, MemoryLog, ScopeGuard, StepScope, enter,
+    fill_variables, variable_name,
 };
 pub use cli::CliCommand;
 pub use command::LogCommand;
@@ -178,5 +178,5 @@ pub use scm::{
 #[cfg(feature = "serve")]
 pub use serve::{manifest, serve, serve_with};
 pub use settings::check_settings;
-pub use snapshot::{AgentSnapshot, BuildTotal, CiSnapshot, JobSnapshot, PluginSnapshot};
+pub use snapshot::{AgentSnapshot, BuildTotal, CiSnapshot, JobSnapshot, LeftoverTotal, PluginSnapshot};
 pub use trigger::{BuildRequest, Builds, OBJECTIVE_MAX, Trigger, objective_cut, objective_of};

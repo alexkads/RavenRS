@@ -71,6 +71,9 @@ pub struct ServiceSpec {
     pub env: Vec<(String, String)>,
     /// The most memory it may use, as systemd writes it: `512M`, `1G`. Enforced by systemd only.
     pub memory_max: Option<String>,
+    /// Whether systemd hands it the cgroup it is in (`Delegate=yes`), for a service that makes cgroups of
+    /// its own for what it runs. The others have no such thing.
+    pub delegate: bool,
     /// Where launchd writes its output; systemd sends it to the journal.
     pub logs: Option<PathBuf>,
     /// For the whole system (root, an administrator) rather than for the user who installs it.
@@ -93,6 +96,7 @@ impl ServiceSpec {
             args: Vec::new(),
             env: Vec::new(),
             memory_max: None,
+            delegate: false,
             logs: None,
             system: false,
         }
@@ -123,6 +127,12 @@ impl ServiceSpec {
     /// Using at most `limit` of memory (`1G`).
     pub fn memory_max(mut self, limit: impl Into<String>) -> Self {
         self.memory_max = Some(limit.into());
+        self
+    }
+
+    /// In a cgroup of its own to divide, on systemd.
+    pub fn delegate(mut self, delegate: bool) -> Self {
+        self.delegate = delegate;
         self
     }
 
@@ -185,6 +195,9 @@ impl ServiceSpec {
         }
         if let Some(limit) = &self.memory_max {
             unit.push_str(&format!("MemoryMax={limit}\n"));
+        }
+        if self.delegate {
+            unit.push_str("Delegate=yes\n");
         }
         unit.push_str(&format!(
             "\n[Install]\nWantedBy={}\n",
@@ -839,6 +852,9 @@ mod tests {
         );
         assert!(unit.contains("Environment=\"RUST_LOG=info\"\n"));
         assert!(unit.contains("WantedBy=default.target"));
+        assert!(
+            !unit.contains("Delegate") && spec().delegate(true).systemd_unit().contains("Delegate=yes\n")
+        );
         assert!(spec().system(true).systemd_unit().contains("WantedBy=multi-user.target"));
         assert!(!ServiceSpec::new("a", "b", "c", PathBuf::from("/x")).systemd_unit().contains("MemoryMax"));
     }

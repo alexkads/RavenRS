@@ -685,6 +685,18 @@ fn what_a_command_leaves_running_goes_with_its_step_unless_it_keeps_it() {
     let _ = std::process::Command::new("pkill").args(["-f", &marker]).status();
 }
 
+/// `keep_daemons` of the pipeline is off unless it says, and is true or false (#964).
+#[test]
+fn the_pipeline_says_whether_its_daemons_stay() {
+    let read = |line: &str| {
+        let text = format!("[pipeline]\n{line}\n\n[[stages]]\nname = \"a\"\nsteps = [\"true\"]\n");
+        TomlFormat.read("site", &text).map(|pipeline| pipeline.keep_daemons)
+    };
+    assert_eq!(read("").ok(), Some(false));
+    assert_eq!(read("keep_daemons = true").ok(), Some(true));
+    assert!(read("keep_daemons = \"sim\"").is_err());
+}
+
 /// The settings of the agent of `text`, with its id.
 fn agent(text: &str) -> (String, Value) {
     let pipeline =

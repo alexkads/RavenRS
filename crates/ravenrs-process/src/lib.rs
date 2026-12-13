@@ -24,7 +24,8 @@
 //!
 //! A child that ends on its own may leave behind what it started in the background (`sleep 600 &`,
 //! a daemon such as the server of `sccache`): they stay in its group. [`stop_group`] stops them,
-//! as a step of a build does when it ends, so nothing of a build outlives it.
+//! as a step of a build does when it ends. One that left the group on purpose (`setsid`, as the
+//! daemon of Gradle does) is found by [`Kin`].
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -35,6 +36,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+mod kin;
+
+pub use kin::{Cgroup, KEPT_NOTE, Kin, Relative};
 
 /// How long a child has, after the polite stop, before it is stopped by force.
 pub const GRACE: Duration = Duration::from_secs(2);
@@ -136,6 +141,7 @@ pub struct Spec {
     user: Option<String>,
     leftovers: bool,
     record: Option<PathBuf>,
+    cgroup: Option<PathBuf>,
 }
 
 impl Spec {
@@ -151,6 +157,7 @@ impl Spec {
             stdin: false,
             leftovers: false,
             record: None,
+            cgroup: None,
             timeout: None,
             line_limit: LINE_LIMIT,
             user: None,
@@ -238,6 +245,14 @@ impl Spec {
         self
     }
 
+    /// Starts it inside the cgroup of `folder` ([`Cgroup`]): it is there before its program runs, so
+    /// nothing it starts is ever outside. When the system does not let it in, it runs where this
+    /// process is. A child of another [`user`](Self::user) and one out of Linux ignore this.
+    pub fn cgroup(mut self, folder: impl Into<PathBuf>) -> Self {
+        self.cgroup = Some(folder.into());
+        self
+    }
+
     /// Cuts lines longer than `limit` bytes into lines of that length.
     pub fn line_limit(mut self, limit: usize) -> Self {
         self.line_limit = limit.max(1);
@@ -249,11 +264,21 @@ impl Spec {
         let program = resolve(&self.program)
             .ok_or_else(|| ProcessError::NotFound(self.program.to_string_lossy().into_owned()))?;
         let mut command = match &self.user {
-            None => {
-                let mut command = Command::new(program);
-                command.args(&self.args);
-                command
-            }
+            None => match self.cgroup.as_ref().filter(|_| cfg!(target_os = "linux")) {
+                // The shell puts itself in and becomes the program: the same process, with no moment
+                // outside.
+                Some(cgroup) => {
+                    let mut command = Command::new("/bin/sh");
+                    command.args(["-c", "{ echo $$ > \"$0\"; } 2>/dev/null; exec \"$@\""]);
+                    command.arg(cgroup.join("cgroup.procs")).arg(program).args(&self.args);
+                    command
+                }
+                None => {
+                    let mut command = Command::new(program);
+                    command.args(&self.args);
+                    command
+                }
+            },
             Some(user) => as_user(user, program, &self.args, &self.vars)?,
         };
         if let Some(dir) = &self.dir {
@@ -501,7 +526,7 @@ fn stop_tree(pid: u32, child: &mut Child) {
 /// the group had ended), so whoever asked can say what was left.
 ///
 /// A process that left the group on purpose (`setsid`, as a daemon that detaches does) is not in
-/// it and stays. On Windows, where the tree of a child ended on its own is not kept, it does
+/// it and stays ([`Kin`] finds it). On Windows, where the tree of a child ended on its own is not kept, it does
 /// nothing and gives none.
 #[cfg(unix)]
 pub fn stop_group(pid: u32) -> Vec<String> {

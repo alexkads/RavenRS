@@ -31,6 +31,7 @@ a `Jenkinsfile`, what has no counterpart, and how to switch without a day with n
 | `timeout`, `retry`, `when { branch }` | the same names on a stage |
 | `unstable('…')` after a command that ended with a known code | `unstable = [N]` on the `sh` or its stage: the build ends yellow and goes on ([Unstable](pipeline.md#unstable)); the converter leaves the Groovy that calls it as not converted |
 | `buildDiscarder(logRotator(numToKeepStr, daysToKeepStr))` | `keep = N` in the pipeline; the days go on the job, `keep_days = N` (the converter says the line) |
+| `JENKINS_NODE_COOKIE=dontKillMe`, `BUILD_ID=dontKillMe` | they change nothing here: the mark is `RPW_BUILD_COOKIE`, and a process may also be known by its cgroup. To let one go on after the build, `keep_daemons = true` on the `sh` that starts it, or in `[pipeline]` for all ([What a build leaves behind](agents.md#how-a-build-finds-what-detached)) |
 | `cleanWs()` | nothing to write: the build's folder is removed at its end |
 | e-mail notices, a notice to another service | the notifiers `email` and `webhook-out`; `webhook-out` posts the JSON of Raven Pennyworth, signed, so a chat that expects its own format needs a small receiver in between |
 | JCasC, Job DSL | `rpw.toml`, the configuration as code (`rpw aplicar`) |

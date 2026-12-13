@@ -25,6 +25,8 @@
 //! | `rpw_builds_total` | `job`, `status` | counter: builds that ended, since the counting began |
 //! | `rpw_build_seconds_total` | `job`, `status` | counter: the seconds those builds took |
 //! | `rpw_totals_since_seconds` | | when the counting began, in seconds since 1970 |
+//! | `rpw_build_leftover_processes_total` | `job`, `action` | counter: processes builds left running at their end, `stopped` or `kept` (#964) |
+//! | `rpw_build_leftover_bytes_total` | `job` | counter: the memory those processes held |
 //! | `rpw_last_build_duration_seconds` | `job` | how long the last build of each job took |
 //! | `rpw_last_build_status` | `job`, `status` | 1 for how the last build of each job is |
 //! | `rpw_agents` | `state` | agents `connected` and `disconnected` |
@@ -235,6 +237,20 @@ pub fn render(snapshot: &CiSnapshot) -> Result<String, MetricError> {
             .unwrap_or_default();
         totals.with(&[&total.job, &label])?.add(count(total.builds));
         seconds.with(&[&total.job, &label])?.add(total.seconds.max(0.0));
+    }
+    let left = registry.counter(
+        "rpw_build_leftover_processes_total",
+        "The processes builds left running at their end, by job and by what was done with them.",
+        &["job", "action"],
+    )?;
+    let left_bytes = registry.counter(
+        "rpw_build_leftover_bytes_total",
+        "The memory the processes builds left running held, by job.",
+        &["job"],
+    )?;
+    for total in &snapshot.leftovers {
+        left.with(&[&total.job, &total.action])?.add(count(total.processes));
+        left_bytes.with(&[&total.job])?.add(count(total.bytes));
     }
     let since = registry.gauge(
         "rpw_totals_since_seconds",

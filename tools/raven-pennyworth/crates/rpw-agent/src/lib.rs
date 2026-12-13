@@ -613,6 +613,9 @@ pub fn run_finishing(
     ci.apply_plugins().map_err(|e| e.to_string())?;
     let plugins = Plugins::new(ci.clone(), config.plugins.clone()).map_err(|e| e.to_string())?;
     let limits = config.limits.apply(&config.name);
+    for said in rpw_core::leftovers::sweep_abandoned() {
+        say(&config.name, &said);
+    }
     let ci_workspaces = config.dir.join("dados").join(rpw_core::WORKSPACES_DIR);
     let agent = Arc::new(Agent {
         config,
