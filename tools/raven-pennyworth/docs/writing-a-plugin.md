@@ -60,6 +60,7 @@ manifest, and an external one in its `plugin.toml`:
 | `process` | `ci.process` | start programs |
 | `secrets` | `ci.secrets` | read credentials |
 | `disk` | `ci.disk` | have a folder and a database of its own |
+| `machines` | `ci.machines` | pause a machine of the fleet (`Host::hold_machine`, only for a plugin compiled in) |
 
 The server grants what was declared, unless the administrator took it away. Every service of the
 `Host` checks its permission, and every answer, yes or no, goes to the audit with the plugin and
@@ -133,6 +134,40 @@ The server adds it with `Ci::add_plugin(Arc::new(HelloPlugin::default()))`.
 is told and keeps the audit, and a fake plugin for every point to put next to yours. The tests of
 `rpw-core` (`tools/raven-pennyworth/crates/rpw-core/tests/suite`) show a core in memory running
 builds with them.
+
+## Screens that act
+
+A page is said in the module's model, with [`screen::Screen`](../crates/rpw-plugin-api/src/screen.rs), and the
+panel draws it with its own components:
+
+```rust
+fn extend_model(&self, root: &mut ModelNode) {
+    Screen::new("environments", "Ambientes")
+        .icon("server")
+        .live("environment")
+        .action(Action::new("Novo ambiente", "/api/ci/environments").icon("plus").field(Field::new(
+            "name",
+            "Nome",
+            FieldKind::Text,
+        )))
+        .cards("/api/ci/environments")
+        .put(root);
+}
+```
+
+- **`piece(caption, route)`** shows the JSON of a route of the plugin, records in a grid or one record in rows.
+  **`cards(route)`** shows a `Deck`: cards with a state, lines, numbers, a small chart and a menu, with filters
+  and a search over them.
+- **`action`** is a button at the top, and a card has its own in its menu. One calls a route at once, after a
+  question (`ask`) or with a short form (`field`: text, yes or no, one of some, until when). `with` says what
+  it always sends, `done` what the panel says after it, and `undo` the action that takes it back, offered for
+  some seconds. The body of the answer may have `words`, said when there is no `done`.
+- **`need`** says who sees it: administrators unless said. A button that is not there stops nobody: the route
+  checks `HttpRequest::roles` too.
+- **`live(event)`** makes the page read its routes again when that event comes by the live channel (`machine`,
+  `build`, or one of the plugin's), and every ten seconds, with no flash and no reload.
+
+The page Máquinas, of the plugin `fleet`, is made of this and nothing else.
 
 ## Testing its screens
 

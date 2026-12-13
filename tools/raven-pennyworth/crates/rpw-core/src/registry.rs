@@ -452,7 +452,7 @@ impl Registry {
     /// The kinds of step there are: the built-in nodes of `ravenrs-flows` and those of the
     /// plugins on.
     pub fn catalog(&self) -> Catalog {
-        let mut catalog = Catalog::builtin();
+        let mut catalog = Catalog::builtin().with(rpw_plugin_api::When);
         for plugin in self.on() {
             plugin.steps(&mut catalog);
         }

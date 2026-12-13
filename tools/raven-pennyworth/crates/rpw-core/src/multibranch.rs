@@ -175,6 +175,21 @@ pub(crate) struct PipelineFrom {
     pub head: String,
 }
 
+/// The repository of a job at one commit: where the pipeline comes from, and the other files its
+/// format asks for (a template of `azure-pipelines.yml`, #1250).
+pub(crate) struct Repository {
+    source: Arc<dyn BranchSource>,
+    scm: Value,
+    head: Head,
+}
+
+impl Repository {
+    /// The text of `file`; `None` when the repository has none.
+    pub(crate) fn read(&self, file: &str) -> Result<Option<String>, CiError> {
+        pipeline_file(self.source.as_ref(), &self.scm, &self.head, file)
+    }
+}
+
 impl Ci {
     /// The pipeline of `job` read from its repository, when its settings say `pipeline_from =
     /// "scm"` or name a file in `scm.file`: the format (by the file's name), the text and where it
@@ -186,7 +201,7 @@ impl Ci {
     pub(crate) fn pipeline_from_scm(
         &self,
         job: &JobSpec,
-    ) -> Result<Option<(String, String, PipelineFrom)>, CiError> {
+    ) -> Result<Option<(String, String, PipelineFrom, Repository)>, CiError> {
         let settings = &job.settings;
         let named = settings.pointer("/scm/file").and_then(Value::as_str).map(str::to_owned);
         let asked = settings.get("pipeline_from").and_then(Value::as_str);
@@ -199,15 +214,27 @@ impl Ci {
         if asked == Some("job") || (asked.is_none() && named.is_none()) {
             return Ok(None);
         }
-        let scm = settings.get("scm").cloned().ok_or_else(|| {
-            CiError::settings("pipeline_from", "o pipeline vem do repositório, mas o job não diz o scm")
-        })?;
-        let id = scm.get("id").and_then(Value::as_str).unwrap_or("git").to_owned();
-        let source = self.source(&id)?;
         let file = named
             .or_else(|| self.first_file_of(&job.format))
             .ok_or_else(|| CiError::settings("scm.file", "diga o arquivo do pipeline no repositório"))?;
         let format = self.format_of_file(&file).unwrap_or_else(|| job.format.clone());
+        let repository = self.repository_of(job)?;
+        let text = repository.read(&file)?.ok_or_else(|| {
+            CiError::failed(format!("o repositório não tem {file} em {}", repository.head.name))
+        })?;
+        let from =
+            PipelineFrom { file, commit: repository.head.commit.clone(), head: repository.head.name.clone() };
+        Ok(Some((format, text, from, repository)))
+    }
+
+    /// The repository of `job` at the tip its build fetches, to read files from. Fails when the job
+    /// says no `scm`.
+    pub(crate) fn repository_of(&self, job: &JobSpec) -> Result<Repository, CiError> {
+        let scm = job.settings.get("scm").cloned().ok_or_else(|| {
+            CiError::settings("pipeline_from", "o pipeline vem do repositório, mas o job não diz o scm")
+        })?;
+        let id = scm.get("id").and_then(Value::as_str).unwrap_or("git").to_owned();
+        let source = self.source(&id)?;
         let reference: Option<Reference> =
             scm.get("reference").cloned().and_then(|value| serde_json::from_value(value).ok());
         let branch_of_name = || job.name.rsplit('/').next().unwrap_or(&job.name).to_owned();
@@ -224,10 +251,7 @@ impl Ci {
             Some(Reference::Branch(branch)) => self.tip(&source, &scm, &branch)?,
             Some(_) | None => self.tip(&source, &scm, &branch_of_name())?,
         };
-        let text = pipeline_file(source.as_ref(), &scm, &head, &file)?
-            .ok_or_else(|| CiError::failed(format!("o repositório não tem {file} em {}", head.name)))?;
-        let from = PipelineFrom { file, commit: head.commit.clone(), head: head.name.clone() };
-        Ok(Some((format, text, from)))
+        Ok(Repository { source, scm, head })
     }
 
     /// The head of `branch` as the source finds it now.

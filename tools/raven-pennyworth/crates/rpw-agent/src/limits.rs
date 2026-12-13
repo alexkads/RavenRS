@@ -28,20 +28,7 @@ pub const LOOK_EVERY: Duration = Duration::from_secs(2);
 
 const GB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-/// A size as people write it: `512M`, `8G`, `1.5G`, `2048` (bytes), `20GB`.
-pub fn parse_size(text: &str) -> Option<u64> {
-    let text = text.trim().to_ascii_uppercase();
-    let text = text.strip_suffix('B').unwrap_or(&text);
-    let (number, unit) = match text.chars().last()? {
-        'K' => (&text[..text.len() - 1], 1024.0),
-        'M' => (&text[..text.len() - 1], 1024.0 * 1024.0),
-        'G' => (&text[..text.len() - 1], GB),
-        'T' => (&text[..text.len() - 1], GB * 1024.0),
-        _ => (text, 1.0),
-    };
-    let number: f64 = number.trim().replace(',', ".").parse().ok()?;
-    (number >= 0.0).then(|| (number * unit).round() as u64)
-}
+pub use rpw_plugin_api::parse_size;
 
 /// `bytes` for people: `1,5 GB`, `300 MB`.
 pub fn words(bytes: u64) -> String {
@@ -87,7 +74,8 @@ impl Default for Limits {
     }
 }
 
-fn value<'a>(args: &'a [String], flag: &str) -> Result<Option<&'a str>, String> {
+/// The word after `flag` in `args`.
+pub(crate) fn value<'a>(args: &'a [String], flag: &str) -> Result<Option<&'a str>, String> {
     match args.iter().position(|a| a == flag) {
         Some(at) => {
             args.get(at + 1).map(|v| Some(v.as_str())).ok_or_else(|| format!("{flag} precisa de um valor"))
@@ -159,6 +147,7 @@ impl Limits {
             "memoria_bytes": self.memory_bytes,
             "disco_bytes": self.disk_bytes,
             "disco_livre_bytes": ravenrs_metrics::free_disk_bytes(dir),
+            "disco_minimo_bytes": self.min_free_bytes,
             "cgroup": self.confined.load(Ordering::SeqCst),
         })
     }

@@ -130,6 +130,7 @@ ravenrs-ai = { version = "27.1.28", path = "../../crates/ravenrs-ai" }
 ravenrs-lottie = { version = "27.1.28", path = "../../crates/ravenrs-lottie" }
 ravenrs-movie = { version = "27.1.28", path = "../../crates/ravenrs-movie" }
 ravenrs-movie-video = { version = "27.1.28", path = "../../crates/ravenrs-movie-video" }
+ravenrs-effects = { version = "27.1.28", path = "../../crates/ravenrs-effects" }
 ravenrs-app-spec = { version = "27.1.28", path = "../../crates/ravenrs-app-spec" }
 ravenrs-project = { version = "27.1.28", path = "../../crates/ravenrs-project" }
 
@@ -210,11 +211,5 @@ inherits = "release"
 opt-level = "z"
 lto = true
 panic = "abort"
-
-[profile.dev.package.ravenrs-sheet]
-opt-level = 1
-
-# The PDF engine's tests recurse as deep as hostile files do and decrypt with every key length; at
-# opt-level 0 they overflow the stack or take minutes, so it builds as PdfCraft builds it.
 
 # <<< camadas.py

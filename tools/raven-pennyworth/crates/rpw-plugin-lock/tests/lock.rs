@@ -222,3 +222,30 @@ fn a_lock_in_a_file_said_by_the_stage_waits_for_a_script_holding_that_file() {
     executors.stop();
     assert!(texts(&ci, "site", n).iter().any(|(_, t)| t == "dentro"));
 }
+
+/// In a file that says an order, what runs whatever happened includes letting the lock go: the next
+/// stage, which asks for the same one, gets it (#1250).
+#[test]
+fn a_stage_that_fails_lets_its_lock_go_and_the_next_one_takes_it() {
+    let dir = locks();
+    let ci = ci(&dir.0);
+    let pipeline = r#"
+[[stages]]
+name = "Falha"
+lock = "maquina"
+steps = ["exit 3"]
+
+[[stages]]
+name = "Segue"
+lock = "maquina"
+when = { result = "always" }
+timeout = "20s"
+steps = ["echo segue"]
+"#;
+    ci.save_job(JobSpec::new("site", "toml", pipeline)).expect("saved");
+    let number = ci.request_build(BuildRequest::new("site", "teste")).expect("asked").number;
+    ci.work_until_idle("e1").expect("runs");
+    let log: Vec<String> = texts(&ci, "site", number).into_iter().map(|(_, text)| text).collect();
+    assert_eq!(ci.build("site", number).expect("build").status, BuildStatus::Failed, "{log:#?}");
+    assert!(log.contains(&"segue".to_owned()), "{log:#?}");
+}

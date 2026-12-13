@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use ravenrs_core::{Event, Key, Modifiers, Point, PointerButton, Primitive, Quad, Size};
+use ravenrs_core::{Event, Key, Modifiers, Point, PointerButton, Primitive, Quad, Role, Size};
 use ravenrs_reactive::State;
 use ravenrs_style::Theme;
 use ravenrs_widgets::*;
@@ -242,6 +242,163 @@ fn command_palette_opens_with_cmd_k_filters_and_runs() {
     key(&mut ui, Key::Enter, Modifiers::default());
     assert_eq!(ran.get(), "theme");
     assert!(!open.get());
+}
+
+#[test]
+fn the_command_palette_sets_the_search_the_groups_and_the_options_apart() {
+    let open = State::new(true);
+    let mut ui = ui(VStack::new((CommandPalette::new(open.binding())
+        .command(Command::new("Jobs", || {}).group("Go to"))
+        .command(Command::new("Queue", || {}).group("Go to"))
+        .command(Command::new("Nightly", || {}).group("Start")),)));
+    settle(&mut ui, 1.0);
+    let tree = ui.access_tree();
+    let bounds = |role: Role, name: &str| {
+        tree.nodes
+            .iter()
+            .find(|n| n.role == role && n.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("no {role:?} {name}"))
+            .bounds
+    };
+    let card = bounds(Role::Dialog, "Command palette");
+    let field = tree.nodes.iter().find(|n| n.role == Role::TextInput).expect("the search").bounds;
+    assert!(field.x() - card.x() >= 12.0 && field.y() - card.y() >= 12.0, "{field:?} in {card:?}");
+    assert!(card.max_x() - field.max_x() >= 12.0, "{field:?} in {card:?}");
+    let line = tree.nodes.iter().find(|n| n.role == Role::Separator).expect("a line under the search").bounds;
+    let (jobs, queue, nightly) = (
+        bounds(Role::ListBoxOption, "Jobs"),
+        bounds(Role::ListBoxOption, "Queue"),
+        bounds(Role::ListBoxOption, "Nightly"),
+    );
+    assert!(field.max_y() < line.y() && line.max_y() < jobs.y(), "{field:?} {line:?} {jobs:?}");
+    assert!((queue.y() - jobs.max_y()).abs() < 0.5, "options of a group are together");
+    let heading = bounds(Role::Label, "START");
+    assert!(heading.y() - queue.max_y() >= 11.5, "room above a group: {heading:?} after {queue:?}");
+    assert!((heading.x() - (nightly.x() + 12.0)).abs() < 0.5, "the heading starts where the text does");
+    assert!((field.x() - jobs.x()).abs() < 0.5 && (field.max_x() - jobs.max_x()).abs() < 0.5, "one margin");
+}
+
+#[test]
+fn a_long_command_palette_scrolls_to_the_command_the_keys_are_on() {
+    let open = State::new(true);
+    let ran = Rc::new(Cell::new(0));
+    let mut palette = CommandPalette::new(open.binding());
+    for n in 1..=30 {
+        let ran = ran.clone();
+        palette = palette.command(Command::new(format!("Command {n}"), move || ran.set(n)));
+    }
+    let mut ui = ui(VStack::new((palette,)));
+    settle(&mut ui, 1.0);
+    let visible = |ui: &mut Ui, name: &str| {
+        let tree = ui.access_tree();
+        let node = tree.nodes.iter().find(|n| n.name.as_deref() == Some(name)).expect("the option");
+        node.visible.height() >= node.bounds.height() - 0.5
+    };
+    assert!(visible(&mut ui, "Command 1") && !visible(&mut ui, "Command 30"));
+    for _ in 0..40 {
+        key(&mut ui, Key::ArrowDown, Modifiers::default());
+    }
+    assert!(visible(&mut ui, "Command 30") && !visible(&mut ui, "Command 1"));
+    key(&mut ui, Key::Enter, Modifiers::default());
+    assert_eq!(ran.get(), 30);
+    assert!(!open.get());
+}
+
+/// A palette of `count` commands, "Command 1" on, that says in `ran` the one that ran.
+fn numbered_palette(open: &State<bool>, count: usize, ran: &Rc<Cell<usize>>) -> CommandPalette {
+    (1..=count).fold(CommandPalette::new(open.binding()), |palette, n| {
+        let ran = ran.clone();
+        palette.command(Command::new(format!("Command {n}"), move || ran.set(n)))
+    })
+}
+
+/// How many commands the palette has in the tree, and which one the keys are on.
+fn options(ui: &mut Ui) -> (usize, Option<String>) {
+    let tree = ui.access_tree();
+    let options = || tree.nodes.iter().filter(|n| n.role == Role::ListBoxOption);
+    (options().count(), options().find(|n| n.selected == Some(true)).and_then(|n| n.name.clone()))
+}
+
+#[test]
+fn a_command_palette_answers_only_to_the_key_it_was_given() {
+    let (usual, files, quiet) = (State::new(false), State::new(false), State::new(false));
+    let mut ui = ui(VStack::new((
+        CommandPalette::new(usual.binding()),
+        CommandPalette::new(files.binding()).hotkey(Hotkey::command("p")),
+        CommandPalette::new(quiet.binding()).hotkey(None),
+    )));
+    let mut press = |letter: &str| {
+        key(&mut ui, Key::Character(letter.into()), Modifiers { meta: true, ..Default::default() });
+        let open = (usual.get(), files.get(), quiet.get());
+        usual.set(false);
+        files.set(false);
+        ui.update();
+        open
+    };
+    assert_eq!(press("k"), (true, false, false));
+    assert_eq!(press("p"), (false, true, false));
+}
+
+#[test]
+fn a_search_in_the_command_palette_starts_at_its_first_result() {
+    let (open, ran) = (State::new(true), Rc::new(Cell::new(0)));
+    let mut ui = ui(VStack::new((numbered_palette(&open, 30, &ran),)));
+    settle(&mut ui, 1.0);
+    for _ in 0..2 {
+        key(&mut ui, Key::PageDown, Modifiers::default());
+    }
+    assert_eq!(options(&mut ui).1.as_deref(), Some("Command 17"));
+    key(&mut ui, Key::PageUp, Modifiers::default());
+    assert_eq!(options(&mut ui).1.as_deref(), Some("Command 9"));
+    typ(&mut ui, "2");
+    assert_eq!(options(&mut ui), (12, Some("Command 2".into())), "2, 12, 20 to 29");
+    key(&mut ui, Key::Enter, Modifiers::default());
+    assert_eq!(ran.get(), 2);
+    // Opened again by whoever shows it, and not by its own key: the search is not the last one.
+    open.set(true);
+    ui.update();
+    settle(&mut ui, 2.0);
+    assert_eq!(options(&mut ui), (30, Some("Command 1".into())));
+}
+
+#[test]
+fn a_command_palette_of_thousands_builds_only_the_commands_near() {
+    let (open, ran) = (State::new(true), Rc::new(Cell::new(0)));
+    let mut ui = ui(VStack::new((numbered_palette(&open, 3000, &ran),)));
+    settle(&mut ui, 1.0);
+    assert!((20..100).contains(&options(&mut ui).0), "{:?}", options(&mut ui));
+    for _ in 0..375 {
+        key(&mut ui, Key::PageDown, Modifiers::default());
+    }
+    let (built, chosen) = options(&mut ui);
+    assert!((20..100).contains(&built), "{built} at the end");
+    assert_eq!(chosen.as_deref(), Some("Command 3000"));
+    let tree = ui.access_tree();
+    let last = tree.nodes.iter().find(|n| n.name.as_deref() == Some("Command 3000")).expect("the last");
+    assert!(last.visible.height() >= last.bounds.height() - 0.5, "{:?} of {:?}", last.visible, last.bounds);
+    key(&mut ui, Key::Enter, Modifiers::default());
+    assert_eq!(ran.get(), 3000);
+}
+
+#[test]
+fn the_command_palette_has_the_width_and_the_keys_asked_of_it() {
+    let card = |window: Size, change: fn(CommandPalette) -> CommandPalette| {
+        let open = State::new(true);
+        let palette = CommandPalette::new(open.binding()).command(Command::new("Jobs", || {}));
+        let mut ui = ui(VStack::new((change(palette),)));
+        ui.set_viewport(window, 1.0);
+        settle(&mut ui, 1.0);
+        ui.access_tree().nodes.iter().find(|n| n.role == Role::Dialog).expect("the palette").bounds
+    };
+    let desktop = Size::new(900.0, 700.0);
+    let (usual, without) = (card(desktop, |p| p), card(desktop, |p| p.key_hints(false)));
+    assert!(usual.height() > without.height() + 20.0, "{usual:?} {without:?}");
+    assert_eq!(usual.width(), 560.0);
+    assert_eq!(card(desktop, |p| p.width(720.0)).width(), 720.0);
+    let phone = Size::new(375.0, 700.0);
+    let narrow = card(phone, |p| p.width(720.0));
+    assert_eq!(narrow.width(), 343.0, "inside the window");
+    assert_eq!(narrow.height(), without.height(), "a phone has no keys to say");
 }
 
 #[test]

@@ -18,6 +18,7 @@ This system, as RavenComponentBook measures it (the index, the tokens, the fonts
 | Raven Dark | The default. Tools, editors, dashboards used for hours. | Neutrals carry a slight blue bias toward the accent. |
 | Raven Light | Documents, forms, bright environments. | Shadows are fainter; `border` does more of the edge work. |
 | Raven Glass | Overlays, sidebars and hero cards over rich backgrounds. | Surfaces are translucent white over `bg-000`. Background blur is applied by the renderer where the platform supports it and degrades to the translucent fill otherwise. |
+| Raven Darkroom | Looking at photos and film: lightboxes, slideshows, editors of pictures. | Neutral grays with no tint, so nothing around a photo pulls its colors; the canvas, where the photo sits, is the darkest surface and the panels are lighter. Same accent as Raven Dark. |
 
 A generated application has a theme menu in the footer of its navigation, unless it asks for `AppShell::without_theme_menu`. `ThemeEditor` changes colors, corners and text sizes by the token names below, and warns when text falls under 4.5:1. What it changes is kept as JSON holding only the differences from the base theme. Spacing is not offered: components still take it from a shared constant, so editing it would change only part of a screen.
 

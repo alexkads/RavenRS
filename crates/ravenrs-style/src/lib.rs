@@ -545,6 +545,38 @@ impl Theme {
         }
     }
 
+    /// A darkroom for looking at photos: neutral grays with no tint, so the colors of a picture
+    /// are not pulled by the room around it. The canvas, where the photo sits, is the darkest
+    /// surface; panels and cards are lighter than it. The accent is the one of
+    /// [`raven_dark`](Self::raven_dark).
+    ///
+    /// ```
+    /// use ravenrs_style::{Semantic, Theme};
+    ///
+    /// let room = Theme::raven_darkroom();
+    /// assert_eq!(room.color(Semantic::Accent), Theme::raven_dark().color(Semantic::Accent));
+    /// assert!(room.palette.bg_100.luminance() > room.palette.bg_000.luminance());
+    /// ```
+    pub const fn raven_darkroom() -> Self {
+        let dark = Self::raven_dark();
+        Self {
+            name: "Raven Darkroom",
+            based_on: "Raven Darkroom",
+            palette: Palette {
+                bg_000: Color::hex(0x0f0f0f),
+                bg_100: Color::hex(0x1a1a1a),
+                bg_200: Color::hex(0x212121),
+                bg_300: Color::hex(0x2c2c2c),
+                border: Color::hex(0x343434),
+                control_border: Color::hex(0x707070),
+                ink: Color::hex(0xededed),
+                ink_muted: Color::hex(0xa3a3a3),
+                ..dark.palette
+            },
+            ..dark
+        }
+    }
+
     /// Resolves a semantic color role in this theme.
     ///
     /// ```
@@ -628,7 +660,7 @@ mod tests {
     /// The design system promises 4.5:1 for text on its grounds in every theme.
     #[test]
     fn text_contrast_meets_wcag_aa() {
-        for theme in [Theme::raven_dark(), Theme::raven_light(), Theme::raven_glass()] {
+        for theme in Theme::builtin() {
             let p = theme.palette;
             let card = opaque_over(p.bg_200, p.bg_000);
             for (name, fg, bg) in [
@@ -643,6 +675,44 @@ mod tests {
             }
             assert!(p.focus_ring.contrast_ratio(p.bg_000) >= 3.0, "{}: focus ring", theme.name);
         }
+    }
+
+    /// HSL saturation of an opaque color, from 0 to 1.
+    fn saturation(c: Color) -> f32 {
+        let (max, min) = (c.r.max(c.g).max(c.b), c.r.min(c.g).min(c.b));
+        let lightness = (max + min) / 2.0;
+        if max == min { 0.0 } else { (max - min) / (1.0 - (2.0 * lightness - 1.0).abs()) }
+    }
+
+    /// The darkroom has no tint around the photo, panels lighter than where the photo sits, and
+    /// the accent of Raven Dark (#1287).
+    #[test]
+    fn the_darkroom_is_neutral_with_panels_above_the_photo() {
+        let room = Theme::raven_darkroom();
+        let p = room.palette;
+        for (name, surface) in [
+            ("bg-000", p.bg_000),
+            ("bg-100", p.bg_100),
+            ("bg-200", p.bg_200),
+            ("bg-300", p.bg_300),
+            ("border", p.border),
+            ("control-border", p.control_border),
+            ("ink", p.ink),
+            ("ink-muted", p.ink_muted),
+        ] {
+            assert!(saturation(surface) <= 0.02, "{name} is tinted: {:.3}", saturation(surface));
+        }
+        assert!(p.bg_100.luminance() > p.bg_000.luminance(), "the panel is lighter than the photo's ground");
+        assert!(p.bg_200.luminance() > p.bg_100.luminance(), "a card rises above its panel");
+        let dark = Theme::raven_dark().palette;
+        assert_eq!(
+            (p.accent, p.accent_hover, p.accent_pressed, p.focus_ring),
+            (dark.accent, dark.accent_hover, dark.accent_pressed, dark.focus_ring)
+        );
+        for back in [p.bg_000, p.bg_100, p.bg_200] {
+            assert!(p.control_border.contrast_ratio(back) >= 3.0, "a field's outline stands out");
+        }
+        assert_eq!(room.material, Material::Solid);
     }
 
     #[test]

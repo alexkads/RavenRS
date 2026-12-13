@@ -121,7 +121,7 @@ impl NodeKind for Compose {
         let action = cx.parameter("action").and_then(Value::as_str).unwrap_or("up");
         cleanup::watch(&build, &engine);
         let environment: Vec<(String, String)> =
-            build.environment().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+            build.step(cx, &[]).environment().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         let command = |extra: &[String]| {
             let mut spec =
                 engine.command(base.iter().cloned().chain(extra.iter().cloned())).dir(&project.dir);

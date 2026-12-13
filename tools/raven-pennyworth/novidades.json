@@ -1,30 +1,22 @@
 {
-  "versao": "0.1.19",
-  "titulo": "Uma revisão da interface do painel: as grades ocupam a tela e some o texto que só atrapalhava.",
-  "importante": false,
+  "versao": "0.1.28",
+  "titulo": "Nada de um build fica vivo depois dele, nem o que se soltou do passo.",
+  "importante": true,
   "novidades": [
-    "Jobs, Histórico, Plugins, Credenciais, Usuários e as páginas de plugin usam a altura toda da janela; a grade não para mais na metade com espaço vazio embaixo.",
-    "Credenciais e Usuários põem o formulário ao lado da grade. Em Credenciais o botão diz \"Girar o valor\" quando o nome já existe, e \"Apagar\" só aparece para uma credencial que existe.",
-    "Usuários e Auditoria viram duas abas; a ficha de um plugin mostra a auditoria só dele, sem a coluna Quem.",
-    "Job sem objetivo escrito mostra só o nome, sem o aviso \"sem objetivo escrito\" em cada linha, e um nome longo termina em reticências em vez de se sobrepor.",
-    "No build, Testes e Artefatos vazios dizem que estão vazios no próprio painel, e os detalhes não repetem mais a lista de plugins, que já tem o seu painel.",
-    "A fila mostra o motivo da espera embaixo do job, numa coluna mais larga, e a grade dos agentes cabe no painel.",
-    "As abas da Configuração não se recolhem mais em \"Mais abas\" numa janela larga.",
-    "Plugins: a grade vai até o rodapé, sem a faixa vazia embaixo, e a contagem diz \"1 ligado\" ou \"1 desligado ou recusado\" no singular.",
-    "Cada estágio diz quanto durou de verdade: o servidor guarda quando cada passo começa e termina, e o que leva menos de um segundo aparece em milissegundos, nunca \"0 s\".",
-    "O Toggle do RavenRS não desliza mais ao aparecer: só o valor que muda faz o pino andar, e uma grade que se arruma não o arrasta junto.",
-    "O DataGrid do RavenRS diz \"1 de 1 linha\" no singular.",
-    "Um agente lançado por modelo não é mais derrubado por ociosidade enquanto pega um build, o que deixava o build preso.",
-    "Um build que pede um agente não é mais tomado pelo executor do servidor logo depois do pedido.",
-    "Com mais de um executor, um build que leva mais de um minuto para buscar o código não é mais tomado por outro no meio da busca."
+    "No fim de todo build, com sucesso, falha, prazo estourado ou cancelamento, o RPW encerra os processos que o build deixou, inclusive os que se soltaram do passo, como os daemons do Gradle e do Kotlin.",
+    "O log diz cada um: nome, pid, memória e há quanto tempo estava vivo. O resumo, o resumo.md, o MCP e a página do build mostram a lista.",
+    "No Linux, cada build roda num cgroup próprio, e nada escapa dele. No macOS, os processos são achados pela marca do build no ambiente e pelos descendentes vistos enquanto os passos rodam; docs/agents.md diz o que não é alcançado.",
+    "keep_daemons = true no [pipeline] deixa esses processos vivos e só lista. No passo, continua como era: o que ele deixa fica vivo, também depois do build.",
+    "O passo cargo e os passos do docker também param o que deixaram no próprio grupo, como o sh já fazia.",
+    "Métricas novas: rpw_build_leftover_processes_total e rpw_build_leftover_bytes_total, por job.",
+    "O serviço instalado por rpw-agent servico instalar e o do RPM ganham Delegate=yes. Para um agente já instalado, rode o instalar de novo.",
+    "Um agente com mais de um executor podia receber o mesmo build duas vezes, se dois pedissem no mesmo instante, e rodar o passo em dobro. Não acontece mais."
   ],
-  "por_que_atualizar": "Para ver mais linhas de uma vez em cada grade e ler as páginas sem os avisos repetidos.",
+  "por_que_atualizar": "Um daemon esquecido chegou a prender 6 GB na máquina dos builds e a atrasar uma subida para produção.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1230,
-    1247,
-    1248
+    964
   ]
 }

@@ -40,7 +40,7 @@ pub(crate) use crate::saida::{Exit, Refused, Said};
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
 
 /// The names of the commands of this module.
-pub const COMMANDS: [&str; 6] = ["rodar", "status", "log", "resumo", "evidencia", "explicar"];
+pub const COMMANDS: [&str; 7] = ["atualizar", "rodar", "status", "log", "resumo", "evidencia", "explicar"];
 
 fn failed(e: impl std::fmt::Display) -> CiError {
     CiError::failed(e.to_string())
@@ -57,9 +57,12 @@ pub(crate) struct Args {
     wait: bool,
     follow: bool,
     remove: bool,
+    look: bool,
     kind: Option<String>,
     description: Option<String>,
     objective: Option<String>,
+    on: Option<String>,
+    placement: Option<String>,
 }
 
 impl Args {
@@ -89,9 +92,12 @@ impl Args {
                 "--esperar" => args.wait = true,
                 "--seguir" => args.follow = true,
                 "--remover" => args.remove = true,
+                "--ver" => args.look = true,
                 "--tipo" => args.kind = Some(value("--tipo")?),
                 "--descricao" => args.description = Some(value("--descricao")?),
                 "--objetivo" => args.objective = Some(value("--objetivo")?),
+                "--on" => args.on = Some(value("--on")?),
+                "--placement" => args.placement = Some(value("--placement")?),
                 flag if flag.starts_with("--") => return Err(format!("opção desconhecida: {flag}")),
                 _ => args.words.push(word.clone()),
             }
@@ -123,6 +129,7 @@ fn run_command(command: &str, words: &[String], json: bool, out: &mut dyn Write)
     let server = Server::new(args.server.clone());
     let words: Vec<&str> = args.words.iter().map(String::as_str).collect();
     let said = match (command, words.as_slice()) {
+        ("atualizar", []) => atualizar(&server, &args, out),
         ("rodar", [job]) => rodar(&server, job, &args, out),
         ("status", [job]) => status(&server, job, None, &args, out),
         ("status", [job, number]) => status(&server, job, Some(number), &args, out),
@@ -192,8 +199,10 @@ fn write_json(out: &mut dyn Write, value: &Value) -> Result<(), Refused> {
     Ok(())
 }
 
-/// `rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--esperar]`. The
-/// objective (#1214) says what the build is for; the server refuses one past 200 letters.
+/// `rodar JOB [--param NOME=VALOR]... [--prioridade N] [--objetivo TEXTO] [--on MAQUINA]
+/// [--placement ESTRATEGIA] [--esperar]`. The objective (#1214) says what the build is for; the
+/// server refuses one past 200 letters. `--on` and `--placement` (#1216) say where it runs, over
+/// what the job says, and the server refuses a machine that can never run it.
 fn rodar(server: &Server, job: &str, args: &Args, out: &mut dyn Write) -> Said {
     let parameters: Map<String, Value> =
         args.params.iter().map(|(name, value)| (name.clone(), Value::String(value.clone()))).collect();
@@ -203,6 +212,12 @@ fn rodar(server: &Server, job: &str, args: &Args, out: &mut dyn Write) -> Said {
     }
     if let Some(objective) = &args.objective {
         body["objective"] = json!(objective);
+    }
+    if let Some(machine) = &args.on {
+        body["on"] = json!(machine);
+    }
+    if let Some(placement) = &args.placement {
+        body["placement"] = json!(placement);
     }
     let answer = server.post("/api/ci/run", &body)?;
     let number = answer.get("number").and_then(Value::as_u64).unwrap_or_default();
@@ -226,7 +241,50 @@ fn rodar(server: &Server, job: &str, args: &Args, out: &mut dyn Write) -> Said {
     Ok(exit_of(&status))
 }
 
-/// Writes the lines of the log of the build as they come, until it ends; its status.
+/// `atualizar [--ver] [--esperar]` (#1168): the server updates itself, through its queue, and restarts when
+/// nothing else runs. `--ver` only says where it is. Only administrators ask for it; the refusal of the
+/// server ends with 4. `--esperar` follows the log of the installer, and ends when it does: the restart
+/// comes after, when the builds that run end.
+fn atualizar(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
+    if args.look {
+        let view = server.get("/api/ci/update", &[])?;
+        if args.json {
+            write_json(out, &view)?;
+            return Ok(0);
+        }
+        writeln!(out, "{}", view["message"].as_str().unwrap_or_default())?;
+        for news in view.pointer("/latest/news").and_then(Value::as_array).into_iter().flatten() {
+            writeln!(out, "  - {}", news.as_str().unwrap_or_default())?;
+        }
+        for line in view["log"].as_str().unwrap_or_default().lines() {
+            writeln!(out, "  {line}")?;
+        }
+        return Ok(0);
+    }
+    let answer = server.post("/api/ci/update", &json!({}))?;
+    let job = answer["job"].as_str().unwrap_or(rpw_core::update::JOB).to_owned();
+    let number = answer.get("number").and_then(Value::as_u64).unwrap_or_default();
+    if !args.wait {
+        if args.json {
+            write_json(out, &answer)?;
+        } else if answer["joined"] == true {
+            writeln!(out, "{job} #{number}: já está em andamento")?;
+        } else {
+            writeln!(out, "{job} #{number}: pedido; o servidor reinicia quando nada mais rodar")?;
+        }
+        return Ok(0);
+    }
+    let status = follow(server, &job, number, args.json, out)?;
+    if args.json {
+        write_json(out, &server.get("/api/ci/update", &[])?)?;
+    } else {
+        writeln!(out, "{job} #{number}: {}", words(&status))?;
+    }
+    Ok(exit_of(&status))
+}
+
+/// Writes the lines of the log of the build as they come, until it ends; its status. In words, it
+/// also says why the build waits, each time the reason changes, and the machine it went to (#1215).
 fn follow(
     server: &Server,
     job: &str,
@@ -235,10 +293,23 @@ fn follow(
     out: &mut dyn Write,
 ) -> Result<String, Refused> {
     let mut after = 0;
+    let mut place = String::new();
     loop {
         // The status first: the lines read after it ended are all of them.
         let build = server.build(job, number)?;
         let status = build.pointer("/build/status").and_then(Value::as_str).unwrap_or_default().to_owned();
+        if !json {
+            let now = match build.pointer("/waiting/why").and_then(Value::as_str) {
+                Some(why) => why.to_owned(),
+                None => crate::machines::of_build(&build["build"])
+                    .map(|machine| format!("máquina: {}", machine.place()))
+                    .unwrap_or_default(),
+            };
+            if !now.is_empty() && now != place {
+                writeln!(out, "{now}")?;
+                place = now;
+            }
+        }
         for line in server.log(job, number, after)? {
             after = line.get("seq").and_then(Value::as_u64).unwrap_or(after).max(after);
             write_line(out, &line, json)?;
@@ -302,6 +373,21 @@ fn status(server: &Server, job: &str, number: Option<&&str>, args: &Args, out: &
     {
         writeln!(out, "duração:     {:.1} s", (end - start) as f64 / 1000.0)?;
     }
+    if let Some(why) = answer.pointer("/waiting/why").and_then(Value::as_str) {
+        writeln!(out, "espera:      {why}")?;
+    }
+    // Where it goes and when it would end on each machine (#1216). A server older than that does
+    // not say it, and the rest of the status is worth as much.
+    let query = [("job", job.to_owned()), ("number", number.to_string())];
+    let goes = server.get("/api/ci/placement", &query).unwrap_or_default();
+    match (crate::machines::of_build(build), goes.get("line").and_then(Value::as_str)) {
+        (Some(machine), _) => writeln!(out, "máquina:     {}", machine.words())?,
+        (None, Some(line)) => writeln!(out, "máquina:     {line}")?,
+        (None, None) => {}
+    }
+    for line in goes.get("words").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        writeln!(out, "  {line}")?;
+    }
     if let Some(parameters) = build.get("parameters").and_then(Value::as_object).filter(|p| !p.is_empty()) {
         let list: Vec<String> = parameters.iter().map(|(name, value)| format!("{name}={value}")).collect();
         writeln!(out, "parâmetros:  {}", list.join(", "))?;
@@ -339,7 +425,7 @@ fn status(server: &Server, job: &str, number: Option<&&str>, args: &Args, out: &
     Ok(0)
 }
 
-/// `log JOB NUMERO [--seguir]`.
+/// `log JOB NUMERO [--seguir]`. In words, the first line says the machine of the build (#1215).
 fn log(server: &Server, job: &str, number: &str, args: &Args, out: &mut dyn Write) -> Said {
     let number = number_of(number)?;
     if args.follow {
@@ -353,6 +439,9 @@ fn log(server: &Server, job: &str, number: &str, args: &Args, out: &mut dyn Writ
     if args.json {
         write_json(out, &Value::Array(lines))?;
     } else {
+        if let Some(machine) = crate::machines::of_build(&server.build(job, number)?["build"]) {
+            writeln!(out, "máquina: {}", machine.words())?;
+        }
         for line in &lines {
             write_line(out, line, false)?;
         }
@@ -464,10 +553,18 @@ pub(crate) fn overview(server: &Server) -> Result<Value, Refused> {
                 "number": b.get("number"),
                 "status": b.get("status"),
                 "objective": b.get("objective"),
+                // Why it has not left: that it does not fit, or that the machine is busy (#1162).
+                "waiting": b.pointer("/waiting/why"),
             })
         })
         .collect();
-    Ok(json!({ "jobs": rows, "queue": queue }))
+    Ok(json!({ "jobs": rows, "queue": queue, "capacity": capacity(server) }))
+}
+
+/// How much of each machine its builds take (#1162); `null` in a server that does not say.
+pub(crate) fn capacity(server: &Server) -> Value {
+    let occupancy = server.get("/api/ci/occupancy", &[]).unwrap_or(Value::Null);
+    occupancy.get("capacity").cloned().unwrap_or(Value::Null)
 }
 
 /// `explicar JOB [NUMERO]`: why the build failed, written by the local AI of the plugin `explain`
@@ -506,7 +603,8 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
         rows.push(row_of(job, name, latest.as_ref()));
     }
     if args.json {
-        write_json(out, &json!({ "jobs": rows, "queue": queue, "drain": drain }))?;
+        let capacity = capacity(server);
+        write_json(out, &json!({ "jobs": rows, "queue": queue, "drain": drain, "capacity": capacity }))?;
         return Ok(0);
     }
     if rows.is_empty() {
@@ -532,6 +630,12 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
     }
     let waiting = queue.as_array().map_or(0, Vec::len);
     writeln!(out, "na fila: {waiting}")?;
+    for build in queue.as_array().into_iter().flatten() {
+        let (job, number) = (build["job"].as_str().unwrap_or_default(), build["number"].as_u64());
+        if let (Some(number), Some(why)) = (number, build.pointer("/waiting/why").and_then(Value::as_str)) {
+            writeln!(out, "  {job} #{number}: {why}")?;
+        }
+    }
     if drain.get("draining").and_then(Value::as_bool) == Some(true) {
         writeln!(out, "{}", crate::drenar::line(&drain))?;
     }

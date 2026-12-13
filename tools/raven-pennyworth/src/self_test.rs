@@ -181,22 +181,31 @@ fn builtin_build() -> Result<String, String> {
     check(log.iter().any(|line| line.text.trim() == "rpw-autoteste"), "o sh não escreveu no log do build")?;
     check(!ci.workspace("autoteste/toml", number).exists(), "a pasta do build ficou")?;
 
-    // The same through a declarative Jenkinsfile, read by format-jenkinsfile.
+    // The same through the formats of other servers, read by format-jenkinsfile and by
+    // format-azure-pipelines.
     let jenkinsfile = "pipeline {\n  agent any\n  stages {\n    stage('Autoteste') {\n      steps {\n        checkout scm\n        echo 'rpw-jenkinsfile'\n      }\n    }\n  }\n}\n";
-    ci.save_job(JobSpec::new("autoteste/jenkinsfile", "jenkinsfile", jenkinsfile)).map_err(said)?;
-    let number =
-        ci.request_build(BuildRequest::new("autoteste/jenkinsfile", "autoteste")).map_err(said)?.number;
-    ci.work_until_idle("autoteste").map_err(said)?;
-    let build = ci.build("autoteste/jenkinsfile", number).map_err(said)?;
-    check(
-        build.status == BuildStatus::Succeeded,
-        &format!("o build do Jenkinsfile ficou {:?}: {:?}", build.status, build.reason),
-    )?;
-    let log = ci.build_log("autoteste/jenkinsfile", number, 0).map_err(said)?;
-    check(
-        log.iter().any(|line| line.text.trim() == "rpw-jenkinsfile"),
-        "o echo do Jenkinsfile não escreveu no log do build",
-    )?;
-    Ok("e um .rpw.toml e um Jenkinsfile declarativo rodaram um sh de verdade, com o log e a pasta apagada no fim"
+    let azure = "steps:\n- checkout: self\n- script: echo rpw-azure\n";
+    for (job, format, file, pipeline, said_there) in [
+        ("autoteste/jenkinsfile", "jenkinsfile", "Jenkinsfile", jenkinsfile, "rpw-jenkinsfile"),
+        ("autoteste/azure", "azure-pipelines", "azure-pipelines.yml", azure, "rpw-azure"),
+    ] {
+        let mut spec = JobSpec::new(job, format, pipeline);
+        // Any agent: this machine may not be the one the file asks for.
+        spec.settings = json!({ "azure": { "imagens": { "*": "any" } } });
+        ci.save_job(spec).map_err(said)?;
+        let number = ci.request_build(BuildRequest::new(job, "autoteste")).map_err(said)?.number;
+        ci.work_until_idle("autoteste").map_err(said)?;
+        let build = ci.build(job, number).map_err(said)?;
+        check(
+            build.status == BuildStatus::Succeeded,
+            &format!("o build do {file} ficou {:?}: {:?}", build.status, build.reason),
+        )?;
+        let log = ci.build_log(job, number, 0).map_err(said)?;
+        check(
+            log.iter().any(|line| line.text.trim() == said_there),
+            &format!("o echo do {file} não escreveu no log do build"),
+        )?;
+    }
+    Ok("e um .rpw.toml, um Jenkinsfile declarativo e um azure-pipelines.yml rodaram um sh de verdade, com o log e a pasta apagada no fim"
         .to_owned())
 }

@@ -296,6 +296,34 @@ fn an_administrator_keeps_the_credentials_through_the_api_and_no_one_else_can() 
 }
 
 #[test]
+fn only_an_administrator_lets_a_job_publish() {
+    let mut server = server("publicar");
+    let (ana, bia) = (server.token("ana"), server.token("bia"));
+    let job = |publish: bool| {
+        json!({
+            "name": "loja", "format": "fake-lines", "pipeline": "x",
+            "settings": { "azure": { "publicar": publish } },
+        })
+    };
+    let mut save = |token: &str, publish: bool| {
+        let request = ApiRequest::new("POST", "/api/ci/jobs").bearer(token).json(&job(publish));
+        server.api.handle(request)
+    };
+    assert_eq!(save(&ana, false).status, 200);
+
+    // Who only asks for builds is told so, and the job stays as it was.
+    let refused = save(&bia, true);
+    assert_eq!(refused.status, 403, "{refused:?}");
+    assert_eq!(refused.body["error"], "denied");
+    assert_eq!(server.ci.job("loja").expect("the job").settings["azure"]["publicar"], false);
+
+    // An administrator does.
+    let request = ApiRequest::new("POST", "/api/ci/jobs").bearer(&ana).json(&job(true));
+    assert_eq!(server.api.handle(request).status, 200);
+    assert_eq!(server.ci.job("loja").expect("the job").settings["azure"]["publicar"], true);
+}
+
+#[test]
 fn a_build_the_retention_took_says_so_and_how_many_it_keeps() {
     let mut server = server("api-build-apagado");
     server

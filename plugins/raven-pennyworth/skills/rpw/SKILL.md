@@ -22,6 +22,7 @@ command line does the same, with `--format json`.
 | read one step only | `log` with `passo` (the `failed.step` of the summary) | `rpw log JOB NUMERO` |
 | check a pipeline before applying it | `validar_pipeline`, `esquema_pipeline` | `rpw validar .rpw.toml --format json`, `rpw esquema` |
 | convert a Jenkinsfile | `converter_jenkinsfile` | `rpw converter Jenkinsfile` |
+| see whether an `azure-pipelines.yml` runs, before the push | `converter_azure_pipelines` | `rpw azure conferir azure-pipelines.yml --branch NOME` |
 | take the evidence to a pull request | `evidencia` | `rpw evidencia JOB NUMERO PASTA` |
 | cancel, run again | `cancelar`, `repetir` | the panel |
 

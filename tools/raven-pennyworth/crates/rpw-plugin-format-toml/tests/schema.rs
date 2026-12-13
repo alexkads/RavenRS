@@ -108,6 +108,7 @@ fn every_pipeline_of_the_guides_is_taken_by_the_reader_and_by_the_schema() {
     let sources = [
         include_str!("../../../docs/pipeline.md"),
         include_str!("../../../docs/migrating-from-jenkins.md"),
+        include_str!("../../../docs/migrating-from-azure-pipelines.md"),
         include_str!("../../../docs/agents.md"),
         include_str!("../src/lib.rs"),
     ];

@@ -14,7 +14,7 @@ When it opens and every hour after that, the app reads `novidades.json` from the
 4. the installed app becomes the previous version, kept on macOS in `~/<home_dir>/anterior` (where it does not show as a second app) and elsewhere beside it as `.anterior`, and the new one moves in;
 5. the app asks the installed binary which version it is; only then does the status bar offer **Reabrir agora**.
 
-With no window, a command line or another program asking the app (a pane beside a Claude conversation asks Raven Test Studio) uses `check_now`, which reads the same news and decides by the same rule, and `install_now`, which runs the same installer with the same lock and memory, on the calling thread, telling each stage.
+With no window, a command line or another program asking the app (a pane beside a Claude conversation asks Raven Test Studio) uses `check_now`, which reads the same news and decides by the same rule, and `install_now`, which runs the same installer with the same lock and memory, on the calling thread, telling each stage. `install_while` does the same for as long as it is told to go on: a server that updates itself as a task of its queue stops the installer when the task is cancelled. Such a server ends with an error to come back as the new version, and `service_of_this_process` tells it whether a service manager is there to start it again.
 
 A version that failed is not tried again by itself for a day (`RETRY_AFTER`); clicking **Tentar de novo** tries at once. Two windows never compile together: the second follows the first one's steps through a lock in `~/<home_dir>`, which counts as stale after three hours or twenty minutes of a silent log. A copy built with `cargo run` only mentions the new version.
 

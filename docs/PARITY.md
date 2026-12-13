@@ -59,7 +59,7 @@ virtualization, editing, keyboard interaction and export.
 | Stepper / Wizard | | ✓ | ✓ | ✅ `Wizard`: a step can refuse to be left or be marked with a problem; steps done can be reopened. `StepIndicator`, `StepBadge` for an app's own layout |
 | Bottom navigation | | | ✓ | ⬜ |
 | TreeView | | ✓ | ✓ | ✅ `TreeView`: keyboard, selection, three-state checks, filter, items on demand, virtualized, a menu of actions per item (right click, Shift+F10, Menu key) |
-| Command palette | ✓ | | | ✅ `CommandPalette` |
+| Command palette | ✓ | | | ✅ `CommandPalette`: groups, icons and keys in a list that scrolls, its own hotkey, the strip with the keys |
 
 ## Buttons and actions
 

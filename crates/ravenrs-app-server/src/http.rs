@@ -213,7 +213,10 @@ async fn answered(worker: &Worker, request: Request<Body>) -> Response {
         .map(str::to_owned);
     // Nobody who has not signed in gets to make it read a large body. A webhook signs its body
     // instead, and the service checks the signature before reading it.
-    let signing_in = parts.uri.path() == "/api/auth/token";
+    let signing_in = matches!(
+        parts.uri.path(),
+        "/api/auth/token" | "/api/auth/refresh" | "/api/auth/setup" | "/api/auth/revoke"
+    );
     let hook = parts.uri.path().starts_with("/api/hooks/")
         || worker.open.iter().any(|prefix| parts.uri.path().starts_with(prefix.as_str()));
     if bearer.is_none() && !signing_in && !hook {
@@ -232,6 +235,12 @@ async fn answered(worker: &Worker, request: Request<Body>) -> Response {
         query: query_of(parts.uri.query().unwrap_or("")),
         bearer,
         client,
+        cookie: parts
+            .headers
+            .get(header::COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .filter(|_| signing_in || parts.uri.path() == "/api/auth/password")
+            .map(str::to_owned),
         headers: parts
             .headers
             .iter()
@@ -261,7 +270,14 @@ async fn answered(worker: &Worker, request: Request<Body>) -> Response {
         Some(ApiResponse { status, raw: Some((content_type, bytes)), .. }) => {
             raw(status, &content_type, bytes)
         }
-        Some(response) => answer(response.status, &response.body),
+        Some(response) => {
+            let cookie = response.set_cookie.and_then(|cookie| HeaderValue::from_str(&cookie).ok());
+            let mut answered = answer(response.status, &response.body);
+            if let Some(cookie) = cookie {
+                answered.headers_mut().insert(header::SET_COOKIE, cookie);
+            }
+            answered
+        }
         None => busy(),
     }
 }

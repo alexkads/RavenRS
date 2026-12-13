@@ -65,6 +65,10 @@
 //! while it sends items into it ([`NodeContext::iteration`], [`Plan::loop_body`]), and items
 //! that fail one by one go to every node's error output, [`ERROR_PORT`].
 //!
+//! Nodes run one after another, in the plan's order, except the branches a flow says run at the
+//! same time ([`Together`]): each goes on a thread of its own, and the run hears them all on
+//! the one it was started on.
+//!
 //! A run can be cancelled from any thread ([`CancelToken`], [`Executor::cancel_with`]), has
 //! time limits for each node and for the whole run, and tries a node again as its [`Retry`]
 //! says, by the kind of [`Failure`]: a call whose answer was lost is not repeated until
@@ -92,7 +96,7 @@ pub use catalog::{
     Catalog, ERROR_PORT, Failure, Mode, NodeContext, NodeError, NodeKind, NodeSpec, Reconciled, Wake,
 };
 pub use definition::{
-    Connection, DefinitionError, ErrorPolicy, FORMAT, FlowDefinition, NodeDef, PortRef, Retry,
+    Connection, DefinitionError, ErrorPolicy, FORMAT, FlowDefinition, NodeDef, PortRef, Retry, Together,
 };
 #[cfg(feature = "canvas")]
 pub use graph::{GRAPH_KEY, card, port_name};

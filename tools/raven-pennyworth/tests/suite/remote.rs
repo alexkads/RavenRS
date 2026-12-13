@@ -26,7 +26,7 @@ fn jobs(dir: &Path) {
 fn remote(running: &Running, token: Option<&str>, args: &[&str]) -> Output {
     let mut command = raven(&running.dir);
     command.args(args).args(["--servidor", &format!("http://{}", running.address)]);
-    command.env_remove("RPW_SERVIDOR");
+    command.env_remove("RPW_SERVIDOR").stdin(std::process::Stdio::null());
     match token {
         Some(token) => command.env("RPW_TOKEN", token),
         None => command.env_remove("RPW_TOKEN"),
@@ -73,6 +73,76 @@ fn a_build_is_asked_followed_read_summed_up_and_its_evidence_taken() {
     let report = std::fs::read_to_string(folder.join("relatorio.txt")).expect("the artifact");
     assert_eq!(report.trim(), "relatorio");
     assert!(std::fs::read_to_string(folder.join("log.txt")).expect("the log").contains("feito"));
+}
+
+#[test]
+fn the_machines_and_where_a_build_ran_are_said_in_the_terminal_and_in_json() {
+    let running = start_with("remoto-maquinas", jobs);
+    let key = token(&running, "ana");
+    let ran = said(&remote(&running, Some(&key), &["rodar", "apps/demo", "--esperar"]));
+    assert!(ran.contains("máquina: "), "{ran}");
+    let status = said(&remote(&running, Some(&key), &["status", "apps/demo", "1"]));
+    assert!(status.contains("máquina:     "), "{status}");
+    let log = said(&remote(&running, Some(&key), &["log", "apps/demo", "1"]));
+    assert!(log.starts_with("máquina: "), "{log}");
+
+    let listed = remote(&running, Some(&key), &["machines"]);
+    let text = said(&listed);
+    assert_eq!(listed.status.code(), Some(0), "{text}");
+    assert!(text.starts_with("MÁQUINA") && text.contains("(este servidor)"), "{text}");
+    assert!(text.contains("EXECUTORES") && text.contains(" livres"), "{text}");
+
+    // The same answer by the option, by the format and by the route, but for what is measured anew.
+    let names = |machines: &Value| -> Vec<(Value, Value, Value)> {
+        let machines = machines.as_array().expect("a list").iter();
+        machines.map(|m| (m["name"].clone(), m["kind"].clone(), m["executors"].clone())).collect()
+    };
+    let (_, route) = get(&running, "/api/ci/machines", Some(&key));
+    for asked in [&["machines", "--json"][..], &["machines", "--format", "json"]] {
+        let answer: Value =
+            serde_json::from_slice(&remote(&running, Some(&key), asked).stdout).expect("json");
+        assert_eq!(names(&answer), names(&route));
+    }
+
+    let none = remote(&running, Some(&key), &["machines", "check"]);
+    assert_eq!(none.status.code(), Some(0), "{}", said(&none));
+    assert!(said(&none).contains("nenhum modelo de agente"), "{}", said(&none));
+    assert_eq!(remote(&running, Some(&key), &["machines", "conferir"]).status.code(), Some(2));
+    create_user(&running.dir, "caio", "Leitores");
+    let reader = token(&running, "caio");
+    assert_eq!(remote(&running, Some(&reader), &["machines"]).status.code(), Some(0));
+    assert_eq!(remote(&running, Some(&reader), &["machines", "check"]).status.code(), Some(4));
+}
+
+/// A machine stopped from the terminal (#1217): the words of the pause in the list and in what waits,
+/// a pause with no end refused, and only for administrators.
+#[test]
+fn a_machine_is_paused_and_resumed_from_the_terminal() {
+    let running = start_with("remoto-pausa", jobs);
+    let key = token(&running, "ana");
+    let (_, machines) = get(&running, "/api/ci/machines", Some(&key));
+    let own = machines[0]["name"].as_str().expect("a name").to_owned();
+    let on = |words: &[&str]| remote(&running, Some(&key), &[&["machines"], words].concat());
+
+    let no_end = on(&["pause", &own, "--reason", "atualizando"]);
+    assert_ne!(no_end.status.code(), Some(0));
+    assert!(said(&no_end).contains("use Desligar"), "{}", said(&no_end));
+    assert_eq!(on(&["pause", &own, "--for", "logo"]).status.code(), Some(2));
+    let paused = on(&["pause", &own, "--for", "30m", "--reason", "atualizando"]);
+    assert_eq!(paused.status.code(), Some(0), "{}", said(&paused));
+    assert!(said(&paused).contains("pausada até ") && said(&paused).contains("(atualizando, ana)"));
+    assert!(said(&on(&[])).contains("pausada até "), "{}", said(&on(&[])));
+
+    let asked = remote(&running, Some(&key), &["rodar", "apps/demo"]);
+    assert_eq!(asked.status.code(), Some(0), "{}", said(&asked));
+    let status = said(&remote(&running, Some(&key), &["status", "apps/demo", "1"]));
+    assert!(status.contains(&format!("a máquina {own} está pausada até ")), "{status}");
+
+    create_user(&running.dir, "caio", "Executores");
+    let caio = token(&running, "caio");
+    let refused = remote(&running, Some(&caio), &["machines", "resume", &own]);
+    assert_eq!(refused.status.code(), Some(4), "{}", said(&refused));
+    assert!(said(&on(&["resume", &own])).contains(&format!("{own}: ativa")));
 }
 
 #[test]
@@ -235,9 +305,36 @@ fn agents_templates_and_people_are_administered_on_the_server_that_is_running() 
     assert_eq!(person.status.code(), Some(0), "{}", said(&person));
     assert!(said(&person).contains("bia: criado, com o papel Leitores"), "{}", said(&person));
 
+    // With nothing in the input, the server makes one that is said once (#1173); and another for who forgot.
+    let made = remote(&running, Some(&key), &["usuario", "criar", "dora", "--format", "json"]);
+    let made: Value = serde_json::from_slice(&made.stdout).expect("json");
+    assert_eq!(
+        (&made["must_change_password"], made["password"].as_str().map(str::len)),
+        (&json!(true), Some(14))
+    );
+    let again = remote(&running, Some(&key), &["usuario", "senha", "dora"]);
+    assert_eq!(again.status.code(), Some(0), "{}", said(&again));
+    assert!(said(&again).starts_with("senha provisória de dora: "), "{}", said(&again));
+    for words in [&["usuario", "criar", "eva"][..], &["usuario", "senha", "dora"]] {
+        assert_eq!(remote(&running, Some(&reader), words).status.code(), Some(4), "only administrators");
+    }
+    let no_password = remote(&running, Some(&key), &["usuario", "criar", "eva", "--senha-definitiva"]);
+    assert_eq!(no_password.status.code(), Some(2), "{}", said(&no_password));
+
     let missing = remote(&running, Some(&key), &["rodar", "nao-existe"]);
     assert_eq!(missing.status.code(), Some(5), "{}", said(&missing));
     assert!(said(&missing).contains("o job nao-existe não existe"), "{}", said(&missing));
+}
+
+/// A build asked for a machine that cannot run it is refused, saying why, and none is made (#1216).
+#[test]
+fn a_build_asked_for_a_machine_that_is_not_there_is_refused_with_the_reason() {
+    let running = start_with("remoto-on", jobs);
+    let key = token(&running, "ana");
+    let asked = remote(&running, Some(&key), &["rodar", "apps/demo", "--on", "nao-existe"]);
+    assert_eq!(asked.status.code(), Some(5), "{}", said(&asked));
+    assert!(said(&asked).contains("nao-existe"), "{}", said(&asked));
+    assert_ne!(remote(&running, Some(&key), &["status", "apps/demo", "1"]).status.code(), Some(0));
 }
 
 /// A build that ends unstable makes `rodar --esperar` end with 7, and says so (#947).

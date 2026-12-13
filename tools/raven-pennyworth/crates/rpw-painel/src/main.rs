@@ -47,10 +47,14 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
     // A key in RPW_TOKEN (what `rpw` opened as an app passes, the key it keeps for this computer)
     // signs in with no screen; without one, or refused, the sign-in screen asks.
     let key = rpw_plugin_api::legado::var("RPW_TOKEN").ok().filter(|key| !key.trim().is_empty());
-    let client = match &key {
-        Some(key) => rpw_painel::RemoteClient::http(server).with_token(key.trim()),
-        None => rpw_painel::RemoteClient::http(server),
-    };
+    // Who asks to stay signed in is kept in the system's own store, one for each server (#1175).
+    let kept = ravenrs_app_remote::SystemStore::new("dev.ravenrs.rpw", &server);
+    let mut client = rpw_painel::RemoteClient::http(server)
+        .keep_in(kept)
+        .device_name(format!("Painel em {}", computer_name()));
+    if let Some(key) = &key {
+        client = client.with_token(key.trim());
+    }
     // The arrangement of the panels of each page is kept in ~/.rpw/painel, between runs (#1225).
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
     let folder = rpw_plugin_api::legado::home_data(std::path::Path::new(&home)).join("painel");
@@ -59,7 +63,9 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
     if key.is_some() {
         painel = painel.com_chave();
     }
-    if let Some(asked) = asked {
+    if let Some(code) = asked.as_deref().and_then(rpw_painel::endereco::first_access_code) {
+        painel = painel.codigo(&code);
+    } else if let Some(asked) = asked {
         match rpw_painel::Pagina::from_path(&asked) {
             Some(page) => painel = painel.abrir(page),
             None => eprintln!("{asked} não é uma página do painel; abrindo os jobs"),
@@ -77,6 +83,15 @@ fn main() -> Result<(), ravenrs::native::PlatformError> {
         None => identity,
     };
     ravenrs::native::run_as(rpw_painel::app_of(painel), options, identity)
+}
+
+/// What this computer is called, for the list of devices somebody is signed in on.
+#[cfg(not(target_arch = "wasm32"))]
+fn computer_name() -> String {
+    let said = std::process::Command::new("hostname").output().ok().map(|out| out.stdout);
+    let name = said.and_then(|name| String::from_utf8(name).ok()).unwrap_or_default();
+    let name = name.trim().trim_end_matches(".local");
+    if name.is_empty() { "um computador".to_owned() } else { name.to_owned() }
 }
 
 /// The browser starts from `lib.rs`.

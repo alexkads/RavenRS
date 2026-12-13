@@ -1311,9 +1311,9 @@ impl NodeKind for ExternalStep {
             })
             .collect();
         let scope = cx.run_id().and_then(BuildScope::find);
-        let build = scope
-            .as_ref()
-            .map(|scope| json!({ "context": scope.context(), "environment": scope.environment() }));
+        let build = scope.as_ref().map(
+            |scope| json!({ "context": scope.context(), "environment": scope.step(cx, &[]).environment() }),
+        );
         let params = json!({
             "kind": self.decl.kind,
             "version": self.decl.version,

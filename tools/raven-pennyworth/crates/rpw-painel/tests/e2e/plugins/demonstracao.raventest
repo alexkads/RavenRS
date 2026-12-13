@@ -1,8 +1,8 @@
 scenario: Plugin demonstracao: a página Travas e a aba Cobertura
 // O cenário que o próprio plugin traz para as telas dele: o painel o oferece junto dos seus.
 open Raven Pennyworth                                          | Abrir o painel do Raven Pennyworth
-fill Usuário = ana                                     | Escrever o usuário
-fill Senha = senha-do-teste-e2e                        | Escrever a senha
+fill #door:user = ana                                     | Escrever o usuário
+fill #door:password = senha-do-teste-e2e                        | Escrever a senha
 click Entrar                                           | Entrar
 click #item:Travas                                     | Abrir a página que o plugin pôs no menu
 mention compilacao = compilacao                        | A página mostra a trava de compilação
