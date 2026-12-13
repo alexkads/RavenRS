@@ -20,6 +20,9 @@ RestartSec=5
 # when this time passes.
 KillMode=mixed
 TimeoutStopSec=30
+# Each build the server runs, or an agent it starts as this same user, gets a cgroup of its own under
+# this one, so nothing it starts outlives it (#964).
+Delegate=yes
 # Its goal is 60 MB; the limit leaves room for the builds the server runs itself.
 MemoryMax=256M
 # The machine is protected by weight, not by Nice: a Nice=10 here passes to every build and agent

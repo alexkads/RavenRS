@@ -592,7 +592,10 @@ ravenrs_app_server::serve(listener, || {
 
 | Route | What it does |
 |---|---|
-| `POST /api/auth/token` | Signs in with `name` and `password`, for a bearer token |
+| `POST /api/auth/token` | Signs in with `name` and `password`, for a bearer token. With `"keep": true` it also gives what keeps this device signed in for days (below) |
+| `POST /api/auth/refresh` | Trades the refresh token of a device for a new session and the next token |
+| `GET`, `POST /api/auth/setup` | What the screen at the door has to know; makes the first administrator, for who brings the code (below) |
+| `GET /api/auth/sessions`, `DELETE /api/auth/sessions/{id}` | The devices this person is signed in on; signs one out. An administrator asks for those of `?user=NAME` or `?all=true` |
 | `POST /api/auth/revoke`, `POST /api/auth/password` | Ends a token; changes the password, ending this person's other tokens |
 | `GET /api/data/{entity}` | Records, with `filter` (the criteria language), `order`, `skip`, `top`, `count` and `expand` |
 | `GET`, `PATCH`, `DELETE /api/data/{entity}/{key}` | One record. `PATCH` changes only the fields sent |
@@ -606,6 +609,10 @@ ravenrs_app_server::serve(listener, || {
 | `GET /health` | The only route that needs no token |
 
 Answers: `400` what was asked does not fit, including any field that cannot be written; `401` no valid token; `403` not allowed; `404` no such record, or one this person cannot see; `409` someone got there first; `422` rules or states refuse it, with `violations`; `429` too many tries to sign in; `503` busy.
+
+**Staying signed in** ([#1175](https://github.com/alexkads/RavenRS/issues/1175)). A session opened with a password lasts `ApiService::session_lifetime` and lives in the memory of the server, so a restart asks for the password again. Over a storage that knows `remembered_device_entity()`, whoever signs in with `"keep": true` also gets a refresh token, good for 30 days without use (`ApiService::remember_days`, 0 to give nobody one). Each device has a record of its own, with only hashes of the token. The token turns at each use, and one that comes back after it turned was copied by someone: the device is signed out, and the audit trail says so. `refresh_leeway`, ten seconds, is for two windows that renew at once. A device is signed out on signing out, when its person is turned off, when somebody ends it and when the password changes, wherever it was changed. In a browser, `"cookie": true` puts the token in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie sent only to `/api/auth`, so the page never sees it; over plain HTTP on a name that is not `localhost`, browsers do not keep that cookie and the session is the short one.
+
+**The first access** ([#1173](https://github.com/alexkads/RavenRS/issues/1173)). With `ApiService::first_access`, a server with nobody in it makes its first administrator at `POST /api/auth/setup`, for who brings the code the application wrote where only its owner reads, such as its log. With somebody there the route answers `409`, for good.
 
 Other systems sign in with a **key**, in the same `Authorization: Bearer` header. An administrator makes one with `POST /api/auth/keys`, giving a `name` and optionally a `user`, `roles` and `expires_in_days`, and it shows in that answer and never again, since only a hash is kept. `GET /api/auth/keys` lists them, `POST /api/auth/keys/{id}/rotate` gives a new secret and `DELETE /api/auth/keys/{id}` ends one, each at once. A key acts as its user and never as more: its roles are those it names that the user still has, so losing a role or being turned off counts at once. With `RoleMerge::AllRoles` a key cannot name roles, since leaving one out would take away what it denies. A key makes no keys, changes no passwords and reaches no setting that belongs to a person. Changing a user's password does not end their keys, which is what lets a nightly job go on. There is no screen for keys yet.
 
@@ -645,6 +652,8 @@ RemoteApp::view("Orders", Language::English, RemoteClient::http(address), entiti
     App::new("Orders").entity::<Order>().storage(move || records.space())
 })
 ```
+
+The screen at the door is `SignInGate`, which an app with a shell of its own puts in front of that one: signing in, the first access of a new server, choosing a password when somebody else gave the one there is, and waiting for a server that does not answer. A client that keeps its session, with `RemoteClient::keep_in(SystemStore::new("app", address))` on the desktop (feature `system-keyring`: Keychain, Credential Manager or Secret Service) or `keep_in_cookie()` in a browser, offers "stay signed in": the app opens inside, a session that ran out is renewed without the screens noticing, and only one that is really over comes back to the door, saying why.
 
 It asks who is there, reads what they can see into a copy in memory, and the screens work over that copy. A commit goes to the server as one batch, and what it touched is read again, with the keys the server gave.
 

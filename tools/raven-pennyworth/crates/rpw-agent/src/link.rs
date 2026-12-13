@@ -17,6 +17,8 @@ use serde_json::Value;
 /// The longest a request waits for its answer.
 const ANSWER_WITHIN: Duration = Duration::from_secs(60);
 /// The first wait before sending again, doubled up to [`LONGEST_WAIT`].
+/// How long [`answers`] waits: less than the 5 seconds `rpw machines check` gives each question.
+const CHECK_WITHIN: Duration = Duration::from_secs(3);
 const FIRST_WAIT: Duration = Duration::from_millis(500);
 const LONGEST_WAIT: Duration = Duration::from_secs(10);
 
@@ -29,6 +31,24 @@ pub enum Answer {
     Refused(u16, String),
     /// Nothing came back, or a 5xx: it may work later.
     Down(String),
+}
+
+/// Whether the server at `base` is reached from here: what `rpw-agent --check-server` says. No key is
+/// needed for it.
+pub fn answers(base: &str) -> Result<(), String> {
+    let http = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .timeout_global(Some(CHECK_WITHIN))
+        .build()
+        .new_agent();
+    let url = format!("{}/health", base.trim_end_matches('/'));
+    match http.get(&url).call() {
+        Ok(answer) if answer.status().is_success() => Ok(()),
+        Ok(answer) => {
+            Err(format!("{url} respondeu {}: ali não é um Raven Pennyworth", answer.status().as_u16()))
+        }
+        Err(e) => Err(format!("{url}: {e}")),
+    }
 }
 
 /// The agent's link to the server.

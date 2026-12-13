@@ -33,8 +33,8 @@
 //! - when it ends on its own, what it left running in the background (`sleep 600 &`, a server of
 //!   `sccache` started by the build) is stopped too, at once, and the log names it (#931): nothing
 //!   of a build outlives it, nor keeps the mount namespace or the `/tmp` of a server that was
-//!   restarted since. With `keep_daemons = true` it stays, and the log says so. A daemon that
-//!   leaves the process group itself (`setsid`) is not reached.
+//!   restarted since. With `keep_daemons = true` it stays, after the build too, and the log says so.
+//!   A daemon that leaves the process group itself (`setsid`) is stopped at the end of the build (#964).
 //!
 //! It ends well when the program ends with code 0, and fails with "o comando terminou com o
 //! código N" otherwise: a failure worth trying again when its node has a `retry`, so the run
@@ -52,6 +52,9 @@
 //! reason, without reading it). Only the last sample is kept, in the build's
 //! [`BuildScope::activities`], and it goes when the step ends; on Windows there is none.
 //!
+//! A line `::metrica build_s=203 s` on its output is a metric (#1157): it is kept, for the publisher
+//! `metricas`, and the log says it in the line's place. `$RPW_METRICAS` is the path of a JSON file for the same.
+//!
 //! A step of another plugin that runs a program (`container` of `docker`, `kubectl` of
 //! `kubernetes`) watches it with [`watch`], the same loop `sh` uses: each line to the log, the
 //! program stopped when the build is cancelled or runs out of time, and the last lines of its
@@ -65,8 +68,8 @@ use std::time::Duration;
 
 use ravenrs_app::{Module, ModuleManifest};
 use ravenrs_flows::{Catalog, Item, NodeContext, NodeError, NodeKind, NodeSpec, Ports, Reconciled};
-use ravenrs_process::{End, Event, Spec};
-use rpw_plugin_api::{BuildScope, CiError, CiPlugin, Host, Permission};
+use ravenrs_process::{End, Event, KEPT_NOTE, Spec};
+use rpw_plugin_api::{BuildScope, COOKIE, CiError, CiPlugin, Host, Permission};
 use serde_json::{Value, json};
 
 /// The kind of the step.
@@ -140,8 +143,8 @@ pub struct Watched {
     pub end: End,
     /// The last lines of its errors, up to [`KEPT_ERRORS`], in order: what a failure says.
     pub errors: Vec<String>,
-    /// What it left running in the background and was stopped when it ended, by name, when its
-    /// spec said [`Spec::stop_leftovers`].
+    /// What it left running in the background and was stopped when it ended, by name; nothing when
+    /// the step says `keep_daemons`.
     pub leftovers: Vec<String>,
 }
 
@@ -168,10 +171,28 @@ pub fn watch(
     // The group is noted while it runs (#1172): a server that dies here leaves the note, and the
     // one that resumes the build stops what is left before running the step again.
     let build = BuildScope::of(cx).ok();
+    let keep = cx.parameter("keep_daemons").and_then(Value::as_bool) == Some(true);
     let spec = match &build {
-        Some(build) => spec.note_group(build.context().groups_dir().join(note_name(&cx.node().id))),
+        // What it leaves goes on after the build, so it is not marked as the build's (#964).
+        Some(build) if keep => {
+            let note = format!("{}{KEPT_NOTE}", note_name(&cx.node().id));
+            spec.note_group(build.context().groups_dir().join(note)).env(COOKIE, "")
+        }
+        Some(build) => {
+            let spec = spec.note_group(build.context().groups_dir().join(note_name(&cx.node().id)));
+            match build.cgroup() {
+                Some(cgroup) => spec.cgroup(cgroup),
+                None => spec,
+            }
+        }
         None => spec,
     };
+    // What the program leaves in the background goes with it (#931), whatever step runs it.
+    let spec = if keep { spec } else { spec.stop_leftovers() };
+    // The folder of `$RPW_METRICAS`, where the program may write what it measured (#1157).
+    if let Some(build) = &build {
+        rpw_plugin_api::prepare_metrics(&build.context().workspace);
+    }
     let running = spec.spawn().map_err(|e| NodeError::new(format!("{NOT_STARTED}: {e}")))?;
     let control = running.control();
     // What the step is doing, while it runs (#1208); dropped when this returns, which forgets it.
@@ -215,7 +236,17 @@ pub fn watch(
     };
     match stopped {
         Some(why) => Err(why),
-        None => Ok(Watched { end, errors: errors.into(), leftovers: control.leftovers() }),
+        None => {
+            let leftovers = control.leftovers();
+            if !leftovers.is_empty() {
+                log(&format!(
+                    "o comando deixou {} processo(s) rodando ({}); parados, como todo passo faz (keep_daemons = true os deixa)",
+                    leftovers.len(),
+                    leftovers.join(", ")
+                ));
+            }
+            Ok(Watched { end, errors: errors.into(), leftovers })
+        }
     }
 }
 
@@ -529,11 +560,6 @@ impl NodeKind for Sh {
             // A second guard: the run stops waiting at its deadline, and this stops the program.
             spec = spec.timeout(Duration::from_millis(ms));
         }
-        // What the command leaves in the background goes with it (#931), unless the step keeps it.
-        let keep = cx.parameter("keep_daemons").and_then(Value::as_bool) == Some(true);
-        if !keep {
-            spec = spec.stop_leftovers();
-        }
         let watched =
             watch(cx, spec, &|line| build.program_line(cx, line), &|| {}).map_err(|why| {
                 match shell.filter(|_| why.message.starts_with(NOT_STARTED)) {
@@ -543,13 +569,7 @@ impl NodeKind for Sh {
                     None => why,
                 }
             })?;
-        if !watched.leftovers.is_empty() {
-            log(&format!(
-                "o comando deixou {} processo(s) rodando ({}); parados, como todo passo faz (keep_daemons = true os deixa)",
-                watched.leftovers.len(),
-                watched.leftovers.join(", ")
-            ));
-        } else if keep {
+        if cx.parameter("keep_daemons").and_then(Value::as_bool) == Some(true) {
             log("keep_daemons: o que o comando deixou rodando fica vivo depois do passo");
         }
         if let End::Code(code) = watched.end

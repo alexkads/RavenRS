@@ -21,7 +21,8 @@
 //! | `agentes remover NOME` | `DELETE /api/ci/agents?name=` |
 //! | `agentes modelos`, `modelo NOME …`, `modelo-apagar NOME` | `GET`, `POST`, `DELETE /api/ci/agents/templates` |
 //! | `plugins listar`, `ligar NOME`, `desligar NOME` | `GET /api/ci/plugins`, `POST /api/ci/plugins/enable|disable` |
-//! | `usuario criar NOME [--papel P]` | `POST /api/ci/users`, the password from the input, never an argument |
+//! | `usuario criar NOME [--papel P] [--senha-definitiva]` | `POST /api/ci/users`, the password from the input, never an argument; with none there, the server makes a provisional one |
+//! | `usuario senha NOME` | `POST /api/ci/users/password`, for who forgot theirs |
 //!
 //! Each says what it did in words, or the answer of the server with `--format json`, and ends with
 //! the codes of [`crate::saida::Exit`].
@@ -63,7 +64,8 @@ pub fn run(words: &[String], json: bool, out: &mut dyn Write) -> Option<Result<i
         "plugins" => plugins(&server, &rest, json, out),
         _ => {
             let stdin = std::io::stdin();
-            user(&server, &rest, &mut stdin.lock(), json, out)
+            let mut piped = (!std::io::IsTerminal::is_terminal(&stdin)).then(|| stdin.lock());
+            user(&server, &rest, piped.as_mut().map(|input| input as &mut dyn BufRead), json, out)
         }
     };
     Some(match said {
@@ -268,25 +270,49 @@ fn plugins(server: &Server, args: &[&str], json: bool, out: &mut dyn Write) -> S
     }
 }
 
-fn user(server: &Server, args: &[&str], input: &mut dyn BufRead, json: bool, out: &mut dyn Write) -> Said {
-    let ["criar", name, rest @ ..] = args else {
-        return Err(Refused::usage(
-            "no servidor: usuario criar NOME [--papel PAPEL], com a senha na entrada",
-        ));
+fn user(
+    server: &Server,
+    args: &[&str],
+    input: Option<&mut dyn BufRead>,
+    json: bool,
+    out: &mut dyn Write,
+) -> Said {
+    let text = |answer: &Value, field: &str| {
+        answer.get(field).and_then(Value::as_str).unwrap_or_default().to_owned()
     };
-    let mut password = String::new();
-    input.read_line(&mut password)?;
-    let password = password.trim_end_matches(['\r', '\n']);
-    if password.is_empty() {
-        return Err(Refused::usage(format!(
-            "a senha vem na primeira linha da entrada: echo SENHA | rpw usuario criar {name} --servidor URL"
-        )));
+    let (name, rest) = match args {
+        ["criar", name, rest @ ..] => (*name, rest),
+        ["senha", name] => {
+            let answer = server.post("/api/ci/users/password", &json!({ "name": name }))?;
+            let words = crate::server::provisional_words(name, &text(&answer, "password"));
+            return said(out, &answer, json, &words);
+        }
+        _ => {
+            return Err(Refused::usage(
+                "no servidor: usuario criar NOME [--papel PAPEL] [--senha-definitiva] | usuario senha NOME",
+            ));
+        }
+    };
+    let mut body = json!({ "name": name });
+    if let Some(password) = crate::server::password_of(input)? {
+        body["password"] = json!(password);
     }
-    let mut body = json!({ "name": name, "password": password });
+    if rest.contains(&"--senha-definitiva") {
+        if body.get("password").is_none() {
+            return Err(Refused::usage(format!(
+                "a senha que fica vem na primeira linha da entrada: echo SENHA | rpw usuario criar {name} --senha-definitiva --servidor URL"
+            )));
+        }
+        body["definitive"] = json!(true);
+    }
     if let Some(role) = flag(rest, "--papel")? {
         body["role"] = json!(role);
     }
     let answer = server.post("/api/ci/users", &body)?;
-    let role = answer.get("role").and_then(Value::as_str).unwrap_or_default();
-    said(out, &answer, json, &format!("{name}: criado, com o papel {role}"))
+    let mut words = format!("{name}: criado, com o papel {}", text(&answer, "role"));
+    if answer.get("password").is_some() {
+        words.push('\n');
+        words.push_str(&crate::server::provisional_words(name, &text(&answer, "password")));
+    }
+    said(out, &answer, json, &words)
 }

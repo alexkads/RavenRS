@@ -25,6 +25,8 @@ pub(crate) trait Attachments: Send + Sync {
     fn summary(&self, job: &str, number: u64) -> Result<Value, CiError>;
     /// Keeps an attachment with a build; its id.
     fn attach(&self, job: &str, number: u64, attachment: &Attachment) -> Result<i64, CiError>;
+    /// Puts a machine in maintenance for `by`, unless somebody stopped it (#1217).
+    fn hold(&self, machine: &str, until_ms: i64, reason: &str, by: &str) -> Result<bool, CiError>;
 }
 
 /// The core, lent to the hosts once it is shared; weak, since the core holds the hosts.
@@ -301,5 +303,10 @@ impl Host for PluginHost {
         let id = self.lent()?.attach(job, number, attachment)?;
         self.log.write(&format!("[{}] guardou {} no build {job} #{number}", self.plugin, attachment.name));
         Ok(id)
+    }
+
+    fn hold_machine(&self, name: &str, until_ms: i64, reason: &str) -> Result<bool, CiError> {
+        self.require(Permission::Machines, &format!("parar a máquina {name}"))?;
+        self.lent()?.hold(name, until_ms, reason, &self.plugin)
     }
 }

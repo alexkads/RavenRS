@@ -17,6 +17,9 @@
 //! - **The objective** (#1214) says what the build is for, in up to 200 letters; past that the
 //!   request is refused with 400 and no build is made. With none, the build takes the job's
 //!   description.
+//! - **Where** (#1216): `"on": "fedora"` is the one machine it may run on, and `"placement":
+//!   "local-first"` how its machine is chosen, over what the job says. A machine that is not there or can
+//!   never run it, or a placement there is not, is refused with 400 and no build is made.
 //! - **Who.** Someone signed in who may run builds ([`HttpRequest::may_run`]): an administrator or
 //!   someone with the role `Executores`; anyone else gets 403. The build keeps who asked.
 //! - **What goes wrong** says why: 404 for a job that does not take requests, 400 for a body or a
@@ -105,6 +108,15 @@ fn refuse(status: u16, message: impl Into<String>) -> HttpResponse {
     HttpResponse::json(status, &json!({ "error": "ci", "message": message.into() }))
 }
 
+/// The text of `field`, `None` when it is not said.
+fn text_of(body: &Map<String, Value>, field: &str) -> Result<Option<String>, HttpResponse> {
+    match body.get(field) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(refuse(400, format!("{field} é um texto"))),
+    }
+}
+
 /// Answers `POST /api/ci/run`.
 fn run(watched: &Watched, request: &HttpRequest) -> HttpResponse {
     if !request.may_run() {
@@ -131,6 +143,10 @@ fn run(watched: &Watched, request: &HttpRequest) -> HttpResponse {
         },
         Some(_) => return refuse(400, "objective é um texto: para que serve este build"),
     };
+    let (on, placement) = match (text_of(&body, "on"), text_of(&body, "placement")) {
+        (Ok(on), Ok(placement)) => (on, placement),
+        (Err(refused), _) | (_, Err(refused)) => return refused,
+    };
     let builds = watched.lock().unwrap_or_else(PoisonError::into_inner).get(job).cloned();
     let Some(builds) = builds else {
         return refuse(
@@ -141,6 +157,8 @@ fn run(watched: &Watched, request: &HttpRequest) -> HttpResponse {
     let mut asked = BuildRequest::new(job, "pedido pela API").priority(i32::try_from(priority).unwrap_or(0));
     asked.parameters = parameters;
     asked.objective = objective;
+    asked.on = on;
+    asked.placement = placement;
     if let Some(actor) = &request.actor {
         asked = asked.by(actor.clone());
     }

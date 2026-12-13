@@ -1,0 +1,22 @@
+[
+  {
+    "versao": "0.1.0",
+    "data": "2026-12-10",
+    "titulo": "Vídeos por prompt com o motor do EffectCraft, por MCP nos dois sentidos, e a galeria de projetor vintage.",
+    "importante": false,
+    "novidades": [
+      "prompt \"<texto>\" gera o vídeo com um modelo local (padrão, sem rede) ou com o Claude por escolha explícita, mostrando cada ferramenta, o turno e o custo, e confere o MP4 antes de dizer pronto.",
+      "mcp é um servidor MCP com as ferramentas do effectcraft-cli, mais projector_gallery, projector_style, projector_burn, check_video, export e make_video, os prompts projetor_vintage, ajustar_estilo e trocar_trilha, e os recursos de receitas, projeto e prévia.",
+      "projector monta, sem IA e sempre do mesmo jeito, a sessão de slides num projetor de carrossel: escuro e clack em cada troca, foco, luz tremida, grão, vinheta e os estilos quente, desbotado e prata.",
+      "render, frames, check e doctor ajudam sem IA; doctor diz onde procurou o motor, se o claude está logado e quais modelos locais há.",
+      "A biblioteca expõe Agent::prompt com eventos de andamento e cancelamento, que deixa o projeto como estava."
+    ],
+    "por_que_atualizar": "Para gerar vídeos por IA e a galeria vintage a partir do RavenRS.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1277
+    ]
+  }
+]

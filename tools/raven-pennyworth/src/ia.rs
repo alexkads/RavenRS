@@ -18,7 +18,10 @@
 //!   of a plugin that comes with Raven Pennyworth. It ends with 0 when the file is right, 1 with the errors, 6 when the file
 //!   cannot be read. With `--format json`: `{arquivo, formato, valido, erros: [{linha, mensagem}],
 //!   avisos: [...]}`. A warning does not make the file wrong: a `.rpw.toml` with no
-//!   `[pipeline].description`, a job with no `description` and none in its pipeline (#1214).
+//!   `[pipeline].description`, a job with no `description` and none in its pipeline (#1214). A file
+//!   of a server (`rpw.toml`) has each `[[agent_templates]]` checked by its launcher too: a fleet
+//!   through Tailscale is refused where there is no `tailscale` (#1215), so check it on the server's
+//!   machine.
 //! - **`ia instalar`** saves the key (from the standard input, `--chave -`) in [`key_file`](crate::chave::key_file), only
 //!   its owner reads it, and registers the server `rpw mcp` in Claude Code
 //!   (`claude mcp add --scope user`) with the address of the server; the key never goes to the
@@ -132,6 +135,23 @@ pub fn warnings(name: &str, text: &str) -> Vec<String> {
     }
 }
 
+/// What a machine has to have to run the pipeline `text`, whose file is called `name`: what it declares, else
+/// what its steps show, said as deduced (#1216). Nothing for a file with an error, which says it already.
+pub fn needs(name: &str, text: &str) -> Result<Vec<rpw_core::placement::Requirement>, CiError> {
+    if format_of(name) != "toml" {
+        return Ok(Vec::new());
+    }
+    let Ok(pipeline) = rpw_plugin_format_toml::TomlFormat.read("validar", text) else {
+        return Ok(Vec::new());
+    };
+    let ci = Ci::in_memory()?;
+    for plugin in crate::plugins::builtin() {
+        ci.add_plugin(plugin);
+    }
+    ci.apply_plugins()?;
+    ci.needs_of_pipeline(&pipeline)
+}
+
 /// The warnings of a file of jobs: each job that says no `description`, and whose pipeline,
 /// when it is in the file, says none either.
 fn jobs_warnings(file: &Path) -> Vec<String> {
@@ -152,20 +172,45 @@ fn jobs_warnings(file: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Whether `text` is a file of jobs of `rpw aplicar` (`[[jobs]]`), not a pipeline (#946).
+/// Whether `text` is a file of `rpw aplicar` (jobs, templates of agents, other servers), not a
+/// pipeline (#946).
 fn is_jobs_file(text: &str) -> bool {
-    text.lines().any(|line| line.trim() == "[[jobs]]")
+    let tables = ["[[jobs]]", "[[agent_templates]]", "[[remote_servers]]"];
+    text.lines().any(|line| tables.contains(&line.trim()))
 }
 
-/// The errors of a file of jobs: the file itself (a field it does not know, a job twice), then the
-/// pipeline of each job that has one, each error naming its job. A job that reads its pipeline from
+/// What is wrong with the templates of agents of `config`, each as its launcher says it. A launcher
+/// that does not come with Raven Pennyworth is the server's to check, when the file is applied.
+fn templates_errors(config: &rpw_core::config::ServerConfig) -> Result<Vec<Value>, CiError> {
+    if config.agent_templates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ci = Ci::in_memory()?;
+    for plugin in crate::plugins::builtin() {
+        ci.add_plugin(plugin);
+    }
+    ci.apply_plugins()?;
+    let mut errors = Vec::new();
+    for template in &config.agent_templates {
+        // The launcher has the name of its plugin; one off here would let anything pass.
+        let _ = ci.enable_plugin(&template.launcher);
+        if let Err(e) = ci.check_agent_template(template) {
+            let said = format!("modelo de agente {}: {e}", template.name);
+            errors.push(json!({ "linha": null, "mensagem": said }));
+        }
+    }
+    Ok(errors)
+}
+
+/// The errors of a file of jobs: the file itself (a field it does not know, a job twice), then its
+/// templates of agents, then the pipeline of each job that has one, each error naming its job. A job that reads its pipeline from
 /// the repository has none here to check.
 fn check_jobs(file: &Path) -> Result<(String, Vec<Value>), CiError> {
     let config = match rpw_core::config::ServerConfig::read(file) {
         Ok(config) => config,
         Err(e) => return Ok(("jobs".to_owned(), vec![json!({ "linha": null, "mensagem": e.to_string() })])),
     };
-    let mut errors = Vec::new();
+    let mut errors = templates_errors(&config)?;
     for job in &config.jobs {
         let Some(pipeline) = job.pipeline.as_deref().filter(|p| !p.trim().is_empty()) else { continue };
         let name = match job.format.as_deref() {
@@ -207,14 +252,15 @@ fn validar(file: &Path, json: bool, out: &mut dyn Write) -> Result<i32, CiError>
             return Ok(Exit::Local.code());
         }
     };
-    let ((format, errors), warned) = if is_jobs_file(&text) {
-        (check_jobs(file)?, jobs_warnings(file))
+    let ((format, errors), warned, needed) = if is_jobs_file(&text) {
+        (check_jobs(file)?, jobs_warnings(file), Vec::new())
     } else {
         let name = file.display().to_string();
-        (check(&name, &text)?, warnings(&name, &text))
+        (check(&name, &text)?, warnings(&name, &text), needs(&name, &text)?)
     };
+    let needed: Vec<String> = needed.iter().map(rpw_core::placement::Requirement::words).collect();
     if json {
-        let said = json!({ "arquivo": file.display().to_string(), "formato": format, "valido": errors.is_empty(), "erros": errors, "avisos": warned });
+        let said = json!({ "arquivo": file.display().to_string(), "formato": format, "valido": errors.is_empty(), "erros": errors, "avisos": warned, "requisitos": needed });
         writeln!(out, "{said}").map_err(failed)?;
         return Ok(if errors.is_empty() { Exit::Done.code() } else { Exit::BuildFailed.code() });
     }
@@ -223,6 +269,10 @@ fn validar(file: &Path, json: bool, out: &mut dyn Write) -> Result<i32, CiError>
     }
     if errors.is_empty() {
         writeln!(out, "{}: certo ({format})", file.display()).map_err(failed)?;
+        if !needed.is_empty() {
+            writeln!(out, "{}: a máquina precisa de {}", file.display(), needed.join(", "))
+                .map_err(failed)?;
+        }
     } else {
         for error in &errors {
             let at = error["linha"].as_u64().map(|line| format!("linha {line}: ")).unwrap_or_default();
@@ -323,7 +373,10 @@ fn guia(out: &mut dyn Write) -> Result<i32, CiError> {
          - sempre mande --objetivo (no MCP, objetivo em rodar): até 200 caracteres, o painel e o resumo mostram\n\
          - por que falhou: rpw resumo JOB [NUMERO] (o passo, as últimas linhas, os testes, os diagnósticos)\n\
          - um passo inteiro: rpw log JOB NUMERO, só quando o resumo não basta\n\
-         - antes de aplicar: rpw validar .rpw.toml --format json; rpw esquema\n\
+         - as máquinas (carga, executor livre, o que cada uma roda): rpw machines --json; no MCP, machines\n\
+         - o que está rodando em todas as máquinas e o que espera, com o porquê: no MCP, overview\n\
+         - antes de aplicar: rpw validar .rpw.toml --format json (diz também o que a máquina precisa ter); rpw esquema\n\
+         - num pipeline novo: agent = {{ requires = [\"os:macos\", \"tool:cargo\"] }} diz onde ele roda, e um parâmetro de pasta é do tipo checkout, para o código poder ir a outra máquina\n\
          - saída: {}\n",
         codes.join(", ")
     );

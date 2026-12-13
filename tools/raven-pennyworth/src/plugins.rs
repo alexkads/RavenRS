@@ -15,6 +15,7 @@ use rpw_plugin_cron::CronPlugin;
 use rpw_plugin_docker::DockerPlugin;
 use rpw_plugin_email::EmailPlugin;
 use rpw_plugin_explain::ExplainPlugin;
+use rpw_plugin_fleet::FleetPlugin;
 use rpw_plugin_format_azure_pipelines::AzurePipelinesPlugin;
 use rpw_plugin_format_jenkinsfile::JenkinsfilePlugin;
 use rpw_plugin_format_toml::TomlFormatPlugin;
@@ -56,5 +57,6 @@ pub fn builtin() -> Vec<Arc<dyn CiPlugin>> {
         Arc::new(ExplainPlugin::new()),
         Arc::new(AgentLocalPlugin::new()),
         Arc::new(AgentRemotePlugin::new()),
+        Arc::new(FleetPlugin::new()),
     ]
 }

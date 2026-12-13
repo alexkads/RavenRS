@@ -26,7 +26,8 @@ runs flows without building any drawing.
 - A **disabled** node passes the items of its first input to its first output unchanged.
 - In a **test** (`Mode::Test`), a node with **pinned** items gives them instead of running. When the flow is working (`Mode::Active`), they are ignored.
 - A node that **fails** stops the run (`ErrorPolicy::Stop`), or gives nothing while the run goes on (`ErrorPolicy::Continue`). A node that answers on a port its kind does not have also fails.
-- The same flow, items and clock always give the same run.
+- **Branches said to run `together`** (`FlowDefinition::together`) run at the same time, on threads of their own; the rest of the flow waits for all of them. With `stop_others`, the first that fails cancels the others. In a browser they go one at a time.
+- The same flow, items and clock always give the same run, but for which of two branches together ends first.
 
 ## The built-in kinds
 

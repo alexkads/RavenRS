@@ -81,3 +81,79 @@ fn an_image_kept_outside_the_file_is_said_and_not_guessed() {
     assert_eq!(animation.unsupported(), ["imagens fora do arquivo"]);
     assert!(animation.paths_at(0.0, 1.0).is_empty());
 }
+
+/// The box of every point of these paths: left, top, right, bottom.
+fn extent(paths: &[PathFill]) -> (f32, f32, f32, f32) {
+    let mut found = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for element in paths.iter().flat_map(|p| p.elements.iter()) {
+        let points: Vec<ravenrs_core::Point> = match element {
+            PathElement::MoveTo(p) | PathElement::LineTo(p) => vec![*p],
+            PathElement::CubicTo(a, b, p) => vec![*a, *b, *p],
+            PathElement::Close => vec![],
+        };
+        for p in points {
+            found = (found.0.min(p.x), found.1.min(p.y), found.2.max(p.x), found.3.max(p.y));
+        }
+    }
+    found
+}
+
+/// A text layer at (50, 60) with these documents (`"t"` keys), in Inter.
+fn text_layer(documents: &str) -> String {
+    format!(
+        r#"{{"ty":5,"ks":{{"p":{{"a":0,"k":[50,60]}}}},"ip":0,"op":10,"st":0,"t":{{"a":[],"d":{{"k":[{documents}]}}}}}}"#
+    )
+}
+
+fn text_file(documents: &str, fonts: &str) -> Animation {
+    let json = format!(
+        r#"{{"v":"5.7.0","fr":10,"ip":0,"op":10,"w":100,"h":100,"fonts":{{"list":[{fonts}]}},"layers":[{}]}}"#,
+        text_layer(documents)
+    );
+    Animation::from_json(json.as_bytes()).expect("a Lottie")
+}
+
+const INTER: &str = r#"{"fName":"Inter-Regular","fFamily":"Inter","fStyle":"Regular","ascent":75}"#;
+
+#[test]
+fn a_text_layer_is_drawn_as_curves_on_its_baseline_in_its_colour() {
+    let centred = r#"{"s":{"t":"Olá","f":"Inter-Regular","s":20,"fc":[1,0.5,0],"j":2,"lh":24,"tr":0},"t":0}"#;
+    let animation = text_file(centred, INTER);
+    assert_eq!(animation.unsupported(), Vec::<String>::new());
+    let paths = animation.paths_at(0.0, 1.0);
+    assert_eq!(paths.len(), 1);
+    assert_eq!(paths[0].paint, PathPaint::Solid(Color::rgba(1.0, 0.5, 0.0, 1.0)));
+    let (left, top, right, bottom) = extent(&paths);
+    assert!(((left + right) / 2.0 - 50.0).abs() < 1.5, "centred on the layer: {left}..{right}");
+    assert!((bottom - 60.0).abs() < 0.5, "sitting on the baseline: {bottom}");
+    assert!(top > 60.0 - 20.0 && top < 60.0 - 12.0, "as tall as its capitals and accent: {top}");
+    assert!(right - left > 25.0 && right - left < 45.0, "three letters of 20: {}", right - left);
+}
+
+#[test]
+fn text_ends_at_the_origin_when_right_justified_and_changes_with_its_documents() {
+    let documents = r#"{"s":{"t":"Um","f":"Inter-Regular","s":20,"fc":[1,1,1],"j":1,"lh":24},"t":0},
+        {"s":{"t":"Um\rDois","f":"Inter-Regular","s":20,"fc":[1,1,1],"j":1,"lh":24},"t":5}"#;
+    let animation = text_file(documents, INTER);
+    let (_, top, right, bottom) = extent(&animation.paths_at(0.0, 1.0));
+    // The line's advance ends at the origin; the ink stops a side bearing before it.
+    assert!(right <= 50.0 && right > 47.0, "ends at the origin: {right}");
+    let (_, later_top, _, later_bottom) = extent(&animation.paths_at(0.6, 1.0));
+    assert!((later_top - top).abs() < 0.5, "the first line stays where it was");
+    assert!(
+        (later_bottom - bottom - 24.0).abs() < 1.0,
+        "the second line a line height below: {later_bottom}"
+    );
+}
+
+#[test]
+fn box_text_wraps_at_its_width_and_another_family_is_said() {
+    let boxed = r#"{"s":{"t":"uma frase longa que quebra","f":"Arial-BoldMT","s":10,"fc":[0,0,0],"j":0,"lh":12,"sz":[40,80],"ps":[-20,-10]},"t":0}"#;
+    let arial = r#"{"fName":"Arial-BoldMT","fFamily":"Arial","fStyle":"Bold","ascent":72}"#;
+    let animation = text_file(boxed, arial);
+    assert_eq!(animation.unsupported(), vec!["fonte Arial, desenhada com Inter".to_owned()]);
+    let (left, top, right, bottom) = extent(&animation.paths_at(0.0, 1.0));
+    assert!(left >= 30.0 - 0.5 && right <= 70.5, "inside the box: {left}..{right}");
+    assert!(top >= 50.0 - 0.5, "below the box's top: {top}");
+    assert!(bottom - top > 24.0, "on several lines: {}", bottom - top);
+}

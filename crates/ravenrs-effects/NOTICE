@@ -1,0 +1,89 @@
+ravenrs-effects
+===============
+
+The code under src/ and tests/, and the files under assets/, come from EffectCraft as the
+alexkads/effectcraft fork carries it (https://github.com/alexkads/effectcraft, a fork of
+https://github.com/storytold/effectcraft), commit b3ec3885ee883b8465c77684b5473776d33192e3
+(version 0.26.0, branch claude/filmdust-testes of alexkads/effectcraft#2): its crates time, geom, color, raster, path, keyframe, project, text, effects,
+track, segment, sam2, model, render, media, export, expr, lottie, interchange, pdf, psd, aep,
+svg, engine, host, automation, script, plugin and helper-host, brought together as modules of
+this one crate by scripts/storytold/convert.py. Its window (ui-egui), its GPU compositor (gpu),
+its apps and its xtask are not here.
+
+EffectCraft
+Copyright (c) 2026 ArtCraft Team and the EffectCraft contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your option
+(LICENSES/EffectCraft-LICENSE-MIT, LICENSES/EffectCraft-LICENSE-APACHE). Its crate sam2
+(src/sam2) is licensed under the Apache License, Version 2.0 only; it follows the MobileSAM,
+TinyViT and Segment Anything designs, and no model weights are bundled.
+
+The ArtCraft, EffectCraft, FilmCraft and VectorCraft names and logos are trademarks of the
+ArtCraft Team and are not covered by the licences above; this crate uses them only to credit
+where its code came from.
+
+From craft-libs (https://github.com/storytold/craft-libs), at the commits EffectCraft pins, under
+src/craft: Copyright (c) 2026 ArtCraft Team and the craft-libs contributors — MIT OR Apache-2.0
+(LICENSES/craft-libs-LICENSE-*). Only the features EffectCraft turns on are compiled; the code of
+the others stays, compiled out.
+
+- commit 8fa4db64a9bb943520259ea95331a303ba788f21: craft-aep, craft-atomic, craft-automation
+  (only args and security), craft-cms, craft-codepage, craft-control, craft-doc, craft-docpath,
+  craft-ecproj-format, craft-eps, craft-flags, craft-gif, craft-jsonrpc, craft-lottie, craft-mesh,
+  craft-mime, craft-pcraft-format, craft-pdf, craft-platform (only clock and owner_only), craft-ps,
+  craft-svg, craft-texture, craft-vectorcraft-format, craft-webp, craft-xml and craft-zip; and
+  hayro-syntax 0.7.2 (https://github.com/LaurenzV/hayro, Copyright (c) The Hayro Authors — MIT OR
+  Apache-2.0, LICENSES/hayro-syntax-LICENSE-*), with the patches of craft-libs' vendor/hayro-syntax,
+  under src/third_party/hayro_syntax.
+- commit 33be35625e252cc4f06aa375b3b428521faea37d: craft-aaf, craft-audio, craft-cfb, craft-color,
+  craft-dpx, craft-frame, craft-hdr, craft-jpeg, craft-media, craft-media-source, craft-psd,
+  craft-raw, craft-sniff, craft-tga, craft-tiff, craft-time, craft-timeline, craft-video and
+  craft-y4m.
+- commit 241ed3863a4a269b414ace0faa41d4ee7a6a48a5: craft-exr.
+- commit 98583a57b50716aad72aa03b3088c079f8971a6b: linesweeper 0.5.0
+  (https://github.com/jneem/linesweeper, Copyright (c) 2018 Raph Levien — MIT OR Apache-2.0,
+  LICENSES/linesweeper-LICENSE-*), with the patches of craft-libs' vendor/linesweeper, under
+  src/third_party/linesweeper.
+
+EffectCraft pins craft-libs at these four commits; craft-exr and craft-xml, which it reaches at
+two of them, are here once, at the commit EffectCraft names for craft-exr and the newer one for
+craft-xml. src/craft/audio/alac is ported from Apple's ALAC reference implementation
+(https://github.com/macosforge/alac), Copyright (c) 2011 Apple Inc., under the Apache License,
+Version 2.0 only.
+
+From FilmCraft (https://github.com/storytold/filmcraft), commit
+e7345f6e04a9bb921c2613a6aa92d162edf39b3b, under src/film: filmcraft-bitstream, -cfb, -codecs,
+-color, -dng, -frame, -geom, -interchange, -isobmff, -matroska, -media, -project and -time.
+Copyright (c) 2026 ArtCraft Team and the FilmCraft contributors — MIT OR Apache-2.0
+(LICENSES/FilmCraft-LICENSE-*).
+
+From VectorCraft (https://github.com/storytold/vectorcraft), commit
+6b3a6b8788ebcb420d69449199cbdf323888d27e, under src/vector: vectorcraft-geom and
+vectorcraft-pathops. Copyright (c) 2026 ArtCraft Team and the VectorCraft contributors — MIT OR
+Apache-2.0 (LICENSES/VectorCraft-LICENSE-*).
+
+From craft-ai-integrations (https://github.com/storytold/craft-ai-integrations), commit
+d94a3593adcff504eaaad9e5aee4c84fd2f07a72, under src/craft/ai_agents: craft-ai-agents.
+Copyright (c) 2026 ArtCraft Team and the craft-ai-integrations contributors — MIT OR Apache-2.0
+(LICENSES/craft-ai-integrations-LICENSE-*).
+
+Third-party material under assets/
+
+- assets/assets/fonts/Inter-*.ttf: The Inter Project Authors, https://github.com/rsms/inter —
+  SIL Open Font License 1.1 (LICENSES/OFL-Inter.txt).
+- assets/assets/fonts/NotoSerif-Regular.ttf: The Noto Project Authors,
+  https://github.com/notofonts/latin-greek-cyrillic — SIL Open Font License 1.1
+  (LICENSES/OFL-NotoSerif.txt).
+- assets/assets/fonts/JetBrainsMono-Regular.ttf: The JetBrains Mono Project Authors,
+  https://github.com/JetBrains/JetBrainsMono — SIL Open Font License 1.1
+  (LICENSES/OFL-JetBrainsMono.txt).
+- assets/crates/cms/profiles/photocraft-coated-cmyk.icc and craft-coated-fogra39.icc: craft-libs
+  contributors, generated by craft-cms (the second from Fogra's FOGRA39 characterisation data) —
+  CC0-1.0. "FOGRA39" identifies the reference data only and implies no certification, approval
+  or endorsement by Fogra.
+- assets/crates/codecs/tests/fixtures/mjpeg-avi1-baseline.jpg and mjpeg-progressive-huffman.jpg,
+  and assets/crates/jpeg/tests/data/testorig*.jpg: from testorig.jpg of libjpeg-turbo 3.0.0
+  (https://github.com/libjpeg-turbo/libjpeg-turbo/tree/3.0.0/testimages) — IJG License. This
+  software is based in part on the work of the Independent JPEG Group.
+- assets/crates/codecs/tests/fixtures/mjpeg-cmyk.jpg: craft-libs contributors — MIT OR Apache-2.0.
+- assets/crates/ui-contract/tests/fonts/NotoSans-test.ttf: The Noto Project Authors, a subset of
+  Noto Sans — SIL Open Font License 1.1.

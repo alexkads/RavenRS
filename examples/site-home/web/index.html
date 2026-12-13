@@ -47,8 +47,12 @@
       const opening = document.getElementById("opening");
       init().then(() => {
         // Two frames: one for RavenRS to draw, one for it to reach the screen.
-        requestAnimationFrame(() => requestAnimationFrame(() => opening.classList.add("done")));
-      }, () => opening.classList.add("done"));
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          // The site build adds crawlable text under the loading screen; the app replaces it.
+          document.querySelector("[data-raven-intro]")?.setAttribute("hidden", "");
+          opening.classList.add("done");
+        }));
+      }, () => opening.classList.add("done", "failed"));
     </script>
   </body>
 </html>

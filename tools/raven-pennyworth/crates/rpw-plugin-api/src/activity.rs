@@ -53,6 +53,10 @@ pub struct Activity {
     /// only "sem saída há 6 min".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<String>,
+    /// Why the system holds its processes back (#1162): "freado pela memória: user-1000.slice está em
+    /// 9,2 de 9,0 GB". It goes when the braking ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub braked: Option<String>,
     /// The short line of a node of the flow, as [`brief`](Self::brief) gives it.
     #[serde(default)]
     pub brief: String,
@@ -94,6 +98,7 @@ impl Activity {
             files_note,
             writing: writing.flatten(),
             stalled,
+            braked: None,
             brief: String::new(),
             words: String::new(),
         };
@@ -102,11 +107,23 @@ impl Activity {
         activity
     }
 
+    /// With its processes held back by the system, for the reason `braked`, when they are: it goes
+    /// first, as it is why the step is slow.
+    pub fn braked(mut self, braked: Option<String>) -> Self {
+        self.braked = braked;
+        self.words = self.describe();
+        self.brief = self.brief();
+        self
+    }
+
     /// A short line for a node of the flow: "3 proc · CPU 12%"; the warning when stalled; and
     /// "sem saída há 6 min" when it is quiet with no proof that it stopped.
     pub fn brief(&self) -> String {
         if let Some(stalled) = &self.stalled {
             return stalled.clone();
+        }
+        if self.braked.is_some() {
+            return "freado pela memória".to_owned();
         }
         if self.last_line_s >= STALLED_AFTER_S && self.cpu_pct <= IDLE_CPU_PCT && self.writing.is_none() {
             return format!("sem saída há {} min", self.last_line_s / 60);
@@ -115,7 +132,7 @@ impl Activity {
     }
 
     fn describe(&self) -> String {
-        let mut parts = Vec::new();
+        let mut parts = Vec::from_iter(self.braked.clone());
         let noun = if self.processes == 1 { "processo" } else { "processos" };
         let top: Vec<String> = self.top.iter().map(|top| format!("{} {}", top.cmd, top.n)).collect();
         if top.is_empty() {

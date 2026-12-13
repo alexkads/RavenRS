@@ -1,6 +1,6 @@
 //! A strip of thumbnails, as long as it needs to be.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::rc::Rc;
@@ -12,7 +12,8 @@ use ravenrs_style::Semantic;
 
 use super::selection;
 use super::virtual_list::{ListProbe, ScrollCommand, VirtualList};
-use crate::context::{BuildCx, NodeId, Paint, QuadPaint, Semantics};
+use crate::context::{BuildCx, Drag, DragHandler, DragPhase, NodeId, Paint, QuadPaint, Semantics};
+use crate::reorder::{self, Extents, Reorder};
 use crate::selection_mode::SelectionMode;
 use crate::stack::EdgeArrow;
 use crate::view::{AnyView, View};
@@ -21,6 +22,9 @@ use crate::view::{AnyView, View};
 const ARROW_LENGTH: f32 = 32.0;
 /// How much of the view an arrow moves.
 const ARROW_STEP: f32 = 0.8;
+/// How far above or below the strip a dragged cell may go and still land: past it, letting go
+/// calls the move off.
+const DROP_SLACK: f32 = 24.0;
 
 /// What a cell of a [`Filmstrip`] is told when it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +44,12 @@ pub struct FilmstripCell {
 /// draws the frame around it. A click selects alone, Ctrl or Cmd adds, and Shift takes a range;
 /// the arrows, Home and End move and keep the selected cell in view, Space adds, Enter
 /// activates. Arrows appear on the ends that have more to show.
+///
+/// [`reorderable`](Self::reorderable) lets people change the order as in a
+/// [`SortableList`](crate::SortableList): dragging a cell shows a line where it will land, and
+/// letting it go away from the strip calls the move off; Alt and the arrows, Home and End move the
+/// cell the keyboard is on. The order belongs to the app, which applies what
+/// [`on_reorder`](Self::on_reorder) tells it, and screen readers hear where the cell went.
 ///
 /// ```
 /// use std::collections::BTreeSet;
@@ -68,6 +78,8 @@ pub struct Filmstrip {
     spacing: f32,
     label: Option<String>,
     fade: Semantic,
+    reorderable: bool,
+    on_reorder: Option<Rc<dyn Fn(usize, usize)>>,
 }
 
 impl fmt::Debug for Filmstrip {
@@ -93,6 +105,8 @@ impl Filmstrip {
             spacing: 6.0,
             label: None,
             fade: Semantic::Canvas,
+            reorderable: false,
+            on_reorder: None,
         }
     }
 
@@ -156,6 +170,77 @@ impl Filmstrip {
         self.fade = fade;
         self
     }
+
+    /// Lets people change the order of the cells: by dragging one, with a line where it will land
+    /// (letting it go away from the strip calls it off), or with Alt and the arrows, Home and End
+    /// on the cell the keyboard is on. What they do comes to [`on_reorder`](Self::on_reorder); the
+    /// selection goes with the cells that move. Off by default.
+    pub fn reorderable(mut self, reorderable: bool) -> Self {
+        self.reorderable = reorderable;
+        self
+    }
+
+    /// Called with where a cell was and where it should go, never the same place, when the strip
+    /// is [`reorderable`](Self::reorderable). The app moves its item, and screen readers hear
+    /// "Slide 7 moved to position 3 of 12", with the name of [`cell_name`](Self::cell_name).
+    pub fn on_reorder(mut self, handler: impl Fn(usize, usize) + 'static) -> Self {
+        self.on_reorder = Some(Rc::new(handler));
+        self
+    }
+}
+
+/// Where the item at `index` is after the one at `from` moved to `to`.
+fn after_move(index: usize, from: usize, to: usize) -> usize {
+    if index == from {
+        to
+    } else if from < to && index > from && index <= to {
+        index - 1
+    } else if to < from && index >= to && index < from {
+        index + 1
+    } else {
+        index
+    }
+}
+
+/// What a cell of a reorderable strip needs to be dragged.
+#[derive(Clone)]
+struct Mover {
+    drag: State<Option<Reorder>>,
+    extents: Extents,
+    spacing: f32,
+    apply: Rc<dyn Fn(usize, usize)>,
+}
+
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl Mover {
+    /// The drag of the cell at `index`: the one of [`reorder`], called off away from the strip.
+    fn handler(&self, index: usize) -> DragHandler {
+        let inner = reorder::drag_handler(
+            self.drag.clone(),
+            self.extents.clone(),
+            index,
+            self.spacing,
+            false,
+            self.apply.clone(),
+        );
+        let state = self.drag.clone();
+        Rc::new(move |drag: Drag| {
+            let away = drag.position.y < drag.frame.y() - DROP_SLACK
+                || drag.position.y > drag.frame.max_y() + DROP_SLACK;
+            match drag.phase {
+                DragPhase::Start => inner(drag),
+                DragPhase::Move if away => {
+                    // Still held, nowhere to land: no line.
+                    if let Some(mut now) = state.get() {
+                        now.gap = now.from;
+                        state.set_if_changed(Some(now));
+                    }
+                }
+                DragPhase::End if away => state.set(None),
+                _ => inner(drag),
+            }
+        })
+    }
 }
 
 /// The frame around a cell, and what makes it an option.
@@ -168,6 +253,7 @@ struct FilmCell {
     name: Option<Rc<dyn Fn(usize) -> String>>,
     pick: Rc<dyn Fn(usize)>,
     open: Option<Rc<dyn Fn(usize)>>,
+    mover: Option<Mover>,
 }
 
 impl View for FilmCell {
@@ -178,7 +264,13 @@ impl View for FilmCell {
             (self.body)(FilmstripCell { index: self.index, selected: self.selected, active: self.active });
         let child = cx.child(&*body);
         // By its thickness as well as its color: the state is not left to color alone.
-        let border = if self.selected {
+        let dragged = self
+            .mover
+            .as_ref()
+            .is_some_and(|m| m.drag.get().is_some_and(|d| d.moving && d.from == self.index));
+        let border = if dragged {
+            Border { width: 2.0, color: theme.color(Semantic::Accent).with_alpha(0.6) }
+        } else if self.selected {
             Border { width: 2.0, color: theme.color(Semantic::Accent) }
         } else if self.active && self.keyboard {
             Border { width: 2.0, color: theme.color(Semantic::Ink) }
@@ -212,6 +304,10 @@ impl View for FilmCell {
         if let Some(name) = &self.name {
             semantics = semantics.name(name(index));
         }
+        if let Some(mover) = &self.mover {
+            semantics = semantics.description(cx.labels().sortable_hint.clone());
+            cx.on_drag(node, mover.handler(index));
+        }
         cx.semantics(node, semantics);
         node
     }
@@ -229,6 +325,9 @@ impl View for Filmstrip {
         // What the strip itself last made of the selection: anything else came from outside.
         let known: Rc<Cell<Option<usize>>> = cx.use_state(|| Rc::new(Cell::new(None))).peek().clone();
         let arrow_used: State<bool> = cx.use_state(|| false);
+        let drag: State<Option<Reorder>> = cx.use_state(|| None);
+        let extents: Extents = cx.use_state(|| Rc::new(RefCell::new(Vec::new()))).peek().clone();
+        let spoken: State<String> = cx.use_state(String::new);
 
         let count = self.count;
         let selected = Rc::new(selection.get());
@@ -262,12 +361,54 @@ impl View for Filmstrip {
             })
         };
 
-        let (body, name, open, picker, shown) = (
+        // Moving a cell: the app is told, the selection and the keyboard go with the cell, and
+        // screen readers hear where it went.
+        let mover = (self.reorderable && count > 1).then(|| {
+            let extent = self.cell_width;
+            {
+                let mut sizes = extents.borrow_mut();
+                sizes.clear();
+                sizes.resize(count, extent);
+            }
+            let (handler, name, words) = (self.on_reorder.clone(), self.cell_name.clone(), labels.clone());
+            let (selection, cursor, anchor, known, commands, spoken) = (
+                selection.clone(),
+                cursor.clone(),
+                anchor.clone(),
+                known.clone(),
+                commands.clone(),
+                spoken.clone(),
+            );
+            let apply: Rc<dyn Fn(usize, usize)> = Rc::new(move |from, to| {
+                let Some(handler) = &handler else { return };
+                if from == to || from >= count || to >= count {
+                    return;
+                }
+                // Its name before the app moves it, while `from` is still where it is.
+                let moved = name.as_ref().map(|name| name(from));
+                handler(from, to);
+                selection.update(|set| {
+                    *set = set.iter().map(|&i| after_move(i, from, to)).collect();
+                    known.set((set.len() == 1).then(|| set.iter().next().copied()).flatten());
+                });
+                anchor.set(after_move(anchor.get(), from, to));
+                cursor.set(to);
+                commands.set(Some(ScrollCommand::Reveal(to)));
+                spoken.set(match moved {
+                    Some(moved) => words.named_moved_to_position(&moved, to + 1, count),
+                    None => words.moved_to_position(to + 1, count),
+                });
+            });
+            Mover { drag: drag.clone(), extents: extents.clone(), spacing: self.spacing, apply }
+        });
+
+        let (body, name, open, picker, shown, cell_mover) = (
             self.cell.clone(),
             self.cell_name.clone(),
             self.on_activate.clone(),
             pick.clone(),
             selected.clone(),
+            mover.clone(),
         );
         let mut list = VirtualList::new(count, move |index| FilmCell {
             index,
@@ -278,6 +419,7 @@ impl View for Filmstrip {
             name: name.clone(),
             pick: picker.clone(),
             open: open.clone(),
+            mover: cell_mover.clone(),
         })
         .horizontal()
         .row_height(self.cell_width)
@@ -310,6 +452,19 @@ impl View for Filmstrip {
             }
         };
         let mut nodes = vec![strip];
+        // The line where the dragged cell will land, between two cells, over the strip.
+        if let Some(gap) = drag.get().and_then(|d| d.marked_gap()) {
+            let at = self.spacing + gap as f32 * (self.cell_width + self.spacing)
+                - self.spacing / 2.0
+                - seen.offset;
+            let line = reorder::marker(cx, false, self.height - self.spacing * 2.0, at);
+            nodes.push(cx.container(
+                LayoutStyle { absolute: Some((0.0, self.spacing)), ..LayoutStyle::stack(Axis::Vertical) },
+                &[line],
+                Paint::None,
+            ));
+        }
+        nodes.push(reorder::announcer(cx, spoken.get()));
         let back = (seen.offset > 0.5).then(|| cx.keyed_child(1, &arrow(false)));
         let forward = (seen.offset < last - 0.5).then(|| cx.keyed_child(2, &arrow(true)));
         nodes.extend(back);
@@ -338,11 +493,24 @@ impl View for Filmstrip {
         cx.focusable(root, cx.theme().radii.sm);
         let open = self.on_activate.clone();
         let select_all = selection.clone();
+        let (moving, called_off) = (mover.map(|m| m.apply), drag.clone());
         cx.on_key(
             root,
             Rc::new(move |key, modifiers| {
                 if count == 0 {
                     return false;
+                }
+                if let Some(apply) = &moving {
+                    if *key == Key::Escape && called_off.peek().is_some() {
+                        called_off.set(None);
+                        return true;
+                    }
+                    if let Some(to) = reorder::key_target(key, modifiers, active, count, false) {
+                        apply(active, to);
+                    }
+                    if reorder::is_move_key(key, modifiers) {
+                        return true;
+                    }
                 }
                 let to = match key {
                     Key::ArrowLeft => active.saturating_sub(1),

@@ -12,8 +12,12 @@ publish = false
 rpw-core = { path = "../rpw-core" }
 rpw-plugin-api = { path = "../rpw-plugin-api" }
 ravenrs-app.workspace = true
+ravenrs-metrics.workspace = true
 ravenrs-process.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+rpw-plugin-api = { path = "../rpw-plugin-api", features = ["testing"] }
 
 [lints]
 workspace = true

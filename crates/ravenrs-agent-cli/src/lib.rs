@@ -11,7 +11,7 @@
 //! | Piece | What it does |
 //! |---|---|
 //! | [`Cli`] | Finds the CLI ([`Cli::probe`]), builds its arguments from a [`Policy`] and runs it. |
-//! | [`Policy`] | Reading only (the default), the folder, the tools allowed and denied, a time limit, turns, a budget and the model. |
+//! | [`Policy`] | Reading only (the default), the folder, the tools allowed and denied, a time limit, turns, a budget, the model and the MCP servers it may use. |
 //! | [`cheapest_model`] | The cheapest model of an agent, for work that does not need its best one. |
 //! | [`Answer`] | The final message, the events, the session to resume and the cost, when the CLI says it. |
 //! | [`with_agents`] | Adds the nodes `codex`, `claude` and `code_review` to a catalog. |
@@ -69,6 +69,9 @@ pub struct Caps {
     pub turns: bool,
     /// It takes the model to use (`--model`).
     pub model: bool,
+    /// It takes MCP servers from a file (`--mcp-config`) and can use only those
+    /// (`--strict-mcp-config`).
+    pub mcp_config: bool,
 }
 
 /// Whether the CLI is there and what it can do.
@@ -110,6 +113,10 @@ pub struct Policy {
     /// The model to use; the CLI's own choice when `None`. [`cheapest_model`] names the
     /// cheapest one.
     pub model: Option<String>,
+    /// A file of MCP servers (the JSON of `--mcp-config`). The CLI then uses only those
+    /// (`--strict-mcp-config`), not the ones of the person's own setup, so a run reaches only
+    /// the tools it was given.
+    pub mcp_config: Option<PathBuf>,
 }
 
 impl Default for Policy {
@@ -123,6 +130,7 @@ impl Default for Policy {
             max_turns: None,
             budget_usd: None,
             model: None,
+            mcp_config: None,
         }
     }
 }
@@ -327,6 +335,7 @@ impl Cli {
             budget: has("--max-budget-usd"),
             turns: has("--max-turns"),
             model: has("--model"),
+            mcp_config: has("--mcp-config") && has("--strict-mcp-config"),
         };
         if caps.events { Probe::Ready { version, caps } } else { Probe::Incompatible { version } }
     }
@@ -358,6 +367,9 @@ impl Cli {
                 }
                 if policy.max_turns.is_some() {
                     return refuse("a number of turns");
+                }
+                if policy.mcp_config.is_some() {
+                    return refuse("a file of MCP servers");
                 }
                 args.extend(["exec", "--json", "--skip-git-repo-check", "--sandbox"].map(String::from));
                 args.push(if policy.read_only { "read-only" } else { "workspace-write" }.into());
@@ -408,6 +420,16 @@ impl Cli {
                     }
                     args.extend(["--max-turns".to_owned(), turns.to_string()]);
                 }
+                if let Some(config) = &policy.mcp_config {
+                    if !caps.mcp_config {
+                        return refuse("a file of MCP servers");
+                    }
+                    args.extend([
+                        "--mcp-config".to_owned(),
+                        config.to_string_lossy().into_owned(),
+                        "--strict-mcp-config".to_owned(),
+                    ]);
+                }
                 if let Some(session) = session {
                     args.extend(["--resume".to_owned(), session.to_owned()]);
                 }
@@ -424,6 +446,19 @@ impl Cli {
         policy: &Policy,
         session: Option<&str>,
         stop: &dyn Fn() -> bool,
+    ) -> Result<Answer, AgentError> {
+        self.run_watching(prompt, policy, session, stop, &mut |_| {})
+    }
+
+    /// [`Self::run`], giving each event to `watch` as soon as the CLI writes it, so a screen or
+    /// a terminal shows the run as it goes (each tool, then the cost at the end).
+    pub fn run_watching(
+        &self,
+        prompt: &str,
+        policy: &Policy,
+        session: Option<&str>,
+        stop: &dyn Fn() -> bool,
+        watch: &mut dyn FnMut(&AgentEvent),
     ) -> Result<Answer, AgentError> {
         let caps = match self.probe() {
             Probe::Missing => return Err(AgentError::Missing(self.agent)),
@@ -457,6 +492,7 @@ impl Cli {
                 None => continue,
                 Some(Event::Out(line)) => {
                     for event in read(self.agent, &redact(&line, &secrets), &mut answer) {
+                        watch(&event);
                         answer.events.push(event);
                     }
                 }

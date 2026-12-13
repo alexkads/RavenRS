@@ -477,6 +477,8 @@ pub struct Stage {
     pub steps: Vec<Step>,
     /// The branches, by name, instead of the steps.
     pub parallel: Vec<(String, Vec<Step>)>,
+    /// `fail_fast = false`: when a branch fails, the others go on to their end.
+    pub others_end: bool,
 }
 
 impl Stage {
@@ -528,6 +530,9 @@ impl Stage {
         if self.parallel.is_empty() {
             let _ = writeln!(out, "steps = {}", steps_toml(&self.steps, ""));
         } else {
+            if self.others_end {
+                out.push_str("fail_fast = false\n");
+            }
             out.push_str("parallel = [\n");
             for (name, steps) in &self.parallel {
                 let _ = writeln!(

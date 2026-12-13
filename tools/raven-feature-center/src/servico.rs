@@ -6,7 +6,9 @@
 //! the lifetime of a session and the limit of tries), a guest let in by another way of signing in,
 //! a setting per person, an endpoint of the center's own, a signed webhook, the description with an
 //! entity kept out, and a route of its own that changes while it runs (`fallback`), answered as text
-//! (`ApiResponse::raw`). Desktop only: the server does not run in a browser.
+//! (`ApiResponse::raw`). Staying signed in goes as a browser does it, with the token in a cookie that turns at
+//! each use, and the first access of a server with nobody in it runs on a service of its own. Desktop only: the
+//! server does not run in a browser.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -18,8 +20,8 @@ use ravenrs_app::{
     PermissionPolicy, Role, RoleMerge, RuleWords, UserDirectory,
 };
 use ravenrs_app_server::{
-    ApiRequest, ApiResponse, ApiService, Failure, ORGANIZATION_HEADER, SIGNATURE_HEADER, SettingAccess,
-    Webhook, sign, webhook_event_entity,
+    ApiRequest, ApiResponse, ApiService, Failure, FirstAccess, ORGANIZATION_HEADER, SIGNATURE_HEADER,
+    SettingAccess, Webhook, remembered_device_entity, sign, webhook_event_entity,
 };
 use serde_json::json;
 
@@ -40,6 +42,39 @@ pub const GUEST: (&str, &str) = ("visitante", "convite-do-centro");
 /// The source of the webhook, its organization and its secret.
 const HOOK: (&str, &str, &[u8]) = ("pagamentos", "T1", b"segredo-da-loja-do-centro");
 
+/// For how many days without use a device stays signed in here.
+pub const REMEMBERED: u32 = 30;
+/// How long a session lasts when the app renews it by itself.
+pub const ACCESS: Duration = Duration::from_secs(10 * 60);
+/// The device the page stays signed in on, and its address.
+const DEVICE: (&str, &str) = ("Notebook da ana", "192.168.0.20");
+/// The code of the first access of the new server.
+const CODE: &str = "7KQX-M2PD";
+
+/// Checks the code of the first access.
+struct Code;
+
+impl FirstAccess for Code {
+    fn check(&self, code: &str) -> Result<(), String> {
+        if code == CODE { Ok(()) } else { Err("O código não confere.".to_owned()) }
+    }
+}
+
+/// The first access of a server with nobody in it: what each request answers, in order.
+fn first_access() -> Result<String, String> {
+    let database = MemoryDatabase::new(crate::storage_entities()?).map_err(|e| e.0)?;
+    let maker: ravenrs_app::SpaceMaker = Rc::new(move || Box::new(database.space()) as Box<dyn ObjectSpace>);
+    let roles = vec![Role::new("Administradores").administrative()];
+    let mut service = ApiService::new(maker, roles).map_err(|e| e.to_string())?.first_access(Code);
+    let needed = service.handle(ApiRequest::new("GET", "/api/auth/setup")).body["needed"].clone();
+    let mut with = |code: &str| {
+        let body = json!({ "name": "dora", "password": "senha da dora", "code": code });
+        service.handle(ApiRequest::new("POST", "/api/auth/setup").json(&body)).status
+    };
+    let (wrong, right, again) = (with("AAAA-AAAA"), with(CODE), with(CODE));
+    Ok(format!("falta alguém: {needed}; código errado: {wrong}; código certo: {right}; de novo: {again}"))
+}
+
 /// Lets the people of the center in by their passwords, and a guest by an invitation.
 struct Invitation(UserDirectory);
 
@@ -58,6 +93,7 @@ impl Authenticator for Invitation {
 pub fn service(merge: RoleMerge, clock: Rc<Cell<bool>>) -> Result<ApiService, String> {
     let mut entities = crate::storage_entities()?;
     entities.push(webhook_event_entity());
+    entities.push(remembered_device_entity());
     let database = MemoryDatabase::new(entities).map_err(|e| e.0)?;
     let maker: ravenrs_app::SpaceMaker = Rc::new(move || Box::new(database.space()) as Box<dyn ObjectSpace>);
     let roles =
@@ -85,6 +121,10 @@ pub fn service(merge: RoleMerge, clock: Rc<Cell<bool>>) -> Result<ApiService, St
         .hide(HIDDEN)
         .session_lifetime(LIFETIME)
         .sign_ins_a_minute(TRIES)
+        .remember_days(REMEMBERED)
+        .access_lifetime(ACCESS)
+        // Two windows may renew at once, and get some seconds for it; here the page shows what comes after.
+        .refresh_leeway(Duration::ZERO)
         .setting("tema", SettingAccess::PerPerson)
         .webhook(HOOK.0, hook)
         .endpoint("somar", |context, body| {
@@ -122,9 +162,22 @@ struct Demo {
     service: RefCell<Result<ApiService, String>>,
     clock: Rc<Cell<bool>>,
     token: RefCell<Option<String>>,
+    /// The cookie of the device, and the one before it.
+    cookies: RefCell<(String, String)>,
 }
 
 impl Demo {
+    /// Keeps the cookie `answer` brought, as a browser does.
+    fn keep_cookie(&self, answer: &ApiResponse) {
+        let set = answer.set_cookie.as_deref().and_then(|set| set.split(';').next()).unwrap_or_default();
+        let before = self.cookies.borrow().0.clone();
+        *self.cookies.borrow_mut() = (set.to_owned(), before);
+    }
+
+    fn renew(&self, cookie: &str) -> ApiResponse {
+        self.ask(ApiRequest::new("POST", "/api/auth/refresh").cookie(cookie).client(DEVICE.1))
+    }
+
     fn ask(&self, request: ApiRequest) -> ApiResponse {
         let request = match self.token.borrow().clone() {
             Some(token) => request.bearer(token),
@@ -162,6 +215,7 @@ impl View for ApiServicePage {
                 service: RefCell::new(Err(String::new())),
                 clock: Rc::new(Cell::new(false)),
                 token: RefCell::new(None),
+                cookies: RefCell::default(),
             })
         });
         let demo_now = demo.get();
@@ -215,6 +269,61 @@ impl View for ApiServicePage {
                     .collect();
                 ("Tentativas".to_owned(), format!("respostas: {}", statuses.join(", ")))
             }),
+        );
+        let stay = action(
+            "Ficar conectado",
+            Rc::new(|d: &Demo| {
+                let body = json!({
+                    "name": "ana", "password": crate::seed::PASSWORD,
+                    "keep": true, "cookie": true, "device": DEVICE.0,
+                });
+                let answer = d.ask(ApiRequest::new("POST", "/api/auth/token").json(&body).client(DEVICE.1));
+                d.keep_cookie(&answer);
+                *d.token.borrow_mut() = answer.body["token"].as_str().map(str::to_owned);
+                let (seconds, days) = (&answer.body["expires_in"], &answer.body["remember_days"]);
+                (
+                    "Aparelho".to_owned(),
+                    format!("{}: sessão de {seconds} s, renovada por {days} dias", answer.status),
+                )
+            }),
+        );
+        let renew = action(
+            "Renovar sem a senha",
+            Rc::new(|d: &Demo| {
+                let cookie = d.cookies.borrow().0.clone();
+                let answer = d.renew(&cookie);
+                d.keep_cookie(&answer);
+                *d.token.borrow_mut() = answer.body["token"].as_str().map(str::to_owned);
+                let turned = d.cookies.borrow().0 != cookie;
+                let turned = if turned { "o cookie girou" } else { "o cookie é o mesmo" };
+                ("Renovar".to_owned(), format!("{}: {turned}", answer.status))
+            }),
+        );
+        let devices = action(
+            "Ver os aparelhos",
+            Rc::new(|d: &Demo| {
+                let answer = d.ask(ApiRequest::new("GET", "/api/auth/sessions").query("user", "ana"));
+                let there = answer.body.to_string();
+                let there = if there.contains(DEVICE.0) && there.contains(DEVICE.1) {
+                    format!("{} em {}", DEVICE.0, DEVICE.1)
+                } else {
+                    "nenhum aparelho".to_owned()
+                };
+                ("Aparelhos".to_owned(), format!("{}: {there}", answer.status))
+            }),
+        );
+        let reuse = action(
+            "Usar o cookie antigo",
+            Rc::new(|d: &Demo| {
+                let old = d.cookies.borrow().1.clone();
+                let answer = d.renew(&old);
+                let why = answer.body["error"].as_str().unwrap_or_default();
+                ("Cookie antigo".to_owned(), format!("{}: {why}", answer.status))
+            }),
+        );
+        let first = action(
+            "Abrir um servidor novo",
+            Rc::new(|_: &Demo| ("Primeiro acesso".to_owned(), first_access().unwrap_or_else(|why| why))),
         );
         let theme = action(
             "Guardar o tema escuro",
@@ -286,6 +395,29 @@ impl View for ApiServicePage {
                     ))
                     .foreground(Semantic::InkMuted),
                     HStack::new((enter, guest, wrong)).spacing(8.0).wrap(),
+                ))
+                .spacing(8.0)
+                .align(Align::Start),
+                VStack::new((
+                    Text::new("Ficar conectado").style(TextStyle::Headline),
+                    Text::new(format!(
+                        "Como num navegador: a sessão dura {} minutos e se renova por um cookie que gira a cada uso, \
+                         até {REMEMBERED} dias sem uso. Um cookie que já girou e volta foi copiado: o aparelho sai.",
+                        ACCESS.as_secs() / 60
+                    ))
+                    .foreground(Semantic::InkMuted),
+                    HStack::new((stay, renew, devices, reuse)).spacing(8.0).wrap(),
+                ))
+                .spacing(8.0)
+                .align(Align::Start),
+                VStack::new((
+                    Text::new("Primeiro acesso").style(TextStyle::Headline),
+                    Text::new(
+                        "Um servidor sem ninguém cria o primeiro administrador para quem traz o código dele, e só \
+                         uma vez.",
+                    )
+                    .foreground(Semantic::InkMuted),
+                    first,
                 ))
                 .spacing(8.0)
                 .align(Align::Start),

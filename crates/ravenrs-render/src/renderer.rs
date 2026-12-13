@@ -91,6 +91,9 @@ pub struct RenderStats {
     pub images: usize,
     /// Image textures resident on the GPU.
     pub cached_images: usize,
+    /// Image textures made since the renderer was created. A streaming picture, such as the frames
+    /// of a video, makes one and writes each frame over it.
+    pub image_textures_created: u64,
     /// Shapes made of curves drawn.
     pub paths: usize,
     /// Straight pieces those curves were cut into.
@@ -660,6 +663,7 @@ impl Renderer {
             atlas_glyphs: self.atlas.len(),
             images: self.image_instances.len(),
             cached_images: self.image_cache.len(),
+            image_textures_created: self.image_cache.created(),
             paths: self.paths.shapes(),
             path_edges: self.paths.edges(),
             breaks_kind: self.breaks.kind,

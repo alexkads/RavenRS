@@ -31,6 +31,7 @@ a `Jenkinsfile`, what has no counterpart, and how to switch without a day with n
 | `timeout`, `retry`, `when { branch }` | the same names on a stage |
 | `unstable('…')` after a command that ended with a known code | `unstable = [N]` on the `sh` or its stage: the build ends yellow and goes on ([Unstable](pipeline.md#unstable)); the converter leaves the Groovy that calls it as not converted |
 | `buildDiscarder(logRotator(numToKeepStr, daysToKeepStr))` | `keep = N` in the pipeline; the days go on the job, `keep_days = N` (the converter says the line) |
+| `JENKINS_NODE_COOKIE=dontKillMe`, `BUILD_ID=dontKillMe` | they change nothing here: the mark is `RPW_BUILD_COOKIE`, and a process may also be known by its cgroup. To let one go on after the build, `keep_daemons = true` on the `sh` that starts it, or in `[pipeline]` for all ([What a build leaves behind](agents.md#how-a-build-finds-what-detached)) |
 | `cleanWs()` | nothing to write: the build's folder is removed at its end |
 | e-mail notices, a notice to another service | the notifiers `email` and `webhook-out`; `webhook-out` posts the JSON of Raven Pennyworth, signed, so a chat that expects its own format needs a small receiver in between |
 | JCasC, Job DSL | `rpw.toml`, the configuration as code (`rpw aplicar`) |
@@ -69,7 +70,6 @@ its line: a pipeline never runs with a part missing.
 | `script { }`, scripted pipelines (`node { }`), shared libraries, a `def` function of the file | a pipeline is a description, not a program | move the logic into a script of the repository that a `sh` runs; the converter names each `def` at its line |
 | `bat`, `powershell` | there is one kind of command | `sh` runs in `cmd` on Windows |
 | `input` | a build never stops waiting for someone | split the pipeline in two jobs, the second started by a person |
-| `parallel` running at once | the branches run one after the other today | split the work in two jobs, or keep it in one stage |
 | `disableConcurrentBuilds()` | builds of a job are not limited | `lock` on the stages that must not run together |
 | interpolation with Groovy expressions | there is no Groovy | the variables of the build: `${BUILD_NUMBER}`, `${BRANCH_NAME}`, each parameter by its name |
 | thousands of plugins | the plugins are Raven Pennyworth's own | a plugin is short to write, in Rust or in any language ([Writing a plugin](writing-a-plugin.md)) |

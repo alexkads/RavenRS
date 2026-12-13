@@ -4,5 +4,6 @@
 mod disk;
 mod format;
 mod group;
+mod machine;
 mod threads;
 mod tree;

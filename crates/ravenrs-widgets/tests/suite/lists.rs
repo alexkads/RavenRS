@@ -539,3 +539,106 @@ fn status_rows_line_up_their_tags_color_their_times_and_quiet_their_titles() {
         "the time in the success color"
     );
 }
+
+/// A strip of slides whose order the app keeps, told by `on_reorder` (#1287).
+fn slides(order: &State<Vec<usize>>, told: &Rc<RefCell<Vec<(usize, usize)>>>) -> Filmstrip {
+    let (shown, names, moved, out) = (order.get(), order.get(), order.clone(), told.clone());
+    Filmstrip::new(shown.len(), move |cell: FilmstripCell| {
+        Tall(format!("slide {}", shown[cell.index] + 1), 60.0)
+    })
+    .cell_name(move |i| format!("Slide {}", names[i] + 1))
+    .cell_width(80.0)
+    .height(80.0)
+    .reorderable(true)
+    .on_reorder(move |from, to| {
+        out.borrow_mut().push((from, to));
+        moved.update(|v| {
+            let slide = v.remove(from);
+            v.insert(to, slide);
+        });
+    })
+}
+
+fn drag(ui: &mut Ui, from: Point, through: &[Point]) -> bool {
+    use ravenrs_core::{Event, PointerButton};
+    ui.handle_event(&Event::PointerMove { position: from });
+    ui.handle_event(&Event::PointerDown { position: from, button: PointerButton::Primary });
+    let mut line = false;
+    for at in through {
+        ui.handle_event(&Event::PointerMove { position: *at });
+        ui.update();
+        line |= ui
+            .scene()
+            .primitives()
+            .iter()
+            .any(|p| matches!(p, Primitive::Quad(q) if q.rect.width() <= 2.0 && q.rect.height() > 40.0));
+    }
+    let last = *through.last().unwrap_or(&from);
+    ui.handle_event(&Event::PointerUp { position: last, button: PointerButton::Primary });
+    settle(ui);
+    line
+}
+
+#[test]
+fn a_reorderable_strip_moves_a_cell_by_dragging_with_a_line_where_it_lands() {
+    let order = State::new((0..12).collect::<Vec<_>>());
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let mut ui = ui(slides(&order, &told));
+    let (seven, three) = (named(&mut ui, "Slide 7").bounds, named(&mut ui, "Slide 3").bounds);
+    let line = drag(&mut ui, seven.center(), &[Point::new(three.x() + 5.0, three.center().y)]);
+    assert!(line, "the line where it lands shows while it is held");
+    assert_eq!(*told.borrow(), [(6, 2)]);
+    assert_eq!(order.get()[2], 6, "slide 7 is third");
+    let heard = of_role(&mut ui, Role::Status)
+        .iter()
+        .any(|n| n.name.as_deref() == Some("Slide 7 moved to position 3 of 12"));
+    assert!(heard, "screen readers hear where it went");
+
+    // Let go away from the strip: nothing moves, and no line shows there.
+    let four = named(&mut ui, "Slide 4").bounds;
+    let away = Point::new(four.x() - 200.0, four.max_y() + 150.0);
+    drag(&mut ui, four.center(), &[Point::new(away.x, four.center().y), away]);
+    assert_eq!(told.borrow().len(), 1, "called off");
+    let shown = ui
+        .scene()
+        .primitives()
+        .iter()
+        .any(|p| matches!(p, Primitive::Quad(q) if q.rect.width() <= 2.0 && q.rect.height() > 40.0));
+    assert!(!shown, "no line after it is let go");
+}
+
+#[test]
+fn alt_and_the_arrows_move_the_cell_the_keyboard_is_on_never_to_its_own_place() {
+    let order = State::new((0..5).collect::<Vec<_>>());
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let selection = State::new(BTreeSet::from([0_usize]));
+    let mut ui = ui(slides(&order, &told).selection(selection.binding()));
+    tab_to(&mut ui, "Thumbnails");
+    press(&mut ui, Key::ArrowLeft, alt());
+    assert!(told.borrow().is_empty(), "the first has nowhere to go");
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    press(&mut ui, Key::ArrowLeft, alt());
+    assert_eq!(*told.borrow(), [(2, 1)]);
+    assert_eq!(selection.get(), BTreeSet::from([1]), "the selection goes with the cell");
+    press(&mut ui, Key::End, alt());
+    assert_eq!(*told.borrow(), [(2, 1), (1, 4)]);
+    press(&mut ui, Key::ArrowRight, alt());
+    assert_eq!(told.borrow().len(), 2, "the last has nowhere to go");
+    assert!(told.borrow().iter().all(|(from, to)| from != to));
+}
+
+#[test]
+fn a_strip_that_is_not_reorderable_does_not_move_its_cells() {
+    let order = State::new((0..5).collect::<Vec<_>>());
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let selection = State::new(BTreeSet::from([2_usize]));
+    let mut ui = ui(slides(&order, &told).reorderable(false).selection(selection.binding()));
+    let (two, one) = (named(&mut ui, "Slide 3").bounds, named(&mut ui, "Slide 1").bounds);
+    let line = drag(&mut ui, two.center(), &[Point::new(one.x() + 5.0, one.center().y)]);
+    assert!(!line);
+    tab_to(&mut ui, "Thumbnails");
+    press(&mut ui, Key::ArrowLeft, alt());
+    assert!(told.borrow().is_empty(), "no drag and no Alt");
+    assert_eq!(named(&mut ui, "Slide 3").description, None, "and no hint of a drag");
+}

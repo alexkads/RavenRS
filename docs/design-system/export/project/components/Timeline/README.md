@@ -1,6 +1,6 @@
 # Timeline
 
-Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress and shaded ranges.
+Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress, shaded ranges and moments marked on a track.
 
 **Family:** Forms · **Rust:** `ravenrs::prelude::Timeline`
 
@@ -8,7 +8,7 @@ Blocks along time on named tracks: a video in seconds, or a session or a day in 
 
 | Setting | Control | Default | What it does |
 |---|---|---|---|
-| `sample` | Video · Session · Work day | `Video` |  |
+| `sample` | Video · Slideshow · Session · Work day | `Video` |  |
 | `unit` | Seconds · Minutes · Millis | `Seconds` |  |
 | `fit` | on/off | `false` | Fits from the start to the end in the width it gets. |
 | `position_ms` | number -1–36000000 by 1 | `-1` | -1 takes the sample's own. |
@@ -22,6 +22,7 @@ Blocks along time on named tracks: a video in seconds, or a session or a day in 
 ## Stories
 
 - **Example**: 728 × 138 pt, settings `{"fit":false,"grid":false,"heads_width":112.0,"pixels_per_second":28.0,"playhead":true,"playhead_label":false,"position_ms":-1.0,"sample":"Video","striped":false,"unit":"Seconds"}`
+- **Slideshow with clacks**: 728 × 132 pt, settings `{"fit":false,"grid":false,"heads_width":112.0,"pixels_per_second":28.0,"playhead":true,"playhead_label":false,"position_ms":-1.0,"sample":"Slideshow","striped":false,"unit":"Seconds"}`
 - **Session of 1 h (fit)**: 728 × 206 pt, settings `{"fit":true,"grid":true,"heads_width":168.0,"pixels_per_second":28.0,"playhead":true,"playhead_label":true,"position_ms":-1.0,"sample":"Session","striped":false,"unit":"Minutes"}`
 - **Work day (minutes)**: 728 × 128 pt, settings `{"fit":true,"grid":true,"heads_width":112.0,"pixels_per_second":28.0,"playhead":true,"playhead_label":false,"position_ms":-1.0,"sample":"Work day","striped":true,"unit":"Minutes"}`
 - **Planned**: 728 × 206 pt, settings `{"fit":true,"grid":false,"heads_width":168.0,"pixels_per_second":28.0,"playhead":true,"playhead_label":false,"position_ms":-1.0,"sample":"Session","striped":false,"unit":"Minutes"}`
@@ -47,6 +48,8 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Button "Zoom" | 110.0 × 26.0 | radius-sm | success@18 | 1.0 success | Inter 600 12.0px ink | — | 10.0 |
 | Example | Button "Take 1" | 390.0 × 36.0 | radius-sm | #8196f92e | 1.0 mix(accent, focus-ring, 35) | Inter 600 12.0px ink | — | 10.0 |
 | Example | Button "Chapter two" | 10.0 × 10.0 | radius-full | warning | — | — | — | — |
+| Slideshow with clacks | Button "Music" | 558.0 × 26.0 | radius-sm | ink-muted@18 | 1.0 ink-muted | Inter 600 12.0px ink | — | 10.0 |
+| Slideshow with clacks | Button "Clack · slide 2" | 10.0 × 20.0 | — | — | — | — | — | — |
 | Session of 1 h (fit) | Button "4:00" | 32.0 × 22.0 | radius-sm | success@18 | 1.0 success | — | — | — |
 | Session of 1 h (fit) | Button "19:00" | 160.0 × 22.0 | radius-sm | warning@18 | 1.0 warning | Inter 600 12.0px ink | — | 10.0 |
 | Session of 1 h (fit) | Button "6:00" | 49.0 × 22.0 | radius-sm | success@18 | 1.0 success | Inter 600 12.0px ink | — | 10.0 |

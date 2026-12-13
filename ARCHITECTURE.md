@@ -133,7 +133,7 @@ ravenrs-movie          ──► ravenrs-widgets (recorded draw lists ──► 
 ravenrs-e2e            ──► ravenrs-widgets-base (end-to-end tests: find by test id, role or text, real input events, the screen as text; no widget family)
 ravenrs-e2e-wire       ──► ravenrs-e2e (the test channel: a tool drives an app in a child process with no window, one JSON line per step; feature `serve` on the app's side)
 ravenrs-ai             ──► ravenrs-widgets (models on the machine; desktop only)
-ravenrs-metrics        (leaf, no dependencies: counters, gauges and histograms in the Prometheus text format; the process's memory)
+ravenrs-metrics        (leaf, no dependencies: counters, gauges and histograms in the Prometheus text format; the process's memory; how busy the machine is)
 ravenrs-git            ──► ravenrs-process (git installed on the machine: clone, pull request refs, merge; the credential in the environment)
 ravenrs-junit          ──► quick-xml (JUnit XML both ways: the model, the reader a CI uses, the writer of ravenrs-e2e-runner, the summary)
 ravenrs-secrets        (leaf, no ravenrs crate: the vault, sealing, rights, rotation and the one redactor; used by ravenrs-agent-cli)
@@ -201,8 +201,8 @@ There are no cycles. `ravenrs-render` also uses `ravenrs-text`, and the platform
 | `ravenrs-app-library` | `lib` |
 | `ravenrs-app-update` | `lib` (`Updater`, `decide`), `app` (`InstalledApp`: folders and addresses), `news`, `installer` (lock, steps, running it), `template` (the `install.cmd` of each app), `release` (the three release files) |
 | `ravenrs-app-report` | `lib`, `stored`, `analytics` |
-| `ravenrs-app-server` | `lib` (`ApiService`, routes, sessions), `json`, `openapi`, `http` (worker thread and axum) |
-| `ravenrs-app-remote` | `lib` (`RemoteClient`, `RemoteDatabase`, `RemoteObjectSpace`), `transport`, `gate` (`RemoteApp`) |
+| `ravenrs-app-server` | `lib` (`ApiService`, routes, sessions), `devices` (staying signed in), `setup` (first access), `json`, `openapi`, `http` (worker thread and axum) |
+| `ravenrs-app-remote` | `lib` (`RemoteClient`, `RemoteDatabase`, `RemoteObjectSpace`), `transport`, `keep` (sessions kept between runs), `gate` (`SignInGate`, `RemoteApp`) |
 | `ravenrs-app-sql` | `lib` (`SqlBackend`, `SqlDatabase`, `SqlObjectSpace`, `TableMap`) |
 | `ravenrs-app-postgres` | `lib` (`PostgresBackend`, types in and out) |
 | `ravenrs-app-postgrest` | `lib` (`PostgrestDatabase`, `PostgrestObjectSpace`, `ResourceMap`), `filter` (criteria in PostgREST's words), `http` (`Http`, `UreqHttp`), `server` (`SERVER_SQL`) |

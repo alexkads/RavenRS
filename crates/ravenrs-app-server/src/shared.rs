@@ -24,6 +24,8 @@ pub(crate) struct Signed {
     pub(crate) author: String,
     /// When it stops being good.
     pub(crate) expires: Instant,
+    /// The device it was opened for, when that one stays signed in ([`crate::devices`]).
+    pub(crate) device: Option<String>,
 }
 
 #[derive(Debug)]
@@ -38,6 +40,8 @@ struct Table {
 #[derive(Debug)]
 pub(crate) struct Shared {
     table: Mutex<Table>,
+    /// Held by who trades a refresh token or makes the first administrator.
+    turn: Mutex<()>,
 }
 
 impl Default for Shared {
@@ -50,6 +54,7 @@ impl Default for Shared {
                 tries: HashMap::new(),
                 tries_since: now,
             }),
+            turn: Mutex::new(()),
         }
     }
 }
@@ -59,6 +64,23 @@ impl Shared {
     /// changes, since none of them can stop halfway, so it is still good to use.
     fn table(&self) -> MutexGuard<'_, Table> {
         self.table.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The turn of who reads something to change it right after, with no other thread in between.
+    pub(crate) fn turning(&self) -> MutexGuard<'_, ()> {
+        self.turn.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Ends every session opened for this device.
+    pub(crate) fn close_device(&self, device: &str) {
+        self.table().sessions.retain(|_, session| session.device.as_deref() != Some(device));
+    }
+
+    /// The session of `token` is of `device` from now on.
+    pub(crate) fn belongs_to(&self, token: &str, device: &str) {
+        if let Some(session) = self.table().sessions.get_mut(token) {
+            session.device = Some(device.to_owned());
+        }
     }
 
     /// Opens a session.

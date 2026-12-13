@@ -10,14 +10,14 @@
 
 use std::collections::BTreeMap;
 
-use ravenrs_flows::{ERROR_PORT, ErrorPolicy, FlowDefinition, NodeDef};
+use ravenrs_flows::{ERROR_PORT, ErrorPolicy, FlowDefinition, NodeDef, Together};
 use rpw_plugin_api::PLUGIN_KEY;
 use serde_json::json;
 
 use crate::gate::{After, GATE, SPLIT};
 
 /// An output of a node: `(node, port)`.
-type End = (String, String);
+pub(crate) type End = (String, String);
 
 /// Where what was made so far ends.
 #[derive(Clone, Debug, Default)]
@@ -221,13 +221,20 @@ impl Builder {
         }
     }
 
+    /// Goes on from `end` too, which goes past the node just added.
+    pub(crate) fn pass(&mut self, end: End) {
+        self.ends.ok.push(end);
+        if !self.follows {
+            self.join();
+        }
+    }
+
     /// Ends the stage, the `index`th, that `skip` leaves when it does not run.
     pub(crate) fn end(&mut self, index: usize, skip: Option<End>) {
         if !self.follows {
             if let Some(skip) = skip {
                 self.join();
-                self.ends.ok.push(skip);
-                self.join();
+                self.pass(skip);
             }
             return;
         }
@@ -251,6 +258,26 @@ impl Builder {
     /// Goes on from `ends`.
     pub(crate) fn go_to(&mut self, ends: Ends) {
         self.ends = ends;
+    }
+
+    /// How many nodes were made so far.
+    pub(crate) fn made(&self) -> usize {
+        self.flow.nodes.len()
+    }
+
+    /// The nodes made since there were `before`.
+    pub(crate) fn made_since(&self, before: usize) -> Vec<String> {
+        self.flow.nodes.iter().skip(before).map(|node| node.id.clone()).collect()
+    }
+
+    /// Makes `branches`, the nodes of each, run at the same time; with `fail_fast`, the first that
+    /// fails stops the others.
+    pub(crate) fn side_by_side(&mut self, branches: Vec<Vec<String>>, fail_fast: bool) {
+        let branches: Vec<Vec<String>> = branches.into_iter().filter(|nodes| !nodes.is_empty()).collect();
+        if branches.len() > 1 {
+            let stop_others = fail_fast.then(|| "outro ramo falhou".to_owned());
+            self.flow.together.push(Together { branches, stop_others });
+        }
     }
 
     /// Goes on from where all of `branches` end.

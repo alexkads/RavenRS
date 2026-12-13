@@ -23,7 +23,7 @@ fn main() {
             println!("Usage: claude [options]\n  --output-format <format> (choices: \"stream-json\")");
             if !old {
                 println!(
-                    "  --permission-mode <mode>\n  --allowedTools\n  --disallowedTools\n  --max-budget-usd <amount>\n  --model <model>"
+                    "  --permission-mode <mode>\n  --allowedTools\n  --disallowedTools\n  --max-budget-usd <amount>\n  --model <model>\n  --mcp-config <configs...>\n  --strict-mcp-config"
                 );
             }
         }

@@ -18,6 +18,7 @@ This system, as RavenComponentBook measures it (the index, the tokens, the fonts
 | Raven Dark | The default. Tools, editors, dashboards used for hours. | Neutrals carry a slight blue bias toward the accent. |
 | Raven Light | Documents, forms, bright environments. | Shadows are fainter; `border` does more of the edge work. |
 | Raven Glass | Overlays, sidebars and hero cards over rich backgrounds. | Surfaces are translucent white over `bg-000`. Background blur is applied by the renderer where the platform supports it and degrades to the translucent fill otherwise. |
+| Raven Darkroom | Looking at photos and film: lightboxes, slideshows, editors of pictures. | Neutral grays with no tint, so nothing around a photo pulls its colors; the canvas, where the photo sits, is the darkest surface and the panels are lighter. Same accent as Raven Dark. |
 
 A generated application has a theme menu in the footer of its navigation, unless it asks for `AppShell::without_theme_menu`. `ThemeEditor` changes colors, corners and text sizes by the token names below, and warns when text falls under 4.5:1. What it changes is kept as JSON holding only the differences from the base theme. Spacing is not offered: components still take it from a shared constant, so editing it would change only part of a screen.
 
@@ -102,7 +103,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Actions and inputs | `SegmentedControl` | Picks one of a few options laid side by side on a track | 4 |
 | Actions and inputs | `Checkbox` | Check box with its label; clicking the label toggles it | 6 |
 | Actions and inputs | `Toggle` | On and off switch for a setting that applies at once | 6 |
-| Actions and inputs | `Slider` | Picks a number in a range by dragging, with keys and an optional value at the side | 2 |
+| Actions and inputs | `Slider` | Picks a number in a range by dragging, with keys and an optional value at the side | 3 |
 | Actions and inputs | `ButtonGroup` | Buttons glued side by side, as one control | 1 |
 | Actions and inputs | `ColorPair` | Foreground and background colors, one over the other, with a swap button | 1 |
 | Actions and inputs | `ColorPicker` | A color from a palette, a shade square or typed | 3 |
@@ -160,7 +161,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `EventCalendar` | A month with its events inside each day | 6 |
 | Forms | `RecurrenceEditor` | Edits how something repeats: how often, on which days, until when | 1 |
 | Forms | `Scheduler` | Timeline of resources: drag, resize and draw events, zoom the time axis | 4 |
-| Forms | `Timeline` | Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress and shaded ranges | 5 |
+| Forms | `Timeline` | Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress, shaded ranges and moments marked on a track | 6 |
 | Forms | `AttachmentStrip` | Files about to go with a message, with size, how to send each one and a way to take it out | 1 |
 | Forms | `AudioPlayerButton` | Plays and stops a recording, with progress and a transcript to open | 2 |
 | Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 3 |
@@ -275,7 +276,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Icon` | Vector icon from the built-in Lucide set | 2 |
 | Media | `Image` | Shows an image, with fit modes | 5 |
 | Media | `ZoomControl` | Fit, 1:1, the percentage and buttons that zoom in and out | 4 |
-| Media | `Filmstrip` | A strip of thumbnails of any length, whose cells come from the app | 3 |
+| Media | `Filmstrip` | A strip of thumbnails of any length, whose cells come from the app | 4 |
 | Media | `PagedDocumentView` | A bar with page and zoom over pages built only when they show | 1 |
 | Media | `ColorWheel` | Hue and saturation on a disc, by a drag or the arrow keys | 2 |
 | Media | `CompareView` | Two pictures side by side or across a divider you drag | 3 |
@@ -292,6 +293,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `RuleOfThirdsGrid` | Composition lines over a picture: thirds, divisions, squares or the golden ratio | 2 |
 | Media | `Ruler` | Horizontal or vertical ruler in your units, with a round step for any zoom | 1 |
 | Media | `TransformHandles` | Eight handles, a turn and a pivot over a box, returning its geometry | 2 |
+| Media | `VideoPreview` | Plays the frames the app makes, fitted to a dark stage, with play and pause, the position and the time; Space, the arrows, Home and End from the keyboard. Every frame goes to one texture, written over: measured on an Apple M2 Pro, about 3,000 frames of 640x360 a second (2,800 to 3,700 in two runs of `visual::video_preview_plays_on_one_texture`, frames already made), so the frame rate is set by whoever makes the frames | 3 |
 | Media | `ZoomPanView` | Zoom and pan with pinch, wheel, drag, keys and inertia, within limits | 2 |
 | Application | `AppShell` | The window of an application made from its model: navigation by module, lists, forms and the theme menu | 7 |
 | Application | `EntityForm` | A form made from an entity of the model, in a window: each field with the editor its kind asks for, the rules checked on save | 5 |

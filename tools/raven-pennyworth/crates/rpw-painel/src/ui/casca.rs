@@ -1,5 +1,5 @@
 //! The parts of the shell around every page (P-00, #884; as the boards of D-01 draw them, #919):
-//! the screen of signing in, the sidebar `Sidebar/Compact, with sections` (a search of commands,
+//! the door (the gate of `ravenrs-app-remote`), the sidebar `Sidebar/Compact, with sections` (a search of commands,
 //! BUILDS and SERVIDOR, the pages of the plugins under their groups, and "Recolher menu" at its
 //! foot), the palette of commands, the status bar with the live channel in its middle, the width
 //! the pages lay out by (I7), and reading again while a build runs when there is no live channel.
@@ -7,9 +7,9 @@
 use std::rc::Rc;
 
 use ravenrs::prelude::*;
-use ravenrs_app_remote::LiveState;
+use ravenrs_app_remote::{Catalog, LiveState, RemoteClient, SignInGate, Texts};
 
-use super::{Pagina, Painel, S, nada};
+use super::{Pagina, Painel, S};
 
 /// Below this width the menu folds to its icons, and the details of a build go under its log (I7).
 pub(super) const ICONS_BELOW: f32 = 1100.0;
@@ -23,55 +23,35 @@ pub(super) const TWO_COLUMNS_BELOW: f32 = 760.0;
 /// live channel brings the rest: the server takes a sample each 5 s.
 const ACTIVITY_EVERY: f64 = 5.0;
 
-impl Painel {
-    /// The screen of signing in: the name, the password and why it did not work.
-    pub(super) fn sign_in_screen(&self) -> AnyView {
-        let s = self.s.clone();
-        let enter = {
-            let s = s.clone();
-            move || S::sign_in(&s)
-        };
-        let submit = {
-            let s = s.clone();
-            move |_: String| S::sign_in(&s)
-        };
-        let error = s.sign_in_error.get();
-        let alert: AnyView = if error.is_empty() {
-            nada()
-        } else {
-            Box::new(Alert::new("Não entrou", error).tone(Tone::Danger))
-        };
-        Box::new(
-            VStack::new((
-                Spacer::new(),
-                VStack::new((Card::new(
-                    VStack::new((
-                        HStack::new((
-                            Icon::new(IconName::Rocket).color(Semantic::Accent),
-                            Text::new("Raven Pennyworth").style(TextStyle::Title),
-                        ))
-                        .spacing(12.0)
-                        .align(Align::Center),
-                        Text::new("Entre com o usuário do servidor de builds.")
-                            .foreground(Semantic::InkMuted),
-                        TextField::new(s.name.binding()).placeholder("Usuário").autofocus(),
-                        TextField::new(s.password.binding()).placeholder("Senha").secure().on_submit(submit),
-                        alert,
-                        Button::new("Entrar").icon(IconName::LogIn).on_click(enter),
-                    ))
-                    .spacing(12.0)
-                    .align(Align::Stretch),
-                )
-                .padding(24.0),))
-                .align(Align::Stretch)
-                .width(380.0),
-                Spacer::new(),
-            ))
-            .align(Align::Center)
-            .grow(1.0),
-        )
-    }
+/// The door of the panel: that of the library, with the words of the server of builds.
+pub(super) fn gate(client: &RemoteClient) -> SignInGate {
+    let words = Catalog::builtin().with("pt-BR", "ui.user_name", "Usuário").with(
+        "pt-BR",
+        "ui.door_sign_in_detail",
+        "Use o seu usuário do servidor de builds.",
+    );
+    SignInGate::new("Raven Pennyworth", &Texts::of(words, "pt-BR"), client.clone())
+        .icon(IconName::Rocket)
+        .code_hint("Está no log do servidor e em “rpw servico estado”. Vale uma vez.")
+        .note(format!("Painel {} · {}", crate::VERSION, client.url_of("")))
+}
 
+/// How the place of `page` is said.
+pub(super) fn place(page: &Pagina) -> String {
+    match page {
+        Pagina::Jobs => "Jobs".to_owned(),
+        Pagina::Historico => "Histórico".to_owned(),
+        Pagina::Build(job, number) => format!("{job} #{number}"),
+        Pagina::Fila => "Fila e agentes".to_owned(),
+        Pagina::Configuracao => "Configuração".to_owned(),
+        Pagina::Plugins => "Plugins".to_owned(),
+        Pagina::Credenciais => "Credenciais".to_owned(),
+        Pagina::Usuarios => "Usuários e papéis".to_owned(),
+        Pagina::Plugin(name) => name.clone(),
+    }
+}
+
+impl Painel {
     /// The sidebar as the boards draw it: the brand, "Buscar comandos", BUILDS (Jobs, Histórico,
     /// Fila e agentes), SERVIDOR (Plugins, Credenciais, Usuários e papéis, Configuração) for
     /// administrators, the pages of the plugins under their groups, and at its foot who signed in
@@ -125,7 +105,14 @@ impl Painel {
             let (name, caption) =
                 (screen["name"].as_str().unwrap_or_default(), screen["caption"].as_str().unwrap_or_default());
             let group = screen["group"].as_str().unwrap_or("Plugins").to_owned();
-            let entry: AnyView = Box::new(item(IconName::Package, caption, Pagina::Plugin(name.to_owned())));
+            let icon =
+                screen["icon"].as_str().and_then(super::plugin::icon_named).unwrap_or(IconName::Package);
+            let entry: AnyView = Box::new(item(icon, caption, Pagina::Plugin(name.to_owned())));
+            // The group with the jobs and the queue is the shell's own.
+            if group.eq_ignore_ascii_case("builds") {
+                content.insert(5, entry);
+                continue;
+            }
             match groups.iter_mut().find(|(g, _)| g.eq_ignore_ascii_case(&group)) {
                 Some((_, items)) => items.push(entry),
                 None => groups.push((group, vec![entry])),
@@ -138,6 +125,10 @@ impl Painel {
         let sign_out = {
             let s = s.clone();
             move || s.sign_out()
+        };
+        let devices = {
+            let s = s.clone();
+            move || s.open_devices()
         };
         let fold = {
             let state = s.sidebar.clone();
@@ -155,6 +146,7 @@ impl Painel {
                 )
                 .footer(
                     VStack::new((
+                        SidebarItem::new(IconName::Monitor, "Meus aparelhos").compact().on_click(devices),
                         SidebarItem::new(IconName::LogOut, format!("Sair ({})", s.me.get()))
                             .compact()
                             .on_click(sign_out),
@@ -182,8 +174,20 @@ impl Painel {
             .command(go("Histórico", IconName::History, Pagina::Historico))
             .command(go("Fila e agentes", IconName::Server, Pagina::Fila).shortcut("G A"))
             .command(go("Configuração", IconName::Settings, Pagina::Configuracao));
+        let devices = s.clone();
+        palette = palette.command(
+            Command::new("Meus aparelhos", move || devices.open_devices())
+                .group("Conta")
+                .icon(IconName::Monitor),
+        );
         if s.admin() {
+            let news = s.clone();
             palette = palette
+                .command(
+                    Command::new("Novidades da versão", move || news.open_news())
+                        .group("Servidor")
+                        .icon(IconName::Rocket),
+                )
                 .command(go("Plugins", IconName::Plug, Pagina::Plugins).shortcut("G P"))
                 .command(go("Credenciais", IconName::Key, Pagina::Credenciais))
                 .command(go("Usuários e papéis", IconName::Users, Pagina::Usuarios));
@@ -223,14 +227,16 @@ impl Painel {
             None => ("Atualiza ao abrir cada página", Tone::Neutral),
         };
         let on = server["plugins_on"].as_array().map_or(0, Vec::len);
-        StatusBar::new()
-            .left((StatusBar::text(format!(
-                "Raven Pennyworth {} · painel {}",
-                server["version"].as_str().unwrap_or("—"),
-                crate::VERSION
-            )),))
-            .center((Dot::new().tone(tone), StatusBar::text(live)))
-            .center_tone(Tone::Neutral)
+        let bar = StatusBar::new();
+        let bar = match super::atualizacao::on_the_bar(s) {
+            Some((line, tone)) => bar.center(line).center_tone(tone),
+            None => bar.center((Dot::new().tone(tone), StatusBar::text(live))).center_tone(Tone::Neutral),
+        };
+        bar.left((StatusBar::text(format!(
+            "Raven Pennyworth {} · painel {}",
+            server["version"].as_str().unwrap_or("—"),
+            crate::VERSION
+        )),))
             .right((
                 StatusBar::text(s.message.get()).truncate(),
                 StatusBar::text(format!("{on} plugins ligados")),

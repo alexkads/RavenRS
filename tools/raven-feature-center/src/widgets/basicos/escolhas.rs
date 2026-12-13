@@ -21,6 +21,9 @@ impl View for ChoicesPage {
         let density = cx.use_state(|| 1_usize);
         let volume = cx.use_state(|| 40.0_f32);
         let warmth = cx.use_state(|| 0.0_f32);
+        let exposure = cx.use_state(|| 0.0_f32);
+        let contrast = cx.use_state(|| 12.0_f32);
+        let grain = cx.use_state(|| 30.0_f32);
         cx.child(
             &VStack::new((
                 Text::new(PAGE).style(TextStyle::Title),
@@ -79,6 +82,40 @@ impl View for ChoicesPage {
                 ))
                 .spacing(8.0)
                 .align(Align::Start),
+                // Rótulo, barra e valor numa linha só, com a coluna do rótulo de largura fixa para as
+                // barras começarem juntas: o painel de ajustes de quem trata fotos.
+                VStack::new((
+                    Text::new("Painel de ajustes").style(TextStyle::Headline),
+                    Slider::new(exposure.binding())
+                        .range(-2.0, 2.0)
+                        .step(0.1)
+                        .neutral(0.0)
+                        .inline_label("Exposição")
+                        .label_width(96.0)
+                        .value_format(|v| format!("{v:+.1} EV")),
+                    Slider::new(contrast.binding())
+                        .range(-100.0, 100.0)
+                        .step(1.0)
+                        .neutral(0.0)
+                        .inline_label("Contraste")
+                        .label_width(96.0)
+                        .show_value(),
+                    Slider::new(grain.binding())
+                        .range(0.0, 100.0)
+                        .step(1.0)
+                        .inline_label("Granulação do filme")
+                        .label_width(96.0)
+                        .show_value(),
+                    Text::new(format!(
+                        "Ajustes: exposição {:+.1}, contraste {:.0}, granulação {:.0}",
+                        exposure.get(),
+                        contrast.get(),
+                        grain.get()
+                    )),
+                ))
+                .spacing(4.0)
+                .width(360.0)
+                .align(Align::Stretch),
             ))
             .spacing(16.0)
             .padding(16.0)
