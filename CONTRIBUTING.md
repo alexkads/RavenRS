@@ -172,7 +172,7 @@ Where the project differs, on purpose: lines go to 110 columns (`rustfmt.toml`),
 ## Code style
 
 - `cargo fmt` formatting (see `rustfmt.toml`) and no clippy warnings.
-- No `unsafe` (the workspace forbids it; the one exception is the single call in `ravenrs-wayland-gestures`) and no `unwrap()`/`expect()` outside tests.
+- No `unsafe` (the workspace forbids it; the exceptions are the single calls in `ravenrs-wayland-gestures` and `ravenrs-macos-quit`) and no `unwrap()`/`expect()` outside tests.
 - Comments explain why, not what. Keep functions small and names plain.
 - Public API: builder methods that take `self` and return `Self`, `Binding<T>` for values a control edits.
 - Docs, comments and pull requests describe the work on its own terms: what it does and why. Do not present a component or an app as a copy, clone or re-creation of another product, and do not name a product as its model.

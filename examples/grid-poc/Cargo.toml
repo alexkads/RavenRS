@@ -54,6 +54,7 @@ ravenrs-widgets-dock = { version = "27.1.28", path = "../../crates/ravenrs-widge
 ravenrs-widgets-scheduler = { version = "27.1.28", path = "../../crates/ravenrs-widgets-scheduler", default-features = false }
 ravenrs-widgets-lists = { version = "27.1.28", path = "../../crates/ravenrs-widgets-lists", default-features = false }
 ravenrs-widgets-grid = { version = "27.1.28", path = "../../crates/ravenrs-widgets-grid", default-features = false }
+ravenrs-macos-quit = { version = "27.1.28", path = "../../crates/ravenrs-macos-quit" }
 ravenrs-wayland-gestures = { version = "27.1.28", path = "../../crates/ravenrs-wayland-gestures" }
 ravenrs-platform-native = { version = "27.1.28", path = "../../crates/ravenrs-platform-native" }
 ravenrs-platform-web = { version = "27.1.28", path = "../../crates/ravenrs-platform-web" }

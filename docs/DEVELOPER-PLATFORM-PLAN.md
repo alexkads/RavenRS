@@ -47,6 +47,7 @@ Esta é uma revisão arquitetural, não uma leitura linha a linha dos 449 arquiv
 | `ravenrs-lottie` | Leitura e execução de animações | Reutilizar; sem promessa automática de desempenho mobile |
 | `ravenrs-platform-native` | Janela, eventos e integrações desktop | Preservar comportamento desktop; decidir extração de partes comuns após prova |
 | `ravenrs-platform-web` | Canvas, WebGPU, entrada web e ARIA | Base do fluxo web e previews no navegador |
+| `ravenrs-macos-quit` | Ponte do macOS para o pedido de encerrar o app | Manter isolada; sai quando o winit avisar |
 | `ravenrs-wayland-gestures` | Ponte de gestos específica de Wayland | Manter isolada; não é uma camada de gestos mobile |
 | `ravenrs-app` | Entidades, regras, ações, controllers, frames, segurança e modelo | Reutilizar como opção para apps de negócio; não exigir em todo projeto |
 | `ravenrs-app-derive` | Derives de entidades e enums | Reutilizar nos templates de negócio |

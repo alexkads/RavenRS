@@ -7,6 +7,7 @@ mod files;
 mod input;
 mod notice;
 mod pane;
+mod quit;
 mod sound;
 mod tray;
 
@@ -71,6 +72,8 @@ enum UserEvent {
     TrayMenu,
     /// The [`UiDriver`] of [`run_driven`] asked for a turn.
     Drive,
+    /// The system asked the app to quit, as with Cmd+Q on macOS.
+    Quit,
 }
 
 impl From<accesskit_winit::Event> for UserEvent {
@@ -553,6 +556,7 @@ fn run_window(
     {
         tracing::warn!(error = %e, "opening the app again will start a second copy");
     }
+    quit::listen(event_loop.create_proxy());
     let mut app = App {
         display: event_loop.owned_display_handle(),
         diagnostics,
@@ -568,6 +572,7 @@ fn run_window(
         tray_notify,
         tray_icon: None,
         in_tray: false,
+        quitting: false,
         system_dark: false,
         away_in_tray: false,
         place: None,
@@ -609,6 +614,9 @@ struct App {
     tray_icon: Option<tray::Shown>,
     /// The window is closed behind the icon.
     in_tray: bool,
+    /// The system asked the app to quit and a view held it: once its question is answered, the
+    /// app quits instead of going behind the icon.
+    quitting: bool,
     /// The system's appearance is dark, for the picture of the icon.
     system_dark: bool,
     /// The app was seen in the background since it went to the icon, so coming to the
@@ -951,6 +959,7 @@ impl App {
 
 impl ApplicationHandler<UserEvent> for App {
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, cause: StartCause) {
+        let _busy = quit::Busy::new();
         if let StartCause::ResumeTimeReached { .. } = cause {
             self.panes().filter(|pane| pane.ui.next_wake().is_some()).for_each(Pane::request_redraw);
         }
@@ -958,8 +967,9 @@ impl ApplicationHandler<UserEvent> for App {
 
     /// Sleeps until input arrives or until the UI's next timed wake-up.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let _busy = quit::Busy::new();
         // A view closed the window once its question was answered.
-        if self.main.ui.take_close() && !self.close_to_tray(event_loop) {
+        if self.main.ui.take_close() && (self.quitting || !self.close_to_tray(event_loop)) {
             event_loop.exit();
             return;
         }
@@ -998,6 +1008,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        let _busy = quit::Busy::new();
         if self.main.window.is_some() {
             return;
         }
@@ -1017,6 +1028,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
+        let _busy = quit::Busy::new();
         let event = match event {
             UserEvent::Access(event) => event,
             UserEvent::Tray(tray::TrayAction::Open) => return self.open_window(event_loop),
@@ -1039,6 +1051,7 @@ impl ApplicationHandler<UserEvent> for App {
                 return;
             }
             UserEvent::Drive => return self.drive_turn(event_loop),
+            UserEvent::Quit => return self.asked_to_quit(event_loop),
             UserEvent::Wake => {
                 tracing::trace!("woken from another thread");
                 if self.in_tray {
@@ -1060,6 +1073,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let _busy = quit::Busy::new();
         let is_main = self.main.window.as_ref().is_some_and(|state| state.window.id() == id);
         let Some(pane) = self.pane_mut(id) else { return };
         if let (Some(access), Some(state)) = (&mut pane.access, &pane.window) {
@@ -1088,6 +1102,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.refresh_tray_icon();
             }
             WindowEvent::CloseRequested if is_main => {
+                self.quitting = false;
                 // A view that holds the window asks its own question first.
                 if !self.main.ui.may_close() {
                     self.main.request_redraw();

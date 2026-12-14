@@ -65,6 +65,7 @@ ravenrs-widgets-dock = { version = "27.1.28", path = "../ravenrs-widgets-dock", 
 ravenrs-widgets-scheduler = { version = "27.1.28", path = "../ravenrs-widgets-scheduler", default-features = false }
 ravenrs-widgets-lists = { version = "27.1.28", path = "../ravenrs-widgets-lists", default-features = false }
 ravenrs-widgets-grid = { version = "27.1.28", path = "../ravenrs-widgets-grid", default-features = false }
+ravenrs-macos-quit = { version = "27.1.28", path = "../ravenrs-macos-quit" }
 ravenrs-wayland-gestures = { version = "27.1.28", path = "../ravenrs-wayland-gestures" }
 ravenrs-platform-native = { version = "27.1.28", path = "../ravenrs-platform-native" }
 ravenrs-platform-web = { version = "27.1.28", path = "../ravenrs-platform-web" }

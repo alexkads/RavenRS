@@ -4,7 +4,7 @@
 # >>> camadas.py: gerado do Cargo.toml da raiz por `python3 scripts/camadas.py deps --write`; não edite à mão
 [workspace]
 resolver = "3"
-members = ["../../crates/ravenrs", "../../crates/ravenrs-movie", "../../crates/ravenrs-platform-native", "../../crates/ravenrs-platform-web", "../../crates/ravenrs-render", "../../crates/ravenrs-wayland-gestures"]
+members = ["../../crates/ravenrs", "../../crates/ravenrs-macos-quit", "../../crates/ravenrs-movie", "../../crates/ravenrs-platform-native", "../../crates/ravenrs-platform-web", "../../crates/ravenrs-render", "../../crates/ravenrs-wayland-gestures"]
 
 [workspace.package]
 version = "27.1.28"
@@ -34,6 +34,7 @@ ravenrs-widgets-dock = { version = "27.1.28", path = "../../crates/ravenrs-widge
 ravenrs-widgets-scheduler = { version = "27.1.28", path = "../../crates/ravenrs-widgets-scheduler", default-features = false }
 ravenrs-widgets-lists = { version = "27.1.28", path = "../../crates/ravenrs-widgets-lists", default-features = false }
 ravenrs-widgets-grid = { version = "27.1.28", path = "../../crates/ravenrs-widgets-grid", default-features = false }
+ravenrs-macos-quit = { version = "27.1.28", path = "../../crates/ravenrs-macos-quit" }
 ravenrs-wayland-gestures = { version = "27.1.28", path = "../../crates/ravenrs-wayland-gestures" }
 ravenrs-platform-native = { version = "27.1.28", path = "../../crates/ravenrs-platform-native" }
 ravenrs-platform-web = { version = "27.1.28", path = "../../crates/ravenrs-platform-web" }

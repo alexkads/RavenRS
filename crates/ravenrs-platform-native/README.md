@@ -75,6 +75,7 @@ What follows from that:
 | Double click | Two primary clicks less than 450 ms and 5 px apart. |
 | Drag and drop of files | Files dropped on the window go to the view under the pointer. A file over 1 GiB arrives with its name and size but no bytes, so the view can say why it refused it. |
 | Links | Only `http` and `https` addresses open, in the system's browser. Anything else is refused and logged. |
+| Closing and quitting | A view that holds its window with `BuildCx::on_close_request` is asked when the window closes. On macOS it is also asked on Cmd+Q, on Quit in the app's menu or in the Dock, and at the end of the session: any window that holds keeps the app open and comes to the front with its question. |
 | Full screen | A borderless window over the monitor the window is on. |
 | Sound and voice | Sounds play through the default output, which closes after 2 s of silence. Speech uses `say` on macOS, the built-in Windows voice through PowerShell, and `espeak-ng` on Linux. Without `espeak-ng` there is no voice. |
 | Screen readers | VoiceOver, Narrator, NVDA and Orca read the UI through AccessKit. The accessibility tree is built and sent only while a screen reader is listening, so it costs nothing otherwise. |
