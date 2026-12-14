@@ -236,6 +236,15 @@ impl<V: View> View for Styled<V> {
         let sized = style.width.is_some() || style.height.is_some();
         if !sized && style.grow == 0.0 && grow > 0.0 {
             style.grow = grow;
+            // And it gives way as that view does: a `ScrollView` inside gets the room there is, not
+            // the height of all it holds, which would leave it nothing to scroll.
+            let (narrower, shorter) = cx.yields(child);
+            if narrower {
+                style.min_width.get_or_insert(0.0);
+            }
+            if shorter {
+                style.min_height.get_or_insert(0.0);
+            }
         }
         if !sized && style.align_self.is_none() && stretch {
             style.align_self = Some(Align::Stretch);

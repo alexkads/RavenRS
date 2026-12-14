@@ -1034,7 +1034,8 @@ impl TrackMap {
         self
     }
 
-    /// Whether pinching zooms and the wheel moves the track (on by default).
+    /// Whether pinching zooms and the wheel moves the track (on by default). While the whole track
+    /// is in view, the wheel scrolls what the track is in.
     pub fn zoomable(mut self, zoomable: bool) -> Self {
         self.zoomable = zoomable;
         self
@@ -1344,24 +1345,27 @@ impl View for TrackMap {
                     binding.set(view);
                 }),
             );
-            let (binding, seen) = (zoom_binding.clone(), seen.clone());
-            cx.on_wheel(
-                node,
-                Rc::new(move |delta: Point| {
-                    let Some(lens) = seen.borrow().lens else { return };
-                    let fit = (lens.frame.width() / TRACK_FRAME.width)
-                        .min(lens.frame.height() / TRACK_FRAME.height)
-                        .max(1e-3);
-                    let mut view = binding.get();
-                    let per = fit * view.scale.max(0.05);
-                    view.center = Point::new(
-                        (view.center.x + delta.x / per / TRACK_FRAME.width).clamp(0.0, 1.0),
-                        (view.center.y + delta.y / per / TRACK_FRAME.height).clamp(0.0, 1.0),
-                    );
-                    view.fit = false;
-                    binding.set(view);
-                }),
-            );
+            // With the whole track in view there is nowhere to move it: the wheel goes to the page.
+            if !zoom.fit {
+                let (binding, seen) = (zoom_binding.clone(), seen.clone());
+                cx.on_wheel(
+                    node,
+                    Rc::new(move |delta: Point| {
+                        let Some(lens) = seen.borrow().lens else { return };
+                        let fit = (lens.frame.width() / TRACK_FRAME.width)
+                            .min(lens.frame.height() / TRACK_FRAME.height)
+                            .max(1e-3);
+                        let mut view = binding.get();
+                        let per = fit * view.scale.max(0.05);
+                        view.center = Point::new(
+                            (view.center.x + delta.x / per / TRACK_FRAME.width).clamp(0.0, 1.0),
+                            (view.center.y + delta.y / per / TRACK_FRAME.height).clamp(0.0, 1.0),
+                        );
+                        view.fit = false;
+                        binding.set(view);
+                    }),
+                );
+            }
         }
 
         if let (Some(segment), Some(anchor)) = (hovered.get(), anchor) {

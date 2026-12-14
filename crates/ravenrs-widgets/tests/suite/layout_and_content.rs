@@ -372,3 +372,30 @@ fn a_background_keeps_the_column_growing_so_its_spacer_pushes() {
         ui.access_tree().nodes.iter().find(|n| n.name.as_deref() == Some("foot")).expect("the foot").bounds;
     assert!(foot.max_y() > 840.0, "the foot sits at the bottom of 880: {foot:?}");
 }
+
+#[test]
+fn a_background_lets_the_scroll_view_inside_scroll() {
+    let rows: Vec<Text> = (1..=60).map(|n| Text::new(format!("Row {n}"))).collect();
+    let root = VStack::new((Text::new("bar"), ScrollView::new(rows)))
+        .align(Align::Stretch)
+        .grow(1.0)
+        .background(ravenrs_style::Semantic::Canvas);
+    let mut ui = Ui::new(root, ravenrs_style::Theme::raven_dark());
+    ui.set_viewport(ravenrs_core::Size::new(400.0, 300.0), 1.0);
+    ui.update();
+    let shown = |ui: &mut Ui, name: &str| {
+        let tree = ui.access_tree();
+        let node = tree.nodes.iter().find(|n| n.name.as_deref() == Some(name)).expect("the node");
+        (node.bounds, node.visible.height())
+    };
+    let bar = shown(&mut ui, "bar").0;
+    assert!(shown(&mut ui, "Row 60").1 < 1.0, "the last row starts out of sight");
+    ui.handle_event(&ravenrs_core::Event::Scroll {
+        position: Point::new(200.0, 200.0),
+        delta: Point::new(0.0, -9000.0),
+    });
+    ui.update();
+    let (last, visible) = shown(&mut ui, "Row 60");
+    assert!(visible > 1.0 && last.max_y() <= 301.0, "the last row ends at the window's foot: {last:?}");
+    assert_eq!(shown(&mut ui, "bar").0, bar, "what is above the scroll view stays");
+}
