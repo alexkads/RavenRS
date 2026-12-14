@@ -27,6 +27,8 @@ from component_inventory import app_builders, built_components, public_methods_a
 CENTER = root / "tools/raven-feature-center"
 MANIFEST = CENTER / "recursos.json"
 TOUR = CENTER / "tests/suite/tour.rs"
+# The steps of a family of widgets, each a module of tour.rs.
+TOUR_PARTS = CENTER / "tests/suite/tour"
 
 
 def place(path, line):
@@ -46,6 +48,11 @@ def main():
 
     center_source = "\n".join(path.read_text() for path in sorted((CENTER / "src").rglob("*.rs")))
     tour = TOUR.read_text()
+    for part in sorted(TOUR_PARTS.glob("*.rs")):
+        if not re.search(rf"^mod {part.stem};$", tour, re.M):
+            problems.append(f"{part.relative_to(root)} is not declared in tests/suite/tour.rs, so it never runs: "
+                            f"add `mod {part.stem};`")
+        tour += "\n" + part.read_text()
     waiting = []
 
     for key, (path, line) in sorted(code.items()):

@@ -14,6 +14,17 @@ use ravenrs_widgets::{Ui, WindowKey};
 use raven_feature_center::seed::PASSWORD;
 use raven_feature_center::{memory_database, watched};
 
+// The steps of the families of widgets, one file each, in tests/suite/tour/.
+mod basicos_controles;
+mod basicos_estrutura;
+mod conversa;
+mod grade;
+mod graficos;
+mod imagem;
+mod kit_campos;
+mod kit_navegacao;
+mod listas;
+
 type Space = Rc<dyn Fn() -> Box<dyn ObjectSpace>>;
 
 struct Center {

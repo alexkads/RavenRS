@@ -1,4 +1,5 @@
 //! Basic widgets, each with its complete demonstration.
+
 pub mod avatares;
 pub mod barra_de_titulo;
 pub mod botoes;
@@ -6,9 +7,11 @@ pub mod caixas;
 pub mod cartoes;
 pub mod chaves;
 pub mod codigo;
+pub mod controles;
 pub mod datas;
 pub mod dicas;
 pub mod escolhas;
+pub mod estrutura;
 pub mod indicadores;
 pub mod listas_de_escolha;
 pub mod mascaras;

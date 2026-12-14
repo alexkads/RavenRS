@@ -201,6 +201,29 @@ demonstrations! {
     ano => "Ano",
     calendario_de_eventos => "Calendário de eventos",
     linha_do_tempo => "Linha do tempo",
+    animacao => "Animação",
+    arquivos_e_imagens => "Arquivos e imagens",
+    barras_de_ferramentas => "Barras de ferramentas",
+    busca_e_etiquetas => "Busca e etiquetas",
+    construtor_de_filtros => "Construtor de filtros",
+    cor_e_tons => "Cor e tons",
+    cores_e_temas => "Cores e temas",
+    codigo_de_barras => "Código de barras",
+    destaques => "Destaques",
+    diagrama_de_sankey => "Diagrama de Sankey",
+    etapas_e_medidores => "Etapas e medidores",
+    grade_de_dados => "Grade de dados",
+    graficos => "Gráficos",
+    ligacoes_e_posicao => "Ligações e posição",
+    listas_longas => "Listas longas",
+    notas_da_versao => "Notas da versão",
+    passo_a_passo_e_confirmacao => "Passo a passo e confirmação",
+    recortar_e_girar => "Recortar e girar",
+    rolagem => "Rolagem",
+    selecao_e_medida => "Seleção e medida",
+    temas_e_aparencia => "Temas e aparência",
+    texto_rico => "Texto rico",
+    arvores_e_arquivos => "Árvores e arquivos",
 }
 
 #[test]
@@ -217,11 +240,15 @@ fn every_demonstration_has_its_audit_test() {
     assert!(gone.is_empty(), "the navigation no longer has {gone:?}: take them out of demonstrations!");
 }
 
-/// Every demonstration is also a step of tests/suite/tour.rs, which proves it works and not only that it
+/// Every demonstration is also a step of tests/suite/tour.rs or of its folder, which proves it works and not only that it
 /// reads well: a new one comes with its step (skill ravenrs-feature-center).
 #[test]
 fn every_demonstration_has_a_step_in_the_tour() {
-    let tour = include_str!("tour.rs");
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/suite/tour");
+    let mut tour = include_str!("tour.rs").to_owned();
+    for part in std::fs::read_dir(folder).expect("the steps of the families") {
+        tour += &std::fs::read_to_string(part.expect("a file").path()).expect("its text");
+    }
     let visited = |name: &str| tour.contains(&format!("\"{name}\""));
     let missing: Vec<&&str> = DEMONSTRATIONS.iter().filter(|name| !visited(name)).collect();
     assert!(missing.is_empty(), "no step in tests/suite/tour.rs for {missing:?}: visit each one there");
