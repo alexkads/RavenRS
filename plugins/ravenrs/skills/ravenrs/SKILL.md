@@ -27,7 +27,7 @@ Builder method names vary by component, so confirm them before writing a view. I
 | What does a reusable module have to honor, and which issue follows a capability? | `app_contracts` |
 | Is this expression valid? Which functions exist? | `validate_expression`, `expression_functions` |
 | Does this code follow the RavenRS rules? | `lint_rules`, and `lint_source` on the text of a file before saving it |
-| How do I make a report? | `report_layout_format`, then `create_report_layout` or `report_layout_templates`; confirm with `check_report_layout` and save the JSON as a `.rvreport.json` file |
+| How do I make a report? | `report_layout_format`, then `create_report_layout` (a table, labels, master-detail or a chart, by `kind`) or `report_layout_templates`; confirm with `check_report_layout` and save the JSON as a `.rvreport.json` file |
 | Which RavenRS tools can I run, and what does each offer? | `ravenrs_tools`; with name `raven-test-studio`, the end-to-end test tool's commands, scenarios, report fields and error codes |
 | Is there a written way to do this task? | `skills`: the instructions the repository keeps for coding agents, the whole text by name |
 
@@ -158,7 +158,7 @@ Serve the folder over HTTP with a page that has `<canvas id="raven-canvas">`. It
 - `cargo xtask web <example>` builds `hello-world`, `component-gallery` or `raven-report-designer` for the browser, into `examples/<name>/web/pkg`.
 - `cargo xtask pr` is the gate, because the project has no hosted CI. It runs formatting, clippy on native and wasm32, all tests, MSRV, `cargo deny`, docs and the web builds. For a quick pass use `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p <crate>`.
 - A new worktree does not have to compile again what another one compiled. `cargo xtask pr` uses a compiler cache that worktrees share: the repository's own [`ravenrs-xcache`](https://github.com/alexkads/RavenRS/tree/master/crates/ravenrs-xcache), on by default (`RAVENRS_XCACHE=0 cargo xtask pr` turns it off and uses [Kache](https://github.com/kunobi-ninja/kache) when it is installed). Keep one build directory per worktree; never point two worktrees at the same `CARGO_TARGET_DIR`. `ravenrs-xcache stats` and `ravenrs-xcache explain <crate>` say what came from the cache and why something did not.
-- A new component needs rustdoc with an example, semantics, keyboard support, a behavior test through `Ui` and a section in `examples/component-gallery`. Update `docs/PARITY.md` and `CHANGELOG.md` under `[Unreleased]`.
+- A new component needs rustdoc with an example, semantics, keyboard support, a behavior test through `Ui` and a section in `examples/component-gallery`. Update `docs/PARITY.md` and tell the change in `changelog.d/<issue>.md` (its README has the format); nobody edits `[Unreleased]` in `CHANGELOG.md` by hand.
 - Use only `Semantic` tokens and existing components in the repository's own modules. If something is missing, add it to the library first.
 - Versions are `YY.R.P`: until 28.1.0 any release may hold breaking changes, listed in the CHANGELOG; from then on, only in each year's `.1` release, with additions in `.2` and fixes in maintenance releases. See [docs/VERSIONING.md](https://github.com/alexkads/RavenRS/blob/master/docs/VERSIONING.md). Visual changes need a golden-image update: `RAVENRS_UPDATE_GOLDEN=1 cargo test --manifest-path camadas/plataforma/Cargo.toml -p ravenrs --test suite visual::`.
 

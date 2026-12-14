@@ -695,6 +695,219 @@ fn create_report_layout_takes_fields_and_a_url_for_the_server() {
 }
 
 #[test]
+fn create_report_layout_without_a_kind_is_the_table() {
+    let mut client = Client::start();
+    let input =
+        json!({ "title": "Sales", "data": [{ "Region": "North", "Amount": 10 }], "totals": ["Amount"] });
+    let implied = client.call("create_report_layout", input.clone());
+    let mut named = input;
+    named["kind"] = json!("table");
+    assert_eq!(client.call("create_report_layout", named), implied);
+    assert!(implied["layout"]["pageHeader"].is_object() && implied["layout"]["columns"].is_null());
+    assert_eq!(implied["layout"]["detailReports"], json!([]));
+
+    let wrong = client
+        .call_err("create_report_layout", json!({ "title": "X", "data": [{ "A": 1 }], "kind": "pivot" }));
+    let wrong = wrong["error"].as_str().unwrap();
+    for kind in ["pivot", "table", "labels", "master_detail", "chart"] {
+        assert!(wrong.contains(kind), "{kind}: {wrong}");
+    }
+    for (kind, parameter, value) in [
+        (None, "label_width", json!(60)),
+        (Some("labels"), "group_by", json!("A")),
+        (Some("chart"), "columns", json!([{ "field": "A" }])),
+        (Some("master_detail"), "argument", json!("A")),
+    ] {
+        let mut input = json!({ "title": "X", "data": [{ "A": 1 }] });
+        input[parameter] = value;
+        if let Some(kind) = kind {
+            input["kind"] = json!(kind);
+        }
+        let refused = client.call_err("create_report_layout", input);
+        assert!(refused["error"].as_str().unwrap().starts_with(parameter), "{refused}");
+    }
+}
+
+#[test]
+fn create_report_layout_lays_labels_out_on_sheets() {
+    let mut client = Client::start();
+    let rows: Vec<Value> = (0..30)
+        .map(|i| json!({ "Name": format!("Product {i}"), "Price": 1.5 + f64::from(i), "Tags": ["new"] }))
+        .collect();
+    let input = json!({
+        "kind": "labels",
+        "title": "Shelf",
+        "data": rows,
+        "label_width": 60,
+        "label_height": 30,
+        "label_columns": 3,
+        "columns": [{ "field": "Name" }, { "field": "Price", "caption": "Price", "format": "C2" }],
+    });
+    let made = client.call("create_report_layout", input.clone());
+    let layout = &made["layout"];
+    assert_eq!(layout["columns"]["count"], 3, "{layout}");
+    // Millimeters are kept as points: 60 mm and 30 mm.
+    let page = |side: &str| layout["page"][side].as_f64().unwrap();
+    let across = (page("width") - page("marginLeft") - page("marginRight")) / 3.0;
+    assert!((across - 60.0 * 72.0 / 25.4).abs() < 0.01, "{across}");
+    let height = layout["detail"]["height"].as_f64().unwrap();
+    assert!((height - 30.0 * 72.0 / 25.4).abs() < 0.01, "{height}");
+    let printed = layout["detail"]["controls"].as_array().unwrap();
+    assert_eq!(printed.len(), 2);
+    assert_eq!(printed[0]["expression"], "[Name]");
+
+    // Nine lines of 30 mm fit the 297 mm of a sheet, so 27 labels do: the other three take a second one.
+    let check = client.call("check_report_layout", json!({ "layout": layout }));
+    assert_eq!(check["valid"], true, "{check}");
+    assert_eq!(check["warnings"], json!([]), "{check}");
+    assert_eq!(check["render"]["pages"], 2, "{check}");
+
+    let mut spaced = input.clone();
+    spaced["label_margin_left"] = json!(5);
+    spaced["label_margin_top"] = json!(20);
+    spaced["label_gap_across"] = json!(2);
+    spaced["label_gap_down"] = json!(5);
+    // With 20 mm above and below and 5 mm between lines, seven lines fit: 21 labels a sheet.
+    let spaced = client.call("create_report_layout", spaced);
+    assert_eq!(spaced["check"]["render"]["pages"], 2, "{}", spaced["check"]);
+    let across = spaced["layout"]["columns"]["spacing"].as_f64().unwrap();
+    assert!((across - 2.0 * 72.0 / 25.4).abs() < 0.01, "{across}");
+
+    let mut single = input.clone();
+    single["label_columns"] = json!(1);
+    single["label_gap_down"] = json!(5);
+    // One column of 30 mm every 35 mm: eight to a sheet, so thirty take four.
+    let single = client.call("create_report_layout", single);
+    assert_eq!(single["check"]["render"]["pages"], 4, "{}", single["check"]);
+
+    for (parameter, value, said) in [
+        ("label_columns", json!(4), "from 1 to 3"),
+        ("label_width", json!(300), "does not fit"),
+        ("label_height", json!(0), "at least"),
+        ("label_gap_down", json!(-1), "zero or more"),
+        ("columns", json!([{ "field": "Nme" }]), "the fields are: "),
+        ("columns", json!([{ "field": "Tags" }]), "is a list"),
+    ] {
+        let mut wrong = input.clone();
+        wrong[parameter] = value;
+        let wrong = client.call_err("create_report_layout", wrong);
+        assert!(wrong["error"].as_str().unwrap().contains(said), "{parameter}: {wrong}");
+    }
+    let sizeless = client
+        .call_err("create_report_layout", json!({ "kind": "labels", "title": "X", "data": [{ "A": 1 }] }));
+    assert!(sizeless["error"].as_str().unwrap().contains("label_width and label_height"), "{sizeless}");
+}
+
+#[test]
+fn create_report_layout_nests_the_detail_of_each_master() {
+    let mut client = Client::start();
+    let data = json!([
+        { "number": 1, "customer": "Ana", "items": [] },
+        { "number": 2, "customer": "Bruno", "items": [
+            { "sku": "A", "quantity": 2, "total": 10.5 },
+            { "sku": "B", "quantity": 1, "total": 4.25 },
+        ] },
+    ]);
+    let input = json!({
+        "kind": "master_detail",
+        "title": "Orders",
+        "data": data,
+        "detail_member": "items",
+        "detail_columns": [{ "field": "sku", "caption": "Code" }, { "field": "total", "format": "C2" }],
+        "detail_totals": ["total"],
+    });
+    let made = client.call("create_report_layout", input.clone());
+    let nested = &made["layout"]["detailReports"];
+    assert_eq!(nested.as_array().unwrap().len(), 1, "{nested}");
+    assert_eq!(nested[0]["dataMember"], "items");
+    assert!(nested[0]["header"].to_string().contains("CODE"), "{nested}");
+    assert!(nested[0]["detail"].to_string().contains("[total]"), "{nested}");
+    assert!(nested[0]["footer"].to_string().contains("Sum([total])"), "{nested}");
+    assert!(made["layout"]["detail"].to_string().contains("[customer]"), "{}", made["layout"]);
+    assert_eq!(made["layout"]["dataSources"][0]["data"], data, "the rows are embedded as given");
+    let check = client.call("check_report_layout", json!({ "layout": made["layout"] }));
+    assert_eq!(check["valid"], true, "{check}");
+    assert_eq!(check["warnings"], json!([]), "{check}");
+    assert_eq!(check["render"]["errors"], json!([]), "{check}");
+    assert_eq!(check["render"]["pages"], 1, "{check}");
+
+    for (parameter, value, said) in [
+        ("detail_member", json!("customer"), "is not a list"),
+        ("detail_member", json!("lines"), "the lists in the data are: items"),
+        ("detail_columns", json!([{ "field": "customer" }]), "unknown field 'customer'"),
+        ("detail_totals", json!(["sku"]), "not a number"),
+        ("detail_totals", json!(["quantity"]), "not in detail_columns"),
+    ] {
+        let mut wrong = input.clone();
+        wrong[parameter] = value;
+        let wrong = client.call_err("create_report_layout", wrong);
+        assert!(wrong["error"].as_str().unwrap().contains(said), "{parameter}: {wrong}");
+        assert!(wrong["layout"].is_null(), "nothing is made: {wrong}");
+    }
+
+    let remote = client.call(
+        "create_report_layout",
+        json!({
+            "kind": "master_detail",
+            "title": "Orders",
+            "fields": [{ "name": "number", "kind": "number" }],
+            "data_url": "https://erp.example.com/orders",
+            "detail_member": "items",
+            "detail_fields": [{ "name": "sku" }, { "name": "total", "kind": "number" }],
+        }),
+    );
+    assert_eq!(remote["layout"]["dataSources"][0]["type"], "url");
+    assert!(remote["layout"]["detailReports"][0]["detail"].to_string().contains("[sku]"), "{remote}");
+}
+
+#[test]
+fn create_report_layout_charts_one_field_by_another() {
+    let mut client = Client::start();
+    let data = json!([
+        { "region": "North", "total": 10 },
+        { "region": "South", "total": 5 },
+        { "region": "North", "total": 2 },
+    ]);
+    let input =
+        json!({ "kind": "chart", "title": "Sales", "data": data, "argument": "region", "value": "total" });
+    for (asked, kind) in [
+        (None, "bar"),
+        (Some("bar"), "bar"),
+        (Some("line"), "line"),
+        (Some("area"), "area"),
+        (Some("pie"), "pie"),
+        (Some("doughnut"), "doughnut"),
+    ] {
+        let mut input = input.clone();
+        if let Some(asked) = asked {
+            input["chart_kind"] = json!(asked);
+        }
+        let made = client.call("create_report_layout", input);
+        let header = made["layout"]["reportHeader"]["controls"].as_array().unwrap();
+        let charts: Vec<&Value> = header.iter().filter(|control| control["type"] == "chart").collect();
+        assert_eq!(charts.len(), 1, "{header:?}");
+        assert_eq!(charts[0]["kind"], kind);
+        assert_eq!(charts[0]["argument"], "[region]");
+        assert_eq!(charts[0]["series"][0]["value"], "[total]");
+        let check = client.call("check_report_layout", json!({ "layout": made["layout"] }));
+        assert_eq!(check["valid"], true, "{kind}: {check}");
+        assert_eq!(check["render"]["pages"], 1, "{kind}: {check}");
+    }
+
+    for (parameter, value, said) in [
+        ("argument", json!("city"), "unknown field 'city'; the fields are: "),
+        ("value", json!("amount"), "unknown field 'amount'"),
+        ("value", json!("region"), "not a number"),
+        ("chart_kind", json!("radar"), "bar, line, area, pie, doughnut"),
+    ] {
+        let mut wrong = input.clone();
+        wrong[parameter] = value;
+        let wrong = client.call_err("create_report_layout", wrong);
+        assert!(wrong["error"].as_str().unwrap().contains(said), "{parameter}: {wrong}");
+    }
+}
+
+#[test]
 fn check_report_layout_finds_json_and_expression_errors() {
     let mut client = Client::start();
     let broken = client.call("check_report_layout", json!({ "layout": "{\n  \"name\": \"X\",\n  oops\n}" }));
