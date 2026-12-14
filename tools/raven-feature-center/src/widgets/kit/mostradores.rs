@@ -28,7 +28,8 @@ fn captioned(view: impl View + 'static, caption: &str) -> AnyView {
             view,
             Text::new(caption.to_owned()).style(TextStyle::Caption).foreground(Semantic::InkMuted),
         ))
-        .spacing(6.0)
+        // Room for the unit of a small dial, which is written under its box (#1318).
+        .spacing(20.0)
         .align(Align::Center),
     )
 }
@@ -80,7 +81,7 @@ impl View for DialsPage {
                     .sweep_on_appear(true),
                 "Clássico: máxima, meta e varredura",
             ),
-            captioned(dial(SpeedometerStyle::Racing, "Velocidade na pista"), "De corrida"),
+            captioned(dial(SpeedometerStyle::Racing, "Velocidade na pista").ticks(40.0, 1), "De corrida"),
             captioned(
                 dial(SpeedometerStyle::Arc, "Velocidade em arco").color(Semantic::Success),
                 "Em arco, na cor escolhida",
