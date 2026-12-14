@@ -133,7 +133,7 @@ pub fn window_theme(opening: &Opening) -> Theme {
 }
 
 /// The examples, editable: the one of `componente` alone, or all of them opening on `pagina`.
-/// They live in the component gallery until the batches W1-W9 of #579 bring them here.
+/// They live in the component gallery, the demonstration in English on the site.
 #[cfg(feature = "playground")]
 fn playground(opening: &Opening) -> AnyView {
     use component_gallery::samples::SamplePlayground;

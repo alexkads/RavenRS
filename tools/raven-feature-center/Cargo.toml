@@ -41,7 +41,7 @@ app = [
 ]
 # The pages of the components, every feature of each.
 widgets = []
-# The examples to edit and run, from the component gallery until #579 brings them here.
+# The examples to edit and run, which live in the component gallery.
 playground = ["dep:component-gallery"]
 
 # How Raven Test Studio (RTS) finds and opens this tool on the test channel (--e2e-serve).

@@ -2852,6 +2852,14 @@ fn choices_skip_what_cannot_be_chosen_and_stay_put_when_read_only_or_off() {
     // SegmentedControl: new, with_icons, label and disable_option.
     c.activate("Mês");
     assert!(c.says("Visão: Mês"), "{:?}", c.texts());
+    // or_select: five segments where there is room, and a list with the same five where there is not.
+    assert!(c.ui.access_tree().find(Role::RadioGroup, "Avisos").is_some(), "{:?}", c.texts());
+    assert!(c.ui.access_tree().find(Role::ComboBox, "Avisos no painel estreito").is_some());
+    c.activate("Toda semana");
+    assert!(c.says("Avisar: Toda semana"), "{:?}", c.texts());
+    let list =
+        c.ui.access_tree().find(Role::ComboBox, "Avisos no painel estreito").and_then(|n| n.value.clone());
+    assert_eq!(list.as_deref(), Some("Toda semana"), "the list follows the segments");
     // Slider: range, step, marks, label, width, show_value, value_format, neutral and track_colors.
     for slider in ["Volume", "Temperatura", "Volume travado", "Volume desligado"] {
         assert!(c.ui.access_tree().find(Role::Slider, slider).is_some(), "{slider}: {:?}", c.texts());

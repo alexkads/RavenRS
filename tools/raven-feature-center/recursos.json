@@ -125,7 +125,7 @@
 {"crate": "ravenrs-widgets-base", "tipo": "ScrollScene", "pagina": "Rolagem", "recursos": ["length", "new", "top"]},
 {"crate": "ravenrs-widgets-base", "tipo": "ScrollView", "pagina": "Rolagem", "recursos": ["align", "height", "horizontal", "new", "padding", "scrollbar_outside", "spacing"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Section", "pagina": "Seções e cabeçalhos", "recursos": ["action", "description", "new"]},
-{"crate": "ravenrs-widgets-base", "tipo": "SegmentedControl", "pagina": "Escolhas", "recursos": ["disable_option", "disabled", "fill", "icons", "label", "new", "read_only", "with_icons"]},
+{"crate": "ravenrs-widgets-base", "tipo": "SegmentedControl", "pagina": "Escolhas", "recursos": ["disable_option", "disabled", "fill", "icons", "label", "new", "or_select", "read_only", "with_icons"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Select", "pagina": "Listas de escolha", "recursos": ["disabled", "fill", "icon", "label", "new", "of", "read_only", "searchable", "size", "width"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Sheet", "pagina": "Camadas por cima", "recursos": ["content", "description", "new", "side", "width"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Skeleton", "pagina": "Espera e abertura", "recursos": ["block", "circle", "line"]},
