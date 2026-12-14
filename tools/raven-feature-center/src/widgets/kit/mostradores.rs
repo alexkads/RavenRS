@@ -28,8 +28,7 @@ fn captioned(view: impl View + 'static, caption: &str) -> AnyView {
             view,
             Text::new(caption.to_owned()).style(TextStyle::Caption).foreground(Semantic::InkMuted),
         ))
-        // Room for the unit of a small dial, which is written under its box (#1318).
-        .spacing(20.0)
+        .spacing(6.0)
         .align(Align::Center),
     )
 }

@@ -8,7 +8,7 @@ use ravenrs_layout::{Align, LayoutStyle};
 use ravenrs_style::{Semantic, TextStyle, Weight};
 
 use crate::context::{BuildCx, NodeId, Paint, Semantics};
-use crate::{Text, View};
+use crate::{Text, View, util};
 
 /// How a [`Speedometer`] looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -189,7 +189,8 @@ impl Speedometer {
     }
 
     /// A big mark with its number every `major`, and `minor` small marks between two big ones
-    /// (by default about ten big marks, four small between).
+    /// (by default about ten big marks, or fewer where their
+    /// numbers would cover one another, and four small between).
     pub fn ticks(mut self, major: f32, minor: u32) -> Self {
         self.major = (major.is_finite() && major > 0.0).then_some(major);
         self.minor = minor.min(20);
@@ -275,9 +276,38 @@ impl Speedometer {
             .unwrap_or(span / 10.0)
     }
 
-    /// The values of the big marks.
-    pub(crate) fn majors(&self) -> Vec<f32> {
-        let step = self.major_step();
+    /// The step between big marks where each shows its number, `apart` saying whether the numbers
+    /// of a step clear one another. The one given stays as it is. Of its own, where the round step
+    /// would put a number over the next, it is the first larger one that also ends on the end of
+    /// the scale, or else the first that clears.
+    fn step_with_numbers(&self, mut apart: impl FnMut(&[f32]) -> bool) -> f32 {
+        let usual = self.major_step();
+        if self.major.is_some() || apart(&self.marks_every(usual)) {
+            return usual;
+        }
+        let span = self.max - self.min;
+        let power = 10_f32.powf(usual.log10().floor());
+        let clear: Vec<f32> = [2.0, 2.5, 4.0, 5.0, 10.0, 20.0, 25.0, 40.0, 50.0, 100.0]
+            .into_iter()
+            .map(|m| m * power)
+            .filter(|step| *step > usual * 1.001 && *step <= span * 1.001)
+            .filter(|step| apart(&self.marks_every(*step)))
+            .collect();
+        let whole = |step: &&f32| {
+            let spans = span / **step;
+            (spans - spans.round()).abs() < 1e-3
+        };
+        clear.iter().find(whole).or(clear.first()).copied().unwrap_or(usual)
+    }
+
+    /// The values of the big marks, with no regard for the size of their numbers.
+    #[cfg(test)]
+    fn majors(&self) -> Vec<f32> {
+        self.marks_every(self.major_step())
+    }
+
+    /// The values of the scale that fall on this step.
+    fn marks_every(&self, step: f32) -> Vec<f32> {
         let first = (self.min / step).ceil() * step;
         let mut marks = Vec::new();
         let mut v = first;
@@ -296,6 +326,11 @@ impl Speedometer {
         if self.value.is_finite() { self.value.clamp(self.min, self.max) } else { self.min }
     }
 }
+
+/// The room around the scale, for the mark of the goal.
+const DIAL_MARGIN: f32 = 4.0;
+/// The least room between two numbers of the scale.
+const NUMBERS_APART: f32 = 1.0;
 
 /// What the paint of a dial needs.
 #[derive(Clone)]
@@ -338,8 +373,8 @@ impl Dial {
     }
 
     fn paint(&self, frame: Rect, time: f64, scene: &mut Scene) {
-        let radius = frame.width().min(frame.height() * 1.25) / 2.0 - 4.0;
-        let center = Point::new(frame.x() + frame.width() / 2.0, frame.y() + radius + 4.0);
+        let radius = frame.width().min(frame.height() * 1.25) / 2.0 - DIAL_MARGIN;
+        let center = Point::new(frame.x() + frame.width() / 2.0, frame.y() + radius + DIAL_MARGIN);
         let fill = |scene: &mut Scene, path: Vec<PathElement>, color: Color| {
             scene.push_path(PathFill::solid(path, color))
         };
@@ -496,6 +531,34 @@ impl View for Speedometer {
             target
         };
         let in_red = self.in_redline();
+        let size = self.size;
+        let radius = size / 2.0 - DIAL_MARGIN;
+        let center = Point::new(size / 2.0, size / 2.0);
+        // Where the numbers of the scale go, when there is room for them at all.
+        let thick = if self.style == SpeedometerStyle::Racing { radius * 0.16 } else { radius * 0.05 };
+        let numbers = radius - thick - radius * 0.25;
+        let numbered =
+            matches!(self.style, SpeedometerStyle::Classic | SpeedometerStyle::Racing) && size >= 120.0;
+        let step = if numbered {
+            let attrs = util::attrs(&theme, TextStyle::Caption, None);
+            self.step_with_numbers(|marks| {
+                let placed: Vec<(Point, f32)> = marks
+                    .iter()
+                    .map(|value| {
+                        let angle = needle_angle(*value, self.min, self.max, self.start(), self.sweep);
+                        let width = cx.measure_text(&self.written(*value), &attrs).width;
+                        (polar(center, numbers, angle), width)
+                    })
+                    .collect();
+                placed.windows(2).all(|pair| {
+                    let ((a, a_width), (b, b_width)) = (pair[0], pair[1]);
+                    (a.x - b.x).abs() >= (a_width + b_width) / 2.0 + NUMBERS_APART
+                        || (a.y - b.y).abs() >= attrs.size
+                })
+            })
+        } else {
+            self.major_step()
+        };
         let dial = Dial {
             style: self.style,
             start: self.start(),
@@ -505,7 +568,7 @@ impl View for Speedometer {
             shown,
             peak: self.peak,
             target: self.target,
-            majors: self.majors(),
+            majors: self.marks_every(step),
             minor: self.minor,
             zones: self.zones.iter().map(|(a, b, r)| (*a, *b, theme.color(*r))).collect(),
             redline: self.redline,
@@ -519,17 +582,12 @@ impl View for Speedometer {
             canvas: theme.color(Semantic::Canvas),
             tremble: in_red && !reduced && self.style == SpeedometerStyle::Classic,
         };
-        let size = self.size;
-        let height = size * 0.82;
-        let radius = size.min(height * 1.25) / 2.0 - 4.0;
-        let center = Point::new(size / 2.0, radius + 4.0);
 
         // The numbers of the scale and the value, as text over the dial.
         let mut children = Vec::new();
-        if matches!(self.style, SpeedometerStyle::Classic | SpeedometerStyle::Racing) && size >= 120.0 {
-            let thick = if self.style == SpeedometerStyle::Racing { radius * 0.16 } else { radius * 0.05 };
+        if numbered {
             for value in dial.majors.iter().copied() {
-                let at = polar(center, radius - thick - radius * 0.25, dial.angle(value));
+                let at = polar(center, numbers, dial.angle(value));
                 let text = cx.child(
                     &Text::new(self.written(value)).style(TextStyle::Caption).foreground(Semantic::InkMuted),
                 );
@@ -569,6 +627,16 @@ impl View for Speedometer {
             SpeedometerStyle::Classic => radius * 0.32,
             _ => -radius * 0.2,
         };
+        // As tall as the dial, and more when the number and its unit go past its foot: they are
+        // placed over it, so they would cover what comes next.
+        let mut height = size * 0.82;
+        if self.style == SpeedometerStyle::Classic {
+            let mut lines = theme.typography.get(big).line_height;
+            if !self.unit.is_empty() {
+                lines += theme.typography.get(TextStyle::Caption).line_height;
+            }
+            height = height.max((center.y + below + lines).ceil());
+        }
         let readout = cx.container(
             LayoutStyle {
                 absolute: Some((0.0, center.y + below)),
