@@ -90,6 +90,7 @@ Quem escolhe é o `scripts/changed-packages.py`. Antes de tudo, só no `pr`, vem
 | Mudança | Alcança |
 |---|---|
 | Arquivo dentro de um crate | o crate, e os dependentes dele |
+| Arquivo que um crate embute de fora da própria pasta (`include_str!`, `build.rs`) | o crate que embute, e não quem depende dele. A lista é o `scripts/embedded_files.py` (#1329): o `ravenrs-mcp` com a vitrine e os documentos, o `cargo-ravenrs` com os exemplos que viram modelo. Um `include_str!` novo de outra pasta reprova o teste do seletor até entrar nela |
 | Crate novo | só ele (membro novo no `Cargo.toml` e no `Cargo.lock` não vira `ALL`) |
 | Versão do workspace ou de crate interno | os crates que usam `CARGO_PKG_VERSION` |
 | Entrada de `[workspace.dependencies]` | os crates que usam essa dependência |
