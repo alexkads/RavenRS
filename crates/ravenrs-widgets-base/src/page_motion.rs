@@ -59,6 +59,8 @@ impl<C: View> View for Ticker<C> {
             &[first, second],
             Paint::None,
         );
+        // As wide as its content, whatever the room: what does not show comes by as it moves.
+        cx.set_shrink(strip, 0.0);
         let (speed, gap, reverse) = (self.speed, self.gap, self.reverse);
         cx.time_linked(
             strip,
@@ -72,7 +74,11 @@ impl<C: View> View for Ticker<C> {
                 Effect::moved(if reverse { x - span } else { -x }, 0.0)
             }),
         );
-        let node = cx.container(LayoutStyle::stack(Axis::Horizontal), &[strip], Paint::None);
+        let node = cx.container(
+            LayoutStyle { min_width: Some(0.0), ..LayoutStyle::stack(Axis::Horizontal) },
+            &[strip],
+            Paint::None,
+        );
         cx.clip(node);
         node
     }

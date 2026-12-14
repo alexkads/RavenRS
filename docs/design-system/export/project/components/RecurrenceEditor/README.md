@@ -10,7 +10,7 @@ Edits how something repeats: how often, on which days, until when.
 
 ## Sizing
 
-Hugs its content: 361 × 226 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 356 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
+Hugs its content: 361 × 226 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 312 pt; in a parent that stretches its children, as a form column, it takes the whole width; its height follows the width, as its content wraps.
 
 ## Interaction
 

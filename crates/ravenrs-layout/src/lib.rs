@@ -361,6 +361,15 @@ impl<C> LayoutTree<C> {
             .map_or((false, false), |style| (style.min_size.width == zero, style.min_size.height == zero))
     }
 
+    /// Sets how much `node` gives up, against its siblings, when its stack has no room for all of
+    /// them: 0 keeps its whole size, and a box with a fixed size, which starts at 0, gives way
+    /// with 1. It never gets smaller than its least size.
+    pub fn set_shrink(&mut self, node: LayoutId, factor: f32) -> Result<(), LayoutError> {
+        let mut own = self.taffy.style(node)?.clone();
+        own.flex_shrink = factor;
+        Ok(self.taffy.set_style(node, own)?)
+    }
+
     /// Adds a leaf whose size comes from the measure callback given to [`Self::compute`].
     pub fn measured_leaf(&mut self, style: LayoutStyle, context: C) -> Result<LayoutId, LayoutError> {
         Ok(self.taffy.new_leaf_with_context(style.to_taffy(), context)?)

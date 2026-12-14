@@ -444,6 +444,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Stepper::__live_expose(registry);
     crate::SegmentedControl::__live_expose_fields(registry);
     crate::SegmentedControl::__live_expose(registry);
+    crate::SegmentedControl::__live_expose_part1(registry);
     crate::ThemeSwitcher::__live_expose_fields(registry);
     crate::ThemeSwitcher::__live_expose(registry);
     crate::Kbd::__live_expose_fields(registry);

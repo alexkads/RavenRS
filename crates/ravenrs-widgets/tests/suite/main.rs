@@ -41,6 +41,7 @@ mod lists;
 mod live;
 mod lottie;
 mod motion;
+mod narrow;
 mod page_motion;
 mod parameter_form;
 mod particle_field;

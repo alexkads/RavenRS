@@ -11,7 +11,7 @@ Decisão do Alex em 15/11/2026 (#579, #580): **o `tools/raven-feature-center` é
 
 **Onde abrir o editor (F3 e F4 da #1080).** O componente vive na camada dele: um widget em `camadas/widgets`, um motor de documento em `camadas/documentos`, um tipo do framework de app em `camadas/app`, uma tela de relatório ou do app em `camadas/telas` (tabela completa no `ARCHITECTURE.md`). A página dele mora em `tools/raven-feature-center`, um workspace à parte, e só se abre no PR de lote. O guia "Onde entra um componente novo", no desenho das camadas no Claude Design, diz a camada e o checklist do PR.
 
-O centro mostra o que o framework faz, permite revisar as telas e prova que tudo ainda funciona. O `examples/component-gallery` sai até o fim da #579: o centro ganha parâmetros de abertura (`modo`, `pagina`, `incorporado`) para servir também ao site, ao Playground, ao perf e ao vídeo. Até lá, a amostra curta de um componente continua na galeria, e a demonstração completa fica no centro.
+O centro mostra o que o framework faz, permite revisar as telas e prova que tudo ainda funciona. Os parâmetros de abertura (`modo`, `pagina`, `incorporado`) o fazem servir também ao site, ao Playground, ao perf e ao vídeo. O `examples/component-gallery` **fica**, como a demonstração em inglês do site e a fonte dos exemplos do Playground (Alex, 14/12/2026, ao fechar a #579): a amostra curta de um componente vai na galeria, e a demonstração completa, no centro.
 
 ## Como ele abre
 
@@ -34,7 +34,7 @@ Quem decide é o `scripts/component_inventory.py`, não a memória de quem faz o
 - **framework de aplicação:** um `pub struct` de `ravenrs-app*` (menos `ravenrs-app-testkit` e `ravenrs-app-derive`) com pelo menos um método que recebe `mut self`, como `App`, `EntityInfo`, `ApiService` e `SecuredApp`;
 - **recurso:** cada `pub fn` dos blocos `impl Tipo { … }` do próprio tipo: construtores, configuração, eventos (`on_*`) e consultas.
 
-Os motores com tela (relatório, planilha, PDF, documento e apresentação) entram no lote W10 da #579. Até lá, mudança neles segue a regra do exemplo próprio de cada um.
+Os motores com tela (relatório, planilha, PDF, documento e apresentação) não entram na conta: mudança neles segue a regra do exemplo próprio de cada um.
 
 ## A guarda: `recursos.json` e o script de cobertura
 
