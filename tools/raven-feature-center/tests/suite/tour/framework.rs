@@ -528,6 +528,10 @@ fn a_company_login_lets_lia_in_and_her_session_answers_in_code() {
 fn an_application_in_code_has_its_brand_counts_controls_and_records_from_elsewhere() {
     let mut c = Center::memory("ana");
     c.press("Aplicação em código");
+    assert!(
+        c.ui.theme().palette == Theme::raven_dark().palette,
+        "the one inside leaves the window its theme"
+    );
     for shown in ["Clínica Vida", "Unidade Centro", "3 consultas hoje"] {
         assert!(c.says(shown), "{shown}: {:?}", c.texts());
     }
