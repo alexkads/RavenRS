@@ -366,8 +366,9 @@ rpw-agente-oficina`), or what runs on it (fetching artifacts, the steps) stays a
   its own, so it outlives the server. Each step keeps a note of its group beside the build's
   folder (`<pasta>.grupos/<passo>`: the group, when its leader started, the server's pid). The next
   server (or agent) that takes the build up stops what is left before running it again, and the
-  build's log says `encerrei o que sobrou do passo X do servidor anterior (pid N) (grupo G: …)`. A
-  group whose id is now of another program (its leader started at another time) is left alone. The
+  build's log says `encerrei o que sobrou do passo X do servidor anterior (pid N) (grupo G: …)`. On
+  Linux the server already stops it as it starts, by the cgroup of the old build, and the build's
+  log says `o passo X do servidor anterior (pid N) não roda mais`. A group whose id is now of another program (its leader started at another time) is left alone. The
   build is taken up again when its lease ends (60 s).
 - **On Windows** the notes are not written (no process groups there): a server killed in the middle
   of a step leaves the step running until it ends by itself.

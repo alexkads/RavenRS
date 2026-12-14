@@ -829,6 +829,15 @@ fn stop_leftover_groups(dir: &Path, log: &dyn BuildLog) {
                     by(&note)
                 ),
             ),
+            // On Linux the server stops what it finds in the old cgroups as it starts, before anyone
+            // takes the build up again (#964): this build's log has to say it too.
+            Some(ravenrs_process::Noted::Gone(note)) if note.by != 0 => core(
+                log,
+                &format!(
+                    "o passo {step}{} não roda mais: foi encerrado quando o servidor subiu, ou acabou antes",
+                    by(&note)
+                ),
+            ),
             Some(ravenrs_process::Noted::Gone(_)) | None => {}
         }
     }
