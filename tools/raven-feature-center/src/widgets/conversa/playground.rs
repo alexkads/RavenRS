@@ -42,7 +42,7 @@ impl View for PlaygroundPage {
         let example = cx.use_state(|| 0_usize);
         let said = cx.use_state(|| "Nada aconteceu ainda.".to_string());
         let narrow = cx.viewport().width < 720.0;
-        let wide = if narrow { (cx.viewport().width - 32.0).max(240.0) } else { 760.0 };
+        let wide = (cx.viewport().width - 48.0).clamp(240.0, 1120.0);
 
         let (copied, saved) = (said.clone(), said.clone());
         let playground = Playground::new(run)

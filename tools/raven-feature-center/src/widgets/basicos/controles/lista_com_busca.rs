@@ -24,7 +24,7 @@ impl View for ComboboxPage {
         let narrow = cx.viewport().width < 720.0;
         let city = cx.use_state(|| None::<usize>);
         let neighbour = cx.use_state(|| Some(0_usize));
-        let width = if narrow { 160.0 } else { 220.0 };
+        let width = 220.0;
 
         let cities = VStack::new((
             Combobox::new(city.binding(), CITIES)

@@ -40,7 +40,7 @@ impl View for RecurrencePage {
             RecurrenceEditor::new(rule.binding(), bill_start()),
         ))
         .spacing(8.0)
-        .width(if narrow { 300.0 } else { 340.0 })
+        .width(if narrow { 327.0 } else { 420.0 })
         .align(Align::Stretch);
         let result = VStack::new((
             Text::new("Próximos vencimentos").style(TextStyle::Headline),

@@ -111,7 +111,7 @@ impl View for WindowBarsPage {
                 .truncate()
                 .grow(1.0),))
             .right((
-                StatusBar::text("Ln 12, Col 4"),
+                StatusBar::text(if narrow { "" } else { "Ln 12, Col 4" }),
                 StatusBar::action(if clean { "Marcar como alterado" } else { "Salvar agora" }).on_click(
                     move || {
                         save.update(|on| *on = !*on);

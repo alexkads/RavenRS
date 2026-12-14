@@ -42,7 +42,7 @@ impl View for FlowPanelsPage {
         let searchable = cx.use_state(|| true);
         let said = cx.use_state(|| "Leve uma forma ao diagrama ou escolha um nó nas camadas.".to_string());
         let narrow = cx.viewport().width < 720.0;
-        let room = (cx.viewport().width - 32.0).max(240.0);
+        let room = (cx.viewport().width - 48.0).max(240.0);
         let panel = if narrow { room } else { 240.0 };
 
         let notation = FlowNotation::new()

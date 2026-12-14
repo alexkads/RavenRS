@@ -86,7 +86,8 @@ impl View for GridLayersPage {
             ))
             .spacing(4.0),
         ))
-        .spacing(12.0);
+        .spacing(12.0)
+        .wrap();
 
         // The spacer pushes the buttons to the end and keeps at least 48 of room.
         let toolbar = VStack::new((

@@ -63,8 +63,8 @@ impl View for CollectionsPage {
             ) as AnyView
         })
         .card_width(if narrow { 140.0 } else { 180.0 })
-        .card_height(if narrow { 100.0 } else { 120.0 })
-        .height(if narrow { 240.0 } else { 280.0 })
+        .card_height(if narrow { 136.0 } else { 120.0 })
+        .height(if narrow { 300.0 } else { 280.0 })
         .selection_mode(match mode.get() {
             0 => SelectionMode::None,
             1 => SelectionMode::Single,
