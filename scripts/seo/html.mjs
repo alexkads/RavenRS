@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(
-  new URL("../../site/docs/package.json", import.meta.url),
+  new URL("../../site/package.json", import.meta.url),
 );
 const { parse, serialize, parseFragment } = await import(
   require.resolve("parse5")
@@ -73,7 +73,7 @@ export function setMeta(head, key, value, property = false) {
 }
 export const plain = (value) => String(value).replace(/\s+/g, " ").trim();
 export function pageRoute(file) {
-  const path = file.replaceAll("\\", "/").replace(/^reference\//, "api/");
+  const path = file.replaceAll("\\", "/");
   return path === "index.html"
     ? ""
     : path.endsWith("/index.html")

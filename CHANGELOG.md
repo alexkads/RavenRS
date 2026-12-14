@@ -410,6 +410,10 @@ All notable changes to RavenRS are listed here. The format follows [Keep a Chang
 - `cargo ravenrs doctor` reads RavenRS versions inherited from the workspace (`ravenrs.workspace = true`), renamed dependencies and tables per target, and every member at a virtual workspace root, without changing any manifest. ([#209](https://github.com/alexkads/RavenRS/issues/209))
 - `create-ravenrs`: a guide for machines with little memory (LLD, two jobs, no debug info), and `npm run test:e2e:linux` takes `--memory`, `--jobs`, `--logs` and `--case`, building `hello`, `app-sqlite` and `relatorios` in a container of 4 GB. ([#220](https://github.com/alexkads/RavenRS/issues/220))
 
+### Changed
+
+- The guides of the site are built with Astro and Starlight, with a sidebar, search and `llms.txt` files; the home page stays the app on its canvas. The site is published on GitHub Pages only, at <https://alexkads.github.io/RavenRS/>, which is its canonical address: `scripts/deploy-vercel.sh` is gone, and `scripts/deploy-pages.sh <folder>` publishes a build already tested. `LedBar`, `Speedometer`, `TrackMap` and `ParticleField` have their pages. `site/tests/navigation.mjs` walks a built site on a desktop and at 375 px. ([#284](https://github.com/alexkads/RavenRS/issues/284))
+
 ### Fixed
 
 - `PageFan` opens into an arc again, as the fan of report pages on the home page did before it was a RavenRS app: each page turns around a point below the pile, more toward the ends. The page in front no longer greys under its own shadow (each sheet's shadow goes underneath), the pages behind step back less, the caption with the page's name sits under the fan instead of over the neighboring pages, and the pointer picks a page by the strip of it that shows, so sweeping across the fan brings every page forward in turn instead of jumping from the first to the last of the pile ([#1272](https://github.com/alexkads/RavenRS/issues/1272)).

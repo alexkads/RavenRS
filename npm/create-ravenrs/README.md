@@ -291,7 +291,7 @@ not included yet; the CLI is compiled on the first installation.
 ## Learn more and contribute
 
 - [Documentation on GitHub Pages](https://alexkads.github.io/RavenRS/docs/)
-- [Documentation on Vercel](https://ravenrs.vercel.app/docs/)
+- [Documentation](https://alexkads.github.io/RavenRS/docs/)
 - [Start your first app](https://alexkads.github.io/RavenRS/docs/getting-started/)
 - [Explore the live components](https://alexkads.github.io/RavenRS/demo/)
 - [Use the report designer](https://alexkads.github.io/RavenRS/designer/)

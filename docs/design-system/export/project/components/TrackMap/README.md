@@ -83,4 +83,20 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `animated`, `camera`, `celebrate`, `closed`, `drs_active`, `drs_zones`, `edge_lines`, `flag`, `ghost`, `height`, `kerbs`, `label`, `marker`, `marker_color`, `marker_in_pit`, `marker_shape`, `minimap`, `new`, `on_flag`, `on_sector_closed`, `on_segment_click`, `on_segment_hover`, `perspective`, `pit_lane`, `racing_line`, `runoff`, `safety_car`, `sector_marks`, `start_line`, `time`, `weather`, `width`, `zoom`, `zoomable`.
 
+## Example
+
+```rust
+fn track_map() -> impl View {
+    TrackMap::new(vec![
+        TrackSegment::new(12.0).label("Read").tone(Tone::Success).state(SegmentState::Done),
+        TrackSegment::new(19.0).difficulty(0.8).label("Build").tone(Tone::Warning).state(SegmentState::Done),
+        TrackSegment::new(8.0).label("Test").tone(Tone::Accent).state(SegmentState::Current),
+        TrackSegment::new(10.0).difficulty(0.4).label("Ship"),
+    ])
+    .marker(2, 0.4)
+    .height(300.0)
+    .label("Release")
+}
+```
+
 Every number above is in `TrackMap.json` beside this card.

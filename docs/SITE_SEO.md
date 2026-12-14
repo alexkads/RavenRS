@@ -1,10 +1,16 @@
 # Site SEO and publication
 
-The canonical origin is **https://ravenrs.vercel.app**. GitHub Pages at
-https://alexkads.github.io/RavenRS/ is a mirror: each page names the equivalent
-Vercel URL as its canonical. Keep both origins accessible; no custom domain is required.
+The site is published on GitHub Pages, and its canonical origin is
+**https://alexkads.github.io/RavenRS**. A copy published
+anywhere else keeps naming the Pages URLs as its canonicals.
 
 ## Build and validate locally
+
+The home page is the `examples/site-home` app, on a WebGL2 canvas. The guides use
+**Astro + Starlight**, configured in `site/`. Run `npm ci --prefix site --ignore-scripts` followed by
+`npm run dev --prefix site` to preview the portal without compiling Rust.
+See [the site maintainer guide](../site/README.md) for source files and checks.
+The complete build retains the component pages, interactive examples and Rust API.
 
 ```bash
 ./scripts/build-site.sh /tmp/ravenrs-site
@@ -19,9 +25,8 @@ build. The regression test removes required metadata from a real built page and
 checks that publication is rejected.
 
 Set `RAVENRS_SITE_URL` to the deployment origin (including `/RavenRS` for Pages).
-`RAVENRS_CANONICAL_URL` defaults to the primary Vercel origin; change it only when
-moving the entire site's canonical policy. Both hosts' sitemaps list canonical
-URLs. `seo-manifest.json` records all generated routes, release and metadata.
+`RAVENRS_CANONICAL_URL` defaults to the GitHub Pages origin; change it only when
+moving the entire site's canonical policy. The sitemap lists canonical URLs. `seo-manifest.json` records all generated routes, release and metadata.
 
 For a metadata-only deployment, reuse a trusted, published build of the **same
 workspace release**, rather than rebuilding Rust and WebAssembly:
@@ -31,7 +36,7 @@ RAVENRS_SITE_ASSETS_FROM=/tmp/published-gh-pages \
   ./scripts/build-site.sh /tmp/ravenrs-site
 ```
 
-The input must contain `api/`, the home WASM and gallery WASM. The builder checks
+The input must contain `api/` and the WASM of the home page and the gallery. The builder checks
 the API release and refuses an output nested inside the input. This option is
 not for publishing changes to Rust applications or framework code. Obtain the
 input from the repository's `gh-pages` branch; never use an untrusted artifact.
@@ -45,12 +50,10 @@ when the interactive canvas initializes.
 
 Every example has a static route, such as `/playground/examples/button/`, with
 its own title, description and social PNG. Existing `/playground/?example=Button`
-links remain usable: Vercel permanently redirects to that example's static route, while
-Pages navigates to its static route in the browser. Share static routes for
-previews on both hosts; Pages cannot vary its initial HTML by query string.
+links remain usable: the page goes to that example's static route in the browser.
+Share static routes for previews; Pages cannot vary its initial HTML by query string.
 
-API canonicals and sitemap entries use `/api/`. Vercel stores those files in
-`reference/` and rewrites requests; this storage detail is never a canonical URL.
+API canonicals and sitemap entries use `/api/`.
 Rustdoc source listings and implementation indexes are omitted from the sitemap.
 
 ## Sharing and structured data
@@ -73,13 +76,12 @@ Open Graph inspector for social previews. Social networks may cache old cards.
 
 ## Robots and publishing without Actions
 
-The Vercel root `/robots.txt` references its sitemap. Pages also ships
-`/RavenRS/robots.txt`, but crawlers consult **https://alexkads.github.io/robots.txt**.
+Pages ships `/RavenRS/robots.txt`, but crawlers consult **https://alexkads.github.io/robots.txt**.
 That root file lives in `alexkads/alexkads.github.io` and must retain a
 `Sitemap: https://alexkads.github.io/RavenRS/sitemap.xml` entry alongside other
 projects' sitemaps.
 
-Publish Pages as static files on `gh-pages` with `.nojekyll`, and deploy Vercel
-with `./scripts/deploy-vercel.sh --prod`. GitHub Actions remain disabled; all
+Publish with `./scripts/deploy-pages.sh <folder>`, which puts a tested build on
+`gh-pages` with `.nojekyll`; without a folder it builds first. GitHub Actions remain disabled; all
 builds and checks run locally. A site metadata change does not require an npm
 or crates.io release.

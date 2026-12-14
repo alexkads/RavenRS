@@ -253,7 +253,7 @@ The whole [shadcn/ui chart catalog](https://ui.shadcn.com/charts) can be built w
 
 ## Scheduler
 
-The reference is [Bryntum Scheduler](https://bryntum.com/products/scheduler/). The behavior is the model and the implementation is our own.
+Resources go down the side and time across the top. The implementation is our own.
 
 | Capability | Status |
 |---|---|
