@@ -4,6 +4,7 @@
 //! only, so it compiles in seconds before any check starts. The helper scripts it runs are Python.
 
 mod cache;
+mod changelog;
 mod checks;
 mod guard;
 mod run;
@@ -26,6 +27,9 @@ cargo xtask <task>: the project's checks and builds, one task per purpose.
             (RAVENRS_GATE=1 adds the benchmarks and the performance gate)
   web <name> [cargo flags]
             builds an example or a tool for the browser into its web/pkg
+  changelog [--check]
+            moves the notes of changelog.d into CHANGELOG.md, when a version is closed; with --check it
+            only shows them
 
 The checks take no arguments: each one does one thing. They compare with origin/master, or with
 CHECK_BASE. RAVENRS_CHECK_TIMINGS=1 adds Cargo's per-crate report; RAVENRS_XCACHE=0 turns the
@@ -49,6 +53,7 @@ fn dispatch(args: &[String]) -> i32 {
         "pr" => checks::pr,
         "release" => checks::release,
         "web" => return web_task(&root, rest),
+        "changelog" => return changelog::task(&root, rest),
         "help" | "--help" | "-h" => {
             print!("{HELP}");
             return 0;
