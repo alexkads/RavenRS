@@ -3,7 +3,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 
 use ravenrs_core::Size;
-use ravenrs_movie::{Movie, Narration, Recorder, Soundtrack};
+use ravenrs_movie::{CardLook, Movie, Narration, Recorder, Soundtrack};
 use ravenrs_movie_video::{Layout, Video, VideoError, VideoFormat, chapters, subtitles};
 use ravenrs_style::Theme;
 use ravenrs_widgets::{Button, Text, VStack};
@@ -124,8 +124,8 @@ fn the_soundtrack_says_each_box_when_it_shows() {
     let spot = &movie.hotspots()[1];
     let said = format!("{}. {}", spot.title, spot.text);
     let voice: Vec<f32> = (0..8_000).map(|i| (i as f32 / 10.0).sin() * 0.5).collect();
-    let bytes: &'static [u8] = Box::leak(Narration::pack(&[(said, voice)], 16_000).into_boxed_slice());
-    let sound = Soundtrack::of(&movie, Some(&Narration::new(bytes)), 48_000);
+    let narration = Narration::from_bytes(Narration::pack(&[(said, voice)], 16_000)).expect("a package");
+    let sound = Soundtrack::of(&movie, Some(&narration), 48_000);
     assert_eq!(sound.unrecorded().len(), 1, "the intro had no recording");
     let start = (spot.from_ms as usize) * 48;
     let loud = |from: usize, to: usize| sound.samples()[from..to].iter().any(|s| s.abs() > 0.1);
@@ -141,7 +141,9 @@ fn subtitles_and_chapters_follow_the_film() {
     assert!(srt.contains("The button\nClick it to save."), "{srt}");
     assert_eq!(srt.matches(" --> ").count(), movie.hotspots().len() * 2);
     let list = chapters(&[movie.clone(), movie.clone()]);
-    let second = movie.duration_ms() / 1000;
+    // The second film starts on the picture after the last one of the first.
+    let pictures = |ms: u64| (ms * 30).div_ceil(1000);
+    let second = (pictures(movie.duration_ms()) + pictures(movie.chapters()[0].at_ms)) / 30;
     assert_eq!(list, format!("0:00 Saving\n{}:{:02} Saving\n", second / 60, second % 60));
 }
 
@@ -150,4 +152,73 @@ fn following_zooms_into_each_spot_it_explains() {
     let movie = film();
     let followed = movie.following(2.0);
     assert!(followed.project().overlays.len() > movie.project().overlays.len());
+}
+
+/// A film that opens and says goodbye with a card, of a length that is no whole number of
+/// pictures.
+fn opened_and_closed() -> Movie {
+    let movie = film();
+    let mut project = movie.project().clone();
+    let end = project.duration_ms();
+    project.insert_card(end, "Bye", "See you soon", 2_010, CardLook::Closing);
+    project.insert_card(0, "Welcome", "Part one", 3_001, CardLook::Opening);
+    movie.with_project(project)
+}
+
+fn narration_of(texts: impl IntoIterator<Item = String>) -> Narration {
+    let recordings: Vec<(String, Vec<f32>)> =
+        texts.into_iter().map(|text| (text, vec![0.1; 1_600])).collect();
+    Narration::from_bytes(Narration::pack(&recordings, 16_000)).expect("a package")
+}
+
+/// The times of each subtitle, in milliseconds, and its words.
+fn read_srt(srt: &str) -> Vec<(u64, u64, String)> {
+    let ms = |clock: &str| {
+        let parts: Vec<u64> = clock.split([':', ',']).map(|part| part.parse().unwrap()).collect();
+        ((parts[0] * 60 + parts[1]) * 60 + parts[2]) * 1000 + parts[3]
+    };
+    srt.trim_end()
+        .split("\n\n")
+        .map(|block| {
+            let mut lines = block.lines().skip(1);
+            let (from, until) = lines.next().unwrap().split_once(" --> ").unwrap();
+            (ms(from), ms(until), lines.collect::<Vec<_>>().join(". "))
+        })
+        .collect()
+}
+
+#[test]
+fn every_line_the_player_says_is_a_subtitle_up_to_the_last_picture_of_two_films() {
+    let movie = opened_and_closed();
+    let video = Video::new(movie.clone(), VideoFormat::WIDE).then(movie.clone());
+    let read = read_srt(&video.subtitles());
+    let words: Vec<String> = read.iter().map(|(_, _, words)| words.clone()).collect();
+    let mut said: Vec<String> = movie.spoken_lines().iter().map(|line| line.said()).collect();
+    assert_eq!(said.first().map(String::as_str), Some("Welcome. Part one"));
+    assert_eq!(said.last().map(String::as_str), Some("Bye. See you soon"));
+    said.extend(said.clone());
+    assert_eq!(words, said);
+    // Each film takes a whole number of pictures, and the last subtitle ends with the last one.
+    let pictures = (movie.duration_ms() * 30).div_ceil(1000) * 2;
+    assert_eq!(read.last().unwrap().1, pictures * 1000 / 30);
+    assert_eq!(video.duration_ms(), pictures * 1000 / 30);
+    for pair in read.windows(2) {
+        assert!(pair[0].0 < pair[0].1 && pair[0].1 <= pair[1].0, "in order, none over another: {pair:?}");
+    }
+    assert_eq!(subtitles(&[movie.clone(), movie]), video.subtitles(), "30 pictures a second");
+}
+
+#[test]
+fn a_line_with_no_recording_is_named_and_nothing_is_written() {
+    let movie = opened_and_closed();
+    let all: Vec<String> = movie.spoken_lines().iter().map(|line| line.said()).collect();
+    let but_the_farewell = narration_of(all.iter().filter(|said| !said.starts_with("Bye")).cloned());
+    let path = std::env::temp_dir().join(format!("ravenrs-video-unsaid-{}.mov", std::process::id()));
+    let video = Video::new(movie.clone(), VideoFormat::WIDE).narration(but_the_farewell);
+    let error = video.write(&path, |_, _| {}).expect_err("the farewell has no recording");
+    assert!(matches!(&error, VideoError::Unrecorded(said) if *said == ["Bye. See you soon"]), "{error:?}");
+    assert!(error.to_string().contains("Bye. See you soon"), "{error}");
+    assert!(!path.exists());
+    assert!(Video::new(movie.clone(), VideoFormat::WIDE).narration(narration_of(all)).missing().is_empty());
+    assert!(Video::new(movie, VideoFormat::WIDE).missing().is_empty(), "a video with no voice needs none");
 }

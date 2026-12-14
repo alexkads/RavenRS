@@ -8,6 +8,7 @@ use ravenrs_widgets::{Ui, View};
 use crate::movie::{Hotspot, HotspotKind, Movie, MovieError};
 use crate::narration::Narration;
 use crate::session_film::{Pace, SessionFilm};
+use crate::spoken::words_of;
 
 const FRAME: f64 = 1.0 / 30.0;
 /// How fast the pointer travels, in logical pixels a second, and its limits.
@@ -109,8 +110,7 @@ impl Recorder {
     /// How long a box stays: as long as its recording, or as reading it takes.
     /// The player says the title and then the text.
     fn speaking_seconds(&self, title: &str, text: &str) -> f64 {
-        let said = format!("{title}. {text}");
-        match self.narration.as_ref().and_then(|narration| narration.seconds(&said)) {
+        match self.narration.as_ref().and_then(|narration| narration.seconds(&words_of(title, text))) {
             Some(seconds) => (seconds + AFTER_SPEAKING).max(READING_LEAST),
             None => reading_seconds(title, text),
         }

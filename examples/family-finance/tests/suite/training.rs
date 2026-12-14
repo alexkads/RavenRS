@@ -1139,7 +1139,7 @@ fn pack_narration() {
 fn most_of_what_the_films_say_is_recorded() {
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/treinamentos");
     let bytes = std::fs::read(folder.join("narracao.voz")).expect("the narration");
-    let narration = ravenrs::movie::Narration::new(Box::leak(bytes.into_boxed_slice()));
+    let narration = ravenrs::movie::Narration::from_bytes(bytes).expect("a voice package");
     let (mut all, mut recorded) = (0, 0);
     for file in std::fs::read_dir(&folder).expect("films") {
         let path = file.expect("film").path();
