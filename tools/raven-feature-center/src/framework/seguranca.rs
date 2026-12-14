@@ -196,14 +196,19 @@ impl Page {
         .authenticator(ExternalSignIn::new(directory.clone(), Rc::new(CompanyLogin)).issuer(ISSUER))
         .merge(RoleMerge::AllRoles)
         .door(door)
-        .aside(Card::new(
-            VStack::new((
-                Text::new("Empresa Exemplo").style(TextStyle::Headline),
-                Text::new("Quem entra aqui é quem a empresa diz, e pode o que o papel dele no portal deixa.")
+        .aside(
+            VStack::new((Card::new(
+                VStack::new((
+                    Text::new("Empresa Exemplo").style(TextStyle::Headline),
+                    Text::new(
+                        "Quem entra aqui é quem a empresa diz, e pode o que o papel dele no portal deixa.",
+                    )
                     .foreground(Semantic::InkMuted),
-            ))
-            .spacing(6.0),
-        ))
+                ))
+                .spacing(6.0),
+            ),))
+            .padding(16.0),
+        )
         .sign_in_action(
             SignInAction::new("Voltar à escolha da empresa", move || {
                 told.set("Voltou à escolha da empresa: nada do que foi digitado ficou.".to_owned());

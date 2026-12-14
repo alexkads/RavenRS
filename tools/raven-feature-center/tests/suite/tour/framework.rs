@@ -531,7 +531,7 @@ fn an_application_in_code_has_its_brand_counts_controls_and_records_from_elsewhe
     for shown in ["Clínica Vida", "Unidade Centro", "3 consultas hoje"] {
         assert!(c.says(shown), "{shown}: {:?}", c.texts());
     }
-    assert!(c.says("retornos") && c.says("vencid"), "who is due back, as it opens: {:?}", c.texts());
+    assert!(c.says("consultas de retorno vencidas"), "who is due back, as it opens: {:?}", c.texts());
     c.press("Consultas de hoje");
     assert!(c.says("Paula Nunes"), "records no storage keeps: {:?}", c.texts());
     c.press("Pacientes");

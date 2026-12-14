@@ -123,7 +123,12 @@ fn patient() -> EntityInfo {
             .caption("Plano"),
         )
         .field(FieldInfo::new("return_on", FieldKind::Date).caption("Retorno"))
-        .due_digest(DueDigest::new("return_on").label("name").words("retorno", "retornos").named(2))
+        .due_digest(
+            DueDigest::new("return_on")
+                .label("name")
+                .words("consulta de retorno", "consultas de retorno")
+                .named(2),
+        )
         .field(FieldInfo::new("rating", FieldKind::Integer).caption("Satisfação").editor(STARS))
         .field(
             FieldInfo::new("visits", FieldKind::Collection("Visit".into()))

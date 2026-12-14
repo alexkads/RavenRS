@@ -19,7 +19,7 @@ pub fn register(session: &Session) {
     session.register_control(ID, || {
         Box::new(ravenrs::prelude::Alert::new(
             PAGE,
-            "O ponto de venda usa os drivers dos periféricos e só roda no desktop: cargo run -p feature-center.",
+            "O ponto de venda usa os drivers dos periféricos e só roda no desktop: cargo run --manifest-path tools/raven-feature-center/Cargo.toml.",
         )) as ravenrs::prelude::AnyView
     });
 }

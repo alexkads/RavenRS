@@ -369,7 +369,7 @@ fn door_aside() -> impl ravenrs::prelude::View {
             .spacing(2.0),
         ) as AnyView
     };
-    Card::new(
+    let people = Card::new(
         VStack::new(vec![
             Box::new(Text::new("Quem pode entrar").style(TextStyle::Title)) as AnyView,
             person("ana", "Administradores: tudo, com a Administração"),
@@ -378,7 +378,11 @@ fn door_aside() -> impl ravenrs::prelude::View {
             Box::new(Text::new(format!("A senha das três contas é {}.", seed::PASSWORD))),
         ])
         .spacing(12.0),
-    )
+    );
+    // In the middle of the height it is given, beside the card of signing in.
+    VStack::new((Spacer::new(), HStack::new((Spacer::new(), people, Spacer::new())), Spacer::new()))
+        .align(Align::Stretch)
+        .grow(1.0)
 }
 
 fn language_of(opening: &Opening) -> Language {
