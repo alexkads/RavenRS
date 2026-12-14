@@ -1,5 +1,21 @@
 [
   {
+    "versao": "0.1.3",
+    "data": "2026-12-03",
+    "titulo": "O RavenComponentBook tira a data do calendário da biblioteca.",
+    "importante": false,
+    "novidades": [
+      "A data do índice do design system sai do ravenrs-core, sem uma cópia própria do calendário; o texto gravado é o mesmo (#1106)."
+    ],
+    "por_que_atualizar": "Para ter uma conta de data só, a da biblioteca; o que o livro grava não muda.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1106
+    ]
+  },
+  {
     "versao": "0.1.2",
     "data": "2026-11-20",
     "titulo": "O RavenComponentBook diz como cada componente se dimensiona, como reage ao ponteiro, ao foco, ao clique e ao teclado, e mede tudo também no glass.",

@@ -24,6 +24,8 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+// O relógio é o da biblioteca, igual no desktop e no navegador.
+use ravenrs::core::clock::wall_ms as agora_ms;
 use ravenrs::prelude::*;
 
 use crate::foto::{Foto, Painel, Setor, Tom, painel, relogio};
@@ -80,18 +82,6 @@ fn guardar_layout(pasta: &Path, i: usize) {
     if let Some(a) = arquivo_layout(pasta) {
         let _ = std::fs::write(a, i.to_string());
     }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn agora_ms() -> f64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
-}
-
-/// No navegador o `SystemTime` não existe: o relógio é o do JavaScript.
-#[cfg(target_arch = "wasm32")]
-fn agora_ms() -> f64 {
-    js_sys::Date::now()
 }
 
 /// De onde vêm os dados.

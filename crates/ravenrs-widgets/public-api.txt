@@ -3143,6 +3143,7 @@ method BuildCx::ui_waker
 method BuildCx::use_state
 method BuildCx::viewport
 method BuildCx::wake_at
+method BuildCx::wall_ms
 method BuildCx::wheel_scrolls_sideways
 method BuildCx::widget_id
 method BuildCx::window
@@ -5275,6 +5276,7 @@ method Ui::set_time
 method Ui::set_view_profiling
 method Ui::set_viewport
 method Ui::set_waker
+method Ui::set_wall_ms
 method Ui::shortcuts
 method Ui::sound
 method Ui::stats

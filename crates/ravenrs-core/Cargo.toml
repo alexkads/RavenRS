@@ -21,6 +21,10 @@ live = ["dep:ravenrs-live"]
 [dependencies]
 ravenrs-live = { workspace = true, optional = true }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# The clock on the wall in a browser, where std has none.
+js-sys.workspace = true
+
 [dev-dependencies]
 proptest.workspace = true
 

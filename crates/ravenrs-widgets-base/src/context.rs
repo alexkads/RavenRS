@@ -808,6 +808,9 @@ pub struct BuildCx<'a> {
     pub focus_request: Option<WidgetId>,
     #[doc(hidden)]
     pub now: f64,
+    /// The clock on the wall when the app started, set by a test; the system's when there is none.
+    #[doc(hidden)]
+    pub wall_start: Option<f64>,
     labels: Rc<crate::Labels>,
     ui_waker: crate::UiWaker,
     /// Values a view gives the views built inside it, one per type, such as the sidebar a row is
@@ -922,6 +925,7 @@ impl<'a> BuildCx<'a> {
             scroll_requests: Vec::new(),
             focus_request: None,
             now: 0.0,
+            wall_start: None,
             labels: DEFAULT_LABELS.with(Rc::clone),
             ui_waker,
             scoped: HashMap::new(),
@@ -1580,6 +1584,33 @@ impl<'a> BuildCx<'a> {
     /// schedule anything; use [`Self::wake_at`] to be rebuilt later.
     pub fn now(&self) -> f64 {
         self.now
+    }
+
+    /// The time on the wall, in milliseconds since 1970-01-01 in UTC, on the desktop and in a
+    /// browser: to compare with an instant a file or a server gave. [`Self::now`] is the one for
+    /// animations and [`Self::wake_at`]. Reading it does not schedule anything.
+    ///
+    /// A test sets it with [`Ui::set_wall_ms`](crate::Ui::set_wall_ms), so the same steps see the
+    /// same time.
+    ///
+    /// ```
+    /// use ravenrs_widgets::{BuildCx, NodeId, Text, Ui, View};
+    ///
+    /// struct Uptime(f64);
+    /// impl View for Uptime {
+    ///     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+    ///         let seconds = (cx.wall_ms() - self.0) / 1000.0;
+    ///         cx.wake_at(cx.now() + 1.0);
+    ///         cx.child(&Text::new(format!("up for {seconds:.0} s")))
+    ///     }
+    /// }
+    ///
+    /// let mut ui = Ui::new(Uptime(1_767_268_800_000.0), ravenrs_style::Theme::raven_dark());
+    /// ui.set_wall_ms(1_767_268_860_000.0);
+    /// ui.update();
+    /// ```
+    pub fn wall_ms(&self) -> f64 {
+        self.wall_start.map_or_else(ravenrs_core::clock::wall_ms, |start| start + self.now * 1000.0)
     }
 
     /// Watches the whole UI while this view is built: each painted frame, the
