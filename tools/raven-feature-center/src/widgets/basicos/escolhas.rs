@@ -26,6 +26,7 @@ impl View for ChoicesPage {
         let exposure = cx.use_state(|| 0.0_f32);
         let contrast = cx.use_state(|| 12.0_f32);
         let grain = cx.use_state(|| 30.0_f32);
+        let adjustments = (cx.viewport().width - 64.0).clamp(240.0, 360.0);
         cx.child(
             &VStack::new((
                 Text::new(PAGE).style(TextStyle::Title),
@@ -116,7 +117,7 @@ impl View for ChoicesPage {
                     )),
                 ))
                 .spacing(4.0)
-                .width(360.0)
+                .width(adjustments)
                 .align(Align::Stretch),
                 // As mesmas cinco opções em dois lugares: onde não cabem lado a lado, viram uma lista.
                 VStack::new((

@@ -61,7 +61,7 @@ impl View for PlaygroundPage {
                 Ok(("roteiro.txt".into(), code.as_bytes().to_vec()))
             })
             .output_open(!narrow)
-            .height(if narrow { 420.0 } else { 360.0 });
+            .height(if narrow { 420.0 } else { 520.0 });
 
         cx.child(
             &VStack::new((
