@@ -670,6 +670,27 @@ pub const PAGES: &[Page] = &[
         icon: IconName::Image,
         make: || Box::new(imagem::ver::ImageViewingPage),
     },
+    Page {
+        id: kit::mostradores::ID,
+        caption: kit::mostradores::PAGE,
+        group: "Kit",
+        icon: IconName::Activity,
+        make: || Box::new(kit::mostradores::DialsPage),
+    },
+    Page {
+        id: graficos::pista::ID,
+        caption: graficos::pista::PAGE,
+        group: "Gráficos e fluxos",
+        icon: IconName::Flag,
+        make: || Box::new(graficos::pista::TrackMapPage),
+    },
+    Page {
+        id: graficos::particulas::ID,
+        caption: graficos::particulas::PAGE,
+        group: "Gráficos e fluxos",
+        icon: IconName::Sparkles,
+        make: || Box::new(graficos::particulas::ParticleFieldPage),
+    },
 ];
 
 /// The page with this id.

@@ -24,6 +24,7 @@ mod grade;
 mod graficos;
 mod imagem;
 mod kit_campos;
+mod kit_mostradores;
 mod kit_navegacao;
 mod listas;
 

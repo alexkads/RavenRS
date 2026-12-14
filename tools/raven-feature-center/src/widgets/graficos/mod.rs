@@ -6,6 +6,8 @@ pub mod cabos;
 pub mod fluxo;
 pub mod paineis;
 pub mod painel;
+pub mod particulas;
+pub mod pista;
 pub mod sankey;
 pub mod tipos;
 pub mod zoom;
