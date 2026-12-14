@@ -1,9 +1,9 @@
 //! Visual regression tests: components are rendered on the GPU and compared
 //! with reference images in `tests/golden/`.
 //!
-//! * A missing reference is written on first run (and the test passes).
-//! * `RAVENRS_UPDATE_GOLDEN=1 cargo test -p ravenrs --test suite visual::` rewrites them
-//!   after an intentional visual change; review the PNG diff before committing.
+//! * A missing reference fails the test: passing would hide that nothing was compared (#1301).
+//! * `RAVENRS_UPDATE_GOLDEN=1 cargo test -p ravenrs --test suite visual::` writes them,
+//!   for a new case or after an intentional visual change; review the PNG diff before committing.
 //! * Machines without a GPU adapter skip these tests.
 //!
 //! Comparison allows small per-pixel differences, since GPUs and drivers
@@ -91,10 +91,20 @@ fn check(name: &str, actual: &image::RgbaImage) {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
     let path = dir.join(format!("{name}.png"));
     let update = std::env::var_os("RAVENRS_UPDATE_GOLDEN").is_some();
-    if update || !path.exists() {
+    if update {
         actual.save(&path).expect("write golden");
         eprintln!("wrote reference {}", path.display());
         return;
+    }
+    if !path.exists() {
+        let out = dir.join(format!("{name}.actual.png"));
+        actual.save(&out).expect("write actual");
+        panic!(
+            "{name}: no reference to compare with; look at {}, then run again with \
+             RAVENRS_UPDATE_GOLDEN=1 to write {} and commit it",
+            out.display(),
+            path.display()
+        );
     }
     let expected = image::open(&path).expect("read golden").into_rgba8();
     assert_eq!(expected.dimensions(), actual.dimensions(), "{name}: size changed");
