@@ -19,7 +19,7 @@ fn folder() -> PathBuf {
 }
 
 /// The service of the example app, with what the page chose.
-fn spec(limit: bool, whole_system: bool, by_hand: bool) -> ServiceSpec {
+fn spec(limit: bool, delegate: bool, whole_system: bool, by_hand: bool) -> ServiceSpec {
     let program = PathBuf::from("/opt/raven-exemplo/raven-exemplo");
     let mut spec = if by_hand {
         ServiceSpec::new(
@@ -35,6 +35,7 @@ fn spec(limit: bool, whole_system: bool, by_hand: bool) -> ServiceSpec {
         .args(["servir", "--endereco", "0.0.0.0:8080"])
         .env("RUST_LOG", "info")
         .logs(folder().join("logs"))
+        .delegate(delegate)
         .system(whole_system);
     if limit {
         spec = spec.memory_max("1G");
@@ -58,11 +59,12 @@ impl View for ServicePage {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let system = cx.use_state(|| 0_u32);
         let limit = cx.use_state(|| true);
+        let delegate = cx.use_state(|| false);
         let whole = cx.use_state(|| false);
         let by_hand = cx.use_state(|| false);
         let said = cx.use_state(|| "Nada planejado".to_owned());
         let chosen = system_of(system.get());
-        let made = spec(limit.get(), whole.get(), by_hand.get());
+        let made = spec(limit.get(), delegate.get(), whole.get(), by_hand.get());
         let checked = match made.check() {
             Ok(()) => "Conferido: o serviço pode ser instalado".to_owned(),
             Err(why) => format!("Recusado: {why}"),
@@ -116,6 +118,7 @@ impl View for ServicePage {
                 Text::new("O serviço").style(TextStyle::Headline),
                 HStack::new((
                     toggle("Limite de 1G", limit.get(), flip(&limit)),
+                    toggle("Cgroup próprio", delegate.get(), flip(&delegate)),
                     toggle("Do sistema todo", whole.get(), flip(&whole)),
                     toggle("Nome à mão", by_hand.get(), flip(&by_hand)),
                 ))

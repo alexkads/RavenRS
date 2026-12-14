@@ -1923,6 +1923,11 @@ fn the_service_page_writes_the_file_of_each_system_and_plans_with_no_command_run
     }
     c.press("Limite de 1G: sim");
     assert!(!c.says("MemoryMax"), "with no limit, no MemoryMax: {:?}", c.texts());
+    // A cgroup of its own to divide: only systemd has it, and only when asked.
+    assert!(!c.says("Delegate=yes"), "{:?}", c.texts());
+    c.press("Cgroup próprio: não");
+    assert!(c.says("Delegate=yes"), "{:?}", c.texts());
+    c.press("Cgroup próprio: sim");
     c.press("Do sistema todo: não");
     // For the whole system; the file stays in the folder of the dry run, never in /etc.
     assert!(
