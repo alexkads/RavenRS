@@ -127,7 +127,8 @@ impl View for DataGridPage {
         let server = cx.use_state(|| made_up_server(&asked, &sent, false).chunk_size(100).max_chunks(8));
         let paged = cx.use_state(|| made_up_server(&asked, &sent, true));
         let narrow = cx.viewport().width < 720.0;
-        let height = if narrow { 420.0 } else { 520.0 };
+        // Narrow, the bars over the rows take more lines.
+        let height = if narrow { 640.0 } else { 520.0 };
 
         let body: AnyView = match tab.get() {
             0 => {
