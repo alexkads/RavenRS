@@ -351,6 +351,16 @@ impl<C> LayoutTree<C> {
         })
     }
 
+    /// Whether `node` gives up its content's width and its content's height when its stack has no
+    /// room for them (a least size of zero): what a wrapper around it passes on with
+    /// [`Self::fill_of`], so that what scrolls inside still has an end to scroll to.
+    pub fn yields(&self, node: LayoutId) -> (bool, bool) {
+        let zero = LengthPercentageAuto::length(0.0);
+        self.taffy
+            .style(node)
+            .map_or((false, false), |style| (style.min_size.width == zero, style.min_size.height == zero))
+    }
+
     /// Adds a leaf whose size comes from the measure callback given to [`Self::compute`].
     pub fn measured_leaf(&mut self, style: LayoutStyle, context: C) -> Result<LayoutId, LayoutError> {
         Ok(self.taffy.new_leaf_with_context(style.to_taffy(), context)?)

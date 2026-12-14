@@ -1,16 +1,18 @@
 {
-  "versao": "0.2.0",
-  "titulo": "O cockpit segue a sessão que está na tela do Claude Desktop.",
+  "versao": "0.3.0",
+  "titulo": "Todo layout rola na vertical, com a barra de layouts fixa no topo.",
   "importante": false,
   "novidades": [
-    "Ao trocar de sessão no Claude Desktop, a janela passa a mostrar a sessão nova sozinha, em até um segundo, pelo atual.json que o mod grava.",
-    "O --sessao <id> vale para a primeira tela; depois, a janela segue a sessão da tela. Sem atual.json, continua na sessão viva mais recente."
+    "Numa janela baixa ou numa sessão com muitos passos, o conteúdo rola em vez de sumir embaixo da janela, nos oito layouts.",
+    "A barra de layouts fica no lugar enquanto o conteúdo rola.",
+    "Um retrato novo da sessão mantém a posição; trocar de layout ou de sessão volta ao topo.",
+    "A roda do mouse sobre a pista rola a tela; com a pista ampliada, move a pista."
   ],
-  "por_que_atualizar": "Para o cockpit acompanhar a conversa em que você está, sem precisar abrir de novo.",
+  "por_que_atualizar": "Para ver os setores e o rádio que ficavam cortados embaixo da janela.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1187
+    1190
   ]
 }

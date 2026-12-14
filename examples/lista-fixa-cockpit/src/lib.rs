@@ -19,7 +19,7 @@ mod web;
 
 pub use layouts::Layout;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
@@ -63,20 +63,21 @@ pub(crate) fn tom_do(cor: Semantic) -> Tone {
     }
 }
 
-fn arquivo_layout() -> Option<PathBuf> {
-    foto::pasta_padrao().and_then(|p| p.parent().map(|d| d.join("cockpit-layout")))
+/// Onde fica a escolha de layout: ao lado da pasta vigiada (`~/.claude/lista-fixa/cockpit-layout`).
+fn arquivo_layout(pasta: &Path) -> Option<PathBuf> {
+    pasta.parent().map(|d| d.join("cockpit-layout"))
 }
 
-fn layout_guardado() -> usize {
-    arquivo_layout()
+fn layout_guardado(pasta: &Path) -> usize {
+    arquivo_layout(pasta)
         .and_then(|a| std::fs::read_to_string(a).ok())
         .and_then(|t| t.trim().parse::<usize>().ok())
         .filter(|i| *i < Layout::TODOS.len())
         .unwrap_or(0)
 }
 
-fn guardar_layout(i: usize) {
-    if let Some(a) = arquivo_layout() {
+fn guardar_layout(pasta: &Path, i: usize) {
+    if let Some(a) = arquivo_layout(pasta) {
         let _ = std::fs::write(a, i.to_string());
     }
 }
@@ -192,13 +193,18 @@ impl View for Cockpit {
         let t = cx.now();
         cx.wake_at(t + 1.0);
         // O layout escolhido: barra no topo, atalhos 1 a 8, e a escolha guardada.
-        let guardar = matches!(self.fonte, Fonte::Pasta(_) | Fonte::Sessao { .. });
+        let guardar = match &self.fonte {
+            Fonte::Pasta(pasta) | Fonte::Sessao { pasta, .. } => Some(pasta.as_path()),
+            _ => None,
+        };
         let inicial = self.inicial;
-        let aba = cx.use_state(move || if guardar { layout_guardado() } else { inicial });
+        let aba = cx.use_state(|| guardar.map_or(inicial, layout_guardado));
         let salvo = cx.use_state(move || None::<usize>);
-        if guardar && salvo.get() != Some(aba.get()) {
+        if let Some(pasta) = guardar
+            && salvo.get() != Some(aba.get())
+        {
             if salvo.get().is_some() {
-                guardar_layout(aba.get());
+                guardar_layout(pasta, aba.get());
             }
             salvo.set(Some(aba.get()));
         }
@@ -237,6 +243,9 @@ impl View for Cockpit {
         let inclinada = cx.use_state(|| true);
         // O tema vale para o gráfico do Foco, que só aceita `Color` nas séries.
         let tema = *cx.theme();
+        // A rolagem volta ao topo quando muda o layout ou a sessão; um retrato novo da mesma sessão,
+        // a cada segundo, não mexe nela (#1190).
+        let chave = chave_da_rolagem(aba.get(), dados.get().as_ref().map(|f| f.sessao.as_str()));
         let corpo: Box<dyn View> = match dados.get() {
             Some(f) => {
                 let p = painel(&f, agora);
@@ -253,11 +262,22 @@ impl View for Cockpit {
             }
             None => Box::new(tela_vazia()),
         };
+        // A barra fica fixa no topo; só o corpo rola, em qualquer layout.
+        let rolagem = Keyed::new(chave, ScrollView::new((corpo,)).align(Align::Stretch));
         // A tela ocupa a janela inteira, com a margem lateral que cada layout já põe.
-        let tela = VStack::new((barra, corpo)).spacing(0.0).align(Align::Stretch).grow(1.0);
+        let tela = VStack::new((barra, rolagem)).spacing(0.0).align(Align::Stretch).grow(1.0);
         let raiz = VStack::new((tela,)).align(Align::Stretch).grow(1.0).background(Semantic::Canvas);
         cx.child(&raiz)
     }
+}
+
+/// A identidade da rolagem do corpo: muda com o layout e com a sessão, e só com eles.
+fn chave_da_rolagem(layout: usize, sessao: Option<&str>) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    layout.hash(&mut h);
+    sessao.hash(&mut h);
+    h.finish()
 }
 
 /// O título pequeno em caixa alta de um grupo ("AGORA", "DEPOIS"). O RavenRS não tem um estilo
@@ -564,20 +584,25 @@ fn tela_cockpit(
     .spacing(6.0);
     let radio = Alert::new(radio_t, radio_m).tone(radio_tom);
     let lista = List::new(setores).compact();
-    // Numa janela baixa, o cockpit rola em vez de cortar o rádio.
+    // A rolagem é a do corpo, em `Cockpit::build`, a mesma dos outros layouts (#1190).
     if tela.larga() {
         // À esquerda o carro (placar, luzes, pista e telemetria); à direita os setores e o rádio.
         let esquerda = VStack::new((placar, luzes(p.leds, p.nivel), mapa, telemetria))
             .spacing(8.0)
             .align(Align::Stretch);
         let direita = VStack::new((lista, radio)).spacing(8.0).align(Align::Stretch);
-        Box::new(ScrollView::new((colunas(tela, esquerda, direita),)).spacing(8.0).padding(MARGEM).grow(1.0))
-    } else {
         Box::new(
-            ScrollView::new((placar, luzes(p.leds, p.nivel), mapa, lista, telemetria, radio))
+            VStack::new((colunas(tela, esquerda, direita),))
                 .spacing(8.0)
                 .padding(MARGEM)
-                .grow(1.0),
+                .align(Align::Stretch),
+        )
+    } else {
+        Box::new(
+            VStack::new((placar, luzes(p.leds, p.nivel), mapa, lista, telemetria, radio))
+                .spacing(8.0)
+                .padding(MARGEM)
+                .align(Align::Stretch),
         )
     }
 }

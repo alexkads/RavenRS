@@ -146,3 +146,30 @@ fn the_track_and_its_points_take_only_the_theme_colors() {
         }
     }
 }
+
+#[test]
+fn the_wheel_scrolls_the_page_until_the_track_is_zoomed() {
+    let zoom = State::new(ZoomView::fit());
+    let track = TrackMap::new(lap(2)).height(200.0).label("Lap").zoom(zoom.binding());
+    let mut ui = Ui::new(ScrollView::new((track, Spacer::new().min(900.0))), Theme::raven_dark());
+    ui.set_viewport(Size::new(400.0, 300.0), 1.0);
+    ui.update();
+    let top = |ui: &mut Ui| {
+        let tree = ui.access_tree();
+        tree.nodes.iter().find(|n| n.name.as_deref() == Some("Lap")).expect("the track").bounds.y()
+    };
+    let wheel = |ui: &mut Ui| {
+        ui.handle_event(&Event::Scroll { position: Point::new(200.0, 60.0), delta: Point::new(0.0, -40.0) });
+        ui.update();
+    };
+    let start = top(&mut ui);
+    wheel(&mut ui);
+    assert!((top(&mut ui) - (start - 40.0)).abs() < 0.5, "the whole track shows: the page scrolls");
+    assert_eq!(zoom.get(), ZoomView::fit(), "and the track stays as it was");
+    ui.handle_event(&Event::Pinch { position: Point::new(200.0, 60.0), delta: 1.0 });
+    ui.update();
+    let (page, center) = (top(&mut ui), zoom.get().center);
+    wheel(&mut ui);
+    assert!((top(&mut ui) - page).abs() < 0.5, "zoomed, the page stays");
+    assert_ne!(zoom.get().center, center, "and the track moves");
+}

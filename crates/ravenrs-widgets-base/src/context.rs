@@ -1293,6 +1293,13 @@ impl<'a> BuildCx<'a> {
         self.elements.get(node.0 as usize).map_or((0.0, false), |e| self.layout.fill_of(e.layout))
     }
 
+    /// Whether `node` may be narrower and shorter than its content, for a wrapper that should give
+    /// way as the view inside it does.
+    #[doc(hidden)]
+    pub fn yields(&self, node: NodeId) -> (bool, bool) {
+        self.elements.get(node.0 as usize).map_or((false, false), |e| self.layout.yields(e.layout))
+    }
+
     /// Creates a text leaf that wraps to the width its parent offers.
     pub fn text(&mut self, text: &str, attrs: &TextAttrs, color: Color, style: LayoutStyle) -> NodeId {
         let layout = self.text.layout(text, attrs);
