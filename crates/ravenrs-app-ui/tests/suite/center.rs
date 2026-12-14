@@ -9,7 +9,7 @@ use ravenrs_app::*;
 use ravenrs_app_ui::*;
 use ravenrs_core::{AccessAction, Event, Key, Modifiers, Point, PointerButton, Role, Size};
 use ravenrs_style::Theme;
-use ravenrs_widgets::{Text as Label, Ui, View};
+use ravenrs_widgets::{HStack, Text as Label, Ui, View};
 
 fn product() -> EntityInfo {
     EntityInfo::new("Product")
@@ -588,6 +588,65 @@ fn an_action_can_go_inside_a_form_and_not_above_it_too() {
     assert_eq!(w.names(Role::Button).iter().filter(|name| *name == "Stamp").count(), 1);
     w.press("Stamp");
     assert!(w.says("Stamped"));
+}
+
+const ON_THE_SHELF: [&str; 3] = ["Add to the stock", "Take out of the stock", "Print the label"];
+
+struct Shelf;
+
+impl ViewController for Shelf {
+    fn id(&self) -> &str {
+        "Shelf"
+    }
+    fn actions(&self) -> Vec<Action> {
+        ON_THE_SHELF
+            .iter()
+            .map(|name| {
+                let said = *name;
+                Action::simple(said, said).category(ActionCategory::InForm("Shelf".into())).on_execute(
+                    move |cx| {
+                        cx.message(Message::new(format!("Done: {said}"), MessageKind::Information));
+                        Ok(())
+                    },
+                )
+            })
+            .collect()
+    }
+}
+
+struct ShelfModule;
+
+impl Module for ShelfModule {
+    fn name(&self) -> &str {
+        "Shelf"
+    }
+    fn view_controllers(&self) -> Vec<Box<dyn ViewController>> {
+        vec![Box::new(Shelf)]
+    }
+}
+
+#[test]
+fn commands_in_a_row_of_a_phone_go_in_the_menu_instead_of_past_the_edge() {
+    let (mut w, database) = World::over(vec![product()], |b| b.module(ShelfModule));
+    let key = add(&database, "Mesa", 5.0);
+    w.open("Product", &key);
+    let commands = ActionContainer::new(w.session.clone(), [ActionCategory::InForm("Shelf".into())]);
+    let row = HStack::new((commands, Label::new("Shelf 3"))).spacing(8.0);
+    let mut phone = World::showing(row, w.session.clone());
+    phone.ui.set_viewport(Size::new(327.0, 700.0), 1.0);
+    phone.settle();
+    for node in phone.ui.access_tree().nodes.iter().filter(|n| n.name.is_some()) {
+        assert!(node.bounds.max_x() <= 327.5, "{:?} at {:?}", node.name, node.bounds);
+    }
+    let out = phone.names(Role::Button);
+    assert!(out.iter().any(|name| name == ON_THE_SHELF[0]), "{out:?}");
+    assert!(!out.iter().any(|name| name == ON_THE_SHELF[2]), "{out:?}");
+    let more = out.iter().find(|name| !ON_THE_SHELF.contains(&name.as_str())).expect("the menu").clone();
+    phone.press(&more);
+    let inside = phone.names(Role::MenuItem);
+    for name in ON_THE_SHELF {
+        assert!(out.iter().chain(&inside).any(|found| found == name), "{name}: {out:?} {inside:?}");
+    }
 }
 
 #[test]

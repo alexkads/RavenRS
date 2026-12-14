@@ -1559,6 +1559,17 @@ impl<'a> BuildCx<'a> {
         }
     }
 
+    /// How much the node gives up, against its siblings, when its stack has no room for all of
+    /// them: 0 keeps its whole size, and a node with a fixed size, which starts at 0, gives way
+    /// with 1.
+    #[doc(hidden)]
+    pub fn set_shrink(&mut self, node: NodeId, factor: f32) {
+        let Some(id) = self.elements.get(node.0 as usize).map(|e| e.layout) else { return };
+        if let Err(error) = self.layout.set_shrink(id, factor) {
+            self.fail(error);
+        }
+    }
+
     /// Keeps the focus here when Escape has nothing to close, instead of taking it away: for what
     /// uses Escape as a step of its own, such as the way out of a code editor.
     #[doc(hidden)]

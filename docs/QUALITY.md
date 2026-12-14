@@ -14,7 +14,7 @@ A component is ✅ in [PARITY.md](PARITY.md) only when all of these hold:
 6. **Edge cases.** Empty data, a single item, huge counts, non-ASCII text, out-of-range values (clamped, never panicking) and a zero-size viewport.
 7. **Performance.** Meets the [performance contract](#performance-contract) and stays inside the budgets below. Large collections are virtualized.
 8. **Tests.** At least one behavior test that drives it through `Ui` (pointer and keyboard). Property tests for any pure logic. A golden image for any component whose drawing is non-trivial.
-9. **Docs and demo.** A page in the [feature center](../tools/raven-feature-center) that shows every public feature, with a step in its tour, in the same pull request: `scripts/feature-center-coverage.py` fails the check otherwise (#580). Until #579 retires the [component gallery](../examples/component-gallery), the short sample there stays too.
+9. **Docs and demo.** A page in the [feature center](../tools/raven-feature-center) that shows every public feature, with a step in its tour, in the same pull request: `scripts/feature-center-coverage.py` fails the check otherwise (#580). The [component gallery](../examples/component-gallery), the demonstration in English on the site, has a short sample too.
 
 ## Definition of done for a crate's documentation
 
@@ -198,7 +198,7 @@ The size of a WebAssembly build, after `wasm-opt -Oz`:
 | `raven-feature-center`, `--no-default-features --features widgets,playground` (#587) | 19,341,123 | 6,083,834 |
 | `raven-feature-center`, every feature: the whole center, the components and the playground (#587) | 20,123,847 | 6,386,374 |
 
-The feature center replaces the gallery on the site (#579) at about the same size: with the playground it is 78 KB gzipped smaller than the gallery, and the whole center, application framework included, adds 225 KB gzipped to it. The pages of the components alone, with no playground, are a third of that.
+The feature center, in Portuguese, is about the size of the gallery, the demonstration in English on the site: with the playground it is 78 KB gzipped smaller than the gallery, and the whole center, application framework included, adds 225 KB gzipped to it. The pages of the components alone, with no playground, are a third of that.
 
 Link-time optimization drops what an app does not call, so the feature costs an app without charts about 0.2 KB gzipped. Turning it off saves compile time, not download size. An app that does use charts pays about 105 KB gzipped, its own demos included.
 

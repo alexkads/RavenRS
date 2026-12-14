@@ -5,7 +5,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use ravenrs_core::{Border, ImageData, Insets, Key, Role, Size};
-use ravenrs_layout::{Align, Axis, LayoutStyle};
+use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
 use ravenrs_reactive::{Binding, State};
 use ravenrs_style::{Semantic, TextStyle};
 
@@ -14,7 +14,7 @@ use crate::ViewExt;
 use crate::context::{BuildCx, NodeId, Paint, QuadPaint, Semantics};
 use crate::view::View;
 use crate::zoom::{ZoomControl, ZoomView, zoom_stop};
-use crate::{ButtonSize, ContentMode, HStack, IconButton, IconName, Image, Skeleton, Spacer, Text};
+use crate::{ButtonSize, ContentMode, HStack, IconButton, IconName, Image, Skeleton, Text};
 
 /// Room around the pages.
 const MARGIN: f32 = 16.0;
@@ -176,7 +176,7 @@ impl View for PagedDocumentView {
 
         let (back_to, on_to) = (page.clone(), page.clone());
         let last_page = count.saturating_sub(1);
-        let bar = HStack::new((
+        let pages = HStack::new((
             IconButton::new(IconName::ChevronUp)
                 .label(labels.previous_page.clone())
                 .size(ButtonSize::Small)
@@ -188,13 +188,17 @@ impl View for PagedDocumentView {
                 .disabled(wanted >= last_page)
                 .on_click(move || on_to.set((wanted + 1).min(last_page))),
             Text::new(labels.page_name(wanted + 1, count)).style(TextStyle::Callout),
-            Spacer::new(),
-            ZoomControl::new(zoom.clone()).range(LEAST_ZOOM, MOST_ZOOM),
         ))
         .spacing(cx.theme().spacing.s3)
-        .align(Align::Center)
-        .padding(Insets::symmetric(cx.theme().spacing.s2, cx.theme().spacing.s4))
-        .background(Semantic::Surface);
+        .align(Align::Center);
+        // Where the two do not fit side by side, the zoom goes to a line of its own.
+        let bar = HStack::new((pages, ZoomControl::new(zoom.clone()).range(LEAST_ZOOM, MOST_ZOOM)))
+            .spacing(cx.theme().spacing.s2)
+            .wrap()
+            .justify(Justify::SpaceBetween)
+            .align(Align::Center)
+            .padding(Insets::symmetric(cx.theme().spacing.s2, cx.theme().spacing.s4))
+            .background(Semantic::Surface);
         let bar = cx.child(&bar);
 
         let (size_of, heights, picture, names) =

@@ -1435,10 +1435,12 @@ impl View for Select {
         let is_open = open.get() && state.accepts_input();
         let hovered = cx.is_hovered() && state.accepts_input();
         let current = self.options.get(self.selected.get()).map_or("", String::as_str);
-        let label =
-            util::label(cx, current, self.size.text_style(), None, state.ink(theme.color(Semantic::Ink)));
+        // On one line: a name longer than the field ends with an ellipsis.
+        let attrs = util::attrs(&theme, self.size.text_style(), None);
+        let ink = state.ink(theme.color(Semantic::Ink));
+        let label = cx.text_truncated(current, &attrs, ink, LayoutStyle::leaf());
         let label = cx.container(
-            LayoutStyle { grow: 1.0, ..LayoutStyle::stack(Axis::Horizontal) },
+            LayoutStyle { grow: 1.0, min_width: Some(0.0), ..LayoutStyle::stack(Axis::Horizontal) },
             &[label],
             Paint::None,
         );

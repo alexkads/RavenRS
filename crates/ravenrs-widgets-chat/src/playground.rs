@@ -6,22 +6,33 @@ use std::fmt;
 use std::rc::Rc;
 
 use ravenrs_core::Key;
-use ravenrs_layout::Align;
+use ravenrs_layout::{Align, Axis, LayoutStyle};
 use ravenrs_reactive::{Binding, State};
 use ravenrs_style::{Semantic, TextStyle};
 
 use crate::code_editor::{CodeDiagnostic, CodeEditor, CodeLanguage};
-use crate::context::{BuildCx, NodeId};
+use crate::context::{BuildCx, NodeId, Paint};
 use crate::{
     Alert, AnyView, Badge, Button, ButtonStyle, Divider, Dot, DropdownMenu, HStack, IconButton, IconName,
     Keyed, MenuItem, ScrollView, SegmentedControl, Select, Spacer, SplitPane, SplitPanes, Text, Tone, VStack,
-    View, ViewExt,
+    View, ViewExt, util,
 };
 
 /// Below this width the code and the result take turns, as two tabs.
 const TABS_BREAKPOINT: f32 = 768.0;
 const CODE_MIN_WIDTH: f32 = 320.0;
 const RESULT_MIN_WIDTH: f32 = 320.0;
+/// What the bar takes besides its words: its padding on both sides, and the gap between parts.
+const BAR_PADDING: f32 = 12.0;
+const BAR_GAP: f32 = 8.0;
+/// A button without its label: the padding, and the icon with its gap. A little over what it
+/// takes, so the bar folds before it is tight.
+const BUTTON_ROOM: f32 = 64.0;
+const ICON_BUTTON_ROOM: f32 = 40.0;
+/// The keys shown in the Run button.
+const KEYS_ROOM: f32 = 64.0;
+/// The examples to choose from, in the wide bar.
+const PICKER_WIDTH: f32 = 220.0;
 /// The share of the width the result starts with; the code, with its longer lines, gets the rest.
 const RESULT_SHARE: f32 = 0.4;
 
@@ -396,7 +407,9 @@ impl View for Playground {
             log.borrow_mut().add(fresh);
         }
 
-        let narrow = cx.viewport().width < TABS_BREAKPOINT;
+        // By the room it got, not only by the window: it may be one part of a wide one.
+        let room = cx.scroll_viewport().map_or(cx.viewport().width, |own| own.width);
+        let narrow = cx.viewport().width < TABS_BREAKPOINT || room < CODE_MIN_WIDTH + RESULT_MIN_WIDTH;
         let found = problems.get();
         let late = log.borrow().problems.clone();
         let printed = log.borrow().lines.clone();
@@ -419,7 +432,8 @@ impl View for Playground {
             );
             Box::new(
                 Select::new(pick, self.examples.iter().map(|(name, _)| name.clone()))
-                    .label(labels.playground_example.clone()),
+                    .label(labels.playground_example.clone())
+                    .width(PICKER_WIDTH),
             ) as AnyView
         });
         let restore: Option<Rc<dyn Fn()>> = (!self.examples.is_empty()).then(|| {
@@ -477,17 +491,49 @@ impl View for Playground {
                 .on_click(move || go())
         };
 
-        // The bar. Wide, every action is a button; narrow, the ones besides Run go in a menu.
+        // The bar. Wide, every action is a button; where they do not fit, the ones besides Run go
+        // in a menu.
+        let folded = narrow || {
+            let words = |cx: &mut BuildCx<'_>, text: &str, style, weight| {
+                let attrs = util::attrs(cx.theme(), style, weight);
+                cx.measure_text(text, &attrs).width
+            };
+            let bold = Some(ravenrs_style::Weight::SEMIBOLD);
+            let mut need = 2.0 * BAR_PADDING;
+            if let Some(title) = &self.title {
+                need += words(cx, title, TextStyle::Headline, None) + BAR_GAP;
+            }
+            if picker.is_some() {
+                need += PICKER_WIDTH + BAR_GAP;
+            }
+            let buttons = extras
+                .iter()
+                .map(|(label, ..)| label)
+                .chain(restore.is_some().then_some(&labels.playground_restore))
+                .chain(download.is_some().then_some(&labels.playground_download));
+            for label in buttons {
+                need += words(cx, label, TextStyle::Body, bold) + BUTTON_ROOM + BAR_GAP;
+            }
+            if toggle_screen.is_some() {
+                need += ICON_BUTTON_ROOM + BAR_GAP;
+            }
+            need += words(cx, &labels.playground_run, TextStyle::Body, bold) + BUTTON_ROOM + KEYS_ROOM;
+            need > room
+        };
         let mut bar: Vec<AnyView> = Vec::new();
         // Narrow, the examples take the title's place.
         if let Some(title) = self.title.as_ref().filter(|_| !narrow || self.examples.len() < 2) {
-            bar.push(Box::new(Text::new(title.clone()).style(TextStyle::Headline)));
+            bar.push(Box::new(Text::new(title.clone()).style(TextStyle::Headline).truncate()));
         }
-        if narrow {
-            if let Some(picker) = picker {
-                bar.push(Box::new(VStack::new((picker,)).align(Align::Stretch).grow(1.0)));
-            } else {
-                bar.push(Box::new(Spacer::new()));
+        if folded {
+            match picker {
+                Some(picker) if narrow => {
+                    bar.push(Box::new(VStack::new((picker,)).align(Align::Stretch).grow(1.0)));
+                }
+                picker => {
+                    bar.extend(picker);
+                    bar.push(Box::new(Spacer::new()));
+                }
             }
             let mut menu = DropdownMenu::new(labels.playground_more.clone())
                 .icon(IconName::Ellipsis)
@@ -518,6 +564,10 @@ impl View for Playground {
                 menu = menu.item(MenuItem::new(label.clone()).icon(*icon).on_select(move || toggle()));
             }
             bar.push(Box::new(menu));
+            // Narrow, it is at the bottom, under the thumb.
+            if !narrow {
+                bar.push(Box::new(run_button()));
+            }
         } else {
             if let Some(picker) = picker {
                 bar.push(picker);
@@ -559,9 +609,9 @@ impl View for Playground {
             bar.push(Box::new(run_button()));
         }
         let bar = HStack::new(bar)
-            .spacing(8.0)
+            .spacing(BAR_GAP)
             .align(Align::Center)
-            .padding((8.0, 12.0))
+            .padding((8.0, BAR_PADDING))
             .background(Semantic::Surface);
 
         // How the code stands, under the editor and in the narrow footer.
@@ -803,7 +853,7 @@ impl View for Playground {
                     .pane(SplitPane::new(code).range(CODE_MIN_WIDTH, f32::MAX))
                     .pane(
                         SplitPane::new(right)
-                            .size((cx.viewport().width * RESULT_SHARE).max(RESULT_MIN_WIDTH))
+                            .size((room * RESULT_SHARE).max(RESULT_MIN_WIDTH))
                             .range(RESULT_MIN_WIDTH, f32::MAX),
                     )
                     .grow(1.0),
@@ -826,6 +876,22 @@ impl View for Playground {
             Some(height) => cx.child(&whole.background(Semantic::Canvas).height(height)),
             None => cx.child(&whole.background(Semantic::Canvas).grow(1.0)),
         };
+        // Around it, filling its place as it does, to hear how wide it got.
+        let (grow, stretch) = cx.fill_of(node);
+        let (_, yields) = cx.yields(node);
+        let node = cx.container(
+            LayoutStyle {
+                align: Align::Stretch,
+                align_self: stretch.then_some(Align::Stretch),
+                grow,
+                min_width: Some(0.0),
+                min_height: yields.then_some(0.0),
+                ..LayoutStyle::stack(Axis::Vertical)
+            },
+            &[node],
+            Paint::None,
+        );
+        cx.report_frame(node);
         building.now.set(false);
         // What the build printed shows in the next one. Asked for only when it differs from
         // what the last build printed: the same lines on every build are printed each frame,

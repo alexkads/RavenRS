@@ -4733,6 +4733,7 @@ method SegmentedControl::fill
 method SegmentedControl::icons
 method SegmentedControl::label
 method SegmentedControl::new
+method SegmentedControl::or_select
 method SegmentedControl::read_only
 method SegmentedControl::with_icons
 method Select::disabled

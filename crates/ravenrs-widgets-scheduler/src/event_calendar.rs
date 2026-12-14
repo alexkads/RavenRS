@@ -1264,7 +1264,8 @@ impl View for RecurrenceEditor {
         );
         let mut rows: Vec<crate::AnyView> = vec![Box::new(
             SegmentedControl::new(frequency, labels.recurrence_frequencies.clone())
-                .label(labels.recurrence_name.clone()),
+                .label(labels.recurrence_name.clone())
+                .or_select(),
         )];
         if repeats {
             let interval = part(
@@ -1321,7 +1322,8 @@ impl View for RecurrenceEditor {
                 },
             );
             let ends = SegmentedControl::new(kind, labels.recurrence_ends.clone())
-                .label(labels.recurrence_ends_name.clone());
+                .label(labels.recurrence_ends_name.clone())
+                .or_select();
             let extra: Option<crate::AnyView> = match rule.end {
                 RecurrenceEnd::Until(day) => {
                     let last = part(

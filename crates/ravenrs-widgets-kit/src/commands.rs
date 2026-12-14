@@ -8,7 +8,7 @@ use std::rc::Rc;
 use ravenrs_core::{Border, CursorIcon, Insets, Point, Role, Size};
 use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
 use ravenrs_reactive::{Binding, State};
-use ravenrs_style::{Semantic, TextStyle};
+use ravenrs_style::{Semantic, TextStyle, Weight};
 
 use crate::context::{BuildCx, NodeId, Paint, Placement, QuadPaint, Semantics};
 use crate::floating::{PANEL_MARGIN, move_by_handle, panel_inside};
@@ -23,6 +23,7 @@ use crate::{
 const BUTTON_PADDING: f32 = 26.0;
 const ICON_ROOM: f32 = 22.0;
 const TOOLBAR_GAP: f32 = 4.0;
+const TOOLBAR_HEIGHT: f32 = 36.0;
 const SEPARATOR_ROOM: f32 = 9.0;
 const MORE_ROOM: f32 = 36.0;
 
@@ -126,7 +127,7 @@ impl ToolbarAction {
             return MORE_ROOM;
         }
         let theme = *cx.theme();
-        let attrs = util::attrs(&theme, TextStyle::Callout, None);
+        let attrs = util::attrs(&theme, TextStyle::Callout, Some(Weight::SEMIBOLD));
         let text = cx.measure_text(&self.label, &attrs).width;
         text + BUTTON_PADDING + if self.icon.is_some() { ICON_ROOM } else { 0.0 }
     }
@@ -355,21 +356,44 @@ impl View for Toolbar {
         if !hidden.is_empty() {
             children.push(cx.keyed_child(u64::MAX, &MoreMenu(hidden)));
         }
-        let node = cx.container(
+        let bar = cx.container(
             LayoutStyle {
                 spacing: TOOLBAR_GAP,
                 align: Align::Center,
-                align_self: Some(Align::Stretch),
-                height: Some(36.0),
+                height: Some(TOOLBAR_HEIGHT),
                 min_width: Some(0.0),
-                overflow_hidden: true,
-                grow: if self.aligned_end { 1.0 } else { 0.0 },
                 justify: if self.aligned_end { Justify::End } else { Justify::Start },
                 ..LayoutStyle::stack(Axis::Horizontal)
             },
             &children,
             Paint::None,
         );
+        // With no height of its own, it makes the bar ask its row for the room of every command,
+        // whatever shows now: that is how it hears when there is room for them again.
+        let whole = widths.iter().map(|w| w + TOOLBAR_GAP).sum::<f32>() - TOOLBAR_GAP;
+        let ruler = cx.container(
+            LayoutStyle { width: Some(whole.max(0.0)), height: Some(0.0), ..LayoutStyle::leaf() },
+            &[],
+            Paint::None,
+        );
+        let node = cx.container(
+            LayoutStyle {
+                spacing: 0.0,
+                align: Align::Stretch,
+                align_self: Some(Align::Stretch),
+                height: Some(TOOLBAR_HEIGHT),
+                min_height: Some(TOOLBAR_HEIGHT),
+                min_width: Some(0.0),
+                overflow_hidden: true,
+                grow: if self.aligned_end { 1.0 } else { 0.0 },
+                ..LayoutStyle::stack(Axis::Vertical)
+            },
+            &[bar, ruler],
+            Paint::None,
+        );
+        // In a row it gives way like anything else, which its fixed height would not let it do, and
+        // that is how it finds out that some commands have to go in the menu.
+        cx.set_shrink(node, 1.0);
         // Being a scroll container is what tells the next build how wide it is.
         cx.scrollable_virtual(node, false);
         let mut semantics = Semantics::new(ravenrs_core::Role::Group);

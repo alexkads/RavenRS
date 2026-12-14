@@ -1151,6 +1151,7 @@ pub struct SegmentedControl {
     unavailable: Vec<usize>,
     icons_only: bool,
     fill: bool,
+    or_select: bool,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -1165,6 +1166,7 @@ impl SegmentedControl {
             unavailable: Vec::new(),
             icons_only: false,
             fill: false,
+            or_select: false,
         }
     }
 
@@ -1181,6 +1183,7 @@ impl SegmentedControl {
             unavailable: Vec::new(),
             icons_only: false,
             fill: false,
+            or_select: false,
         }
     }
 
@@ -1205,6 +1208,25 @@ impl SegmentedControl {
     /// The segments share the width of the parent, instead of each taking its content's.
     pub fn fill(mut self) -> Self {
         self.fill = true;
+        self
+    }
+
+    /// Becomes a [`Select`](crate::Select) with the same options where the segments do not fit, as
+    /// on a phone, and goes back to segments when there is room. It goes by the room its place
+    /// gives it, not by the window. A control with an [option turned off](Self::disable_option)
+    /// stays in segments, as a list has no way to show that.
+    ///
+    /// ```
+    /// use ravenrs_reactive::State;
+    /// use ravenrs_widgets::SegmentedControl;
+    ///
+    /// let every = State::new(0_usize);
+    /// let repeats = SegmentedControl::new(every.binding(), ["Once", "Daily", "Weekly", "Monthly", "Yearly"])
+    ///     .label("Repeats")
+    ///     .or_select();
+    /// ```
+    pub fn or_select(mut self) -> Self {
+        self.or_select = true;
         self
     }
 
@@ -1257,7 +1279,7 @@ impl View for Segment {
         });
         let mut children = Vec::new();
         if let Some(icon) = self.icon {
-            children.push(util::icon(cx, icon, 14.0, color));
+            children.push(util::icon(cx, icon, SEGMENT_ICON.0, color));
         }
         if !self.icon_only {
             let label = util::label(cx, &self.label, TextStyle::Callout, Some(Weight::SEMIBOLD), color);
@@ -1265,9 +1287,12 @@ impl View for Segment {
             children.push(label);
         }
         let style = LayoutStyle {
-            padding: Insets::symmetric(0.0, if self.icon_only { 8.0 } else { 14.0 }),
+            padding: Insets::symmetric(
+                0.0,
+                if self.icon_only { SEGMENT_PADDING.1 } else { SEGMENT_PADDING.0 },
+            ),
             height: Some(30.0),
-            spacing: 6.0,
+            spacing: SEGMENT_ICON.1,
             align: Align::Center,
             justify: Justify::Center,
             grow: if self.grow { 1.0 } else { 0.0 },
@@ -1307,14 +1332,100 @@ impl View for Segment {
     }
 }
 
+/// The padding of a segment on each side, with a label and with only an icon.
+const SEGMENT_PADDING: (f32, f32) = (14.0, 8.0);
+/// The width of the icon of a segment, and the gap to its label.
+const SEGMENT_ICON: (f32, f32) = (14.0, 6.0);
+/// The padding around the segments, and the gap between them.
+const SEGMENTS_PADDING: (f32, f32) = (3.0, 2.0);
+
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part1"))]
+impl SegmentedControl {
+    /// How wide the segments are side by side.
+    fn whole_width(&self, cx: &mut BuildCx<'_>) -> f32 {
+        let attrs = util::attrs(cx.theme(), TextStyle::Callout, Some(Weight::SEMIBOLD));
+        let segments: f32 = self
+            .options
+            .iter()
+            .map(|(icon, label)| {
+                if self.icons_only {
+                    return SEGMENT_ICON.0 + 2.0 * SEGMENT_PADDING.1;
+                }
+                let icon = if icon.is_some() { SEGMENT_ICON.0 + SEGMENT_ICON.1 } else { 0.0 };
+                icon + cx.measure_text(label, &attrs).width + 2.0 * SEGMENT_PADDING.0
+            })
+            .sum();
+        let gaps = self.options.len().saturating_sub(1) as f32 * SEGMENTS_PADDING.1;
+        (segments + gaps + 2.0 * SEGMENTS_PADDING.0).ceil()
+    }
+
+    /// The segments where they fit, or a list of the same options, under a ruler as wide as the
+    /// segments: the ruler yields like them, so its box says how much room there is for them even
+    /// while the list, which is narrower, is the one that shows.
+    fn fitted(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let whole = self.whole_width(cx);
+        let fits = cx.scroll_viewport().is_none_or(|room| room.width + 0.5 >= whole);
+        let inner = if fits {
+            cx.keyed_child(0, &Segments(self))
+        } else {
+            let names = self.options.iter().map(|(_, label)| label.clone());
+            let mut list = crate::Select::new(self.selected.clone(), names)
+                .disabled(self.state.disabled)
+                .read_only(self.state.read_only)
+                .fill();
+            if let Some(label) = &self.label {
+                list = list.label(label.clone());
+            }
+            cx.keyed_child(1, &list)
+        };
+        let mark = cx.container(
+            LayoutStyle { width: Some(whole), height: Some(0.0), ..LayoutStyle::leaf() },
+            &[],
+            Paint::None,
+        );
+        let ruler = cx.container(
+            LayoutStyle {
+                overflow_hidden: true,
+                min_width: Some(0.0),
+                ..LayoutStyle::stack(Axis::Horizontal)
+            },
+            &[mark],
+            Paint::None,
+        );
+        let node = cx.container(
+            LayoutStyle {
+                spacing: 0.0,
+                align: Align::Stretch,
+                align_self: Some(if self.fill { Align::Stretch } else { Align::Fit }),
+                min_width: Some(0.0),
+                ..LayoutStyle::stack(Axis::Vertical)
+            },
+            &[ruler, inner],
+            Paint::None,
+        );
+        cx.report_frame(node);
+        node
+    }
+}
+
 impl View for SegmentedControl {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        if self.or_select && self.unavailable.is_empty() { self.fitted(cx) } else { Segments(self).build(cx) }
+    }
+}
+
+/// The segments of a [`SegmentedControl`], side by side.
+struct Segments<'a>(&'a SegmentedControl);
+
+impl View for Segments<'_> {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let control = self.0;
         let theme = *cx.theme();
         let focus_to = util::roving_cell(cx, None);
-        let count = self.options.len();
+        let count = control.options.len();
         let scope = cx.widget_id();
-        let available: Rc<[bool]> = (0..count).map(|i| !self.unavailable.contains(&i)).collect();
-        let segments: Vec<NodeId> = self
+        let available: Rc<[bool]> = (0..count).map(|i| !control.unavailable.contains(&i)).collect();
+        let segments: Vec<NodeId> = control
             .options
             .iter()
             .enumerate()
@@ -1322,8 +1433,8 @@ impl View for SegmentedControl {
                 let roving = util::Roving { index, count, focus_to: focus_to.clone() };
                 let choice = ChoiceOption {
                     roving,
-                    selected: self.selected.clone(),
-                    state: self.state,
+                    selected: control.selected.clone(),
+                    state: control.state,
                     available: available.clone(),
                 };
                 let segment = Segment {
@@ -1331,28 +1442,28 @@ impl View for SegmentedControl {
                     choice,
                     icon: *icon,
                     label: label.clone(),
-                    icon_only: self.icons_only,
-                    grow: self.fill,
+                    icon_only: control.icons_only,
+                    grow: control.fill,
                 };
-                if self.icons_only {
+                if control.icons_only {
                     // Its name, shown under the pointer, since no label says it.
                     let tip = crate::Tooltip::new(segment, label.clone()).open_delay(0.4);
-                    cx.child(&if self.fill { tip.fill() } else { tip })
+                    cx.child(&if control.fill { tip.fill() } else { tip })
                 } else {
                     cx.child(&segment)
                 }
             })
             .collect();
         let style = LayoutStyle {
-            padding: Insets::uniform(3.0),
-            spacing: 2.0,
-            align_self: Some(if self.fill { Align::Stretch } else { Align::Fit }),
+            padding: Insets::uniform(SEGMENTS_PADDING.0),
+            spacing: SEGMENTS_PADDING.1,
+            align_self: Some(if control.fill { Align::Stretch } else { Align::Fit }),
             ..LayoutStyle::stack(Axis::Horizontal)
         };
         let paint =
             QuadPaint { corner_radius: theme.radii.md, ..QuadPaint::new(theme.color(Semantic::Control)) };
         let node = cx.container(style, &segments, Paint::Quad(paint));
-        cx.semantics(node, self.state.semantics(group_semantics(self.label.as_deref())));
+        cx.semantics(node, control.state.semantics(group_semantics(control.label.as_deref())));
         node
     }
 }

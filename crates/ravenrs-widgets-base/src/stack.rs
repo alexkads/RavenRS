@@ -369,6 +369,9 @@ impl PageHeader {
     }
 }
 
+/// So much more than the 1 of the others that they keep their size while it has some to give.
+const GIVES_WAY_FIRST: f32 = 1.0e6;
+
 impl View for PageHeader {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
@@ -382,13 +385,23 @@ impl View for PageHeader {
         cx.semantics(title, Semantics::new(Role::Heading).level(level));
         let description = self.description.as_ref().map(|text| {
             let attrs = util::attrs(&theme, TextStyle::Callout, None);
-            cx.text_truncated(text, &attrs, theme.color(Semantic::InkMuted), LayoutStyle::leaf())
+            let line = cx.text_truncated(text, &attrs, theme.color(Semantic::InkMuted), LayoutStyle::leaf());
+            if self.compact {
+                // Beside the title, it is the one that gives way and ends with an ellipsis: the
+                // title only wraps once there is nothing left of it.
+                cx.set_shrink(line, GIVES_WAY_FIRST);
+            }
+            line
         });
         let mut top = vec![title];
         if self.compact {
             top.extend(description);
         }
-        top.extend(self.badges.iter().map(|badge| cx.child(badge.as_ref())));
+        for badge in &self.badges {
+            let badge = cx.child(badge.as_ref());
+            cx.set_shrink(badge, 0.0);
+            top.push(badge);
+        }
         let top = cx.container(
             LayoutStyle {
                 spacing: theme.spacing.s2,

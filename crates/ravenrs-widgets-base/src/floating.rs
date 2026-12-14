@@ -1583,9 +1583,11 @@ impl View for Combobox {
                 theme.color(Semantic::InkMuted),
             ),
         };
-        let label = util::label(cx, &text, TextStyle::Body, None, state.ink(color));
+        // On one line: a text longer than the field ends with an ellipsis.
+        let attrs = util::attrs(&theme, TextStyle::Body, None);
+        let label = cx.text_truncated(&text, &attrs, state.ink(color), LayoutStyle::leaf());
         let label = cx.container(
-            LayoutStyle { grow: 1.0, ..LayoutStyle::stack(Axis::Horizontal) },
+            LayoutStyle { grow: 1.0, min_width: Some(0.0), ..LayoutStyle::stack(Axis::Horizontal) },
             &[label],
             Paint::None,
         );

@@ -1,9 +1,10 @@
 //! The stories of `Checkbox`, `Toggle`, `Slider` and `SegmentedControl`.
 
+use ravenrs_layout::Align;
 use ravenrs_reactive::State;
 
 use super::{ArgType, ArgValue, Args, ComponentBook, Meta};
-use crate::{AnyView, Checkbox, IconName, SegmentedControl, Slider, Toggle};
+use crate::{AnyView, Checkbox, IconName, SegmentedControl, Slider, Toggle, VStack};
 
 fn checkbox(args: &Args) -> AnyView {
     let checkbox = if args.bool("optional") {
@@ -74,6 +75,10 @@ fn segmented(args: &Args) -> AnyView {
     .label(args.text("label"));
     if args.bool("fill") {
         control = control.fill();
+    }
+    if args.bool("or_select") {
+        let width = args.number("width") as f32;
+        return Box::new(VStack::new((control.or_select(),)).align(Align::Stretch).width(width));
     }
     Box::new(control)
 }
@@ -181,7 +186,22 @@ impl ComponentBook for SegmentedControl {
             .arg(ArgType::number("selected", 1.0, 0.0, 7.0, 1.0))
             .arg(ArgType::choice("look", &["Labels", "Icons only"], "Labels"))
             .arg(ArgType::bool("fill", false).description("The segments share the width of the parent."))
+            .arg(
+                ArgType::bool("or_select", false)
+                    .description("Becomes a select with the same options where the segments do not fit."),
+            )
+            .arg(
+                ArgType::number("width", 280.0, 160.0, 640.0, 10.0)
+                    .description("With or_select, the room the control gets."),
+            )
             .story("Three options", Args::new())
+            .story(
+                "Five options in a narrow place",
+                Args::new()
+                    .with("options", "Once, Daily, Weekly, Monthly, Yearly")
+                    .with("label", "Repeats")
+                    .with("or_select", true),
+            )
             .story(
                 "Two options",
                 Args::new().with("options", "List, Board").with("selected", 0.0).with("label", "View"),

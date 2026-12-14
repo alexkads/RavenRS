@@ -17,7 +17,7 @@ A bar with page and zoom over pages built only when they show.
 
 ## Sizing
 
-Hugs its content: 728 × 400 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 336 pt.
+Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt.
 
 ## Interaction
 
