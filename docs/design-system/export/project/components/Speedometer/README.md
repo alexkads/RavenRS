@@ -25,18 +25,18 @@ A dial with a scale, colored zones, a red line and a needle that springs to the 
 
 ## Stories
 
-- **Classic**: 200 × 170 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":-1.0,"redline":-1.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":false,"target":-1.0,"unit":"km/h","value":142.0,"zones":"None"}`
+- **Classic**: 200 × 171 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":-1.0,"redline":-1.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":false,"target":-1.0,"unit":"km/h","value":142.0,"zones":"None"}`
 - **Racing (rev counter)**: 200 × 164 pt, settings `{"label":"Revs","major":1000.0,"max":15000.0,"min":0.0,"peak":-1.0,"redline":12500.0,"size":200.0,"style":"Racing","sweep":240.0,"sweep_on_appear":false,"target":-1.0,"unit":"rpm","value":11200.0,"zones":"None"}`
 - **Arc**: 200 × 164 pt, settings `{"label":"Context","major":0.0,"max":100.0,"min":0.0,"peak":-1.0,"redline":-1.0,"size":200.0,"style":"Arc","sweep":240.0,"sweep_on_appear":false,"target":-1.0,"unit":"%","value":64.0,"zones":"None"}`
 - **Digital**: 200 × 164 pt, settings `{"label":"Session","major":0.0,"max":60.0,"min":0.0,"peak":-1.0,"redline":-1.0,"size":200.0,"style":"Digital","sweep":240.0,"sweep_on_appear":false,"target":-1.0,"unit":"min","value":38.0,"zones":"None"}`
-- **With a red line**: 200 × 170 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":-1.0,"redline":200.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":false,"target":-1.0,"unit":"km/h","value":212.0,"zones":"None"}`
-- **With a goal and a peak**: 200 × 170 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":171.0,"redline":-1.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":false,"target":120.0,"unit":"km/h","value":96.0,"zones":"None"}`
-- **Custom zones**: 200 × 170 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":-1.0,"redline":200.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":false,"target":-1.0,"unit":"km/h","value":72.0,"zones":"Eco"}`
-- **Sweep on start**: 200 × 170 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":-1.0,"redline":-1.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":true,"target":-1.0,"unit":"km/h","value":142.0,"zones":"None"}`
+- **With a red line**: 200 × 171 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":-1.0,"redline":200.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":false,"target":-1.0,"unit":"km/h","value":212.0,"zones":"None"}`
+- **With a goal and a peak**: 200 × 171 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":171.0,"redline":-1.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":false,"target":120.0,"unit":"km/h","value":96.0,"zones":"None"}`
+- **Custom zones**: 200 × 171 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":-1.0,"redline":200.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":false,"target":-1.0,"unit":"km/h","value":72.0,"zones":"Eco"}`
+- **Sweep on start**: 200 × 171 pt, settings `{"label":"Speed","major":0.0,"max":240.0,"min":0.0,"peak":-1.0,"redline":-1.0,"size":200.0,"style":"Classic","sweep":240.0,"sweep_on_appear":true,"target":-1.0,"unit":"km/h","value":142.0,"zones":"None"}`
 
 ## Sizing
 
-Hugs its content: 200 × 170 pt in a parent of 760 pt.
+Hugs its content: 200 × 171 pt in a parent of 760 pt.
 
 ## Behavior
 
@@ -48,7 +48,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 | Story | Part | Size | Radius | Fill | Border | Text | Icon | Left padding |
 |---|---|---|---|---|---|---|---|---|
-| Classic | ProgressIndicator "Speed" | 200.0 × 164.0 | — | — | — | Inter 600 12.0px ink-muted | — | 37.0 |
+| Classic | ProgressIndicator "Speed" | 200.0 × 171.0 | — | — | — | Inter 600 12.0px ink-muted | — | 37.0 |
 | Racing (rev counter) | ProgressIndicator "Revs" | 200.0 × 164.0 | — | — | — | Inter 600 12.0px ink-muted | — | 46.0 |
 | Arc | ProgressIndicator "Context" | 200.0 × 164.0 | — | — | — | Inter 600 22.0px ink | — | 86.0 |
 
