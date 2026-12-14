@@ -1,8 +1,8 @@
 //! The steps of the pages in src/widgets/kit/navegacao/.
 
 use super::*;
-use raven_feature_center::widgets::kit::navegacao::{destaques, etapas, novidades};
-use ravenrs_core::Key;
+use raven_feature_center::widgets::kit::navegacao::{colecoes, destaques, etapas, lateral, novidades};
+use ravenrs_core::{Event, Key, Modifiers};
 
 /// Gives the focus to what is called `name`, as Tab would.
 fn focus(c: &mut Center, name: &str) {
@@ -12,6 +12,91 @@ fn focus(c: &mut Center, name: &str) {
     let id = found.unwrap_or_else(|| panic!("nothing called {name}: {:?}", c.texts())).id;
     c.ui.perform_action(id, AccessAction::Focus);
     c.settle();
+}
+
+/// Presses `key` with Shift held.
+fn shifted(c: &mut Center, key: Key) {
+    c.ui.handle_event(&Event::KeyDown { key, modifiers: Modifiers { shift: true, ..Modifiers::default() } });
+    c.settle();
+}
+
+#[test]
+fn the_navigation_menu_closes_the_path_goes_back_and_the_details_fold() {
+    let mut c = Center::memory("ana");
+    c.press("Menu lateral e caminho");
+    assert!(c.has_name("Menu da loja"), "label names the landmark: {:?}", c.texts());
+    assert!(
+        c.says("Raven Loja") && c.says("Matriz"),
+        "SidebarBrand with subtitle in the header: {:?}",
+        c.texts()
+    );
+    assert!(c.says("Ana · caixa 2"), "footer: {:?}", c.texts());
+    c.press("Clientes");
+    assert!(c.says("Menu: Clientes"), "an item of the menu: {:?}", c.texts());
+    c.press("Alternar barra lateral");
+    assert!(c.says("Menu fechado"), "the trigger shares the state: {:?}", c.texts());
+    c.press("Alternar barra lateral");
+    assert!(c.says("Menu aberto"), "{:?}", c.texts());
+
+    c.activate("2026");
+    assert!(c.says("Caminho: voltou para 2026"), "on_navigate: {:?}", c.texts());
+    assert!(!c.has_name("Pedido 1042"), "the path ends where it went back to: {:?}", c.texts());
+    c.activate("Loja");
+    assert!(c.says("Caminho: voltou para Loja"), "{:?}", c.texts());
+
+    assert!(c.says("Cartão de crédito em 2 vezes"), "open(true) starts unfolded: {:?}", c.texts());
+    assert!(c.has_name("Falta confirmar"), "the mark of a folded one: {:?}", c.texts());
+    c.press("Endereço de entrega");
+    assert!(c.says("endereço à vista") && c.says("Rua das Flores"), "expanded binding: {:?}", c.texts());
+    let tree = c.ui.access_tree();
+    let switch =
+        tree.nodes.iter().find(|n| n.role == Role::Switch && n.name.as_deref() == Some("Avisos ao cliente"));
+    c.ui.perform_action(switch.expect("the switch of the disclosure").id, AccessAction::Click);
+    assert!(c.says("avisos desligados"), "switch: {:?}", c.texts());
+    assert!(!c.says("Mensagem quando sair"), "the switch does not unfold it: {:?}", c.texts());
+}
+
+#[test]
+fn the_navigation_menu_changes_variant_side_and_how_it_closes() {
+    let mut c = Center::memory("ana");
+    c.press("Menu lateral e caminho");
+    c.activate(lateral::VARIANTS[1]);
+    c.activate(lateral::COLLAPSES[2]);
+    c.activate("Menu do lado direito");
+    assert!(c.has_name("Menu da loja"), "floating on the right: {:?}", c.texts());
+    c.press("Alternar barra lateral");
+    assert!(c.says("Menu fechado"), "{:?}", c.texts());
+    assert!(!c.has_name("Clientes"), "hidden takes the menu away: {:?}", c.texts());
+}
+
+#[test]
+fn the_tables_and_cards_pick_cards_open_one_and_move_a_tile() {
+    let mut c = Center::memory("ana");
+    c.press("Tabelas e cartões");
+    assert!(c.says("Filtro de papel") && c.says("R$ 120,00"), "the rows of the table: {:?}", c.texts());
+    c.activate("Caneca por R$ 24,90");
+    c.activate("Bule por R$ 59,90");
+    assert!(c.says("Selecionados: Caneca, Bule"), "several selected: {:?}", c.texts());
+    c.activate(colecoes::MODES[1]);
+    c.activate("Moedor por R$ 31,90");
+    assert!(c.says("Selecionados: Moedor"), "one at a time: {:?}", c.texts());
+    // The keys go to the list of cards, which keeps the active one.
+    let tree = c.ui.access_tree();
+    let cards = tree.nodes.iter().find(|n| n.role == Role::List && n.name.as_deref() == Some("Catálogo"));
+    c.ui.perform_action(cards.expect("the list of cards").id, AccessAction::Focus);
+    c.key(Key::Enter);
+    assert!(c.says("Aberto: Moedor"), "on_open with Enter: {:?}", c.texts());
+
+    focus(&mut c, "Mover Vendas");
+    c.key(Key::ArrowDown);
+    assert!(!c.says("Quadros: vendas"), "a tile moved from the keyboard: {:?}", c.texts());
+    focus(&mut c, "Mover Estoque");
+    shifted(&mut c, Key::ArrowRight);
+    assert!(c.says("estoque 2×1"), "Shift with an arrow resizes: {:?}", c.texts());
+    c.press("Sobre as vendas");
+    assert!(c.says("Vendas: soma dos pedidos pagos"), "accessory of a tile: {:?}", c.texts());
+    c.activate("Travar os quadros");
+    assert!(!c.has_name("Mover Vendas"), "locked tiles have no handles: {:?}", c.texts());
 }
 
 #[test]

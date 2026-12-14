@@ -1,5 +1,5 @@
-//! The steps of the family `ravenrs-widgets-lists`: the pages Árvores e arquivos, Listas longas,
-//! Documentos e miniaturas and Ano inteiro.
+//! The steps of the family `ravenrs-widgets-lists`: the pages Árvores e arquivos, Listas longas and
+//! Documentos abertos.
 
 use super::*;
 use ravenrs_core::{Event, Key, Modifiers, Point, PointerButton};
@@ -122,4 +122,24 @@ fn the_long_lists_jump_select_follow_the_end_and_reorder() {
     assert!(c.says("Conferir estoque foi da posição 3 para a 2"), "on_reorder: {:?}", c.texts());
     c.key_with(Key::Home, alt());
     assert!(c.says("Primeira: Conferir estoque"), "to the top: {:?}", c.texts());
+}
+
+#[test]
+fn the_document_tabs_open_close_move_and_the_document_goes_where_it_is_sent() {
+    let mut c = Center::memory("ana");
+    c.press("Documentos abertos");
+    assert!(c.says("Aberto: Contrato de aluguel · 3 abas, 1 sem salvar"), "{:?}", c.texts());
+    c.activate("Proposta comercial");
+    assert!(c.says("Aberto: Proposta comercial"), "a click opens the tab: {:?}", c.texts());
+    c.focus_on(Role::Tab, "Proposta comercial");
+    c.key(Key::Delete);
+    assert!(c.says("Fechou Proposta comercial") && c.says("2 abas"), "on_close: {:?}", c.texts());
+    c.focus_on(Role::Tab, "Contrato de aluguel");
+    c.key_with(Key::ArrowRight, alt());
+    assert!(c.says("Aba da posição 1 foi para a 2"), "on_reorder: {:?}", c.texts());
+
+    c.press("Ir para a página 60");
+    assert!(c.says("Página 60 de 120"), "page: {:?}", c.texts());
+    c.press("Zoom 100%");
+    assert!(c.says("zoom 100%"), "zoom: {:?}", c.texts());
 }
