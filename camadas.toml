@@ -32,7 +32,7 @@ rotulo = "W2"
 # Os motores leves ficam logo acima do núcleo, porque só usam o núcleo (F5, #1096).
 separada = true
 pasta = "camadas/fluxos"
-pacotes = ["ravenrs-flows", "ravenrs-flows-runtime", "ravenrs-git"]
+pacotes = ["ravenrs-flows", "ravenrs-flows-runtime", "ravenrs-git", "ravenrs-data-validation"]
 
 [fiscal-motores]
 rotulo = "W3"

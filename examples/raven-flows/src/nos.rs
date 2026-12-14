@@ -22,6 +22,7 @@ pub fn look(kind: &str) -> (&'static str, IconName, &'static str) {
         "group" => ("Agrupar", IconName::Sigma, "Dados"),
         "split" => ("Separar lista", IconName::Split, "Dados"),
         "join" => ("Juntar em lista", IconName::Layers, "Dados"),
+        "validate" => ("Validar", IconName::CircleCheck, "Dados"),
         "codex" => ("Codex CLI", IconName::Terminal, "Agentes"),
         "claude" => ("Claude CLI", IconName::Sparkles, "Agentes"),
         "code_review" => ("Revisão de código", IconName::Eye, "Agentes"),
@@ -70,12 +71,12 @@ pub fn schema(kind: &str) -> Option<Vec<ParamField>> {
     })
 }
 
-/// The kinds of node of the app: the built-in ones and the coding agents installed on the
-/// computer, whose login stays with each CLI.
+/// The kinds of node of the app: the built-in ones, the one that checks the items against a
+/// schema and the coding agents installed on the computer, whose login stays with each CLI.
 pub fn catalog() -> Catalog {
     use ravenrs_agent_cli::{Agent, Cli};
     ravenrs_agent_cli::with_agents(
-        Catalog::builtin(),
+        ravenrs_data_validation::with_validation(Catalog::builtin()),
         Cli::new(Agent::Codex),
         Cli::new(Agent::Claude),
         Cli::new(Agent::Codex),
