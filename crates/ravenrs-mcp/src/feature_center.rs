@@ -67,27 +67,33 @@ pub fn entry(name: &str, krate: &str) -> Option<&'static Entry> {
 
 /// The page a caption names: its file and, for the pages of the components, its id.
 ///
-/// A page of the app framework is an entity of the center's model, declared by
-/// `demo("<Entity>", "<caption>", …)` in `model.rs`: its file is that one, and it opens from the
-/// navigation, so it has no id.
+/// A page of the app framework is an entity or a dashboard of the center's model, declared by
+/// `demo("<Entity>", "<caption>", …)` or `DashboardInfo::new(<ID>, "<caption>")`, or one of several
+/// pages of a file, each with a constant of its own (`SHELL_PAGE`). It opens from the navigation,
+/// so it has no id. One that comes with a module of the library has no file in the center.
 fn page_file(caption: &str) -> Option<(&'static str, Option<&'static str>)> {
     let declaration = format!("pub const PAGE: &str = {caption:?};");
+    let one_of_several = format!("_PAGE: &str = {caption:?};");
     let sources = || RUST_SOURCES.iter().filter(|(path, _)| path.starts_with(SOURCES));
     sources()
         .find(|(_, text)| text.contains(&declaration))
         .map(|(path, text)| (*path, string_const(text, "ID")))
         .or_else(|| {
             sources()
-                .find(|(path, text)| path.ends_with("/model.rs") && declares_demo(text, caption))
+                .find(|(_, text)| text.contains(&one_of_several) || declares_demo(text, caption))
                 .map(|(path, _)| (*path, None))
         })
 }
 
-/// Whether `text` calls `demo(name, caption, …)` with this caption as the second argument. The
-/// name is the entity's, between quotes or in a constant (`demo(CLOSING_TERM, "…", …)`, #1090).
+/// Whether `text` calls `demo(name, caption, …)`, or `DashboardInfo::new`, with this caption as the
+/// second argument. The name is the entity's, between quotes or in a constant (`demo(CLOSING_TERM, "…", …)`, #1090).
 fn declares_demo(text: &str, caption: &str) -> bool {
-    let quoted = format!("{caption:?},");
+    let quoted = format!("{caption:?}");
     text.match_indices(&quoted).any(|(at, _)| {
+        // The last argument, or one with more after it.
+        if !text[at + quoted.len()..].trim_start().starts_with([',', ')']) {
+            return false;
+        }
         // Before the caption: `demo(`, the entity's name and a comma.
         let before = text[..at].trim_end();
         let Some(before) = before.strip_suffix(',') else { return false };
@@ -102,7 +108,7 @@ fn declares_demo(text: &str, caption: &str) -> bool {
             }
             name
         };
-        rest.trim_end().ends_with("demo(")
+        ["demo(", "DashboardInfo::new("].iter().any(|call| rest.trim_end().ends_with(call))
     })
 }
 
@@ -230,8 +236,25 @@ mod tests {
         assert!(entries().len() > 100, "{}", entries().len());
         for entry in entries() {
             let Some(caption) = entry.page() else { continue };
-            assert!(page_file(caption).is_some(), "{}: no file declares the page {caption:?}", entry.name);
+            assert_ne!(
+                page_file(caption).is_some(),
+                FROM_A_MODULE.contains(&caption),
+                "{}: no file declares the page {caption:?}, or one does and it is listed as from a module",
+                entry.name
+            );
         }
+    }
+
+    /// Pages that a module of the library brings, so nothing in the center declares them.
+    const FROM_A_MODULE: [&str; 2] = ["Organizações", "Relatórios"];
+
+    #[test]
+    fn a_component_that_waits_says_its_issue_and_what_it_already_has() {
+        let entry = r#"{"crate": "x", "tipo": "Y", "pendente": true, "issue": 7, "conhecidos": ["new"]}"#;
+        let entry: Entry = serde_json::from_str(entry).unwrap();
+        let said = describe(&entry);
+        assert_eq!((&said["status"], &said["issue"]), (&json!("waiting"), &json!(7)));
+        assert_eq!(said["known_features"], json!(["new"]));
     }
 
     #[test]
@@ -241,6 +264,11 @@ mod tests {
         assert!(file.ends_with("/model.rs"), "{file}");
         assert_eq!(id, None);
         assert_eq!(page_file("Página que não existe"), None);
+        // A dashboard, and one of the pages of a file that has several.
+        let (file, id) = page_file("Editor de tokens").expect("the dashboard");
+        assert!(file.ends_with("/centro.rs") && id.is_none(), "{file} {id:?}");
+        let (file, id) = page_file("Janela montada à mão").expect("the page");
+        assert!(file.ends_with("/framework/telas.rs") && id.is_none(), "{file} {id:?}");
     }
 
     #[test]

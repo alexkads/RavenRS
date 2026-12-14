@@ -329,6 +329,7 @@ fn wizard_options(input: &CreateInput, sideways: bool) -> WizardOptions {
         title: input.title.clone(),
         culture: input.culture.clone().unwrap_or_else(|| defaults.culture.clone()),
         page,
+        data_member: input.data_member.clone(),
         accent: input.accent.clone().unwrap_or_else(|| defaults.accent.clone()),
         ..defaults
     }
@@ -449,11 +450,8 @@ fn labels(input: &CreateInput, fields: &[FieldInfo], source: DataSource) -> Resu
     // Columns share the width between the margins, so the right one takes whatever the labels leave.
     let page = &mut report.page;
     page.margin_right = (page.width - page.margin_left - mm(used_across)).max(0.0);
-    // The engine spaces lines only between two columns or more; in one, the gap is part of the row.
-    let gap_in_row = if across == 1 { mm(gap_down) } else { 0.0 };
-    report.detail.height += gap_in_row;
     // Half a point of slack, so rounding never sends the last line to another sheet.
-    page.margin_bottom = (page.height - page.margin_top - mm(used_down) - gap_in_row - 0.5).max(0.0);
+    page.margin_bottom = (page.height - page.margin_top - mm(used_down) - 0.5).max(0.0);
     for (i, (field, words)) in columns.iter().zip(&words).enumerate() {
         let mut style = Style::new().font_size((line * 0.62).clamp(5.0, 12.0)).padding(0.0);
         // A long value is cut at the edge instead of hiding half of a second line.
@@ -532,17 +530,7 @@ fn master_detail(input: &CreateInput, fields: &[FieldInfo], source: DataSource) 
         return Err(format!("'{missing}' is in detail_totals but not in detail_columns"));
     }
 
-    // The wizard reads the rows for how many decimals they have, so it gets them out of data_member.
-    let rows = match &input.data {
-        Some(data) => {
-            let rows = wizard::rows_of(data, member).into_iter().take(200).cloned().collect();
-            DataSourceKind::Json { data: Value::Array(rows) }
-        }
-        None => source.kind.clone(),
-    };
-    let rows = DataSource { name: source.name.clone(), kind: rows };
-    let mut report = table(input, fields, rows, columns.len() > 6)?;
-    report.data_sources = vec![source];
+    let mut report = table(input, fields, source, columns.len() > 6)?;
     // Each master row heads its own table, so it stands out instead of alternating.
     report.detail.odd_style = None;
     report.detail.even_style = None;

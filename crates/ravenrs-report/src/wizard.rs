@@ -116,6 +116,9 @@ pub struct WizardOptions {
     pub title: String,
     /// Culture for formats (`pt-BR`, `en-US`).
     pub culture: String,
+    /// The path to the rows inside the data, such as `orders`, when the data is not the list of
+    /// them itself. The report reads its rows from there too.
+    pub data_member: Option<String>,
     /// The fields to show, as columns, in order.
     pub columns: Vec<FieldInfo>,
     /// Group rows by this field, with a header and subtotals.
@@ -141,6 +144,7 @@ impl Default for WizardOptions {
         Self {
             title: "Report".into(),
             culture: "en-US".into(),
+            data_member: None,
             columns: Vec::new(),
             group_by: None,
             totals: Vec::new(),
@@ -186,22 +190,24 @@ pub fn table_report_with(source: DataSource, options: &WizardOptions, words: &[C
         _ => TextAlign::Left,
     };
     let pt = options.culture.to_lowercase().starts_with("pt");
-    // Whole-number columns show no decimals.
+    // Whole-number columns show no decimals. One with no value to go by shows them, as hiding
+    // them would print a wrong number.
+    let member = options.data_member.as_deref().filter(|member| !member.trim().is_empty());
     let rows_data = match &source.kind {
-        crate::model::DataSourceKind::Json { data } => rows_of(data, None),
+        crate::model::DataSourceKind::Json { data } => rows_of(data, member),
         _ => Vec::new(),
     };
     let whole: Vec<String> = options
         .columns
         .iter()
         .filter(|c| {
-            c.kind == FieldKind::Number
-                && rows_data.iter().take(200).all(|r| {
-                    let segs: Vec<String> = c.path.split('.').map(str::to_owned).collect();
-                    crate::engine::lookup(Some(r), &segs)
-                        .and_then(Json::as_f64)
-                        .is_none_or(|n| n.fract() == 0.0)
-                })
+            let segs: Vec<String> = c.path.split('.').map(str::to_owned).collect();
+            let mut values = rows_data
+                .iter()
+                .take(200)
+                .filter_map(|r| crate::engine::lookup(Some(r), &segs).and_then(Json::as_f64))
+                .peekable();
+            c.kind == FieldKind::Number && values.peek().is_some() && values.all(|n| n.fract() == 0.0)
         })
         .map(|c| c.path.clone())
         .collect();
@@ -300,6 +306,9 @@ pub fn table_report_with(source: DataSource, options: &WizardOptions, words: &[C
                 .style(Style::new().font_size(7.5).color(&options.muted).align(TextAlign::Right)),
             ),
         );
+    if let Some(member) = member {
+        report = report.data_member(member);
+    }
     if let Some(field) = &options.group_by {
         let mut group = Group::new(&format!("[{field}]")).header(
             Band::new(26.0)

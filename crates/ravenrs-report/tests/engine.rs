@@ -1000,3 +1000,87 @@ fn a_dashed_line_of_a_diagram_prints_dashed() {
     };
     assert!(paths(graph(true)) > paths(graph(false)) + 5, "the association prints as its dashes");
 }
+
+/// Labels of 50 in one column, with this room between them, on a page this high.
+fn one_column(height: f32, between: f32) -> Report {
+    use ravenrs_report::{Columns, PageSettings};
+    Report::new("Labels")
+        .page(PageSettings { width: 300.0, height, ..PageSettings::a4().margins(0.0) })
+        .columns(Columns::new(1).spaced(0.0, between))
+        .detail(Band::new(50.0).control(Control::field("[Name]").at(0.0, 0.0, 100.0, 20.0)))
+}
+
+fn tops_of(report: &Report, rows: usize) -> Vec<Vec<i32>> {
+    label_tops(&ReportEngine::new().render(report, &label_rows(rows)))
+        .into_iter()
+        .map(|page| page.into_iter().map(|(_, y)| y).collect())
+        .collect()
+}
+
+#[test]
+fn a_single_column_keeps_the_room_between_its_rows() {
+    // Three of 50 and two gaps of 10 fill a page of 170: the room goes between, not after the last.
+    assert_eq!(tops_of(&one_column(170.0, 10.0), 5), vec![vec![0, 60, 120], vec![0, 60]]);
+    assert_eq!(tops_of(&one_column(169.0, 10.0), 3), vec![vec![0, 60], vec![0]]);
+    // With no room asked for, as with no columns at all.
+    let mut plain = one_column(170.0, 0.0);
+    let spaced = tops_of(&plain, 5);
+    plain.columns = None;
+    assert_eq!(spaced, tops_of(&plain, 5));
+    assert_eq!(spaced, vec![vec![0, 50, 100], vec![0, 50]]);
+    // What comes after the last row is not a row.
+    let footer = Band::new(20.0).control(Control::label("Fim").at(0.0, 0.0, 100.0, 20.0));
+    assert_eq!(tops_of(&one_column(400.0, 10.0).report_footer(footer), 2), vec![vec![0, 60, 110]]);
+}
+
+#[test]
+fn rows_of_a_single_column_still_break_pages_and_stay_together() {
+    let mut breaking = one_column(400.0, 10.0);
+    breaking.detail.page_break_after = true;
+    assert_eq!(tops_of(&breaking, 3), vec![vec![0], vec![0], vec![0]]);
+    // Each row stays with the next, so they go as one: all on a page, with their room.
+    let mut together = one_column(400.0, 10.0);
+    together.detail.keep_with_next = true;
+    assert_eq!(tops_of(&together, 3), vec![vec![0, 60, 120]]);
+    let header = Band::new(30.0).control(Control::label("Lista").at(0.0, 0.0, 100.0, 20.0));
+    let grouped = one_column(400.0, 10.0).group(Group::new("1").header(header.keep_with_next()));
+    assert_eq!(tops_of(&grouped, 2), vec![vec![0, 30, 90]]);
+}
+
+/// The layout the wizard makes for a column of numbers, as text.
+fn wizard_layout(data: Json, member: Option<&str>) -> (Report, String) {
+    let options = wizard::WizardOptions {
+        data_member: member.map(str::to_owned),
+        columns: vec![wizard::FieldInfo { path: "total".into(), kind: FieldKind::Number }],
+        totals: vec!["total".into()],
+        ..wizard::WizardOptions::default()
+    };
+    let source = DataSource { name: "S".into(), kind: DataSourceKind::Json { data } };
+    let mut report = wizard::table_report(source, &options);
+    let made = report.clone();
+    report.data_sources.clear();
+    (made, report.to_json())
+}
+
+#[test]
+fn the_wizard_reads_decimals_from_the_rows_inside_the_data() {
+    // The count of records and the page numbers have formats of their own, so this looks at the cells.
+    let decimals = |text: &str| (text.matches("\"N2\"").count(), text.matches("\"N0\"").count());
+    let cents = json!({ "orders": [{ "total": 10.5 }, { "total": 3 }] });
+    let (report, layout) = wizard_layout(cents.clone(), Some("orders"));
+    assert_eq!(decimals(&layout), (2, 0), "the column and its total: {layout}");
+    assert_eq!(report.data_member.as_deref(), Some("orders"));
+    let printed = render(&report, &cents);
+    assert!(printed.page_text(0).iter().any(|text| text == "10.50"), "{:?}", printed.page_text(0));
+
+    let (_, whole) = wizard_layout(json!({ "orders": [{ "total": 10 }, { "total": 3.0 }] }), Some("orders"));
+    assert_eq!(decimals(&whole), (0, 2), "{whole}");
+    let (loose, layout) = wizard_layout(json!([{ "total": 10 }]), None);
+    assert_eq!((decimals(&layout), loose.data_member), ((0, 2), None));
+    // Nothing to go by: no member of that name, no rows, or rows without the value.
+    for (data, member) in
+        [(cents, Some("invoices")), (json!([]), None), (json!([{ "total": null }, { "name": "Ana" }]), None)]
+    {
+        assert_eq!(decimals(&wizard_layout(data, member).1), (2, 0), "{member:?}");
+    }
+}

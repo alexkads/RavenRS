@@ -208,12 +208,9 @@ fn feature_center_shows_pages_and_what_waits() {
     assert_eq!(button["status"], "shown");
     assert_eq!(button["page"], "Botões");
 
-    // One that still waits for its page says the issue it waits on and what it already has.
+    // Every component has its page since #1320, so none waits.
     let waiting = client.call("feature_center", json!({ "status": "waiting", "limit": 1 }));
-    let waiting = &waiting["components"][0];
-    assert_eq!(waiting["status"], "waiting");
-    assert_eq!(waiting["issue"], 579);
-    assert!(!waiting["known_features"].as_array().unwrap().is_empty(), "{waiting}");
+    assert_eq!((&waiting["total"], &waiting["components"]), (&json!(0), &json!([])), "{waiting}");
 
     let all = client.call("feature_center", json!({ "status": "shown", "limit": 300 }));
     assert_eq!(all["waiting"], 0);
@@ -729,6 +726,26 @@ fn create_report_layout_without_a_kind_is_the_table() {
 }
 
 #[test]
+fn create_report_layout_keeps_the_decimals_of_rows_inside_the_data() {
+    let mut client = Client::start();
+    let data = json!({ "orders": [{ "number": 1, "total": 10.5, "items": [{ "price": 2.25 }] }] });
+    let mut input = json!({ "title": "Orders", "data": data, "data_member": "orders" });
+    for kind in ["table", "master_detail"] {
+        input["kind"] = json!(kind);
+        if kind == "master_detail" {
+            input["detail_member"] = json!("items");
+        }
+        let made = client.call("create_report_layout", input.clone());
+        let layout = &made["layout"];
+        assert_eq!(layout["dataMember"], "orders", "{kind}");
+        assert_eq!(layout["dataSources"][0]["data"], data, "{kind}: the data is embedded as given");
+        let row = layout["detail"].to_string();
+        assert!(row.contains("\"N2\"") && row.contains("\"N0\""), "{kind}: total and number: {row}");
+        assert_eq!(made["check"]["valid"], true, "{kind}: {}", made["check"]);
+    }
+}
+
+#[test]
 fn create_report_layout_lays_labels_out_on_sheets() {
     let mut client = Client::start();
     let rows: Vec<Value> = (0..30)
@@ -779,6 +796,10 @@ fn create_report_layout_lays_labels_out_on_sheets() {
     // One column of 30 mm every 35 mm: eight to a sheet, so thirty take four.
     let single = client.call("create_report_layout", single);
     assert_eq!(single["check"]["render"]["pages"], 4, "{}", single["check"]);
+    let height = single["layout"]["detail"]["height"].as_f64().unwrap();
+    assert!((height - 30.0 * 72.0 / 25.4).abs() < 0.01, "the gap is not part of the label: {height}");
+    let gap = single["layout"]["columns"]["rowSpacing"].as_f64().unwrap();
+    assert!((gap - 5.0 * 72.0 / 25.4).abs() < 0.01, "{gap}");
 
     for (parameter, value, said) in [
         ("label_columns", json!(4), "from 1 to 3"),
