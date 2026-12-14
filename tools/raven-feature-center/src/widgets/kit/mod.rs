@@ -5,5 +5,6 @@ pub mod campos;
 pub mod cupom;
 pub mod expressoes;
 pub mod lista;
+pub mod mostradores;
 pub mod navegacao;
 pub mod parametros;

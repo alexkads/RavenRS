@@ -47,7 +47,8 @@ def _files(crate):
 
 def _hidden(text, start):
     """Whether the item starting at `start` carries #[doc(hidden)] in its attributes."""
-    before = text[:start].rstrip("\n").split("\n")
+    # What comes before on the item's own line is its indentation, inside an `impl`.
+    before = text[: text.rfind("\n", 0, start) + 1].rstrip("\n").split("\n")
     for line in reversed(before):
         line = line.strip()
         if line.startswith("#[doc(hidden)]"):
