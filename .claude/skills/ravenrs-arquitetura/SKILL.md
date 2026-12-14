@@ -134,7 +134,7 @@ cargo clippy --manifest-path camadas/plataforma/Cargo.toml -p ravenrs-platform-w
 
 O portão são as checagens do `cargo xtask`, porque o projeto não tem CI hospedado (skill `ravenrs-check`). `cargo xtask lint` itera rápido, sem testes (rustfmt, conferências baratas e clippy dos alterados). `cargo xtask dev` confere os pacotes alterados, com testes, antes do commit. `cargo xtask pr` é o gate do PR: formatação, clippy em tudo o que a mudança atinge e testes dos pacotes alterados e dos dependentes diretos. `cargo xtask release` roda antes de publicar e cobre clippy em desktop e wasm32, todos os testes com as imagens de referência, documentação e builds web.
 
-Mudança visual intencional exige regenerar as imagens de referência e revisar o diff dos PNGs:
+Mudança visual intencional exige regenerar as imagens de referência e revisar o diff dos PNGs. A cena que precisa de um gesto antes da foto (abrir um menu, parar o ponteiro sobre um botão) leva um passo de preparo como quinto argumento do `visual!`, com o relógio parado e o movimento reduzido; a que já existe no RavenComponentBook usa a história dele (#774):
 
 ```bash
 RAVENRS_UPDATE_GOLDEN=1 cargo test --manifest-path camadas/plataforma/Cargo.toml -p ravenrs --test suite visual::

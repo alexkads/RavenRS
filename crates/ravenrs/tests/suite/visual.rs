@@ -6,6 +6,11 @@
 //!   for a new case or after an intentional visual change; review the PNG diff before committing.
 //! * Machines without a GPU adapter skip these tests.
 //!
+//! A scene may have a step of preparation before the picture (`visual!` with a fifth argument):
+//! click, move the pointer or press a key, as a person would, and the clock waits. Most scenes of
+//! overlays and navigation are stories of RavenComponentBook, so the picture and the card are of
+//! the same screen.
+//!
 //! Comparison allows small per-pixel differences, since GPUs and drivers
 //! rasterize anti-aliased edges slightly differently.
 
@@ -14,8 +19,10 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use ravenrs::core::{AccessAction, Event, Key, Modifiers, PointerButton, Role};
 use ravenrs::prelude::*;
 use ravenrs::render::{GpuContext, Renderer, wgpu};
+use ravenrs::widgets::book::Args;
 use ravenrs::widgets::grid::Value;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -40,6 +47,40 @@ fn render(gpu: &GpuContext, view: impl View + 'static, theme: Theme, size: Size)
     ui.set_viewport(size, 1.0);
     ui.update();
     ui.update();
+    photograph(gpu, &ui, size)
+}
+
+/// Like [`render`], after `prepare` brought the view to what the picture is of: an open menu, a
+/// hint under the pointer. Motion is reduced and the clock is the test's, so nothing is caught
+/// halfway. The keys are written as on a Mac, whatever the machine.
+fn render_prepared(
+    gpu: &GpuContext,
+    view: impl View + 'static,
+    theme: Theme,
+    size: Size,
+    prepare: impl FnOnce(&mut Ui),
+) -> image::RgbaImage {
+    ravenrs::widgets::set_apple_keys(true);
+    let mut ui = Ui::new(view, theme);
+    ui.set_reduced_motion(true);
+    ui.set_viewport(size, 1.0);
+    settle(&mut ui, 0.0);
+    prepare(&mut ui);
+    settle(&mut ui, 1.0);
+    photograph(gpu, &ui, size)
+}
+
+/// Half a second from `start`, in ten frames: what opens is open, and what goes by itself after
+/// some seconds is still there.
+fn settle(ui: &mut Ui, start: f64) {
+    for frame in 0..=10 {
+        ui.set_time(start + f64::from(frame) * 0.05);
+        ui.update();
+    }
+}
+
+/// Draws what `ui` shows now and reads the pixels back.
+fn photograph(gpu: &GpuContext, ui: &Ui, size: Size) -> image::RgbaImage {
     let (w, h) = (size.width as u32, size.height as u32);
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("visual"),
@@ -324,6 +365,16 @@ macro_rules! visual {
             }
         }
     };
+    ($name:ident, $view:expr, $w:expr, $h:expr, $prepare:expr) => {
+        #[test]
+        fn $name() {
+            let Some(gpu) = gpu() else { return };
+            for (theme, suffix) in [(Theme::raven_dark(), "dark"), (Theme::raven_light(), "light")] {
+                let img = render_prepared(&gpu, $view, theme, Size::new($w, $h), $prepare);
+                check(&format!("{}_{suffix}", stringify!($name)), &img);
+            }
+        }
+    };
 }
 
 visual!(buttons_all_styles, buttons(), 520.0, 140.0);
@@ -462,3 +513,181 @@ fn video_preview_plays_on_one_texture() {
         f64::from(shown) / seconds
     );
 }
+
+// --- overlays and navigation (#774) ---------------------------------------------------------------
+
+/// A story of RavenComponentBook, with some of its settings changed, on the canvas of a window.
+fn story(title: &str, name: &str, changes: Args) -> AnyView {
+    let all = ravenrs::widgets::book::all();
+    let meta = all.iter().find(|meta| meta.title == title).expect("the component is in the book");
+    let story = meta.stories.iter().find(|story| story.name == name).expect("the story is in its card");
+    let mut args = meta.args_of(story);
+    for (name, value) in changes.iter() {
+        args = args.with(name, value.clone());
+    }
+    meta.render(story, &args)
+}
+
+fn on_canvas(view: AnyView) -> impl View {
+    VStack::new((view,)).padding(20.0)
+}
+
+fn nothing(_: &mut Ui) {}
+
+fn bounds(ui: &mut Ui, role: Role, name: &str) -> (u64, Rect) {
+    let tree = ui.access_tree();
+    let node = tree.find(role, name).unwrap_or_else(|| {
+        panic!(
+            "no {role:?} {name} in {:?}",
+            tree.nodes.iter().filter_map(|n| n.name.as_deref()).collect::<Vec<_>>()
+        )
+    });
+    (node.id, node.bounds)
+}
+
+fn click_named(ui: &mut Ui, role: Role, name: &str) {
+    let (id, _) = bounds(ui, role, name);
+    assert!(ui.perform_action(id, AccessAction::Click), "{name} answers a click");
+}
+
+fn hover_named(ui: &mut Ui, role: Role, name: &str) {
+    let (_, at) = bounds(ui, role, name);
+    ui.handle_event(&Event::PointerMove { position: at.center() });
+}
+
+fn press(ui: &mut Ui, key: Key) {
+    let modifiers = Modifiers::default();
+    ui.handle_event(&Event::KeyDown { key: key.clone(), modifiers });
+    ui.handle_event(&Event::KeyUp { key, modifiers });
+    ui.update();
+}
+
+/// Tab to the only control there is, and Enter.
+fn open_by_keyboard(ui: &mut Ui) {
+    press(ui, Key::Tab);
+    press(ui, Key::Enter);
+}
+
+/// The other button of the pointer, over the box that has the menu.
+fn right_click(ui: &mut Ui) {
+    let (_, at) = bounds(ui, Role::Label, "Right-click in this box");
+    let position = at.center();
+    ui.handle_event(&Event::PointerMove { position });
+    ui.handle_event(&Event::PointerDown { position, button: PointerButton::Secondary });
+    ui.handle_event(&Event::PointerUp { position, button: PointerButton::Secondary });
+}
+
+/// A picture as small as what it shows: the limit is a share of the pixels, so an empty ground would
+/// hide the change of a thin line.
+macro_rules! overlay {
+    ($name:ident, $title:expr, $story:expr, $changes:expr, $h:expr, $prepare:expr) => {
+        visual!($name, on_canvas(story($title, $story, $changes)), 480.0, $h, $prepare);
+    };
+}
+
+overlay!(dialog_open, "Overlays/Dialog", "Open", Args::new(), 360.0, nothing);
+overlay!(sheet_open_right, "Overlays/Sheet", "Open", Args::new().with("width", 300.0), 360.0, nothing);
+overlay!(sheet_open_left, "Overlays/Sheet", "Side: Left", Args::new().with("width", 300.0), 360.0, nothing);
+overlay!(popover_open, "Overlays/Popover", "Open", Args::new(), 180.0, nothing);
+overlay!(tooltip_on_hover, "Overlays/Tooltip", "Example", Args::new(), 150.0, |ui: &mut Ui| {
+    hover_named(ui, Role::Button, "Open a file")
+});
+overlay!(
+    toaster_success,
+    "Overlays/Toaster",
+    "Example",
+    Args::new().with("showing", false),
+    240.0,
+    |ui: &mut Ui| { click_named(ui, Role::Button, "Show toast") }
+);
+overlay!(dropdown_menu_open, "Overlays/DropdownMenu", "Example", Args::new(), 360.0, open_by_keyboard);
+overlay!(context_menu_open, "Overlays/ContextMenu", "Example", Args::new(), 220.0, right_click);
+/// Two menus with items, the second one open. In the story of the book the menu File has none.
+fn menubar() -> impl View {
+    let bar = Menubar::new()
+        .menu("File")
+        .item(MenuItem::new("New").icon(IconName::FilePlus).shortcut("⌘N"))
+        .menu("Edit")
+        .item(MenuItem::new("Undo").icon(IconName::Undo2).shortcut("⌘Z"))
+        .separator()
+        .item(MenuItem::new("Select all").shortcut("⌘A"));
+    VStack::new((bar,)).padding(20.0)
+}
+
+visual!(menubar_menu_open, menubar(), 480.0, 240.0, |ui: &mut Ui| click_named(ui, Role::MenuItem, "Edit"));
+overlay!(hover_card_open, "Overlays/HoverCard", "Example", Args::new(), 150.0, |ui: &mut Ui| {
+    hover_named(ui, Role::Label, "@ana.lima")
+});
+overlay!(command_palette_open, "Overlays/CommandPalette", "Open", Args::new(), 360.0, nothing);
+
+/// The two looks of the tabs, and a bar that is off: it fades whole, as no tab is off by itself.
+fn tabs() -> impl View {
+    let bar = |variant, off| {
+        Tabs::new(State::new(1_usize).binding())
+            .variant(variant)
+            .tab("Overview", Text::new("What changed this week."))
+            .tab("Activity", Text::new("Ana sent the report."))
+            .tab("Billing", Text::new("Nothing to pay."))
+            .disabled(off)
+    };
+    VStack::new((
+        bar(TabsVariant::Underline, false),
+        bar(TabsVariant::Segmented, false),
+        bar(TabsVariant::Segmented, true),
+    ))
+    .spacing(24.0)
+    .padding(20.0)
+    .align(Align::Stretch)
+}
+
+visual!(tabs_underline_and_segmented, tabs(), 480.0, 330.0, nothing);
+
+fn sidebar(open: bool) -> AnyView {
+    story("Navigation/Sidebar", "Example", Args::new().with("open", open))
+}
+
+visual!(sidebar_expanded, sidebar(true), 340.0, 420.0, nothing);
+visual!(sidebar_icons, sidebar(false), 240.0, 420.0, nothing);
+/// On a phone the navigation is a sheet over the page, opened by its button.
+fn narrow_sidebar() -> impl View {
+    let state = SidebarState::new(true);
+    HStack::new((
+        Sidebar::new((SidebarGroup::new(
+            "Workspace",
+            (
+                SidebarItem::new(IconName::LayoutDashboard, "Overview").selected(true),
+                SidebarItem::new(IconName::Users, "Customers").badge(Badge::new("12")),
+            ),
+        ),))
+        .narrow_below(768.0)
+        .state(state.clone()),
+        VStack::new((SidebarTrigger::new(state), Text::new("What changed this week.")))
+            .spacing(12.0)
+            .padding(16.0)
+            .grow(1.0),
+    ))
+    .height(420.0)
+    .align(Align::Stretch)
+}
+
+visual!(sidebar_sheet_narrow, narrow_sidebar(), 375.0, 420.0, |ui: &mut Ui| {
+    click_named(ui, Role::Button, "Toggle sidebar")
+});
+
+visual!(
+    breadcrumb_with_root_icon,
+    VStack::new((Breadcrumb::new(["Workspace", "Projects", "RavenRS"])
+        .root_icon(IconName::House)
+        .on_navigate(|_| {}),))
+    .padding(20.0),
+    480.0,
+    64.0,
+    nothing
+);
+
+fn both_paginations() -> impl View {
+    let shown = |name| story("Navigation/Pagination", name, Args::new().with("page", 3.0));
+    VStack::new((shown("Example"), shown("Compact"))).spacing(16.0).padding(20.0).align(Align::Start)
+}
+
+visual!(pagination_compact_and_full, both_paginations(), 560.0, 140.0, nothing);
