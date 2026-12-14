@@ -39,6 +39,8 @@ rpw-plugin-webhook-github = { path = "crates/rpw-plugin-webhook-github" }
 rpw-plugin-webhook-out = { path = "crates/rpw-plugin-webhook-out" }
 ravenrs-app-server.workspace = true
 ravenrs-app-update.workspace = true
+# The calendar, for the name of a backup.
+ravenrs-core.workspace = true
 # Whether there is room on the disk to compile a new version (#1168).
 ravenrs-metrics = { workspace = true, features = ["disk"] }
 # plugins compilar: runs cargo and the plugin it built.
