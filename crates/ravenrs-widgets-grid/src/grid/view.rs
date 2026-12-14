@@ -2893,7 +2893,7 @@ impl DataGrid {
             }
             items.push(cx.child(&menu));
         }
-        cx.container(
+        let bar = cx.container(
             LayoutStyle {
                 padding: Insets::symmetric(10.0, 12.0),
                 spacing: 8.0,
@@ -2903,7 +2903,10 @@ impl DataGrid {
             },
             &items,
             Paint::None,
-        )
+        );
+        // All its lines, however short the grid: the rows are what gives way.
+        cx.set_shrink(bar, 0.0);
+        bar
     }
 
     fn scenario_menu(
@@ -3159,7 +3162,7 @@ impl DataGrid {
         let fill =
             if target_place.is_some() { accent.with_alpha(0.08) } else { theme.color(Semantic::Canvas) };
         let line = theme.color(Semantic::Border);
-        Some(cx.container(
+        let bar = cx.container(
             LayoutStyle {
                 min_height: Some(GROUP_PANEL_HEIGHT),
                 padding: Insets::symmetric(6.0, 12.0),
@@ -3176,7 +3179,11 @@ impl DataGrid {
                 scene.push_quad(Quad::new(Rect::new(f.x(), f.y(), f.width(), 1.0), line));
                 scene.push_quad(Quad::new(Rect::new(f.x(), f.max_y() - 1.0, f.width(), 1.0), line));
             })),
-        ))
+        );
+        // Its least height is of one line. In a narrow grid it has more, and none of them may go
+        // over the header: the rows are what gives way.
+        cx.set_shrink(bar, 0.0);
+        Some(bar)
     }
 
     /// A horizontally scrolled band (header, filter row, footer) kept in step

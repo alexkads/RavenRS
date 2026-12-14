@@ -301,3 +301,78 @@ fn a_toolbar_beside_something_never_cuts_a_command() {
         assert!(commands == names.len() || shown.len() == commands + 1, "{width}: the rest is in the menu");
     }
 }
+
+#[test]
+fn the_bars_of_a_grouped_grid_stay_above_its_header() {
+    let labels = Labels::default();
+    let make = |groups: usize| {
+        let columns = vec![
+            GridColumn::text("Customer"),
+            GridColumn::text("Plan"),
+            GridColumn::text("City where it ships"),
+        ];
+        let rows: Vec<Vec<Value>> = (0..60)
+            .map(|i| {
+                let plan = if i % 2 == 0 { "Yearly" } else { "Monthly" };
+                vec![Value::from(format!("Customer {i:02}")), Value::from(plan), Value::from("Recife")]
+            })
+            .collect();
+        (0..groups)
+            .fold(DataGrid::new(GridData::new(rows), columns), |grid, i| grid.group_by(i + 1))
+            .height(420.0)
+    };
+    for groups in [1, 2] {
+        let mut ui = inside(PHONE, make(groups));
+        let all = nodes(&mut ui);
+        let header = all
+            .iter()
+            .filter(|n| n.role == Role::ColumnHeader)
+            .map(|n| n.bounds.y())
+            .fold(f32::MAX, f32::min);
+        let bars: Vec<_> = all.iter().filter(|n| n.role == Role::Button && n.bounds.y() < header).collect();
+        for name in [&labels.grid_collapse_all, &labels.grid_expand_all] {
+            let found = bars.iter().find(|n| n.name.as_ref() == Some(name));
+            assert!(found.is_some(), "{groups}: {name} above the header at {header}");
+        }
+        for (i, one) in bars.iter().enumerate() {
+            assert!(one.bounds.max_y() <= header + 0.5, "{groups}: {:?} at {:?}", one.name, one.bounds);
+            assert!(one.bounds.max_x() <= PHONE + 0.5, "{groups}: {:?} at {:?}", one.name, one.bounds);
+            for other in &bars[i + 1..] {
+                let nested = one.bounds.contains(other.bounds.center()) && one.name != other.name;
+                assert!(nested || apart(one.bounds, other.bounds), "{:?} {:?}", one.name, other.name);
+            }
+        }
+        // The rows still go to the last one, of the last group.
+        let body = ravenrs_core::Point::new(100.0, 400.0);
+        for _ in 0..40 {
+            ui.handle_event(&ravenrs_core::Event::PointerMove { position: body });
+            ui.handle_event(&ravenrs_core::Event::Scroll {
+                position: body,
+                delta: ravenrs_core::Point::new(0.0, -200.0),
+            });
+            ui.update();
+        }
+        assert!(has(&mut ui, "Customer 58"), "{groups}: the last row");
+    }
+    let mut ui = inside(1150.0, make(1));
+    let (one, two) = (named(&mut ui, &labels.grid_collapse_all), named(&mut ui, &labels.grid_expand_all));
+    assert_eq!(one.bounds.y(), two.bounds.y(), "one line where there is room");
+}
+
+#[test]
+fn the_buttons_of_the_theme_editor_are_all_at_hand() {
+    let labels = Labels::default();
+    let buttons = [&labels.theme_restore, &labels.theme_copy, &labels.theme_paste];
+    let mut ui = inside(PHONE, ThemeEditor::new());
+    let at: Vec<Rect> = buttons.iter().map(|name| named(&mut ui, name).bounds).collect();
+    let words = named(&mut ui, &labels.theme_changed(0)).bounds;
+    for (i, one) in at.iter().enumerate() {
+        assert!(one.max_x() <= PHONE + 0.5 && one.height() <= 34.0, "{one:?}");
+        assert!(apart(*one, words), "{one:?} {words:?}");
+        assert!(at[i + 1..].iter().all(|other| apart(*one, *other)), "{at:?}");
+    }
+    let mut ui = inside(1150.0, ThemeEditor::new());
+    let at: Vec<Rect> = buttons.iter().map(|name| named(&mut ui, name).bounds).collect();
+    assert!(at.iter().all(|b| b.y() == at[0].y()), "one line where there is room: {at:?}");
+    assert_eq!(at[2].max_x(), 1150.0, "at the end of it");
+}

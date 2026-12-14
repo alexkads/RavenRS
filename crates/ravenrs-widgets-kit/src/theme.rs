@@ -1,14 +1,14 @@
 //! Choosing a theme, and changing its tokens.
 
 use ravenrs_core::Color;
-use ravenrs_layout::Align;
+use ravenrs_layout::{Align, Justify};
 use ravenrs_reactive::{Binding, State};
 use ravenrs_style::{Semantic, TextStyle, Theme};
 
 use crate::context::{BuildCx, NodeId};
 use crate::{
     Alert, Button, ButtonSize, ButtonStyle, ColorPicker, DropdownMenu, FormField, FormGroup, FormLayout,
-    HStack, IconName, MenuItem, Spacer, Stepper, Text, Tone, VStack, View,
+    HStack, IconName, MenuItem, Stepper, Text, Tone, VStack, View,
 };
 
 /// The contrast text has to reach on its ground.
@@ -297,16 +297,20 @@ impl View for ThemeEditor {
                 }
                 _ => pasted.set(Some((refused.clone(), Tone::Danger))),
             });
-        let bar = HStack::new((
+        // Where they do not fit side by side, the buttons go under the theme, and wrap there too.
+        let chosen = HStack::new((
             self.picker.clone(),
             Text::new(labels.theme_changed(changed)).style(TextStyle::Callout).foreground(Semantic::InkMuted),
-            Spacer::new(),
-            restore,
-            copy,
-            paste,
         ))
         .spacing(8.0)
+        .wrap()
         .align(Align::Center);
+        let buttons = HStack::new((restore, copy, paste)).spacing(8.0).wrap().align(Align::Center);
+        let bar = HStack::new((chosen, buttons))
+            .spacing(8.0)
+            .wrap()
+            .justify(Justify::SpaceBetween)
+            .align(Align::Center);
         let form = FormLayout::new()
             .group(surfaces)
             .group(text)
