@@ -105,6 +105,109 @@ fn tab_indents_and_enter_keeps_the_indentation() {
     assert_eq!(code.get(), "fn a() {\n    x\n    y", "Ctrl+Enter is left to shortcuts");
 }
 
+/// What a screen reader says of an editor that can be written in.
+const WAY_OUT: &str = "Escape and then Tab leaves the code";
+
+fn shift() -> Modifiers {
+    Modifiers { shift: true, ..Modifiers::default() }
+}
+
+/// A button, the editor and another button, with the keyboard in the editor.
+fn between_buttons(editor: CodeEditor) -> Ui {
+    let mut ui = ui(VStack::new((Button::new("Before"), editor.label("Code"), Button::new("After"))));
+    focus_editor(&mut ui);
+    assert_eq!(focused(&mut ui).as_deref(), Some("Code"));
+    ui
+}
+
+fn focused(ui: &mut Ui) -> Option<String> {
+    let tree = ui.access_tree();
+    tree.focus.and_then(|id| tree.get(id)).and_then(|n| n.name.clone())
+}
+
+#[test]
+fn escape_and_then_tab_leave_the_editor_either_way() {
+    let code = State::new("let a = 1;".to_owned());
+    let mut ui = between_buttons(CodeEditor::new(code.binding()));
+    key(&mut ui, Key::Escape);
+    assert_eq!(focused(&mut ui).as_deref(), Some("Code"), "Escape alone stays");
+    key(&mut ui, Key::Tab);
+    assert_eq!(focused(&mut ui).as_deref(), Some("After"));
+    focus_editor(&mut ui);
+    key(&mut ui, Key::Escape);
+    key(&mut ui, Key::Other("Shift".to_owned()));
+    press(&mut ui, Key::Tab, shift());
+    assert_eq!(focused(&mut ui).as_deref(), Some("Before"), "Shift on its own does not cancel it");
+    assert_eq!(code.get(), "let a = 1;", "the text is the same");
+    focus_editor(&mut ui);
+    key(&mut ui, Key::Escape);
+    key(&mut ui, Key::Escape);
+    assert_eq!(focused(&mut ui), None, "a second Escape takes the focus away, as in any field");
+}
+
+#[test]
+fn another_key_after_escape_goes_back_to_indenting() {
+    let code = State::new(String::new());
+    let mut ui = between_buttons(CodeEditor::new(code.binding()));
+    key(&mut ui, Key::Escape);
+    typed(&mut ui, "x");
+    key(&mut ui, Key::Tab);
+    assert_eq!(code.get(), "x   ", "Tab indents again");
+    assert_eq!(focused(&mut ui).as_deref(), Some("Code"));
+}
+
+#[test]
+fn the_first_escape_closes_the_suggestions_and_the_next_one_leaves() {
+    let code = State::new(String::new());
+    let editor = CodeEditor::new(code.binding())
+        .on_complete(|_| {})
+        .completions(vec![CodeCompletion::new("total"), CodeCompletion::new("tax")]);
+    let mut ui = between_buttons(editor);
+    press(&mut ui, Key::Space, Modifiers { ctrl: true, ..Modifiers::default() });
+    assert!(shows(&mut ui, "tax"), "the list is open");
+    key(&mut ui, Key::Escape);
+    assert!(!shows(&mut ui, "tax"), "Escape closes it");
+    key(&mut ui, Key::Tab);
+    assert_eq!(focused(&mut ui).as_deref(), Some("Code"), "that Escape was for the list");
+    key(&mut ui, Key::Escape);
+    key(&mut ui, Key::Tab);
+    assert_eq!(focused(&mut ui).as_deref(), Some("After"));
+}
+
+#[test]
+fn read_only_code_lets_tab_through() {
+    let code = State::new("let a = 1;".to_owned());
+    let mut ui = between_buttons(CodeEditor::new(code.binding()).read_only(true));
+    key(&mut ui, Key::Tab);
+    assert_eq!(focused(&mut ui).as_deref(), Some("After"));
+    focus_editor(&mut ui);
+    press(&mut ui, Key::Tab, shift());
+    assert_eq!(focused(&mut ui).as_deref(), Some("Before"));
+}
+
+#[test]
+fn the_way_out_is_told_to_screen_readers() {
+    let said = |editor: CodeEditor| {
+        let mut ui = ui(editor);
+        let tree = ui.access_tree();
+        tree.nodes.iter().find(|n| n.role == Role::TextInput).and_then(|n| n.description.clone())
+    };
+    let code = State::new("{".to_owned());
+    assert_eq!(said(CodeEditor::new(code.binding())).as_deref(), Some(WAY_OUT));
+    assert_eq!(said(CodeEditor::new(code.binding()).read_only(true)), None, "Tab is enough there");
+    let json = said(CodeEditor::new(code.binding()).language(CodeLanguage::Json)).unwrap_or_default();
+    assert!(json.starts_with("Invalid JSON") && json.ends_with(WAY_OUT), "after the problem: {json}");
+}
+
+#[test]
+fn the_playground_names_its_code() {
+    let mut ui = ui(Playground::new(runner).example("One", "ok"));
+    let tree = ui.access_tree();
+    let names: Vec<_> =
+        tree.nodes.iter().filter(|n| n.role == Role::TextInput).map(|n| n.name.clone()).collect();
+    assert_eq!(names, [Some("Code".to_owned())]);
+}
+
 #[test]
 fn a_diagnostic_marks_its_line() {
     let code = State::new("let a = 1;\nlet b = oops;\n".to_owned());
@@ -1024,7 +1127,7 @@ fn json_that_is_not_json_is_marked_where_it_stops_being_it() {
     ] {
         let mut ui = colored_editor(text, CodeLanguage::Json);
         let said = said_of_the_code(&mut ui);
-        assert!(said.as_deref().is_some_and(|s| s.ends_with(place)), "{text}: {said:?}");
+        assert!(said.as_deref().is_some_and(|s| s.contains(&format!("{place}. "))), "{text}: {said:?}");
         let marked = ui
             .scene()
             .primitives()
@@ -1035,10 +1138,11 @@ fn json_that_is_not_json_is_marked_where_it_stops_being_it() {
     for good in ["", " \n", "0", "-1.5e+3", "\"\\u00e9\\n\"", "[]", "{}", "[{\"a\": [null, false]}, \"b\"]\n"]
     {
         let mut ui = colored_editor(good, CodeLanguage::Json);
-        assert_eq!(said_of_the_code(&mut ui), None, "{good}");
+        assert_eq!(said_of_the_code(&mut ui).as_deref(), Some(WAY_OUT), "{good}");
     }
     // The same text in another language is none of its business.
-    assert_eq!(said_of_the_code(&mut colored_editor("{\"a\": 1,}", CodeLanguage::Plain)), None);
+    let plain = said_of_the_code(&mut colored_editor("{\"a\": 1,}", CodeLanguage::Plain));
+    assert_eq!(plain.as_deref(), Some(WAY_OUT));
 }
 
 #[test]

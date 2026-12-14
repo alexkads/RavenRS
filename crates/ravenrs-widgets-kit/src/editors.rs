@@ -1153,9 +1153,29 @@ impl View for TextArea {
         let (value, clipboard) = (self.value.clone(), cx.clipboard());
         let indent = code.as_ref().map_or(0, |c| c.indent);
         let complete = code.as_ref().and_then(|c| c.on_complete.clone());
+        // Tab indents code, so Escape and then Tab leaves it, as code editors do: the keyboard is
+        // never held inside (WCAG 2.1.2). A second Escape takes the focus away, as in any field.
+        let leaving = cx.use_state(|| false);
+        if indent > 0 && !leaving.get() {
+            cx.keep_focus_on_escape(node);
+        }
         cx.on_key(
             node,
             Rc::new(move |key, modifiers| {
+                if *key == Key::Tab && indent > 0 {
+                    let left = leaving.get();
+                    leaving.set(false);
+                    // With nothing to type, there is nothing to indent.
+                    if left || !state.accepts_input() {
+                        return false;
+                    }
+                } else if !matches!(key, Key::Other(_)) {
+                    // Any other key stays in the code, but for Shift on its way to Shift+Tab.
+                    let armed = indent > 0 && *key == Key::Escape && offered_count == 0 && !leaving.get();
+                    if armed != leaving.get() {
+                        leaving.set(armed);
+                    }
+                }
                 let caret_now = cursor.get().caret.min(value.get().chars().count());
                 if *key == Key::Function(12)
                     && let Some(go) = &go_to

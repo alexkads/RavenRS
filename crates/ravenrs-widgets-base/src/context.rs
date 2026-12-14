@@ -576,6 +576,8 @@ pub struct Element {
     pub on_click: Option<Rc<dyn Fn()>>,
     /// Corner radius of the focus ring; `Some` makes the element focusable.
     pub focus_radius: Option<f32>,
+    /// Keeps the focus when Escape has nothing else to close.
+    pub keeps_escape: bool,
     pub cursor: Option<CursorIcon>,
     pub on_key: Option<KeyHandler>,
     pub on_drag: Option<DragHandler>,
@@ -668,6 +670,7 @@ impl Element {
             text_color: None,
             on_click: None,
             focus_radius: None,
+            keeps_escape: false,
             cursor: None,
             on_key: None,
             on_drag: None,
@@ -1553,6 +1556,15 @@ impl<'a> BuildCx<'a> {
     pub fn focusable(&mut self, node: NodeId, corner_radius: f32) {
         if let Some(e) = self.element_mut(node) {
             e.focus_radius = Some(corner_radius);
+        }
+    }
+
+    /// Keeps the focus here when Escape has nothing to close, instead of taking it away: for what
+    /// uses Escape as a step of its own, such as the way out of a code editor.
+    #[doc(hidden)]
+    pub fn keep_focus_on_escape(&mut self, node: NodeId) {
+        if let Some(e) = self.element_mut(node) {
+            e.keeps_escape = true;
         }
     }
 

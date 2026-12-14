@@ -1378,6 +1378,8 @@ pub struct Labels {
     pub code_show_replace: String,
     /// Closes the find bar of a `CodeEditor`.
     pub code_close_find: String,
+    /// How the keyboard leaves a `CodeEditor`, where Tab indents: what screen readers say of it.
+    pub code_leave: String,
     /// What the code of a `Playground` printed.
     pub playground_console: String,
     /// The problems of the code of a `Playground`.
@@ -2102,6 +2104,7 @@ impl Labels {
             code_no_results: texts.get("widgets.code_no_results"),
             code_show_replace: texts.get("widgets.code_show_replace"),
             code_close_find: texts.get("widgets.code_close_find"),
+            code_leave: texts.get("widgets.code_leave"),
             playground_console: texts.get("widgets.playground_console"),
             playground_problems: texts.get("widgets.playground_problems"),
             playground_no_problems: texts.get("widgets.playground_no_problems"),
