@@ -61,6 +61,12 @@ impl Pagina {
     }
 }
 
+/// The code of the first access in `address` (`…/painel/#codigo=7KQX-M2PD`), when it brings one (#1173).
+pub fn first_access_code(address: &str) -> Option<String> {
+    let (_, after) = address.rsplit_once('#')?;
+    after.strip_prefix("codigo=").and_then(unescape).filter(|code| !code.is_empty())
+}
+
 /// Text put in one part of an address: everything but letters, digits and `-_.~` escaped, the
 /// `/` of a folder included.
 fn escape(text: &str) -> String {

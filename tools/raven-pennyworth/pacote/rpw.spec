@@ -36,8 +36,9 @@ credentials, the publishers, the notices and the agents are all plugins. It come
 for the browser at /painel/ and the agent rpw-agent.
 
 The service rpw runs as the user rpw, with its data in /var/lib/rpw, listening on
-127.0.0.1:8090, with MemoryMax=256M. The first person made with
-`rpw --dados /var/lib/rpw usuario criar NOME` is an administrator.
+127.0.0.1:8090, with MemoryMax=256M. A new server has nobody: its log, and
+`rpw --dados /var/lib/rpw servico estado --sistema`, say the address of the panel and the code that
+makes the first administrator there.
 
 %package explicador
 Summary:        Explains why a build of Raven Pennyworth failed, with a model of AI that runs on the machine
@@ -78,6 +79,18 @@ install -dm 0750 %{buildroot}%{_sharedstatedir}/rpw-explicador
 
 %pre
 %sysusers_create_compat %{SOURCE3}
+# On an upgrade (#1153), the server running drains before the package changes: no build starts,
+# and the ones running end, so the restart of %postun never kills one in the middle. The rpw on
+# the disk is still the old one: one that does not know `drenar` is not waited for.
+# RPW_ATUALIZAR_SEM_DRENAR=1 skips it in an emergency.
+if [ $1 -ge 2 ] && [ -z "${RPW_ATUALIZAR_SEM_DRENAR:-}" ] && [ -x %{_bindir}/rpw ] \
+    && grep -aq 'drenar --local' %{_bindir}/rpw; then
+    if ! %{_bindir}/rpw --dados %{_sharedstatedir}/rpw drenar --local --prazo "${RPW_PRAZO_DRENAR:-30m}"; then
+        echo "rpw: a drenagem não terminou no prazo; os builds seguem rodando e o servidor continua drenando." >&2
+        echo "rpw: espere e tente de novo, ou RPW_ATUALIZAR_SEM_DRENAR=1 para atualizar mesmo assim." >&2
+        exit 1
+    fi
+fi
 # From Raven CI (#1140): its data and models move to the new folders, owned by the new user,
 # with its service stopped first. The core renames raven-ci.sqlite to rpw.sqlite when it opens.
 if [ -d /var/lib/raven-ci ] && [ ! -e /var/lib/rpw ]; then
@@ -132,6 +145,59 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Sun Dec 13 2026 Alex <alexkads@users.noreply.github.com> - 0.1.28-1
+- Nothing of a build outlives it, not even what detached from its step
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.27-1
+- The builds that fit on a machine run together, and so do the branches of a parallel
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.26-1
+- A build keeps what its steps measured, and its summary shows it
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.25-1
+- The first administrator is made from the panel, with the code in the log of the server
+- People stay signed in on their devices, and each device can be signed out
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.24-1
+- The server says when a new version is out and updates itself through its queue
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.23-1
+- A machine can be paused, switched off or put in maintenance, and a pause can repeat
+
+* Thu Dec 03 2026 Alex <alexkads@users.noreply.github.com> - 0.1.22-1
+- A build that waits goes to the machine where it ends first, and says why
+
+* Wed Dec 02 2026 Alex <alexkads@users.noreply.github.com> - 0.1.21-1
+- A build goes to the machine that is idle, and one command shows the whole fleet
+
+* Wed Dec 02 2026 Alex <alexkads@users.noreply.github.com> - 0.1.20-1
+- An azure-pipelines.yml runs as it is, without publishing, or becomes a .rpw.toml
+
+* Tue Dec 01 2026 Alex <alexkads@users.noreply.github.com> - 0.1.19-1
+- A review of the panel: grids fill the window and the noise is gone
+
+* Tue Dec 01 2026 Alex <alexkads@users.noreply.github.com> - 0.1.18-1
+- The build, pipeline and queue pages are panels in a DockArea, and each keeps its arrangement
+
+* Tue Dec 01 2026 Alex <alexkads@users.noreply.github.com> - 0.1.17-1
+- The browser panel builds again, and the pull request check builds it for wasm32
+
+* Mon Nov 30 2026 Alex <alexkads@users.noreply.github.com> - 0.1.16-1
+- Each job says what it is for and each build says why it was asked
+
+* Mon Nov 30 2026 Alex <alexkads@users.noreply.github.com> - 0.1.15-1
+- Each running step shows what it does, and its CPU and memory stay with the build
+
+* Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.14-1
+- The panel opened as an app signs in with the key this computer keeps
+
+* Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.13-1
+- The panel stays beside the clock: the queue of tasks on its icon, the menu and the system's notices
+
+* Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.12-1
+- The upgrade drains the server first, so a build running is never killed (#1153)
+- What a server that died left of a step is stopped before the build resumes (#1172)
+
 * Sun Nov 29 2026 Alex <alexkads@users.noreply.github.com> - 0.1.11-1
 - The vault opens the records the Raven CI sealed again
 

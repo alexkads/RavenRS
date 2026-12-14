@@ -148,6 +148,36 @@ fn input_uses_the_final_layout_while_things_move() {
 }
 
 #[test]
+fn a_switch_that_the_layout_moves_does_not_slide_into_place() {
+    // A switch in a grid's cell is laid out again as the columns settle: it is put where it
+    // belongs at once, and only a change of value makes the thumb glide.
+    struct Shifted(State<f32>, State<bool>);
+    impl View for Shifted {
+        fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+            let gap = cx.container(
+                LayoutStyle { width: Some(self.0.get()), height: Some(1.0), ..LayoutStyle::leaf() },
+                &[],
+                Paint::None,
+            );
+            let toggle = cx.child(&Toggle::new(self.1.binding()));
+            cx.container(LayoutStyle::stack(Axis::Horizontal), &[gap, toggle], Paint::None)
+        }
+    }
+    let (gap, on) = (State::new(0.0_f32), State::new(true));
+    let mut ui = running(Shifted(gap.clone(), on.clone()));
+    let thumb = |ui: &Ui| quads(ui).iter().find(|q| fill(q) == Color::WHITE).expect("thumb").rect;
+    let track = |ui: &Ui| quads(ui).iter().find(|q| fill(q) != Color::WHITE).expect("track").rect;
+    let mut t = 0.0;
+    settle(&mut ui, &mut t);
+    assert!((thumb(&ui).max_x() - (track(&ui).max_x() - 3.0)).abs() < 0.01, "on from the first frame");
+    gap.set(200.0);
+    ui.update();
+    frames(&mut ui, &mut t, 1);
+    assert!(!ui.is_animating(), "moving with the layout is no animation");
+    assert!((thumb(&ui).max_x() - (track(&ui).max_x() - 3.0)).abs() < 0.01, "already at its end");
+}
+
+#[test]
 fn the_selection_marker_of_tabs_slides_between_tabs() {
     let selected = State::new(0_usize);
     let mut ui =

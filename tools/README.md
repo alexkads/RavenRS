@@ -34,6 +34,7 @@ The tools of RavenRS: apps that people install and use to build with RavenRS, ma
 | [Raven Report Designer](raven-report-designer) (RRD) | The report designer of RavenRS Reporting, on the desktop and in the browser |
 | [Raven Channel Video](raven-channel-video) (RCV) | Records the channel's videos from the real apps, from the terminal |
 | [Raven Test Studio](raven-test-studio) (RTS) | End-to-end tests of RavenRS apps as flows of blocks, reported to a person or to the AI that asked; it tests itself |
+| [RavenRS Effects Video](ravenrs-effects-video-cli) (REV) | Videos from a prompt with the EffectCraft engine over MCP, both ways (a local model by default, the Claude CLI by choice), an MCP server for any assistant, and the vintage slide projector gallery |
 | [Raven Pennyworth](raven-pennyworth) (RPW) | A small CI/CD server whose core holds only the queue, the model of builds and the register of plugins; everything else is a plugin, compiled in or of any language over JSON-RPC |
 
 ## Install one

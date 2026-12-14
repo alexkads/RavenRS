@@ -11,6 +11,8 @@ publish = false
 rpw-plugin-api = { path = "../rpw-plugin-api" }
 ravenrs-app.workspace = true
 ravenrs-flows.workspace = true
+# The processes of a step's group and the files it writes, for its activity (#1208).
+ravenrs-metrics.workspace = true
 ravenrs-process.workspace = true
 serde_json.workspace = true
 

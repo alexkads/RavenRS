@@ -29,6 +29,7 @@ fn render(args: &Args) -> AnyView {
         let arg_auto_hide = args.bool("auto_hide");
         let arg_floatable = args.bool("floatable");
         let arg_free_placement = args.bool("free_placement");
+        let arg_floating = args.bool("floating");
         let arg_label = args.text("label");
         let arg_movable = args.bool("movable");
         let arg_tab_bar = match args.choice("tab_bar") {
@@ -37,14 +38,18 @@ fn render(args: &Args) -> AnyView {
             _ => DockTabBar::Always,
         };
 
-        let layout = State::new(
-            DockLayout::new()
-                .center(DockNode::tabs(["photo", "grid"]))
-                .left(DockNode::tabs(["folders", "search"]), 220.0)
-                .right(DockNode::vertical([DockNode::tabs(["layers"]), DockNode::tabs(["history"])]), 200.0)
-                .bottom(DockNode::tabs(["log"]), 110.0)
-                .top(DockNode::tabs(["filters"]), 64.0),
-        );
+        let mut start = DockLayout::new()
+            .center(DockNode::tabs(["photo", "grid"]))
+            .left(DockNode::tabs(["folders", "search"]), 220.0)
+            .right(DockNode::vertical([DockNode::tabs(["layers"]), DockNode::tabs(["history"])]), 200.0)
+            .bottom(DockNode::tabs(["log"]), 110.0)
+            .top(DockNode::tabs(["filters"]), 64.0);
+        if arg_floating {
+            // A window over the area, of two panels.
+            start.float("layers", Rect::new(260.0, 130.0, 260.0, 180.0));
+            start.move_panel("history", DockDrop::Tab { beside: "layers".into(), at: 1 });
+        }
+        let layout = State::new(start);
         let panels = vec![
             DockPanel::new("photo", "Photo").icon(IconName::Camera).closable(false),
             DockPanel::new("grid", "Grid").unsaved(true),
@@ -81,11 +86,13 @@ impl ComponentBook for DockArea {
             .summary("Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, resize, collapse, close, and save their arrangement as text.")
             .arg(ArgType::bool("auto_hide", true))
             .arg(ArgType::bool("floatable", true))
+            .arg(ArgType::bool("floating", false).description("Opens with two panels in a window over the area."))
             .arg(ArgType::bool("free_placement", false))
             .arg(ArgType::text("label", "").description("Empty leaves it as the component has it."))
             .arg(ArgType::bool("movable", true))
             .arg(ArgType::choice("tab_bar", &["Always", "WhenSeveral", "Never"], "Always"))
             .story("Example", Args::new())
+            .story("Floating window of two panels", Args::new().with("floating", true))
             .story("Tab bar: WhenSeveral", Args::new().with("tab_bar", ArgValue::choice("WhenSeveral")))
             .story("Tab bar: Never", Args::new().with("tab_bar", ArgValue::choice("Never")))
     }

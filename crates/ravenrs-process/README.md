@@ -11,6 +11,7 @@ Runs a child program for RavenRS apps and watches it: the one executor the IDE (
 | `Running::events` | Each line of its output (`Event::Out`) and of its errors (`Event::Err`) as it comes, in order on each stream, then `Event::Ended`. A full stream never blocks the other; a line longer than `line_limit` is cut. |
 | `Control` | From any thread: `send` writes a line to its input, `close` closes it, `stop` stops it. |
 | Stopping | The child leads a process group of its own on Linux and macOS: stopping it sends `TERM` to the whole group, and `KILL` after `GRACE`. On Windows it runs with no console window and `taskkill /T` stops the tree. A time limit stops it the same way. |
+| `Kin`, `Cgroup` | What left the group on purpose (`setsid`): found by a variable only that work has, by its descendants seen while it ran, and, on Linux, by a cgroup the child starts in (`Spec::cgroup`); stopped with `TERM` and then `KILL`, giving the name, the memory and the age of each. Never by the name of a program. |
 | `End` | How it ended: its code, a signal, the time limit or a stop. |
 | `resolve`, `version` | Where a program is in `PATH` (with `PATHEXT` on Windows), and the first line it says with `--version`, within a time limit. |
 
@@ -33,4 +34,4 @@ for event in running.events() {
 
 ## Tested
 
-`tests/process.rs` runs `fake/main.rs`, a program of its own built as `ravenrs-process-fake`, the same on every system: forty thousand lines on two streams, a grandchild stopped with its parent at the time limit, a variable left out, input lines, a stop, a long line cut, an exit code and a version within its time. Windows runs the same Rust; its `taskkill` is only tested by hand.
+`tests/process.rs` runs `fake/main.rs`, a program of its own built as `ravenrs-process-fake`, the same on every system: forty thousand lines on two streams, a grandchild stopped with its parent at the time limit, a variable left out, input lines, a stop, a long line cut, an exit code and a version within its time. `tests/kin.rs` detaches real daemons and stops them by the mark, by their parents and by a cgroup, and checks that another mark stays. Windows runs the same Rust; its `taskkill` is only tested by hand.

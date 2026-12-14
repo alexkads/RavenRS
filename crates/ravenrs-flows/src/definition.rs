@@ -234,6 +234,26 @@ pub struct FlowDefinition {
     /// The connections, in the order they were made.
     #[serde(default)]
     pub connections: Vec<Connection>,
+    /// The branches that run at the same time. A build that does not know the field reads the
+    /// same flow and runs one branch after another, so the format is still the same version.
+    /// A drawing of the flow does not carry it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub together: Vec<Together>,
+}
+
+/// Branches of a flow that run at the same time, each with the nodes of the others out of its
+/// way.
+///
+/// What feeds a branch from outside has to have run before all of them, and no branch feeds
+/// another: where that is not so the run takes them one node at a time, as it does with a flow
+/// that says nothing. In a browser, which has one thread, they also go one at a time.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Together {
+    /// The nodes of each branch, by id.
+    pub branches: Vec<Vec<String>>,
+    /// When a node of a branch fails, the others stop, saying this. `None` lets them end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_others: Option<String>,
 }
 
 impl FlowDefinition {
@@ -246,7 +266,14 @@ impl FlowDefinition {
             revision: 0,
             nodes: Vec::new(),
             connections: Vec::new(),
+            together: Vec::new(),
         }
+    }
+
+    /// With the branches of `together` running at the same time.
+    pub fn together(mut self, together: Together) -> Self {
+        self.together.push(together);
+        self
     }
 
     /// With the node `node` added at the end.

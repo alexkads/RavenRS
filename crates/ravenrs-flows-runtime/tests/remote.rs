@@ -151,3 +151,28 @@ fn cancelling_reaches_a_worker_elsewhere_with_its_next_step() {
         lease.run(&catalog, Arc::new(ManualClock::at(0)), CancelToken::new(), |_| {}).expect("compiles");
     assert_eq!(host.finish(&id, "agent/a/1", &run.outcome).expect("ends"), RunStatus::Cancelled);
 }
+
+#[test]
+fn each_step_keeps_when_it_started_and_ended_even_under_a_second() {
+    // A stage that writes one line still has a duration: the time its steps took, not the gap
+    // between its first and last lines.
+    let clock = ManualClock::at(1_000);
+    let host = Runtime::in_memory(Catalog::builtin()).expect("opens").clock(clock.clone());
+    let id = host.enqueue(Request::new(flow())).expect("asked for");
+    assert!(host.claim_id(&id, "agent/a/1").expect("claims"));
+    host.record(&id, "agent/a/1", &StepRecord::Started { node: "compile".to_owned() }).expect("written");
+    clock.advance(340);
+    let lease = host.lease(&id, "agent/a/1").expect("leased");
+    let catalog =
+        Catalog::builtin().with(Count("compile", Arc::default())).with(Count("test", Arc::default()));
+    let mut records = Vec::new();
+    let _ = lease.run(&catalog, Arc::new(ManualClock::at(0)), CancelToken::new(), |step| records.push(step));
+    let settled = records
+        .into_iter()
+        .find(|r| matches!(r, StepRecord::Settled { node, .. } if node == "compile"))
+        .expect("compile settles");
+    host.record(&id, "agent/a/1", &settled).expect("written");
+    let times = host.step_times(&id).expect("times");
+    let compile = times.iter().find(|(node, ..)| node == "compile").expect("compile kept its times");
+    assert_eq!((compile.1, compile.2), (1_000, Some(1_340)));
+}

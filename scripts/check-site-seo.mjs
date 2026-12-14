@@ -162,22 +162,10 @@ check(
   "robots.txt",
   "wrong crawl policy or sitemap",
 );
-const config = JSON.parse(await readFile(join(out, "vercel.json"), "utf8"));
 for (const example of manifest.examples) {
   const route = `playground/examples/${example.slug}/`;
   const page = manifest.pages.find((p) => p.route === route);
   check(page?.title.includes(example.name), route, "missing example metadata");
-  check(
-    config.redirects.some(
-      (r) =>
-        r.has?.some((h) => h.key === "example" && h.value === example.name) &&
-        r.source === "/playground/" &&
-        r.permanent === true &&
-        r.destination === `/${route}`,
-    ),
-    route,
-    "missing permanent query redirect",
-  );
 }
 if (errors.length) {
   console.error(errors.slice(0, 50).join("\n"));

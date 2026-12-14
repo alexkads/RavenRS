@@ -1,0 +1,112 @@
+[package]
+name = "ravenrs-effects"
+workspace = "../../camadas/ia-video"
+description = "Headless motion-graphics engine for RavenRS: compositions, text, shape, solid and footage layers, 3D cameras and lights, keyframes with easing, 300+ effects, expressions and scripts, a render queue to H.264, ProRes, HEVC, AV1, GIF and Lottie, and the MCP server an agent drives it through."
+version.workspace = true
+edition.workspace = true
+# The engine came from EffectCraft, which needs a newer compiler than the rest of the workspace.
+rust-version = "1.95"
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/ravenrs-effects"
+keywords = ["motion-graphics", "compositing", "video", "effects", "mcp"]
+categories = ["multimedia::video", "graphics", "rendering"]
+
+# The versions are the engine's (EffectCraft and the craft-libs, FilmCraft and VectorCraft crates it
+# pins); the converted crates are modules of this one (scripts/storytold, .claude/skills/ravenrs-effectcraft).
+[dependencies]
+arrayvec = { version = "0.7.6", features = ["serde"] }
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
+boa_engine = { version = "0.22", default-features = false }
+bytemuck.workspace = true
+chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+dirs = "7"
+encoding_rs = "0.8"
+exr = "1.74"
+flate2 = { version = "1.1.10", default-features = false, features = ["runtime_detection", "rust_backend", "zlib-rs"] }
+gif = "0.14"
+half = "2.7"
+harfrust = { version = "0.12", default-features = false, features = ["std"] }
+image = { workspace = true, features = ["bmp", "exr", "gif", "hdr", "tga", "tiff", "webp"] }
+kurbo = { version = "0.13.0", features = ["serde"] }
+log = "0.4"
+lz4_flex = { version = "0.14", default-features = false, features = ["checked-decode", "safe-decode", "safe-encode", "std"] }
+md5 = { version = "0.10", package = "md-5", default-features = false }
+# craft-ps: miniz_oxide 0.8, beside the miniz_oxide the rest of the engine uses.
+miniz_oxide_08 = { version = "0.8", package = "miniz_oxide" }
+miniz_oxide = "0.9"
+ndarray = { version = "0.17", default-features = false, features = ["std"] }
+pdf-writer = "0.15"
+polycool = "0.4.0"
+quick-xml = { version = "0.41", default-features = false }
+rayon = "1"
+roxmltree = "0.21.2"
+rustc-hash = "2.1.1"
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
+serde = { workspace = true, features = ["rc"] }
+serde_json = { workspace = true, features = ["float_roundtrip", "unbounded_depth"] }
+sha2 = "0.10"
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
+# craft-ps: skrifa 0.47, beside the skrifa the rest of the engine uses.
+skrifa_047 = { version = "0.47", package = "skrifa" }
+smallvec = "1.15.1"
+stringprep = "0.1"
+# filmcraft-codecs: symphonia 0.5, beside the symphonia the rest of the engine uses.
+symphonia_05 = { version = "0.5.5", package = "symphonia", default-features = false, features = ["aac", "aiff", "alac", "flac", "isomp4", "mp1", "mp2", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "adpcm", "aiff", "alac", "caf", "flac", "isomp4", "mkv", "mp3", "ogg", "pcm", "vorbis", "wav"] }
+tempfile = "3.27"
+thiserror = "2"
+tiny-skia = { version = "0.12", default-features = false, features = ["simd", "std"] }
+toml_edit = "0.25"
+unicode-bidi = "0.3.18"
+unicode-linebreak = "0.1.5"
+url = "2.5.8"
+wasmi = { version = "2", default-features = false, features = ["deterministic", "portable-dispatch", "std", "validate", "wat"] }
+web-time = "1.1"
+weezl = "0.1"
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+zune-core = { version = "0.5", default-features = false, features = ["std"] }
+zune-jpeg = { version = "0.5", features = ["neon", "std", "x86"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+candle-core = "0.11"
+candle-nn = "0.11"
+getrandom = "0.3"
+hmac = "0.12"
+memory-stats = "1.2"
+pollster = "1"
+same-file = "1.0"
+sha2 = { version = "0.10", features = ["std"] }
+wgpu = { workspace = true, features = ["fragile-send-sync-non-atomic-wasm"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+boa_engine = { version = "0.22", features = ["js"] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+
+[dev-dependencies]
+proptest.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+socket2 = "0.6"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+
+[lints.rust]
+# deny, not forbid: the vendored hayro-syntax allows its one transmute, as in ravenrs-pdf.
+unsafe_code = "deny"
+
+[lints.clippy]
+# EffectCraft's own lints.
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+needless_range_loop = "allow"
+type_complexity = "allow"

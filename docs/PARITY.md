@@ -29,9 +29,9 @@ virtualization, editing, keyboard interaction and export.
 | Scroll area | ✓ | ✓ | ✓ | ✅ `ScrollView` (vertical; horizontal inside DataGrid) |
 | Sticky content and scroll-driven effects | ✓ | ✓ | ✓ | ✅ `Sticky`, `ScrollScene`, `ScrollLinked` with `ScrollLink` (ranges, windows, easing, keyframes) |
 | Links, anchors, counters, marquees | ✓ | ✓ | ✓ | ✅ `Link`, `Anchor`, `CountUp` (also counts to a new value, with even digits), `Ticker` with `TimeLink`, `QuadField` |
-| Resizable panels / Splitter | ✓ | ✓ | ✓ | ✅ `Splitter` for two panes, `SplitPanes` for any number with limits, `SplitHandle` for a bar of your own; all move with the keyboard |
+| Resizable panels / Splitter | ✓ | ✓ | ✓ | ✅ `Splitter` for two panes, `SplitPanes` for any number with limits, `SplitHandle` for a bar of your own, with the usual size back on a double click; all move with the keyboard |
 | Tile layout / Dashboard layout | | ✓ | ✓ | ✅ `TileLayout`: drag and resize, also from the keyboard; fewer columns when narrow; a layout to keep; controls in a tile's header (`Tile::accessory`) |
-| Docking / Dock manager | | ✓ | ✓ | ✅ `DockArea`: a tree of splits and tabs in five places (left, right, top, bottom and center); moves by a drag with a mark on the target, by keys or by a menu; bars with limits and keys; docks that collapse, panels that hide at the edge of their dock (a rail with their names, opening over the rest with a click or the pointer at rest, pinned back) and panels that close and come back; documents kept in the center and tools in the docks (`DockPanelKind`), panels that close for good, an empty center the app fills, a dot on unsaved panels, Ctrl+Tab by the order of use; every change asked of the app first (`on_change`), which can refuse it and say why; an arrangement saved as versioned text, where an unknown id is left out. Panels float over the area in boxes of their own, moved by their header, resized by their edges and docked back onto the tabs of a group or the border of a dock. Floating in a window of its own, outside the main one, is left out until the runtime has more than one window |
+| Docking / Dock manager | | ✓ | ✓ | ✅ `DockArea`: a tree of splits and tabs in five places (left, right, top, bottom and center); moves by a drag with a mark on the target, by keys or by a menu; bars with limits and keys; docks that collapse, panels that hide at the edge of their dock (a rail with their names, opening over the rest with a click or the pointer at rest, pinned back) and panels that close and come back; documents kept in the center and tools in the docks (`DockPanelKind`), panels that close for good, an empty center the app fills, a dot on unsaved panels, Ctrl+Tab by the order of use; every change asked of the app first (`on_change`), which can refuse it and say why; an arrangement saved as versioned text, where an unknown id is left out. A drag shows where it can land, with a cross over the group under it, buttons at the borders and the bar between two panels, and the mark has the size the panel takes; anywhere else it floats. A floating window takes other panels as tabs, is moved by its header, resized by its edges and docked back. On the desktop a panel taken out of the window goes on in a window of the system, to another screen, in the same drag, takes tabs and splits of its own, comes back by a drag, a double click or its close button, and opens where it was the next time, on a screen that is there (on Wayland by the menu only; in the browser panels stay in the area) |
 | Window (floating) | | ✓ | ✓ | 🟡 `FloatingPanel::movable`: moves and reduces, does not resize |
 | App bar / Toolbar | | ✓ | ✓ | ✅ `Toolbar`, `ToolbarAction`: what does not fit folds into a menu |
 | Toolbar floating over content | | | ✓ | ✅ `FloatingToolbar`: translucent, placed by side, moved by a handle or the arrows |
@@ -59,7 +59,7 @@ virtualization, editing, keyboard interaction and export.
 | Stepper / Wizard | | ✓ | ✓ | ✅ `Wizard`: a step can refuse to be left or be marked with a problem; steps done can be reopened. `StepIndicator`, `StepBadge` for an app's own layout |
 | Bottom navigation | | | ✓ | ⬜ |
 | TreeView | | ✓ | ✓ | ✅ `TreeView`: keyboard, selection, three-state checks, filter, items on demand, virtualized, a menu of actions per item (right click, Shift+F10, Menu key) |
-| Command palette | ✓ | | | ✅ `CommandPalette` |
+| Command palette | ✓ | | | ✅ `CommandPalette`: groups, icons and keys in a list that scrolls, its own hotkey, the strip with the keys |
 
 ## Buttons and actions
 
@@ -253,7 +253,7 @@ The whole [shadcn/ui chart catalog](https://ui.shadcn.com/charts) can be built w
 
 ## Scheduler
 
-The reference is [Bryntum Scheduler](https://bryntum.com/products/scheduler/). The behavior is the model and the implementation is our own.
+Resources go down the side and time across the top. The implementation is our own.
 
 | Capability | Status |
 |---|---|

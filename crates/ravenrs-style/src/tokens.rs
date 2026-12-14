@@ -204,8 +204,8 @@ fn from_hex(text: &str) -> Option<Color> {
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "part1"))]
 impl Theme {
     /// The themes that come with RavenRS.
-    pub const fn builtin() -> [Self; 3] {
-        [Self::raven_dark(), Self::raven_light(), Self::raven_glass()]
+    pub const fn builtin() -> [Self; 4] {
+        [Self::raven_dark(), Self::raven_light(), Self::raven_glass(), Self::raven_darkroom()]
     }
 
     /// The built-in theme this one started from, by its name; itself when it did not.

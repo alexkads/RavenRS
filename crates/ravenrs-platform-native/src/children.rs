@@ -1,0 +1,331 @@
+//! The windows the app opens next to its main one, each with its own interface and the same
+//! state behind it: what `BuildCx::window` asks for.
+
+use std::sync::Arc;
+
+use ravenrs_core::{Event, Point, Rect, Size};
+use ravenrs_widgets::{WindowKey, WindowRequest};
+use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, Position};
+use winit::event_loop::ActiveEventLoop;
+use winit::window::{Window, WindowId, WindowLevel};
+
+use crate::pane::{Access, Pane};
+use crate::{App, PlatformError, UserEvent, with_app_id};
+
+/// A window opened by a view, and what the view last asked of it.
+pub(crate) struct Child {
+    pub(crate) pane: Pane,
+    request: WindowRequest,
+    /// The rectangle last asked for or heard of, so that only a change of it moves the window.
+    known: Rect,
+}
+
+/// A point of the desktop as winit takes it.
+fn desktop(at: Point) -> Position {
+    if cfg!(target_os = "macos") {
+        LogicalPosition::new(at.x, at.y).into()
+    } else {
+        PhysicalPosition::new(at.x.round() as i32, at.y.round() as i32).into()
+    }
+}
+
+/// Whether two rectangles are the same but for the rounding of pixels.
+fn same_place(a: Rect, b: Rect) -> bool {
+    let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
+    near(a.x(), b.x()) && near(a.y(), b.y()) && near(a.width(), b.width()) && near(a.height(), b.height())
+}
+
+impl Child {
+    /// Follows what the view asks for now.
+    fn follow(&mut self, request: WindowRequest) {
+        if self.request.same(&request) {
+            return;
+        }
+        let Some(window) = self.pane.window.as_ref().map(|state| state.window.clone()) else { return };
+        if request.title() != self.request.title() {
+            window.set_title(request.title());
+        }
+        let rect = request.rect();
+        if rect != self.known {
+            if rect.size != self.known.size
+                && let Some(size) = window.request_inner_size(LogicalSize::new(rect.width(), rect.height()))
+            {
+                self.pane.resized(size);
+            }
+            window.set_outer_position(desktop(rect.origin));
+            self.known = rect;
+            self.pane.tell_place();
+        }
+        if request.is_held() != self.request.is_held() {
+            window.set_window_level(level(request.is_held()));
+        }
+        let released = self.request.is_held() && !request.is_held();
+        if released || request.calls() != self.request.calls() {
+            window.focus_window();
+            self.pane.ui.windows().raised(self.pane.key);
+        }
+        self.pane.ui.show_window(&request);
+        self.request = request;
+        window.request_redraw();
+    }
+
+    /// The system moved or resized the window; `gesture` while a pointer drag goes on, when the
+    /// view is the one that decides and what is heard may already be old.
+    pub(crate) fn heard_place(&mut self, gesture: bool) {
+        self.pane.tell_place();
+        let Some(state) = &self.pane.window else { return };
+        let size = state.window.inner_size();
+        if gesture || self.request.is_held() || size.width == 0 || size.height == 0 {
+            return;
+        }
+        let size = size.to_logical::<f32>(state.window.scale_factor());
+        let size = Size::new(size.width, size.height);
+        // Where the system does not say where a window is, its size is all there is to hear.
+        let now = match self.pane.place() {
+            Some((rect, _)) => rect,
+            None if state.window.is_minimized() == Some(true) => return,
+            None => Rect { origin: self.known.origin, size },
+        };
+        if !same_place(now, self.known) {
+            self.known = now;
+            self.request.moved(now);
+        }
+    }
+
+    /// The system asked to close the window; its view answers by not asking for it any more.
+    pub(crate) fn close(&self) {
+        self.request.close();
+    }
+}
+
+fn level(held: bool) -> WindowLevel {
+    if held { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal }
+}
+
+impl App {
+    /// The window winit calls `id`.
+    pub(crate) fn pane_mut(&mut self, id: WindowId) -> Option<&mut Pane> {
+        self.panes_mut().find(|pane| pane.is(id))
+    }
+
+    pub(crate) fn panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
+        std::iter::once(&mut self.main).chain(self.children.iter_mut().map(|child| &mut child.pane))
+    }
+
+    pub(crate) fn panes(&self) -> impl Iterator<Item = &Pane> {
+        std::iter::once(&self.main).chain(self.children.iter().map(|child| &child.pane))
+    }
+
+    /// The window a pointer drag started in, which keeps hearing the pointer and the keyboard
+    /// wherever they are until the button is up.
+    pub(crate) fn dragging_pane(&mut self) -> Option<&mut Pane> {
+        self.panes_mut().find(|pane| pane.ui.is_dragging())
+    }
+
+    /// Tells the views where the screens are, the main one first.
+    pub(crate) fn tell_screens(&self, event_loop: &ActiveEventLoop) {
+        let main = event_loop.primary_monitor();
+        let others = event_loop.available_monitors().filter(|monitor| Some(monitor) != main.as_ref());
+        let screens = main.iter().cloned().chain(others).map(|monitor| {
+            let (at, size) = (monitor.position(), monitor.size());
+            if cfg!(target_os = "macos") {
+                let scale = monitor.scale_factor();
+                let (at, size) = (at.to_logical::<f32>(scale), size.to_logical::<f32>(scale));
+                Rect::new(at.x, at.y, size.width, size.height)
+            } else {
+                Rect::new(at.x as f32, at.y as f32, size.width as f32, size.height as f32)
+            }
+        });
+        self.main.ui.windows().set_screens(screens.collect());
+    }
+
+    /// Opens the windows the views ask for, moves those that changed and closes the ones no view
+    /// asks for any more. A window can ask for others of its own.
+    pub(crate) fn sync_children(&mut self, event_loop: &ActiveEventLoop) {
+        if self.in_tray || self.main.window.is_none() {
+            return;
+        }
+        let mut wanted = self.main.ui.child_windows().to_vec();
+        if wanted.is_empty() && self.children.is_empty() {
+            return;
+        }
+        let mut at = 0;
+        while let Some(key) = wanted.get(at).map(|request| request.key) {
+            if let Some(child) = self.children.iter().find(|child| child.pane.key == key) {
+                wanted.extend(child.pane.ui.child_windows().iter().cloned());
+            }
+            at += 1;
+        }
+        let windows = self.main.ui.windows();
+        self.children.retain(|child| {
+            let asked = wanted.iter().any(|request| request.key == child.pane.key);
+            if !asked {
+                windows.forget(child.pane.key);
+            }
+            asked
+        });
+        for request in wanted {
+            if let Some(child) = self.children.iter_mut().find(|child| child.pane.key == request.key) {
+                child.follow(request);
+            } else if windows.supported()
+                && let Err(e) = self.open_child(event_loop, request)
+            {
+                tracing::error!(error = %e, "could not open another window; the app stays in one");
+                windows.set_supported(false);
+            }
+        }
+    }
+
+    fn open_child(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        request: WindowRequest,
+    ) -> Result<(), PlatformError> {
+        let started = std::time::Instant::now();
+        let wayland = self.on_wayland();
+        let rect = request.rect();
+        let mut attributes = Window::default_attributes()
+            .with_visible(false)
+            .with_active(!request.is_held())
+            .with_title(request.title())
+            .with_inner_size(LogicalSize::new(rect.width(), rect.height()))
+            // The view moves and resizes it. On Wayland only the system can.
+            .with_decorations(wayland)
+            .with_resizable(wayland)
+            .with_window_level(level(request.is_held()));
+        if !wayland {
+            attributes = attributes.with_position(desktop(rect.origin));
+        }
+        if let Some(min) = request.min_size() {
+            attributes = attributes.with_min_inner_size(LogicalSize::new(min.width, min.height));
+        }
+        if let Some(id) = &self.app_id {
+            attributes = with_app_id(attributes, id);
+        }
+        attributes = attributes.with_window_icon(self.window_icon());
+        let window =
+            Arc::new(event_loop.create_window(attributes).map_err(|e| PlatformError::Window(e.to_string()))?);
+        let mut pane = Pane::new(request.key, self.main.ui.for_window(&request));
+        let wake = self.proxy.clone();
+        pane.ui.set_remote_waker(move || {
+            let _ = wake.send_event(UserEvent::Wake);
+        });
+        let adapter =
+            accesskit_winit::Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
+        pane.access = Some(Access { adapter, active: false, last: None });
+        let state = pane.init_gpu(&self.display, window.clone(), self.main.window.as_ref(), None)?;
+        pane.window = Some(state);
+        // Creating a window may put it elsewhere than where it was asked to be.
+        if !wayland {
+            window.set_outer_position(desktop(rect.origin));
+        }
+        pane.tell_place();
+        pane.ui.windows().raised(pane.key);
+        let clock = self.clock();
+        if cfg!(target_os = "macos") {
+            pane.redraw(clock, self.started, &self.display, self.main.window.as_ref(), None);
+        }
+        window.set_visible(true);
+        if !request.is_held() {
+            window.focus_window();
+        }
+        window.request_redraw();
+        tracing::info!(title = request.title(), took = ?started.elapsed(), "another window opened");
+        self.children.push(Child { pane, request, known: rect });
+        Ok(())
+    }
+
+    /// The main window went behind the icon or came back, and the others go with it.
+    pub(crate) fn show_children(&self, visible: bool) {
+        for pane in self.panes().filter(|pane| pane.key != WindowKey::MAIN) {
+            if let Some(state) = &pane.window {
+                state.window.set_visible(visible);
+            }
+        }
+    }
+
+    /// A frame of another window than the main one.
+    pub(crate) fn redraw_child(&mut self, id: WindowId) {
+        let clock = self.clock();
+        if !self.in_tray
+            && let Some(child) = self.children.iter_mut().find(|child| child.pane.is(id))
+        {
+            child.pane.redraw(clock, self.started, &self.display, self.main.window.as_ref(), None);
+        }
+    }
+
+    /// The system asked to close `id`, which its views can refuse as they can for the main one.
+    pub(crate) fn close_child(&mut self, id: WindowId) {
+        if let Some(child) = self.children.iter_mut().find(|child| child.pane.is(id)) {
+            if child.pane.ui.may_close() {
+                child.close();
+            }
+            child.pane.request_redraw();
+        }
+    }
+
+    /// The system moved or resized `id`.
+    pub(crate) fn heard_place(&mut self, id: WindowId) {
+        let gesture = self.dragging_pane().is_some();
+        if self.main.is(id) {
+            self.main.tell_place();
+        } else if let Some(child) = self.children.iter_mut().find(|child| child.pane.is(id)) {
+            child.heard_place(gesture);
+        }
+    }
+
+    /// Before the loop sleeps: what a view closed, where the keyboard went, and the frames of a
+    /// minimized main window, which the system does not ask for and the other windows still need.
+    pub(crate) fn settle_children(&mut self, event_loop: &ActiveEventLoop) {
+        if self.children.is_empty() && !self.focus_moved {
+            return;
+        }
+        for child in &mut self.children {
+            if child.pane.ui.take_close() {
+                child.close();
+            }
+        }
+        self.settle_focus();
+        let minimized =
+            self.main.window.as_ref().is_some_and(|state| state.window.is_minimized() == Some(true));
+        if minimized && self.main.ui.needs_redraw() {
+            let clock = self.clock();
+            self.main.ui.set_time(clock);
+            self.main.ui.update();
+            self.sync_children(event_loop);
+        }
+    }
+
+    /// A window lost the keyboard while a pointer drag went on. Once it is known where the
+    /// keyboard went, the drag goes on if that was another window of the app and is over if not.
+    pub(crate) fn settle_focus(&mut self) {
+        if !self.focus_moved {
+            return;
+        }
+        let ours = self.panes().any(|pane| pane.window.as_ref().is_some_and(|s| s.window.has_focus()));
+        let clock = self.clock();
+        let dragging = self.dragging_pane().is_some();
+        if dragging && ours {
+            return;
+        }
+        self.focus_moved = false;
+        for pane in self.panes_mut() {
+            if pane.window.as_ref().is_some_and(|state| !state.window.has_focus()) {
+                pane.dispatch(Event::FocusLost, clock);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rounding_to_pixels_is_not_a_move() {
+        let asked = Rect::new(100.0, 50.0, 300.0, 200.0);
+        assert!(same_place(asked, Rect::new(100.5, 49.5, 300.4, 200.0)));
+        assert!(!same_place(asked, Rect::new(103.0, 50.0, 300.0, 200.0)));
+        assert!(!same_place(asked, Rect::new(100.0, 50.0, 300.0, 240.0)));
+    }
+}

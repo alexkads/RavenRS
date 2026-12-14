@@ -9,7 +9,7 @@ samples! {
     "Alert" => alert, "Badge" => badge, "Avatar" => avatar, "Kbd" => kbd, "ProgressBar" => progress_bar,
     "Spinner" => spinner, "Skeleton" => skeleton, "Dot" => dot, "OverlayBadge" => overlay_badge,
     "IconTile" => icon_tile, "EmptyState" => empty_state, "HeroBanner" => hero_banner,
-    "MultiProgress" => multi_progress, "ShimmerText" => shimmer_text, "DaySeparator" => day_separator,
+    "MultiProgress" => multi_progress, "Speedometer" => speedometer, "LedBar" => led_bar, "ShimmerText" => shimmer_text, "DaySeparator" => day_separator,
     "Icon" => icon, "DateTile" => date_tile,
 }
 
@@ -212,6 +212,23 @@ fn hero_banner() -> impl View {
     ))
     .spacing(12.0)
     .align(Align::Stretch)
+}
+// end
+
+// sample: Speedometer, 280
+fn speedometer() -> impl View {
+    Speedometer::new(142.0).range(0.0, 240.0).unit("km/h").redline(200.0).label("Speed").size(220.0)
+}
+// end
+
+// sample: LedBar, 120
+fn led_bar() -> impl View {
+    let load = State::new(0.72_f32);
+    VStack::new((
+        LedBar::new(15).value(load.get()).alarm(0.9).label("Load"),
+        Slider::new(load.binding()).label("Load"),
+    ))
+    .spacing(16.0)
 }
 // end
 

@@ -1021,6 +1021,65 @@ fn a_split_handle_changes_a_size_by_drag_and_key_within_its_range() {
 }
 
 #[test]
+fn a_split_handle_asks_for_its_usual_size_by_double_click_and_enter() {
+    let height = State::new(120.0_f32);
+    let reset = height.clone();
+    let mut ui = ui(VStack::new((
+        Spacer::new().height(100.0),
+        SplitHandle::new(ravenrs_layout::Axis::Vertical, height.binding())
+            .range(80.0, 300.0)
+            .highlighted(true)
+            .on_reset(move || reset.set(200.0)),
+    ))
+    .align(ravenrs_layout::Align::Stretch));
+    let accent = Theme::raven_dark().color(Semantic::Accent);
+    let lit = ui.scene().primitives().iter().any(
+        |p| matches!(p, ravenrs_core::Primitive::Quad(q) if q.fill == ravenrs_core::Brush::Solid(accent)),
+    );
+    assert!(lit, "its line is in the accent");
+    let at = bars(&mut ui)[0].bounds.center();
+    ui.handle_event(&Event::DoubleClick { position: at });
+    ui.update();
+    assert_eq!(height.get(), 200.0);
+    height.set(90.0);
+    key(&mut ui, Key::Tab);
+    key(&mut ui, Key::Enter);
+    assert_eq!(height.get(), 200.0);
+}
+
+#[test]
+fn a_drag_is_called_off_when_the_window_loses_focus_and_keeps_its_cursor_anywhere() {
+    struct Held(Rc<RefCell<Vec<DragPhase>>>);
+    impl View for Held {
+        fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+            let style = ravenrs_layout::LayoutStyle {
+                width: Some(40.0),
+                height: Some(40.0),
+                ..ravenrs_layout::LayoutStyle::leaf()
+            };
+            let node = cx.container(style, &[], Paint::None);
+            let heard = self.0.clone();
+            cx.on_drag(node, Rc::new(move |drag| heard.borrow_mut().push(drag.phase)));
+            cx.cursor(node, ravenrs_core::CursorIcon::Grabbing);
+            node
+        }
+    }
+    let heard: Rc<RefCell<Vec<DragPhase>>> = Rc::default();
+    let mut ui = ui(Held(heard.clone()));
+    let at = Point::new(10.0, 10.0);
+    ui.handle_event(&Event::PointerMove { position: at });
+    ui.handle_event(&Event::PointerDown { position: at, button: PointerButton::Primary });
+    ui.update();
+    ui.handle_event(&Event::PointerMove { position: Point::new(300.0, 300.0) });
+    assert_eq!(ui.cursor(), ravenrs_core::CursorIcon::Grabbing);
+    ui.handle_event(&Event::FocusLost);
+    assert_eq!(heard.borrow().last(), Some(&DragPhase::Cancel));
+    let told = heard.borrow().len();
+    ui.handle_event(&Event::PointerUp { position: at, button: PointerButton::Primary });
+    assert_eq!(heard.borrow().len(), told, "and no end after that");
+}
+
+#[test]
 fn the_divider_of_a_splitter_moves_with_the_keyboard_and_stays_in_its_limits() {
     let mut ui =
         ui(Splitter::horizontal(Dot::new().label("A"), Dot::new().label("B")).ratio(0.5).limits(0.4, 0.6));

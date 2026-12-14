@@ -13,8 +13,11 @@ use std::time::Duration;
 use ravenrs_app_server::ApiOptions;
 use ravenrs_app_server::LiveChannels;
 use rpw_core::agents;
+use rpw_core::placement::Mode;
 use rpw_core::{Ci, Executors, api, panel};
 use rpw_plugin_api::{CiError, ROLE_RUN};
+
+use crate::update::Updating;
 
 /// Where it listens unless told: this machine only.
 pub const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
@@ -22,6 +25,13 @@ pub const DEFAULT_ADDRESS: &str = "127.0.0.1:8080";
 const HTTP_WORKERS: usize = 2;
 /// How often an idle executor looks at the queue.
 const POLL: Duration = Duration::from_millis(500);
+/// How long a server told to stop waits for its builds before it interrupts them (#1153): under
+/// the 20 s launchd gives by default (`ExitTimeOut`) and the 30 s `TimeoutStopSec` of the unit,
+/// with room to stop the steps, so they are stopped by the server and never left behind when the
+/// service manager kills it (#1172).
+const STOP_GRACE: Duration = Duration::from_secs(15);
+/// How often the server writes the report of its drain for `rpw drenar --local`.
+const REPORT_EVERY: Duration = Duration::from_secs(1);
 /// How often the live channel looks at what changed.
 const LIVE_EVERY: Duration = Duration::from_millis(300);
 
@@ -37,6 +47,13 @@ fn flag<'a>(args: &[&'a str], flag: &str) -> Result<Option<&'a str>, CiError> {
         }
         None => Ok(None),
     }
+}
+
+/// The days of `--manter-dias`.
+pub(crate) fn keep_days(text: &str) -> Result<u32, CiError> {
+    text.parse().ok().filter(|days| *days <= 365).ok_or_else(|| {
+        CiError::settings("--manter-dias", "é um número de dias, de 0 (não mantém ninguém) a 365")
+    })
 }
 
 /// What stops the server: Ctrl+C or, on Linux and macOS, `SIGTERM`. Made before the server says
@@ -64,16 +81,38 @@ fn stopping() -> Result<impl std::future::Future<Output = ()>, CiError> {
 }
 
 /// `rpw servir [--endereco HOST:PORTA] [--executores N] [--config ARQUIVO] [--painel PASTA]
-/// [--tolerancia-agente SEGUNDOS] [--url-agentes URL]`. With `--executores 0` the server runs no
-/// build itself: agents do. With `--painel`, the panel for the browser (`cargo xtask web
-/// rpw`) is served at `/painel/`.
+/// [--tolerancia-agente SEGUNDOS] [--url-agentes URL] [--prazo-parada 15s]
+/// [--redistribute off|suggest|act] [--sem-atualizacao] [--prazo-atualizacao 1h] [--manter-dias 30]
+/// [--capacidade cpu=8,memoria=12G] [--pressao-maxima 85%] [--espera-maxima 10m]`. With `--executores 0` the server runs no build itself: agents
+/// do. With `--painel`, the panel for the browser (`cargo xtask web rpw`) is served at `/painel/`.
+/// `--redistribute` says what is done with the machine a waiting build would end soonest on
+/// (#1216): nothing, only saying it, which is what is done unless said, or taking the build there. The
+/// mode chosen on the panel is kept, and counts over it.
+/// `--capacidade` says how much of the machine its builds may take together (#1162), each by what its
+/// pipeline declares; without `--executores` there are as many as its cores. `--pressao-maxima` is over
+/// what nothing new starts, and `--espera-maxima` how long a build that does not fit lets smaller ones
+/// go first. What an administrator changed while the server ran counts over the three.
+/// `--manter-dias` is for how many days without use someone stays signed in on a device (#1175), 0 for nobody.
+/// With nobody in it yet, the server writes the code of the first access to its log (#1173).
+/// It looks for new versions of itself ([`update`](crate::update), #1168) unless `--sem-atualizacao`, and
+/// ends with [`RESTART_CODE`](crate::update::RESTART_CODE) to come back as one.
 pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
     // One server per folder of data, and no restore under it (#917): held until this returns.
     let _lock = rpw_core::backup::ServerLock::take(data)?;
     let address = flag(args, "--endereco")?.unwrap_or(DEFAULT_ADDRESS).to_owned();
+    let rules = match ci.kept_rules() {
+        Some(kept) => kept,
+        None => ci.rules_with(
+            flag(args, "--capacidade")?,
+            flag(args, "--pressao-maxima")?,
+            flag(args, "--espera-maxima")?,
+        )?,
+    };
+    ci.set_rules(rules);
+    // With a capacity, what limits the builds is what they weigh: one that says nothing weighs a core.
     let executors: usize = match flag(args, "--executores")? {
         Some(n) => n.parse().map_err(|_| CiError::settings("--executores", "tem que ser um número"))?,
-        None => 1,
+        None => rules.capacity.map_or(1, |capacity| capacity.cpu as usize),
     };
     if let Some(seconds) = flag(args, "--tolerancia-agente")? {
         let seconds: u64 = seconds
@@ -81,7 +120,31 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
             .map_err(|_| CiError::settings("--tolerancia-agente", "tem que ser um número de segundos"))?;
         ci.set_agent_grace(Duration::from_secs(seconds));
     }
+    // What an administrator chose on the panel counts over the argument of the service, which nobody
+    // would remember to change too.
+    let kept = ci.kept_redistribute();
+    let asked = flag(args, "--redistribute")?.map(Mode::parse).transpose()?;
+    if let Some(mode) = kept.or(asked) {
+        ci.set_redistribute(mode);
+    }
     let agents_url = flag(args, "--url-agentes")?.map(str::to_owned);
+    let stop_grace = match flag(args, "--prazo-parada")? {
+        Some(text) => crate::drenar::limit(text)
+            .ok_or_else(|| CiError::settings("--prazo-parada", "é um prazo: 15s, 5m"))?,
+        None => STOP_GRACE,
+    };
+    let update_limit = match flag(args, "--prazo-atualizacao")? {
+        Some(text) => crate::drenar::limit(text)
+            .ok_or_else(|| CiError::settings("--prazo-atualizacao", "é um prazo: 30m, 2h"))?,
+        None => crate::update::DRAIN_LIMIT,
+    };
+    let keep_days = flag(args, "--manter-dias")?.map(keep_days).transpose()?;
+    // A drain belongs to the server that was asked: a new start runs the queue again (#1153). The
+    // `%pre` of an upgrade drains the old server, and the new one starts with the queue moving.
+    if ci.draining() {
+        ci.set_draining(false)?;
+        eprintln!("a marca de drenagem de antes ficou: o servidor novo volta a pegar builds");
+    }
     // The log of the server to its output, which systemd keeps: what went wrong with an agent or a
     // plugin is read with `journalctl -u rpw`, with no panel.
     ci.log().echo(true);
@@ -113,15 +176,26 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
         format!("http://{at}")
     };
     ci.set_agent_server(agents_url.as_deref().unwrap_or(&reach));
+    let shown_at = panel_files.as_ref().map(|_| format!("{reach}{}/", panel::PANEL_PATH));
+    if let Some(waiting) = rpw_core::first_access::prepare(data, shown_at.as_deref())? {
+        ci.log().write(&waiting.line());
+    }
     let watching = ci.watch_agents(Duration::from_secs(1));
     for problem in ci.watch_triggers() {
         writeln!(out, "aviso: {problem}").map_err(failed)?;
     }
     let running = Executors::start(ci.clone(), executors, POLL);
+    let reporting = DrainReports::start(ci.clone(), data);
+    // Told to come back as the version just installed (#1168).
+    let restarting = Arc::new(tokio::sync::Notify::new());
+    let updating = (!args.contains(&"--sem-atualizacao")).then(|| {
+        let restarting = restarting.clone();
+        Updating::start(ci.clone(), executors, update_limit, Box::new(move || restarting.notify_one()))
+    });
     let runtime =
         tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(failed)?;
     let users = api::users_file(data);
-    let served: Result<(), CiError> = runtime.block_on(async {
+    let served: Result<bool, CiError> = runtime.block_on(async {
         let stop = stopping()?;
         let listener = tokio::net::TcpListener::from_std(bound).map_err(failed)?;
         writeln!(out, "Raven Pennyworth em http://{at}, com {executors} executor(es)").map_err(failed)?;
@@ -146,45 +220,161 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
             files: panel_files.clone(),
             version: crate::versao::VERSION.to_owned(),
             users_file: Some(users.clone()),
+            keep_days,
         };
         let make = move || api::service_with(made.clone(), &users, shown.clone());
         tokio::select! {
-            result = ravenrs_app_server::serve_with(listener, options, make) => result.map_err(failed),
-            () = stop => Ok(()),
+            result = ravenrs_app_server::serve_with(listener, options, make) => {
+                result.map(|()| false).map_err(failed)
+            }
+            () = stop => Ok(false),
+            () = restarting.notified() => Ok(true),
         }
     });
+    // Told to stop (#1153, #1172): no build starts from here, the ones running get `stop_grace` to
+    // end, and past it they are interrupted, their steps stopped with what they started, before
+    // the server goes: nothing of a build outlives the server.
+    let _ = ci.set_draining(true);
+    if let Some(updating) = updating {
+        updating.stop();
+    }
     ci.unwatch_triggers();
     watching.stop();
+    let interrupted = running.stop_within(&ci, stop_grace);
+    if interrupted > 0 {
+        ci.log().write(&format!(
+            "{interrupted} build(s) interrompido(s): o servidor parou antes de terminarem ({} s de prazo)",
+            stop_grace.as_secs()
+        ));
+    }
     ci.stop_launched_agents();
-    running.stop();
+    reporting.stop();
+    // The mark of this stop goes with it; a drain someone asked for stays only while it runs.
+    let _ = ci.set_draining(false);
     runtime.shutdown_timeout(Duration::from_secs(5));
-    served?;
+    if served? {
+        let _ = writeln!(out, "Raven Pennyworth volta na versão nova");
+        return Ok(crate::update::RESTART_CODE);
+    }
     // Whoever started it may have stopped reading; stopping well does not depend on this line.
     let _ = writeln!(out, "Raven Pennyworth parou");
     Ok(0)
 }
 
-/// `rpw usuario criar NOME [--papel PAPEL]`, with the password on the first line of `input`.
+/// The thread that writes `<dados>/drenando.json` every second while the server drains, for
+/// `rpw drenar --local`, and removes it when it stops draining.
+struct DrainReports {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl DrainReports {
+    fn start(ci: Arc<Ci>, data: &Path) -> Self {
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let file = data.join(crate::drenar::REPORT_FILE);
+        let stopping = stop.clone();
+        let thread = std::thread::Builder::new()
+            .name("drenagem".to_owned())
+            .spawn(move || {
+                while !stopping.load(std::sync::atomic::Ordering::SeqCst) {
+                    if ci.draining() {
+                        if let Ok(report) = ci.drain_report()
+                            && let Ok(text) = serde_json::to_vec(&report)
+                        {
+                            // Written beside and renamed, so a reader never sees half of it.
+                            let partial = file.with_extension("json.parcial");
+                            if std::fs::write(&partial, text).is_ok() {
+                                let _ = std::fs::rename(&partial, &file);
+                            }
+                        }
+                    } else if file.exists() {
+                        let _ = std::fs::remove_file(&file);
+                    }
+                    std::thread::sleep(REPORT_EVERY);
+                }
+                let _ = std::fs::remove_file(&file);
+            })
+            .ok();
+        Self { stop, thread }
+    }
+
+    fn stop(mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// The password on the first line of `input`, or none: a terminal has none, as there is nobody to pipe it.
+pub(crate) fn password_of(input: Option<&mut dyn BufRead>) -> std::io::Result<Option<String>> {
+    let Some(input) = input else { return Ok(None) };
+    let mut password = String::new();
+    input.read_line(&mut password)?;
+    let password = password.trim_end_matches(['\r', '\n']);
+    Ok((!password.is_empty()).then(|| password.to_owned()))
+}
+
+/// Says how somebody enters with a password the server made.
+pub(crate) fn provisional_words(name: &str, password: &str) -> String {
+    format!(
+        "senha provisória de {name}: {password}\nEntregue agora: ela não aparece de novo, e {name} escolhe outra ao entrar."
+    )
+}
+
+/// `rpw usuario criar NOME [--papel PAPEL] [--senha-definitiva]`, with the password on the first line of
+/// `input`; with none there, the server makes a provisional one.
 pub fn create_user(
     data: &Path,
     name: &str,
     args: &[&str],
-    input: &mut dyn BufRead,
+    input: Option<&mut dyn BufRead>,
     out: &mut dyn Write,
 ) -> Result<i32, CiError> {
     let role = flag(args, "--papel")?.unwrap_or(ROLE_RUN);
-    let mut password = String::new();
-    input.read_line(&mut password).map_err(failed)?;
-    let password = password.trim_end_matches(['\r', '\n']);
-    if password.is_empty() {
-        writeln!(out, "a senha vem na primeira linha da entrada: echo SENHA | rpw usuario criar {name}")
+    let typed = password_of(input).map_err(failed)?;
+    let password = match (&typed, args.contains(&"--senha-definitiva")) {
+        (Some(typed), true) => api::GivenPassword::Definitive(typed),
+        (Some(typed), false) => api::GivenPassword::ToChange(typed),
+        (None, false) => api::GivenPassword::Provisional,
+        (None, true) => {
+            writeln!(
+                out,
+                "a senha que fica vem na primeira linha da entrada: echo SENHA | rpw usuario criar {name} --senha-definitiva"
+            )
             .map_err(failed)?;
-        return Ok(2);
-    }
+            return Ok(2);
+        }
+    };
     std::fs::create_dir_all(data).map_err(failed)?;
-    match api::create_user(&api::users_file(data), name, password, role) {
-        Ok(role) => {
-            writeln!(out, "{name}: criado, com o papel {role}").map_err(failed)?;
+    match api::create_person(&api::users_file(data), name, password, role) {
+        Ok(made) => {
+            // Somebody is there now, so the first access is over (#1173).
+            rpw_core::first_access::over(data);
+            writeln!(out, "{name}: criado, com o papel {}", made.role).map_err(failed)?;
+            if let Some(password) = made.provisional {
+                writeln!(out, "{}", provisional_words(name, &password)).map_err(failed)?;
+            }
+            Ok(0)
+        }
+        Err(why) => {
+            writeln!(out, "{why}").map_err(failed)?;
+            Ok(2)
+        }
+    }
+}
+
+/// `rpw usuario senha NOME`: a provisional password for who forgot theirs.
+pub fn reset_password(data: &Path, name: &str, out: &mut dyn Write) -> Result<i32, CiError> {
+    let file = api::users_file(data);
+    let made = if file.is_file() {
+        api::reset_password(&file, name)
+    } else {
+        Err(CiError::settings("nome", format!("não há o usuário {name}")))
+    };
+    match made {
+        Ok(password) => {
+            writeln!(out, "{}", provisional_words(name, &password)).map_err(failed)?;
             Ok(0)
         }
         Err(why) => {

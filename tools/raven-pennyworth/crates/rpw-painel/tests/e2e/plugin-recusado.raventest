@@ -1,8 +1,8 @@
 scenario: Raven Pennyworth: um plugin que não carrega diz por quê
 // relatorios pede o plugin graficos, que o servidor não tem: aparece Recusado, com o motivo.
 open Raven Pennyworth                                          | Abrir o painel do Raven Pennyworth
-fill Usuário = ana                                     | Escrever o usuário
-fill Senha = senha-do-teste-e2e                        | Escrever a senha
+fill #door:user = ana                                     | Escrever o usuário
+fill #door:password = senha-do-teste-e2e                        | Escrever a senha
 click Entrar                                           | Entrar
 click #item:Plugins                                    | Ir aos plugins
 mention relatorios 2.0.0 não foi carregado = relatorios | O aviso diz qual plugin não carregou

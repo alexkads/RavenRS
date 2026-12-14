@@ -12,7 +12,7 @@ pub use crate::dock_side::DockSide;
 use crate::reorder;
 
 /// The version of the saved text this build writes, and the newest it reads.
-const FORMAT_VERSION: u64 = 4;
+const FORMAT_VERSION: u64 = 5;
 /// How far the shares of a split may stray from a sum of one before they are put right. Saved
 /// shares land within it, so reading a text and writing it again gives the same text.
 const SHARES_SUM_TOLERANCE: f32 = 1e-3;
@@ -55,6 +55,20 @@ pub enum DockDrop {
     },
     /// Into a place as a whole: its first group, or a new one if it holds nothing.
     Side(DockSide),
+    /// A group of its own between two neighbors of a split, where the bar that divides them is.
+    /// The others give way in the same proportion, and the new one takes an even part.
+    Between {
+        /// A panel of the part before the bar.
+        first: String,
+        /// A panel of the part after the bar.
+        second: String,
+    },
+    /// A group of its own all along a dock, against the border of the area. A dock that holds
+    /// something grows to make room for it.
+    Outer(DockSide),
+    /// A group of its own all along a dock, against the center. A dock that holds something grows
+    /// to make room for it.
+    Inner(DockSide),
 }
 
 /// What a person is about to change in a [`DockArea`](crate::DockArea), as its
@@ -102,12 +116,19 @@ pub enum DockChange {
         /// The panel.
         panel: String,
     },
-    /// A panel lifts out of the tree, or off its rail, to float over the area.
+    /// A panel lifts out of the tree, off its rail or out of another window, to float over the area.
     Float {
         /// The panel.
         panel: String,
     },
-    /// A floating panel goes back into the tree.
+    /// A panel, with those in the same floating window if it is in one, opens in a window of the
+    /// system, which can go to another monitor.
+    OpenWindow {
+        /// The panel.
+        panel: String,
+    },
+    /// A floating panel goes back into the tree, or into another window. A window dragged by its
+    /// bar takes all its panels, and this names the one that shows.
     Dock {
         /// The panel.
         panel: String,
@@ -217,6 +238,14 @@ impl DockNode {
         }
     }
 
+    /// The group under this node that has this panel, to read.
+    fn part_of(&self, id: &str) -> Option<&Self> {
+        match self {
+            Self::Tabs { .. } => self.holds(id).then_some(self),
+            Self::Split { children, .. } => children.iter().find_map(|c| c.node.part_of(id)),
+        }
+    }
+
     fn first_group(&mut self) -> Option<(&mut Vec<String>, &mut usize)> {
         match self {
             Self::Tabs { panels, active } => Some((panels, active)),
@@ -248,8 +277,8 @@ impl DockNode {
         }
     }
 
-    /// Opens a group of `id` on the edge of the group of `beside`.
-    fn split_group(&mut self, beside: &str, id: &str, edge: DockEdge) -> bool {
+    /// Opens `new` on the edge of the group of `beside`.
+    fn split_group(&mut self, beside: &str, new: &DockNode, edge: DockEdge) -> bool {
         match self {
             Self::Tabs { panels, .. } if panels.iter().any(|panel| panel == beside) => {
                 let axis = match edge {
@@ -257,7 +286,7 @@ impl DockNode {
                     DockEdge::Top | DockEdge::Bottom => Axis::Vertical,
                 };
                 let old = std::mem::replace(self, Self::tabs(Vec::<String>::new()));
-                let new = Self::tabs([id]);
+                let new = new.clone();
                 let pair = match edge {
                     DockEdge::Left | DockEdge::Top => [new, old],
                     DockEdge::Right | DockEdge::Bottom => [old, new],
@@ -266,7 +295,46 @@ impl DockNode {
                 true
             }
             Self::Tabs { .. } => false,
-            Self::Split { children, .. } => children.iter_mut().any(|c| c.node.split_group(beside, id, edge)),
+            Self::Split { children, .. } => {
+                children.iter_mut().any(|c| c.node.split_group(beside, new, edge))
+            }
+        }
+    }
+
+    /// Puts `new` between the neighbors that hold these two panels.
+    fn insert_between(&mut self, first: &str, second: &str, new: &DockNode) -> bool {
+        let Self::Split { children, .. } = self else { return false };
+        let at = children.iter().position(|c| c.node.holds(first));
+        let next = children.iter().position(|c| c.node.holds(second));
+        let (Some(at), Some(next)) = (at, next) else { return false };
+        if at == next {
+            return children[at].node.insert_between(first, second, new);
+        }
+        if next != at + 1 {
+            return false;
+        }
+        let count = children.len() as f32 + 1.0;
+        children.iter_mut().for_each(|c| c.share *= (count - 1.0) / count);
+        children.insert(next, DockChild { share: 1.0 / count, node: new.clone() });
+        true
+    }
+
+    /// The panel that shows first under this node.
+    fn front(&self) -> Option<&str> {
+        match self {
+            Self::Tabs { panels, active } => panels.get(*active).or(panels.first()).map(String::as_str),
+            Self::Split { children, .. } => children.iter().find_map(|c| c.node.front()),
+        }
+    }
+
+    /// Whether both put the same panels in the same parts, whatever the shares.
+    fn same_shape(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Tabs { panels: a, .. }, Self::Tabs { panels: b, .. }) => a == b,
+            (Self::Split { axis: a, children: x }, Self::Split { axis: b, children: y }) => {
+                a == b && x.len() == y.len() && x.iter().zip(y).all(|(x, y)| x.node.same_shape(&y.node))
+            }
+            _ => false,
         }
     }
 
@@ -349,6 +417,12 @@ mod axis_name {
     }
 }
 
+/// A box with numbers only, and no size below zero.
+fn sound(rect: [f32; 4]) -> [f32; 4] {
+    let [x, y, width, height] = rect.map(|value| if value.is_finite() { value } else { 0.0 });
+    [x, y, width.max(0.0), height.max(0.0)]
+}
+
 /// A dock: what is there, its size in logical pixels, and whether it shows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Region {
@@ -408,17 +482,71 @@ struct Hidden {
     with: Option<String>,
 }
 
-/// A panel out of the tree, floating over the area in a box of its own.
+/// Where a floating panel came from, to go back to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct Floating {
+struct Home {
     panel: String,
-    /// Its box, relative to the area: `[x, y, width, height]`.
-    rect: [f32; 4],
-    /// The place it came from, to go back to.
     side: DockSide,
     /// Who stayed in its group as it went, to go back beside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     with: Option<String>,
+}
+
+/// Panels out of the tree, in a window over the area or on the screen. A window is named by any
+/// panel of it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "SavedFloating")]
+struct Floating {
+    /// What stays the same while panels come and go.
+    id: u32,
+    node: DockNode,
+    /// Its box, relative to the area: `[x, y, width, height]`.
+    rect: [f32; 4],
+    /// Its box on the screen while it is a window of the system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    screen: Option<[f32; 4]>,
+    /// One for each of its panels.
+    homes: Vec<Home>,
+}
+
+/// What is read: a version before the fifth had one panel in each window.
+#[derive(Deserialize)]
+struct SavedFloating {
+    #[serde(default)]
+    id: u32,
+    #[serde(default)]
+    node: Option<DockNode>,
+    rect: [f32; 4],
+    #[serde(default)]
+    screen: Option<[f32; 4]>,
+    #[serde(default)]
+    homes: Vec<Home>,
+    #[serde(default)]
+    panel: Option<String>,
+    #[serde(default)]
+    side: Option<DockSide>,
+    #[serde(default)]
+    with: Option<String>,
+}
+
+impl From<SavedFloating> for Floating {
+    fn from(saved: SavedFloating) -> Self {
+        let mut homes = saved.homes;
+        if let (Some(panel), Some(side)) = (&saved.panel, saved.side) {
+            homes.push(Home { panel: panel.clone(), side, with: saved.with });
+        }
+        // An empty group goes as the rest is tidied.
+        let node = saved.node.unwrap_or_else(|| DockNode::tabs(saved.panel));
+        Self { id: saved.id, node, rect: saved.rect, screen: saved.screen, homes }
+    }
+}
+
+/// Which tree of an arrangement: a place of the area, or a window out of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[doc(hidden)]
+pub enum Tree {
+    Side(DockSide),
+    Window(u32),
 }
 
 /// The arrangement of a [`DockArea`](crate::DockArea): which panel is where, the sizes, and what
@@ -629,6 +757,11 @@ impl DockLayout {
         }
     }
 
+    /// The size a dock has before anyone sets another, in logical pixels. The center has none.
+    pub fn usual_size(side: DockSide) -> f32 {
+        Self::new().size(side)
+    }
+
     /// Whether a dock shows; the center always does.
     pub fn is_open(&self, side: DockSide) -> bool {
         self.region(side).is_none_or(|region| region.open)
@@ -669,22 +802,70 @@ impl DockLayout {
 
     /// Whether this panel is the one its group shows.
     pub fn is_active(&self, id: &str) -> bool {
-        self.side_of(id).and_then(|side| self.node(side)).and_then(|node| node.shows(id)) == Some(true)
+        self.tree_of(id).and_then(|tree| self.tree(tree)).and_then(|node| node.shows(id)) == Some(true)
+    }
+
+    /// The tree a panel is in, if it is in the area or in a window.
+    pub(super) fn tree_of(&self, id: &str) -> Option<Tree> {
+        self.side_of(id).map(Tree::Side).or_else(|| self.window_of(id).map(|window| Tree::Window(window.id)))
+    }
+
+    pub(super) fn tree(&self, tree: Tree) -> Option<&DockNode> {
+        match tree {
+            Tree::Side(side) => self.node(side),
+            Tree::Window(id) => {
+                self.floating.iter().find(|window| window.id == id).map(|window| &window.node)
+            }
+        }
+    }
+
+    fn tree_mut(&mut self, tree: Tree) -> Option<&mut DockNode> {
+        match tree {
+            Tree::Side(side) => self.node_mut(side),
+            Tree::Window(id) => {
+                self.floating.iter_mut().find(|window| window.id == id).map(|window| &mut window.node)
+            }
+        }
+    }
+
+    /// Whether both have the same panels in the same parts of the same places, whatever the sizes
+    /// and what shows. Windows compare by what is in them, not by which is in front.
+    pub(super) fn same_shape(&self, other: &Self) -> bool {
+        let same = |a: Option<&DockNode>, b: Option<&DockNode>| match (a, b) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.same_shape(b),
+            _ => false,
+        };
+        DockSide::ALL.into_iter().all(|side| same(self.node(side), other.node(side)))
+            && self.floating.len() == other.floating.len()
+            && self.floating.iter().all(|window| {
+                other.floating.iter().any(|w| window.node.same_shape(&w.node) && window.screen == w.screen)
+            })
+            && DockSide::DOCKS
+                .into_iter()
+                .all(|side| self.auto_hidden_panels(side).len() == other.auto_hidden_panels(side).len())
+            && self.closed.len() == other.closed.len()
     }
 
     fn group_of(&mut self, id: &str) -> Option<(&mut Vec<String>, &mut usize)> {
-        let side = self.side_of(id)?;
-        self.node_mut(side)?.group_of(id)
+        let tree = self.tree_of(id)?;
+        self.tree_mut(tree)?.group_of(id)
     }
 
-    /// Brings a panel to the front of its group, and shows its dock if that was collapsed. It
-    /// says whether the panel is there at all; for one that was closed, see [`Self::reopen`].
+    /// Brings a panel to the front of its group, and shows its dock if that was collapsed. One in
+    /// a window out of the area brings the window to the front too. It says whether the panel is
+    /// there at all; for one that was closed, see [`Self::reopen`].
     pub fn activate(&mut self, id: &str) -> bool {
-        let Some(side) = self.side_of(id) else { return false };
+        let Some(tree) = self.tree_of(id) else { return false };
         if let Some((panels, active)) = self.group_of(id) {
             *active = panels.iter().position(|panel| panel == id).unwrap_or(*active);
         }
-        self.set_open(side, true);
+        match tree {
+            Tree::Side(side) => self.set_open(side, true),
+            Tree::Window(_) => {
+                self.bring_to_front(id);
+            }
+        }
         true
     }
 
@@ -692,12 +873,10 @@ impl DockLayout {
     /// away, and a split left with one part gives way to it. The last panel can close too: an
     /// arrangement with nothing open is still valid.
     pub fn close(&mut self, id: &str) -> bool {
-        let taken = self
-            .take_out(id)
-            .or_else(|| self.take_hidden(id).map(|hidden| (hidden.side, hidden.with)))
-            .or_else(|| self.take_floating(id).map(|floating| (floating.side, floating.with)));
-        let Some((place, with)) = taken else { return false };
-        self.closed.retain(|closed| closed.panel != id);
+        if self.closed.iter().any(|closed| closed.panel == id) {
+            return false;
+        }
+        let Some(Home { side: place, with, .. }) = self.lift(id) else { return false };
         self.closed.push(Closed { panel: id.to_owned(), place, with });
         self.tidy();
         true
@@ -719,36 +898,200 @@ impl DockLayout {
         true
     }
 
-    /// Sends a panel somewhere: into a group, beside it, or into a place; a closed one reopens
-    /// there. It says whether anything changed, which it does not if the target is gone, or the
-    /// panel is already what it would become.
+    /// Sends a panel somewhere: into a group, beside it, between two, or into a place; a closed one
+    /// reopens there. Groups of the windows out of the area are targets as any other. It says
+    /// whether anything changed, which it does not if the target is gone, or the panel is already
+    /// what it would become.
     pub fn move_panel(&mut self, id: &str, target: DockDrop) -> bool {
-        let closed = self.closed.iter().any(|closed| closed.panel == id);
-        if !closed && !self.contains(id) && !self.is_auto_hidden(id) && !self.is_floating(id) {
+        if let DockDrop::Tab { beside, at } = &target
+            && let Some((panels, active)) = self.group_of(beside)
+            && let Some(from) = panels.iter().position(|panel| panel == id)
+        {
+            // Within the group the gaps count the tab itself, as in any strip.
+            let Some(to) = reorder::landing(from, (*at).min(panels.len())) else { return false };
+            let shown = panels.get(*active).cloned();
+            let moved = panels.remove(from);
+            panels.insert(to, moved);
+            *active = shown.and_then(|s| panels.iter().position(|p| *p == s)).unwrap_or(to);
+            return true;
+        }
+        if matches!(target, DockDrop::Side(side) if self.side_of(id) == Some(side)) {
             return false;
         }
-        let done = match target {
-            DockDrop::Tab { beside, at } => self.move_to_tab(id, &beside, at),
-            DockDrop::Split { beside, edge } => self.move_to_split(id, &beside, edge),
-            DockDrop::Side(side) => self.move_to_side(id, side),
-        };
-        if done {
-            self.closed.retain(|closed| closed.panel != id);
-            self.auto_hidden.retain(|hidden| hidden.panel != id);
-            self.floating.retain(|floating| floating.panel != id);
-            self.tidy();
+        let Some(target) = self.without(target, &[id]) else { return false };
+        let mut next = self.clone();
+        let Some(home) = next.lift(id) else { return false };
+        next.tidy();
+        if !next.land(DockNode::tabs([id]), vec![home], target) {
+            return false;
         }
-        done
+        *self = next;
+        true
     }
 
-    /// Lifts a panel out of the tree, or off its rail, into a box of its own over the area, at
-    /// `rect` relative to the area, in front of the others. It remembers where it came from, for
-    /// [`Self::floating_home`]. It says whether there was such a panel to lift.
+    /// Sends the whole window a floating panel is in somewhere, with all its panels: as tabs into a
+    /// group, and as it is anywhere else. It says whether anything changed.
+    pub fn move_window(&mut self, id: &str, target: DockDrop) -> bool {
+        let Some(at) = self.floating.iter().position(|window| window.node.holds(id)) else { return false };
+        let mut ids = Vec::new();
+        self.floating[at].node.collect_ids(&mut ids);
+        let Some(target) = self.without(target, &ids) else { return false };
+        let mut next = self.clone();
+        let window = next.floating.remove(at);
+        if !next.land(window.node, window.homes, target) {
+            return false;
+        }
+        *self = next;
+        true
+    }
+
+    /// The same target named by panels that stay, since the ones that go may be who names it.
+    /// Nothing if the target goes with them.
+    fn without(&self, target: DockDrop, going: &[&str]) -> Option<DockDrop> {
+        let stays = |name: &str| !going.contains(&name);
+        let other = |name: String| {
+            if stays(&name) {
+                return Some(name);
+            }
+            let mut near = Vec::new();
+            match self.tree(self.tree_of(&name)?)?.part_of(&name)? {
+                DockNode::Tabs { panels, .. } => near.extend(panels.iter().map(String::as_str)),
+                DockNode::Split { .. } => {}
+            }
+            near.into_iter().find(|name| stays(name)).map(str::to_owned)
+        };
+        Some(match target {
+            DockDrop::Tab { beside, at } => DockDrop::Tab { beside: other(beside)?, at },
+            DockDrop::Split { beside, edge } => DockDrop::Split { beside: other(beside)?, edge },
+            DockDrop::Between { first, second } => {
+                DockDrop::Between { first: other(first)?, second: other(second)? }
+            }
+            whole => whole,
+        })
+    }
+
+    /// Takes a panel out of wherever it is, closed or not, leaving the rest to be tidied, and says
+    /// the way back.
+    fn lift(&mut self, id: &str) -> Option<Home> {
+        let panel = id.to_owned();
+        if let Some((side, with)) = self.take_out(id) {
+            return Some(Home { panel, side, with });
+        }
+        if let Some(Hidden { panel, side, with, .. }) = self.take_hidden(id) {
+            return Some(Home { panel, side, with });
+        }
+        if let Some(window) = self.floating.iter_mut().find(|window| window.node.holds(id)) {
+            window.node.remove(id);
+            let home = window.homes.iter().position(|home| home.panel == id);
+            return Some(match home {
+                Some(at) => window.homes.remove(at),
+                None => Home { panel, side: DockSide::Center, with: None },
+            });
+        }
+        let at = self.closed.iter().position(|closed| closed.panel == id)?;
+        let Closed { panel, place, with } = self.closed.remove(at);
+        Some(Home { panel, side: place, with })
+    }
+
+    /// Puts what was lifted where it goes, and tidies.
+    fn land(&mut self, node: DockNode, homes: Vec<Home>, target: DockDrop) -> bool {
+        let front = node.front().map(str::to_owned);
+        let done = match target {
+            DockDrop::Tab { beside, at } => self.insert_tabs(&node, &beside, at),
+            DockDrop::Split { beside, edge } => self
+                .tree_of(&beside)
+                .and_then(|tree| self.tree_mut(tree))
+                .is_some_and(|tree| tree.split_group(&beside, &node, edge)),
+            DockDrop::Between { first, second } => self
+                .tree_of(&first)
+                .and_then(|tree| self.tree_mut(tree))
+                .is_some_and(|tree| tree.insert_between(&first, &second, &node)),
+            DockDrop::Side(side) => {
+                let first = self.node(side).and_then(DockNode::front).map(str::to_owned);
+                match first {
+                    Some(_) => {
+                        let mut ids = Vec::new();
+                        node.collect_ids(&mut ids);
+                        ids.into_iter().for_each(|id| self.insert_in(id, side));
+                        true
+                    }
+                    None => self.put(side, node.clone()),
+                }
+            }
+            DockDrop::Outer(side) => self.line(side, node, true),
+            DockDrop::Inner(side) => self.line(side, node, false),
+        };
+        if !done {
+            return false;
+        }
+        match front.as_ref().and_then(|front| self.tree_of(front)) {
+            Some(Tree::Side(side)) => self.set_open(side, true),
+            Some(Tree::Window(id)) => {
+                if let Some(window) = self.floating.iter_mut().find(|window| window.id == id) {
+                    window.homes.extend(homes);
+                }
+            }
+            None => {}
+        }
+        if let Some((panels, active)) = front.as_ref().and_then(|front| self.group_of(front)) {
+            *active = front.and_then(|f| panels.iter().position(|p| *p == f)).unwrap_or(*active);
+        }
+        self.tidy();
+        true
+    }
+
+    /// Puts this as all there is in a place.
+    fn put(&mut self, side: DockSide, node: DockNode) -> bool {
+        match self.region_mut(side) {
+            Some(region) => region.node = Some(node),
+            None => self.center = Some(node),
+        }
+        true
+    }
+
+    /// Opens a part all along a dock, against the border of the area or against the center.
+    fn line(&mut self, side: DockSide, node: DockNode, outer: bool) -> bool {
+        let axis = match side {
+            DockSide::Left | DockSide::Right => Axis::Horizontal,
+            DockSide::Top | DockSide::Bottom => Axis::Vertical,
+            _ => return false,
+        };
+        let Some(region) = self.region_mut(side) else { return false };
+        let Some(old) = region.node.take() else { return self.put(side, node) };
+        let added = Self::usual_size(side);
+        let size = region.size + added;
+        let share = (added / size).clamp(0.1, 0.5);
+        region.size = size;
+        let new = DockChild { share, node };
+        let old = DockChild { share: 1.0 - share, node: old };
+        let first = outer == matches!(side, DockSide::Left | DockSide::Top);
+        region.node =
+            Some(DockNode::Split { axis, children: if first { vec![new, old] } else { vec![old, new] } });
+        true
+    }
+
+    /// Lifts a panel out of the tree, off its rail or out of a window it shares, into a window of
+    /// its own over the area, at `rect` relative to the area, in front of the others. It remembers
+    /// where it came from, for [`Self::floating_home`]. It says whether there was such a panel to
+    /// lift: one already alone in its window is not.
     pub fn float(&mut self, id: &str, rect: Rect) -> bool {
-        let taken =
-            self.take_out(id).or_else(|| self.take_hidden(id).map(|hidden| (hidden.side, hidden.with)));
-        let Some((side, with)) = taken else { return false };
-        self.floating.push(Floating { panel: id.to_owned(), rect: [0.0; 4], side, with });
+        let closed = self.closed.iter().any(|closed| closed.panel == id);
+        if closed
+            || self
+                .window_of(id)
+                .is_some_and(|w| matches!(&w.node, DockNode::Tabs { panels, .. } if panels.len() == 1))
+        {
+            return false;
+        }
+        let Some(home) = self.lift(id) else { return false };
+        let key = self.floating.iter().map(|window| window.id).max().unwrap_or(0).saturating_add(1);
+        self.floating.push(Floating {
+            id: key,
+            node: DockNode::tabs([id]),
+            rect: [0.0; 4],
+            screen: None,
+            homes: vec![home],
+        });
         self.set_floating_rect(id, rect);
         self.tidy();
         true
@@ -757,55 +1100,93 @@ impl DockLayout {
     /// Where a floating panel goes back to: the group of the panel it was with, if that is still
     /// in the same place, or else the place it came from. Give it to [`Self::move_panel`].
     pub fn floating_home(&self, id: &str) -> Option<DockDrop> {
-        let floating = self.floating.iter().find(|floating| floating.panel == id)?;
-        let beside = floating.with.as_ref().filter(|with| self.side_of(with) == Some(floating.side));
+        let home = self.window_of(id)?.homes.iter().find(|home| home.panel == id)?;
+        let beside = home.with.as_ref().filter(|with| self.side_of(with) == Some(home.side));
         Some(match beside {
             Some(beside) => DockDrop::Tab { beside: beside.clone(), at: usize::MAX },
-            None => DockDrop::Side(floating.side),
+            None => DockDrop::Side(home.side),
         })
     }
 
-    /// Whether a panel floats over the area.
+    fn window_of(&self, id: &str) -> Option<&Floating> {
+        self.floating.iter().find(|window| window.node.holds(id))
+    }
+
+    fn window_mut(&mut self, id: &str) -> Option<&mut Floating> {
+        self.floating.iter_mut().find(|window| window.node.holds(id))
+    }
+
+    /// Whether a panel is in a window out of the area's tree: over the area, or on the screen.
     pub fn is_floating(&self, id: &str) -> bool {
-        self.floating.iter().any(|floating| floating.panel == id)
+        self.window_of(id).is_some()
     }
 
-    /// The floating panels, from the back to the front.
+    /// The floating panels, from the window at the back to the one in front, and in the order of
+    /// the tabs in each.
     pub fn floating_panels(&self) -> Vec<&str> {
-        self.floating.iter().map(|floating| floating.panel.as_str()).collect()
+        let mut out = Vec::new();
+        self.floating.iter().for_each(|window| window.node.collect_ids(&mut out));
+        out
     }
 
-    /// The box of a floating panel, relative to the area.
+    /// The windows out of the tree, from the back to the front, each by the panel it shows.
+    pub fn floating_windows(&self) -> Vec<&str> {
+        self.floating.iter().filter_map(|window| window.node.front()).collect()
+    }
+
+    /// The windows out of the tree, from the back to the front, by what does not change as panels
+    /// come and go.
+    pub(super) fn window_ids(&self) -> Vec<u32> {
+        self.floating.iter().map(|window| window.id).collect()
+    }
+
+    /// What is in the window a floating panel is in.
+    pub fn floating_node(&self, id: &str) -> Option<&DockNode> {
+        self.window_of(id).map(|window| &window.node)
+    }
+
+    /// The box of the window a floating panel is in, relative to the area.
     pub fn floating_rect(&self, id: &str) -> Option<Rect> {
-        self.floating.iter().find(|floating| floating.panel == id).map(|floating| {
-            let [x, y, width, height] = floating.rect;
+        self.window_of(id).map(|window| {
+            let [x, y, width, height] = window.rect;
             Rect::new(x, y, width, height)
         })
     }
 
-    /// Moves or resizes a floating panel, in logical pixels relative to the area.
+    /// Moves or resizes the window a floating panel is in, in logical pixels relative to the area.
     pub fn set_floating_rect(&mut self, id: &str, rect: Rect) {
-        let tidy = |value: f32| if value.is_finite() { value } else { 0.0 };
-        if let Some(floating) = self.floating.iter_mut().find(|floating| floating.panel == id) {
-            floating.rect =
-                [tidy(rect.x()), tidy(rect.y()), tidy(rect.width()).max(0.0), tidy(rect.height()).max(0.0)];
+        if let Some(window) = self.window_mut(id) {
+            window.rect = sound([rect.x(), rect.y(), rect.width(), rect.height()]);
         }
     }
 
-    /// Brings a floating panel in front of the others, saying whether that changed anything.
+    /// The box on the screen of the window a floating panel is in, while it is a window of the
+    /// system: the position on the desktop, across its monitors, and the size in logical pixels.
+    pub fn screen_rect(&self, id: &str) -> Option<Rect> {
+        let [x, y, width, height] = self.window_of(id)?.screen?;
+        Some(Rect::new(x, y, width, height))
+    }
+
+    /// Makes the window a floating panel is in a window of the system, at this box on the screen,
+    /// or puts it back over the area. Where the platform has no windows to give, it shows over the
+    /// area at its [`floating_rect`](Self::floating_rect), and the box on the screen is kept for
+    /// where there are.
+    pub fn set_screen_rect(&mut self, id: &str, rect: Option<Rect>) {
+        if let Some(window) = self.window_mut(id) {
+            window.screen = rect.map(|rect| sound([rect.x(), rect.y(), rect.width(), rect.height()]));
+        }
+    }
+
+    /// Brings the window of a floating panel in front of the others, saying whether that changed
+    /// anything.
     pub fn bring_to_front(&mut self, id: &str) -> bool {
-        let Some(at) = self.floating.iter().position(|floating| floating.panel == id) else { return false };
+        let Some(at) = self.floating.iter().position(|window| window.node.holds(id)) else { return false };
         if at + 1 == self.floating.len() {
             return false;
         }
-        let floating = self.floating.remove(at);
-        self.floating.push(floating);
+        let window = self.floating.remove(at);
+        self.floating.push(window);
         true
-    }
-
-    fn take_floating(&mut self, id: &str) -> Option<Floating> {
-        let at = self.floating.iter().position(|floating| floating.panel == id)?;
-        Some(self.floating.remove(at))
     }
 
     /// Hides a panel of a dock at the edge of that dock, where a tab on the rail opens it over the
@@ -871,46 +1252,6 @@ impl DockLayout {
         Some(self.auto_hidden.remove(at))
     }
 
-    fn move_to_tab(&mut self, id: &str, beside: &str, at: usize) -> bool {
-        let Some((panels, active)) = self.group_of(beside) else { return false };
-        if let Some(from) = panels.iter().position(|panel| panel == id) {
-            // Within the group the gaps count the tab itself, as in any strip.
-            let Some(to) = reorder::landing(from, at.min(panels.len())) else { return false };
-            let shown = panels.get(*active).cloned();
-            let moved = panels.remove(from);
-            panels.insert(to, moved);
-            *active = shown.and_then(|s| panels.iter().position(|p| *p == s)).unwrap_or(to);
-            return true;
-        }
-        self.take_out(id);
-        self.insert_tab(id, beside, at)
-    }
-
-    fn move_to_split(&mut self, id: &str, beside: &str, edge: DockEdge) -> bool {
-        // Splitting its own group leaves the rest of it as the other part.
-        let beside = if beside == id {
-            let Some((panels, _)) = self.group_of(id) else { return false };
-            let Some(other) = panels.iter().find(|panel| *panel != id).cloned() else { return false };
-            other
-        } else {
-            beside.to_owned()
-        };
-        let Some(side) = self.side_of(&beside) else { return false };
-        self.take_out(id);
-        let done = self.node_mut(side).is_some_and(|node| node.split_group(&beside, id, edge));
-        self.set_open(side, true);
-        done
-    }
-
-    fn move_to_side(&mut self, id: &str, side: DockSide) -> bool {
-        if self.side_of(id) == Some(side) {
-            return false;
-        }
-        self.take_out(id);
-        self.insert_in(id, side);
-        true
-    }
-
     /// Takes a panel out of the tree, leaving the rest to be tidied.
     fn take_out(&mut self, id: &str) -> Option<(DockSide, Option<String>)> {
         let side = self.side_of(id)?;
@@ -919,12 +1260,20 @@ impl DockLayout {
     }
 
     fn insert_tab(&mut self, id: &str, beside: &str, at: usize) -> bool {
-        let side = self.side_of(beside);
+        self.insert_tabs(&DockNode::tabs([id]), beside, at)
+    }
+
+    /// Puts every panel of `node` as tabs in the group of `beside`, showing what it showed.
+    fn insert_tabs(&mut self, node: &DockNode, beside: &str, at: usize) -> bool {
+        let mut ids = Vec::new();
+        node.collect_ids(&mut ids);
+        let tree = self.tree_of(beside);
         let Some((panels, active)) = self.group_of(beside) else { return false };
         let at = at.min(panels.len());
-        panels.insert(at, id.to_owned());
-        *active = at;
-        if let Some(side) = side {
+        let shown = node.front().and_then(|front| ids.iter().position(|id| *id == front)).unwrap_or(0);
+        panels.splice(at..at, ids.into_iter().map(str::to_owned));
+        *active = at + shown;
+        if let Some(Tree::Side(side)) = tree {
             self.set_open(side, true);
         }
         true
@@ -932,11 +1281,7 @@ impl DockLayout {
 
     fn insert_in(&mut self, id: &str, side: DockSide) {
         if self.node(side).is_none() {
-            let node = Some(DockNode::tabs([id]));
-            match self.region_mut(side) {
-                Some(region) => region.node = node,
-                None => self.center = node,
-            }
+            self.put(side, DockNode::tabs([id]));
         } else if let Some((panels, active)) = self.node_mut(side).and_then(DockNode::first_group) {
             panels.push(id.to_owned());
             *active = panels.len() - 1;
@@ -949,14 +1294,18 @@ impl DockLayout {
     /// It says whether anything changed.
     pub fn reconcile(&mut self, known: &[&str]) -> bool {
         let before = self.clone();
-        let unknown: Vec<String> =
-            self.panels().into_iter().filter(|id| !known.contains(id)).map(str::to_owned).collect();
+        let unknown: Vec<String> = self
+            .panels()
+            .into_iter()
+            .chain(self.floating_panels())
+            .filter(|id| !known.contains(id))
+            .map(str::to_owned)
+            .collect();
         for id in unknown {
-            self.take_out(&id);
+            self.lift(&id);
         }
         self.closed.retain(|closed| known.contains(&closed.panel.as_str()));
         self.auto_hidden.retain(|hidden| known.contains(&hidden.panel.as_str()));
-        self.floating.retain(|floating| known.contains(&floating.panel.as_str()));
         for id in known {
             if !self.contains(id)
                 && !self.is_auto_hidden(id)
@@ -974,10 +1323,22 @@ impl DockLayout {
     /// keeps the share it has together. Other parts do not move.
     #[doc(hidden)]
     pub fn resize_split(&mut self, side: DockSide, path: &[usize], index: usize, first: f32, both: f32) {
+        self.resize_tree(Tree::Side(side), path, index, first, both);
+    }
+
+    /// Gives the parts of a split the same room.
+    pub(super) fn even_split(&mut self, tree: Tree, path: &[usize]) {
+        if let Some(children) = self.tree_mut(tree).and_then(|node| node.split_at(path)) {
+            let share = 1.0 / children.len().max(1) as f32;
+            children.iter_mut().for_each(|child| child.share = share);
+        }
+    }
+
+    pub(super) fn resize_tree(&mut self, tree: Tree, path: &[usize], index: usize, first: f32, both: f32) {
         if both <= 0.0 || !first.is_finite() {
             return;
         }
-        let Some(children) = self.node_mut(side).and_then(|node| node.split_at(path)) else { return };
+        let Some(children) = self.tree_mut(tree).and_then(|node| node.split_at(path)) else { return };
         let total = match (children.get(index), children.get(index + 1)) {
             (Some(a), Some(b)) => a.share + b.share,
             _ => return,
@@ -1036,15 +1397,37 @@ impl DockLayout {
                 hidden.size = 0.0;
             }
         }
-        self.floating.retain(|floating| seen.insert(floating.panel.clone()));
-        for floating in &mut self.floating {
-            for value in &mut floating.rect {
-                if !value.is_finite() {
-                    *value = 0.0;
+        let mut used = HashSet::new();
+        let mut top = self.floating.iter().map(|window| window.id).max().unwrap_or(0);
+        let windows = std::mem::take(&mut self.floating);
+        for window in windows {
+            let Some(node) = tidied(window.node, &mut seen) else { continue };
+            let mut ids = Vec::new();
+            node.collect_ids(&mut ids);
+            // One way back for each panel: those it has, as they were, then the ones missing.
+            let mut missing: HashSet<&str> = ids.iter().copied().collect();
+            let mut homes = window.homes;
+            homes.retain(|home| missing.remove(home.panel.as_str()));
+            homes.extend(ids.iter().filter(|id| missing.contains(*id)).map(|id| Home {
+                panel: (*id).to_owned(),
+                side: DockSide::Center,
+                with: None,
+            }));
+            let mut id = window.id;
+            if id == 0 || !used.insert(id) {
+                top = top.checked_add(1).unwrap_or(1);
+                while !used.insert(top) {
+                    top = top.checked_add(1).unwrap_or(1);
                 }
+                id = top;
             }
-            floating.rect[2] = floating.rect[2].max(0.0);
-            floating.rect[3] = floating.rect[3].max(0.0);
+            self.floating.push(Floating {
+                id,
+                node,
+                rect: sound(window.rect),
+                screen: window.screen.map(sound),
+                homes,
+            });
         }
         self.closed.retain(|closed| seen.insert(closed.panel.clone()));
     }
@@ -1337,6 +1720,132 @@ mod tests {
         assert_eq!(children[0].node, DockNode::Tabs { panels: vec!["a".into(), "b".into()], active: 1 });
     }
 
+    #[test]
+    fn a_window_takes_panels_splits_and_gives_each_its_own_way_home() {
+        let mut layout = DockLayout::new()
+            .center(DockNode::tabs(["a", "b"]))
+            .left(DockNode::tabs(["files", "search"]), 240.0);
+        assert!(layout.float("files", Rect::new(10.0, 10.0, 300.0, 200.0)));
+        assert!(layout.move_panel("a", DockDrop::Tab { beside: "files".into(), at: 1 }));
+        assert_eq!(layout.floating_panels(), ["files", "a"]);
+        assert_eq!(layout.floating_windows(), ["a"], "what arrives shows");
+        assert!(layout.is_active("a"));
+        assert!(layout.move_panel("b", DockDrop::Split { beside: "files".into(), edge: DockEdge::Right }));
+        let Some(DockNode::Split { children, .. }) = layout.floating_node("a") else { panic!("a split") };
+        assert_eq!(children.len(), 2);
+        assert_eq!(layout.node(DockSide::Center), None);
+        let read = DockLayout::parse(&layout.to_text()).expect("it reads");
+        assert_eq!(read, layout);
+        let search = DockDrop::Tab { beside: "search".into(), at: usize::MAX };
+        assert_eq!(layout.floating_home("files"), Some(search));
+        assert_eq!(layout.floating_home("a"), Some(DockDrop::Side(DockSide::Center)));
+        assert!(layout.float("a", Rect::new(50.0, 50.0, 300.0, 200.0)), "it leaves the window it shared");
+        assert_eq!(layout.floating_windows(), ["files", "a"]);
+        assert!(!layout.float("a", Rect::ZERO), "alone already");
+        assert!(layout.close("files"));
+        assert!(layout.reopen("files"));
+        assert_eq!(layout.side_of("files"), Some(DockSide::Left));
+    }
+
+    #[test]
+    fn a_whole_window_lands_with_all_its_panels() {
+        let mut layout = DockLayout::new()
+            .center(DockNode::tabs(["a"]))
+            .left(DockNode::tabs(["files", "search", "tags"]), 240.0);
+        layout.float("files", Rect::new(10.0, 10.0, 300.0, 200.0));
+        layout.move_panel("search", DockDrop::Tab { beside: "files".into(), at: 1 });
+        let mut tabs = layout.clone();
+        assert!(tabs.move_window("files", DockDrop::Tab { beside: "a".into(), at: 0 }));
+        assert_eq!(
+            tabs.node(DockSide::Center),
+            Some(&DockNode::Tabs { panels: vec!["files".into(), "search".into(), "a".into()], active: 1 })
+        );
+        assert!(layout.move_window("search", DockDrop::Outer(DockSide::Right)));
+        assert_eq!(
+            layout.node(DockSide::Right),
+            Some(&DockNode::Tabs { panels: vec!["files".into(), "search".into()], active: 1 })
+        );
+        assert!(layout.floating_panels().is_empty());
+        assert!(!layout.move_window("a", DockDrop::Side(DockSide::Left)), "it is in no window");
+    }
+
+    #[test]
+    fn a_panel_goes_between_two_neighbors() {
+        let mut layout = sample();
+        assert!(layout.move_panel("f", DockDrop::Between { first: "b".into(), second: "c".into() }));
+        let Some(DockNode::Split { children, .. }) = layout.node(DockSide::Center) else { panic!("a split") };
+        assert_eq!(children.len(), 3);
+        assert_eq!(children[1].node, DockNode::tabs(["f"]));
+        assert!(children.iter().all(|child| (child.share - 1.0 / 3.0).abs() < 1e-3));
+        let before = layout.clone();
+        assert!(!layout.move_panel("f", DockDrop::Between { first: "a".into(), second: "f".into() }));
+        assert!(
+            !layout.move_panel("d", DockDrop::Between { first: "a".into(), second: "c".into() }),
+            "not neighbors"
+        );
+        assert!(
+            !layout.move_panel("d", DockDrop::Between { first: "a".into(), second: "b".into() }),
+            "one group"
+        );
+        assert_eq!(layout, before);
+        assert!(
+            layout.move_panel("a", DockDrop::Between { first: "a".into(), second: "f".into() }),
+            "named by itself"
+        );
+        assert_eq!(
+            layout
+                .node(DockSide::Center)
+                .map(|node| matches!(node, DockNode::Split { children, .. } if children.len() == 4)),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn a_panel_lines_a_dock_outside_or_inside_and_the_dock_grows() {
+        for (target, outer) in
+            [(DockDrop::Outer(DockSide::Left), true), (DockDrop::Inner(DockSide::Left), false)]
+        {
+            let mut layout = sample();
+            assert!(layout.move_panel("f", target));
+            assert_eq!(layout.size(DockSide::Left), 240.0 + DockLayout::usual_size(DockSide::Left));
+            let Some(DockNode::Split { axis, children }) = layout.node(DockSide::Left) else {
+                panic!("a split")
+            };
+            assert_eq!(*axis, Axis::Horizontal);
+            assert_eq!(children[usize::from(!outer)].node, DockNode::tabs(["f"]));
+        }
+        let mut empty = sample();
+        assert!(empty.move_panel("f", DockDrop::Outer(DockSide::Right)));
+        assert_eq!(empty.node(DockSide::Right), Some(&DockNode::tabs(["f"])));
+        assert_eq!(empty.size(DockSide::Right), 280.0, "an empty one keeps its size");
+        assert!(!empty.move_panel("a", DockDrop::Outer(DockSide::Center)), "the center has no border");
+    }
+
+    #[test]
+    fn a_window_of_the_system_keeps_its_place_on_the_screen() {
+        let mut layout = sample();
+        layout.float("f", Rect::new(10.0, 10.0, 300.0, 200.0));
+        layout.set_screen_rect("f", Some(Rect::new(-1800.0, 40.0, 500.0, 400.0)));
+        let read = DockLayout::parse(&layout.to_text()).expect("it reads");
+        assert_eq!(read.screen_rect("f"), Some(Rect::new(-1800.0, 40.0, 500.0, 400.0)));
+        assert_eq!(read.floating_rect("f"), Some(Rect::new(10.0, 10.0, 300.0, 200.0)));
+        layout.set_screen_rect("f", None);
+        assert!(layout.is_floating("f"), "back over the area");
+    }
+
+    #[test]
+    fn a_text_of_the_fourth_version_reads_with_one_panel_in_each_window() {
+        let old = r#"{"version": 4, "left": {"node": {"tabs": {"panels": ["b"]}}, "size": 150.0},
+            "floating": [{"panel": "a", "rect": [1, 2, 300, 200], "side": "left", "with": "b"},
+                         {"panel": "c", "rect": [5, 6, 300, 200], "side": "right"}]}"#;
+        let read = DockLayout::parse(old).expect("it reads");
+        assert_eq!(read.floating_windows(), ["a", "c"]);
+        assert_eq!(read.window_ids(), [1, 2], "each gets a name of its own");
+        assert_eq!(read.floating_home("a"), Some(DockDrop::Tab { beside: "b".into(), at: usize::MAX }));
+        assert_eq!(read.floating_home("c"), Some(DockDrop::Side(DockSide::Right)));
+        assert_eq!(DockLayout::parse(&read.to_text()), Ok(read));
+    }
+
     const IDS: [&str; 7] = ["a", "b", "c", "d", "e", "f", "g"];
 
     #[derive(Clone, Debug)]
@@ -1353,6 +1862,10 @@ mod tests {
         Pin(usize),
         Float(usize),
         Home(usize),
+        Between(usize, usize, usize),
+        Line(usize, u8, bool),
+        Window(usize, usize),
+        Screen(usize, bool),
     }
 
     fn op() -> impl Strategy<Value = Op> {
@@ -1370,6 +1883,10 @@ mod tests {
             (0..IDS.len()).prop_map(Op::Pin),
             (0..IDS.len()).prop_map(Op::Float),
             (0..IDS.len()).prop_map(Op::Home),
+            (0..IDS.len(), 0..IDS.len(), 0..IDS.len()).prop_map(|(a, b, c)| Op::Between(a, b, c)),
+            (0..IDS.len(), 0..5_u8, any::<bool>()).prop_map(|(a, s, outer)| Op::Line(a, s, outer)),
+            (0..IDS.len(), 0..IDS.len()).prop_map(|(a, b)| Op::Window(a, b)),
+            (0..IDS.len(), any::<bool>()).prop_map(|(a, on)| Op::Screen(a, on)),
         ]
     }
 
@@ -1416,6 +1933,25 @@ mod tests {
                     layout.move_panel(IDS[a], home);
                 }
             }
+            Op::Between(a, b, c) => {
+                layout.move_panel(IDS[a], DockDrop::Between { first: IDS[b].into(), second: IDS[c].into() });
+            }
+            Op::Line(a, s, outer) => {
+                let to = if outer { DockDrop::Outer(side(s)) } else { DockDrop::Inner(side(s)) };
+                layout.move_panel(IDS[a], to);
+            }
+            Op::Window(a, b) => {
+                let edge = DockEdge::Right;
+                let to = match b % 3 {
+                    0 => DockDrop::Tab { beside: IDS[b].into(), at: 1 },
+                    1 => DockDrop::Split { beside: IDS[b].into(), edge },
+                    _ => DockDrop::Outer(DockSide::Right),
+                };
+                layout.move_window(IDS[a], to);
+            }
+            Op::Screen(a, on) => {
+                layout.set_screen_rect(IDS[a], on.then(|| Rect::new(-40.0, 8.0, 400.0, 300.0)));
+            }
         }
     }
 
@@ -1460,6 +1996,10 @@ mod tests {
                     if let Some(node) = layout.node(side) {
                         check_node(node, None)?;
                     }
+                }
+                for window in &layout.floating {
+                    check_node(&window.node, None)?;
+                    prop_assert!(window.id > 0);
                 }
             }
             let text = layout.to_text();

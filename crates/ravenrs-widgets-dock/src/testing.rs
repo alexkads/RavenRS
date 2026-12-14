@@ -1,4 +1,4 @@
-//! [`DockDriver`]: what a test does to a `DockArea` as a person does it with the keyboard, by
+//! [`DockDriver`]: what a test does to a `DockArea` as a person does it with the keys or a drag, by
 //! the panels' ids, never by pixels or by reading the layout.
 //!
 //! It only uses `ravenrs-e2e`'s public locators and actions on the ids the area gives a test:
@@ -12,11 +12,15 @@
 //! let mut dock = DockDriver::new(e2e);
 //! dock.float("output")?;
 //! dock.dock_back("output")?;
+//! dock.join("output", "editor")?;
 //! # Ok(()) }
 //! ```
 
 use ravenrs_core::{Key, Modifiers};
-use ravenrs_e2e::{E2e, E2eResult, ErrorCode};
+use ravenrs_e2e::{E2e, E2eResult, ErrorCode, Query};
+
+/// The most there is between two tabs that are next to each other.
+const NEIGHBORS: f32 = 8.0;
 
 /// Floats and docks the panels of a `DockArea` in an [`E2e`] session.
 pub struct DockDriver<'a> {
@@ -65,5 +69,40 @@ impl<'a> DockDriver<'a> {
             return Ok(());
         }
         Err(self.e2e.failure(ErrorCode::Expectation, format!("#floating:{panel}: it is still floating")))
+    }
+
+    /// Drags a panel onto the tab of another, and checks they are in the same strip. One alone in
+    /// its window has no tab, so its bar is used. A panel that goes nowhere, or that the app
+    /// refuses, fails with `E2E_EXPECTATION`.
+    pub fn join(&mut self, panel: &str, beside: &str) -> E2eResult {
+        let (from, onto) = (self.handle(panel)?, self.handle(beside)?);
+        self.e2e.locate(from).drag_to(&onto)?;
+        // Neighbors in one strip: two tabs on the same line, one starting where the other ends.
+        let tab = |id: &str| Query::test_id(format!("panel:{id}"));
+        let joined = match (self.e2e.find(&tab(panel)), self.e2e.find(&tab(beside))) {
+            (Ok(moved), Ok(to)) => {
+                let (moved, to) = (moved.bounds, to.bounds);
+                let gap = (moved.x() - to.max_x()).max(to.x() - moved.max_x());
+                (moved.y() - to.y()).abs() < 1.0 && (-1.0..NEIGHBORS).contains(&gap)
+            }
+            _ => false,
+        };
+        if joined {
+            return Ok(());
+        }
+        Err(self
+            .e2e
+            .failure(ErrorCode::Expectation, format!("#panel:{panel}: it did not join #panel:{beside}"))
+            .hint("the app can refuse it in on_change, and a document and a tool stay apart unless the area has free_placement"))
+    }
+}
+
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part1"))]
+impl DockDriver<'_> {
+    /// What a person takes to move the panel: its tab, or the bar of a window it is alone in.
+    fn handle(&mut self, panel: &str) -> E2eResult<Query> {
+        let bar = Query::test_id(format!("floating-move:{panel}"));
+        let tab = Query::test_id(format!("panel:{panel}"));
+        Ok(if self.e2e.count(&tab)? == 0 && self.e2e.count(&bar)? == 1 { bar } else { tab })
     }
 }

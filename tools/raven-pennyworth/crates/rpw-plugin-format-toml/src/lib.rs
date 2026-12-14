@@ -12,11 +12,18 @@
 //! # Keys of the top come before the first table, or TOML puts them inside it.
 //! artifacts = ["target/*.tar.gz"]   # plugin artifacts
 //! junit = ["**/junit.xml"]          # plugin junit
+//! metrics = true                    # plugin metrics: what the steps measured
 //!
 //! [pipeline]
 //! timeout = "30m"         # the whole build; the build is cancelled when it passes
 //! keep = 10                # how many builds the job keeps
-//! agent = "any"            # or { label = "linux" }, { docker = { image = "rust:1" } }, { kubernetes = { … } }
+//! # "any", { label = "linux" }, { docker = { image = "rust:1" } }, { kubernetes = { … } }, or what the
+//! # machine has to have and what is better if it has
+//! agent = { requires = ["os:linux", "tool:cargo"], prefers = ["host:oficina"] }
+//!
+//! [placement]              # how to choose among the machines that serve
+//! strategy = "local-first" # fastest, local-first, spread or stay
+//! max_wait = "5m"
 //!
 //! [environment]
 //! CARGO_TERM_COLOR = "always"
@@ -27,6 +34,10 @@
 //! default = false
 //! description = "Roda os testes de ponta a ponta"
 //!
+//! [[parameters]]
+//! name = "PASTA"
+//! type = "checkout"        # a folder of a checkout, which another machine can bring
+//!
 //! [[stages]]
 //! name = "Teste"
 //! when = { branch = "main" }       # or ["main", "release/*"], { pull_request = true }, { parameter = "E2E" }
@@ -35,10 +46,13 @@
 //! lock = "maquina"                 # one build at a time holds it (plugin lock)
 //! nice = 10                        # each sh runs under nice -n 10
 //! container = { image = "rust:1" } # each sh runs in the image (plugin docker)
+//! env = { RUST_BACKTRACE = "1" }   # each step of the stage
 //! steps = [
 //!   "cargo test",                                # a sh
 //!   { sh = "./e2e.sh", timeout = "5m", name = "Ponta a ponta" },
+//!   { sh = "npm ci", dir = "site", env = { CI = "true" }, shell = "bash" },
 //!   { cargo = "clippy" },                        # plugin cargo
+//!   { sh = "./so-no-linux.sh", when = "os == 'linux'" },
 //!   { uses = "kubernetes/kubectl", with = { args = "apply -f k8s/" } },
 //! ]
 //!
@@ -48,6 +62,13 @@
 //!   { name = "linux", steps = ["make linux"] },
 //!   { name = "web", steps = ["make web"] },
 //! ]
+//!
+//! [[stages]]
+//! name = "Aviso"
+//! needs = ["Teste", "Paralelo"]    # what has to end before; not said, the stage above; [], nothing
+//! when = { result = "failure" }    # success (as always was), failure or always; a step has it too
+//!                                  # only_needs = true: only what the stages of needs did counts
+//! steps = ["./avisa.sh"]
 //!
 //! [post]
 //! always = ["./limpa.sh"]
@@ -66,18 +87,37 @@
 //!   head of a job of many branches (`main`, `PR-12`): a stage that does not run has its steps
 //!   switched off, and they pass the build on. **`when.parameter`** is decided as the build runs,
 //!   by an `if` of `ravenrs-flows` before the stage and a `merge` after it.
-//! - **`parallel`** branches leave the step before and meet in `merge` nodes after.
+//! - **`when` of text**, in a stage or a step, is a [`Condition`](rpw_plugin_api::Condition) on the
+//!   machine and the parameters, worked out on the machine the build runs on by the node `when`.
+//! - **`agent` and `[placement]`** say where the build runs (the module `placing`); the core
+//!   chooses, and moves a build that waits.
+//! - **`parallel`** branches leave the step before, run at the same time (`FlowDefinition::together`)
+//!   and meet in `merge` nodes after.
+//! - **`needs` and `when.result`** change what a failure does. A file that says neither stops at the
+//!   first step that fails, as ever. In one that says any, the stages that do not need what failed
+//!   go on, each step gives its failure on an output of its own, and two nodes of this plugin
+//!   decide, from what reached them, what runs next. The build still ends failed: what
+//!   ran after does not undo it.
+//! - **`env`, `dir`, `shell` and `expand`** are done by the step: the reader only says them in its
+//!   parameters ([`ENV_KEY`](rpw_plugin_api::ENV_KEY) and its neighbours).
 //! - **`timeout` and `retry` of a stage** go to each of its steps, as the node's own
 //!   `timeout_ms` and `retry`.
 
+mod build;
+pub mod convert;
+mod gate;
+mod placing;
 mod read;
+mod resources;
 pub mod schema;
 
+pub use read::SHELLS;
 pub use schema::schema;
 
 use std::sync::Arc;
 
 use ravenrs_app::{Module, ModuleManifest};
+use ravenrs_flows::Catalog;
 use rpw_plugin_api::{CiPlugin, FormatError, Pipeline, PipelineFormat};
 
 /// The name of the file the format reads.
@@ -104,6 +144,11 @@ impl CiPlugin for TomlFormatPlugin {
 
     fn pipeline_formats(&self) -> Vec<Arc<dyn PipelineFormat>> {
         vec![Arc::new(TomlFormat)]
+    }
+
+    fn steps(&self, catalog: &mut Catalog) {
+        catalog.add(gate::Gate);
+        catalog.add(gate::Split);
     }
 }
 

@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::player;
 use crate::property::{Numbers, Shape, numbers};
+use crate::text::TextStyle;
 
 /// Why a file could not be read.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,9 +126,24 @@ pub(crate) enum Item {
 #[derive(Clone, Debug)]
 pub(crate) enum LayerKind {
     Shape(Vec<Item>),
-    Solid { width: f32, height: f32, color: [f32; 3] },
-    Image { image: ImageData, width: f32, height: f32 },
-    Precomp { reference: String, width: f32, height: f32, remap: Option<Numbers> },
+    Solid {
+        width: f32,
+        height: f32,
+        color: [f32; 3],
+    },
+    Image {
+        image: ImageData,
+        width: f32,
+        height: f32,
+    },
+    Precomp {
+        reference: String,
+        width: f32,
+        height: f32,
+        remap: Option<Numbers>,
+    },
+    /// Its states, each from its frame on, first first.
+    Text(Vec<(f32, TextStyle)>),
     Empty,
 }
 
@@ -192,9 +208,99 @@ fn number(value: Option<&Value>, default: f32) -> f32 {
 struct Reader {
     unsupported: BTreeSet<String>,
     images: HashMap<String, (ImageData, f32, f32)>,
+    /// The file's fonts by name: family and weight.
+    fonts: HashMap<String, (String, f32)>,
+}
+
+/// The weight a style name stands for: `Bold`, `SemiBold`, `Black`…
+fn weight_of(style: &str) -> f32 {
+    let style = style.to_lowercase().replace(['-', ' ', '_'], "");
+    let named = [
+        ("thin", 100.0),
+        ("extralight", 200.0),
+        ("light", 300.0),
+        ("medium", 500.0),
+        ("semibold", 600.0),
+        ("demibold", 600.0),
+        ("extrabold", 800.0),
+        ("bold", 700.0),
+        ("black", 900.0),
+        ("heavy", 900.0),
+    ];
+    named.iter().find(|(name, _)| style.contains(name)).map_or(400.0, |(_, weight)| *weight)
+}
+
+/// The fonts of a file, by the name its text documents use.
+fn fonts_of(root: &Value) -> HashMap<String, (String, f32)> {
+    let list = root.get("fonts").and_then(|f| f.get("list")).and_then(Value::as_array);
+    list.into_iter()
+        .flatten()
+        .filter_map(|font| {
+            let name = font.get("fName").and_then(Value::as_str)?;
+            let family = font.get("fFamily").and_then(Value::as_str).unwrap_or(name);
+            let style = font.get("fStyle").and_then(Value::as_str).unwrap_or("Regular");
+            Some((name.to_owned(), (family.to_owned(), weight_of(style))))
+        })
+        .collect()
 }
 
 impl Reader {
+    /// A text layer's states. The text is drawn with the embedded Inter: another family is
+    /// noted, as are what the player does not do with text yet.
+    fn text(&mut self, data: Option<&Value>) -> LayerKind {
+        let Some(data) = data else { return LayerKind::Empty };
+        if data.get("a").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
+            self.note("animadores de texto");
+        }
+        if data.get("p").and_then(|p| p.get("m")).is_some() {
+            self.note("texto num caminho");
+        }
+        let keys = data.get("d").and_then(|d| d.get("k")).and_then(Value::as_array);
+        let mut states = Vec::new();
+        for key in keys.into_iter().flatten() {
+            let Some(s) = key.get("s") else { continue };
+            let font = s.get("f").and_then(Value::as_str).unwrap_or_default();
+            let (family, weight) =
+                self.fonts.get(font).cloned().unwrap_or_else(|| (font.to_owned(), weight_of(font)));
+            if !family.is_empty() && !family.eq_ignore_ascii_case(ravenrs_text::DEFAULT_FAMILY) {
+                self.note(&format!("fonte {family}, desenhada com Inter"));
+            }
+            let size = number(s.get("s"), 12.0);
+            let rgb = |key: &str| {
+                s.get(key).and_then(Value::as_array).map(|c| {
+                    let at = |i: usize| c.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                    let k = if (0..3).any(|i| at(i) > 1.0) { 255.0 } else { 1.0 };
+                    [at(0) / k, at(1) / k, at(2) / k]
+                })
+            };
+            if s.get("sc").is_some() && number(s.get("sw"), 0.0) > 0.0 {
+                self.note("contorno de texto");
+            }
+            let pair = |key: &str| {
+                s.get(key).and_then(Value::as_array).map(|v| {
+                    let at = |i: usize| v.get(i).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+                    [at(0), at(1)]
+                })
+            };
+            states.push((
+                number(key.get("t"), 0.0),
+                TextStyle {
+                    text: s.get("t").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                    family,
+                    weight,
+                    size,
+                    fill: rgb("fc"),
+                    justify: s.get("j").and_then(Value::as_i64).unwrap_or(0),
+                    line_height: number(s.get("lh"), size * 1.2),
+                    tracking: number(s.get("tr"), 0.0),
+                    frame: pair("sz").map(|size| (pair("ps").unwrap_or([0.0, 0.0]), size)),
+                },
+            ));
+        }
+        states.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if states.is_empty() { LayerKind::Empty } else { LayerKind::Text(states) }
+    }
+
     /// The color and opacity of a Fill effect, which go by their place among its controls.
     fn fill_effect(&mut self, effect: &Value) -> (Numbers, Numbers) {
         let controls = effect.get("ef").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
@@ -426,10 +532,7 @@ impl Reader {
                 }
                 3 => LayerKind::Empty,
                 4 => LayerKind::Shape(self.items(layer.get("shapes"))),
-                5 => {
-                    self.note("texto");
-                    LayerKind::Empty
-                }
+                5 => self.text(layer.get("t")),
                 other => {
                     self.note(&format!("camada do tipo {other}"));
                     LayerKind::Empty
@@ -574,7 +677,8 @@ impl Animation {
         if root.get("layers").is_none() {
             return Err(LottieError::Missing("layers"));
         }
-        let mut reader = Reader { unsupported: BTreeSet::new(), images: images_of(&root) };
+        let mut reader =
+            Reader { unsupported: BTreeSet::new(), images: images_of(&root), fonts: fonts_of(&root) };
         let layers = reader.layers(root.get("layers"));
         let mut precomps = HashMap::new();
         if let Some(assets) = root.get("assets").and_then(Value::as_array) {

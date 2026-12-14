@@ -142,3 +142,32 @@ fn a_step_on_the_agent_that_ends_unstable_leaves_the_build_unstable() {
     assert_eq!(status, BuildStatus::Unstable, "{log:#?}");
     assert!(log.iter().any(|line| line == "depois-no-agente"), "{log:#?}");
 }
+
+#[cfg(unix)]
+#[test]
+fn an_agent_told_to_stop_in_the_middle_of_a_step_ends_it_and_sends_the_result() {
+    let server = Server::start("termina", 1, Duration::from_secs(60));
+    server.job(
+        "apps/lento",
+        "[pipeline]\nagent = { label = \"teste\" }\n\n[[stages]]\nname = \"Build\"\nsteps = [\"echo comecou; sleep 3; echo acabou\"]\n",
+    );
+    let number = server.request("apps/lento");
+    let token = server.ci.agent_token("teste-sig", &["teste".to_owned()], 1).expect("a token");
+    let dir = Folder::new("termina-agente");
+    let mut agent = Agent::start(&server, "teste-sig", &dir.0, "teste", Some(&token), &[]);
+    assert!(
+        server.wait(Duration::from_secs(30), |ci| ci
+            .build_log("apps/lento", number, 0)
+            .is_ok_and(|lines| lines.iter().any(|l| l.text == "comecou"))),
+        "the step began"
+    );
+    let pid = agent.pid().to_string();
+    assert!(std::process::Command::new("kill").args(["-TERM", &pid]).status().expect("kill").success());
+    let status = server.wait_end("apps/lento", number, Duration::from_secs(30));
+    let log = server.log("apps/lento", number);
+    assert_eq!(status, BuildStatus::Succeeded, "the step ended and its result reached the server: {log:#?}");
+    assert!(log.iter().any(|line| line == "acabou"), "{log:#?}");
+    // And then the agent goes by itself.
+    let running = agent.running.take().expect("running");
+    assert!(running.stop_and_wait(Duration::from_secs(10)).is_some(), "the agent stopped");
+}

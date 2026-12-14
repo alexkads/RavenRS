@@ -36,20 +36,30 @@
 pub mod agents;
 pub mod api;
 pub mod backup;
+pub mod capabilities;
+pub mod capacity;
+mod cards;
+pub mod checkout;
 pub mod config;
 pub mod credentials;
 pub mod external;
+pub mod first_access;
+pub mod fleet;
 mod host;
+pub mod leftovers;
 mod lifecycle;
+pub mod machines;
 mod model;
 pub mod multibranch;
 pub mod panel;
 mod parameters;
 pub mod people;
+pub mod placement;
 mod registry;
 mod snapshot;
 mod store;
 pub mod summary;
+pub mod update;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -62,7 +72,8 @@ use ravenrs_app::EntityInfo;
 use ravenrs_flows::{BinaryRef, Clock, FlowDefinition, SystemClock};
 use ravenrs_flows_runtime::{Request, Retention, Revision, Runtime, StoreError};
 use rpw_plugin_api::{
-    Attachment, BuildRequest, BuildStatus, Builds, CiError, CiPlugin, PipelineFormat, check_settings,
+    Attachment, BuildRequest, BuildStatus, Builds, CiError, CiPlugin, FormatContext, PipelineFormat,
+    ReadFile, check_settings,
 };
 use rpw_plugin_api::{AttachmentInfo, Permission, Trigger};
 use serde::Serialize;
@@ -71,12 +82,47 @@ use serde_json::Value;
 pub use host::{MemorySecrets, NoSecrets, Secrets, ServerLog};
 pub use lifecycle::WORKSPACES_DIR;
 pub use lifecycle::{BuildOrder, BuildSite};
-pub use model::{AttachmentRef, Build, Folder, JobSpec, LogLine, Stage, StepView};
+pub use model::{AttachmentRef, Build, Folder, JobSpec, LogLine, Stage, StepUsage, StepView, UsagePoint};
 pub use registry::{Memory, Origin, PluginState, PluginView, Registry, Requirement};
 pub use store::{AuditEntry, PluginRow, Store};
 
 /// The name of the core's file in its folder of data.
 pub const DATABASE_FILE: &str = "rpw.sqlite";
+
+/// What a build or a job with no objective shows in its place (#1214).
+pub const NO_OBJECTIVE: &str = "sem objetivo escrito";
+
+/// The mark of a server draining, in its folder of data (#1153): see [`Ci::draining`].
+pub const DRAIN_FILE: &str = "drenando";
+
+/// Where a drain is: [`Ci::drain_report`].
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct DrainReport {
+    /// Whether no build starts now.
+    pub draining: bool,
+    /// The builds still running.
+    pub running: Vec<DrainRunning>,
+    /// How many builds wait in the queue.
+    pub queued: usize,
+    /// Why, when the server itself drains: "atualizando o servidor" (#1168).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The core's clock when it was read, so whoever shows it says how long each one runs.
+    pub now_ms: i64,
+}
+
+/// A build that runs while the server drains.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct DrainRunning {
+    /// Its job.
+    pub job: String,
+    /// Its number.
+    pub number: u64,
+    /// Who runs it: `executor-1` or `agente/<nome>`.
+    pub worker: Option<String>,
+    /// When it began.
+    pub since_ms: i64,
+}
 
 /// The folder, in the folder of data, where each plugin gets a folder of its own (its files and
 /// its database). External plugins are found apart, in `plugins/` and the folders given.
@@ -139,6 +185,18 @@ pub struct Ci {
     shared: OnceLock<Weak<Ci>>,
     /// The build agents it knows.
     agents: agents::Agents,
+    /// What the other servers of the configuration last said (#1215).
+    remotes: Arc<fleet::Remotes>,
+    /// The mark of a server draining (#1153), `<dados>/drenando`: while it is there no build
+    /// starts, neither on the executors nor on agents, and the queue keeps taking requests. A file,
+    /// so `rpw drenar` on the machine (the `%pre` of an upgrade, as root) sets it without a token.
+    /// A core in memory keeps it in [`Ci::drain_memory`].
+    drain_file: Option<PathBuf>,
+    drain_memory: AtomicBool,
+    /// Why it drains, when the server itself does it (#1168).
+    drain_reason: Mutex<Option<String>>,
+    /// The update of this server (#1168).
+    updates: Arc<update::Updates>,
 }
 
 impl Drop for Ci {
@@ -220,7 +278,8 @@ impl Ci {
             options.data_dir.as_deref().map(api::users_file),
             secrets.clone(),
             store.now_ms(),
-        );
+            &store.db(),
+        )?;
         let registry = Registry::new(store.clone(), plugins_dir, secrets, log.clone());
         Ok(Self {
             store,
@@ -230,9 +289,14 @@ impl Ci {
             requests: Mutex::default(),
             temporary,
             workspaces,
+            drain_file: options.data_dir.as_deref().map(|dir| dir.join(DRAIN_FILE)),
+            drain_memory: AtomicBool::new(false),
+            drain_reason: Mutex::default(),
+            updates: Arc::default(),
             credentials,
             shared: OnceLock::new(),
             agents,
+            remotes: Arc::default(),
         })
     }
 
@@ -289,8 +353,13 @@ impl Ci {
         Ok(changes)
     }
 
+    /// The kinds of step this server knows: those of the plugins on, and its own update (#1168).
+    fn catalog(&self) -> ravenrs_flows::Catalog {
+        self.registry.catalog().with(update::UpdateStep(self.updates.clone()))
+    }
+
     fn refresh_catalog(&self) {
-        let catalog = self.registry.catalog();
+        let catalog = self.catalog();
         let mut runtime = self.runtime.write().unwrap_or_else(|poisoned| poisoned.into_inner());
         *runtime = Arc::new(runtime.with_catalog(catalog));
     }
@@ -337,6 +406,9 @@ impl Ci {
 
     /// The format a job names, among the plugins on.
     fn format(&self, id: &str) -> Result<Arc<dyn PipelineFormat>, CiError> {
+        if id == update::FORMAT {
+            return Ok(Arc::new(update::UpdateFormat));
+        }
         self.registry
             .on()
             .iter()
@@ -347,17 +419,59 @@ impl Ci {
 
     /// Asks for a build; its number, and whether it joined an equal build in the queue. The
     /// pipeline is read now, with the plugins on, and every step it uses has to be there.
-    pub fn request_build(&self, mut request: BuildRequest) -> Result<Ticket, CiError> {
+    pub fn request_build(&self, request: BuildRequest) -> Result<Ticket, CiError> {
+        self.not_the_update(&request.job)?;
+        self.ask_build(request)
+    }
+
+    /// The update of the server is asked for by its own way, which only administrators have (#1168).
+    fn not_the_update(&self, job: &str) -> Result<(), CiError> {
+        match self.job(job) {
+            Ok(job) if job.format == update::FORMAT => Err(CiError::settings(
+                "job",
+                format!("{} só se pede por rpw atualizar, como administrador", job.name),
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    fn ask_build(&self, mut request: BuildRequest) -> Result<Ticket, CiError> {
+        // An objective past its size is refused before anything is asked (#1214).
+        let asked = rpw_plugin_api::objective_of(request.objective.as_deref().unwrap_or_default())?;
         let job = self.job(&request.job)?;
         let from_scm = self.pipeline_from_scm(&job)?;
         let (format_id, text) = match &from_scm {
-            Some((format, text, _)) => (format.as_str(), text.as_str()),
+            Some((format, text, ..)) => (format.as_str(), text.as_str()),
             None => (job.format.as_str(), job.pipeline.as_str()),
         };
         let format = self.format(format_id)?;
-        let mut pipeline = format.read(&job.name, text).map_err(|errors| {
+        // The other files the format may ask for come from the same commit; a job that keeps its
+        // pipeline looks its repository up only when one is asked.
+        let kept = std::cell::OnceCell::new();
+        let files = |path: &str| -> Result<Option<String>, String> {
+            match &from_scm {
+                Some((.., repository)) => repository.read(path),
+                None => match kept.get_or_init(|| self.repository_of(&job)) {
+                    Ok(repository) => repository.read(path),
+                    Err(why) => return Err(why.to_string()),
+                },
+            }
+            .map_err(|e| e.to_string())
+        };
+        let file = match &from_scm {
+            Some((_, _, from, _)) => from.file.clone(),
+            None => format.file_names().into_iter().next().unwrap_or_default(),
+        };
+        let cx = FormatContext {
+            job: &job.name,
+            settings: &job.settings,
+            parameters: &request.parameters,
+            file: &file,
+            files: job.settings.get("scm").map(|_| &files as &ReadFile<'_>),
+        };
+        let mut pipeline = format.read_in(&cx, text).map_err(|errors| {
             let said: Vec<String> = errors.iter().map(ToString::to_string).collect();
-            let whence = from_scm.as_ref().map(|(_, _, from)| format!(" ({} do repositório)", from.file));
+            let whence = from_scm.as_ref().map(|(_, _, from, _)| format!(" ({} do repositório)", from.file));
             CiError::failed(format!(
                 "o pipeline de {}{}: {}",
                 job.name,
@@ -374,7 +488,7 @@ impl Ci {
                 )));
             }
         }
-        let catalog = self.registry.catalog();
+        let catalog = self.catalog();
         for node in &pipeline.flow.nodes {
             if catalog.get(&node.kind, node.version).is_none() {
                 return Err(CiError::unavailable(format!(
@@ -391,9 +505,15 @@ impl Ci {
                 problems.into_iter().next().unwrap_or_else(|| CiError::failed("parâmetros"))
             })?;
         }
+        let objective = asked
+            .or_else(|| job.description.clone())
+            .or_else(|| pipeline.description.clone())
+            .map(|text| rpw_plugin_api::objective_cut(&text));
         let input = lifecycle::start_item(&job.name, &request.parameters);
         let mut extras = lifecycle::Extras::of(&pipeline);
-        extras.pipeline_from = from_scm.map(|(_, _, from)| from);
+        extras.pipeline_from = from_scm.map(|(_, _, from, _)| from);
+        extras.asked = self.asked_of(&request, &pipeline, &extras)?;
+        extras.weight = lifecycle::weight_of(&pipeline, &request.parameters);
         let extras = extras.to_value();
         let mut run = Request::new(pipeline.flow.clone())
             .starting(&pipeline.start, vec![input])
@@ -424,6 +544,7 @@ impl Ci {
                 origin: None,
                 created_ms: self.store.now_ms(),
                 extras,
+                objective,
             },
         )?;
         Ok(Ticket { number, joined: false })
@@ -435,11 +556,13 @@ impl Ci {
         let parts = runtime.parts(&row.run_id).map_err(runtime_error)?;
         let (status, reason) = model::status_of(&record, &parts);
         let commit = model::commit_of(&self.db(), &row.job, row.number)?;
+        let machine = self.machine_of(&row.run_id, status == BuildStatus::Running)?;
         Ok(Build {
             job: row.job,
             number: row.number,
             status,
             cause: row.cause,
+            objective: row.objective,
             actor: row.actor,
             parameters: row.parameters,
             origin: row.origin,
@@ -450,6 +573,7 @@ impl Ci {
             reason,
             commit,
             worker: record.worker,
+            machine,
             run_id: row.run_id,
         })
     }
@@ -484,22 +608,48 @@ impl Ci {
         let row = model::build(&self.db(), job, number)?;
         let flow = FlowDefinition::from_json(&row.flow).map_err(|e| CiError::failed(e.to_string()))?;
         let parts = self.runtime().parts(&row.run_id).map_err(runtime_error)?;
-        Ok(model::stages_of(&flow, &parts))
+        // What the running steps do now, as who runs them says (#1208, #1209).
+        Ok(model::stages_of(&flow, &parts, &self.activities_of(&row.run_id)))
     }
 
-    /// When each stage of the build began and ended, by the lines its steps wrote: `(stage,
-    /// first, last)` in ms, for the stages that wrote any (#919).
+    /// The series of CPU and memory of each step of the build `number` of `job` that ran
+    /// programs, with the peak and the average, kept while it ran and after (#1208).
+    pub fn usage(&self, job: &str, number: u64) -> Result<Vec<StepUsage>, CiError> {
+        model::build(&self.db(), job, number)?;
+        model::usage_of(&self.db(), job, number)
+    }
+
+    /// When each stage of the build began and ended, in ms: `(stage, first, last)`. The steps keep
+    /// when they started and ended, so a stage that wrote one line, or none, still says how long it
+    /// took; a step still running counts up to now. A build kept before steps had times falls back
+    /// to the lines its steps wrote, and a stage whose lines all came at one instant says no time
+    /// rather than 0 (#919, #1230).
     pub fn stage_times(&self, job: &str, number: u64) -> Result<Vec<(String, i64, i64)>, CiError> {
+        let row = model::build(&self.db(), job, number)?;
         let stages = self.stages(job, number)?;
+        let kept = self.runtime().step_times(&row.run_id).map_err(runtime_error)?;
+        let now = self.store().now_ms();
         let lines = self.build_log(job, number, 0)?;
         let mut out = Vec::new();
         for stage in &stages {
+            let ran: Vec<(i64, i64)> = kept
+                .iter()
+                .filter(|(node, ..)| stage.steps.iter().any(|step| &step.node == node))
+                .map(|(_, start, end)| (*start, end.unwrap_or(now)))
+                .collect();
+            if let (Some(first), Some(last)) = (ran.iter().map(|r| r.0).min(), ran.iter().map(|r| r.1).max())
+            {
+                out.push((stage.name.clone(), first, last));
+                continue;
+            }
             let mine: Vec<i64> = lines
                 .iter()
                 .filter(|line| stage.steps.iter().any(|step| step.node == line.step))
                 .map(|line| line.at_ms)
                 .collect();
-            if let (Some(first), Some(last)) = (mine.iter().min(), mine.iter().max()) {
+            if let (Some(first), Some(last)) = (mine.iter().min(), mine.iter().max())
+                && last > first
+            {
                 out.push((stage.name.clone(), *first, *last));
             }
         }
@@ -527,6 +677,101 @@ impl Ci {
         Ok(used.into_iter().collect())
     }
 
+    /// Whether the server drains (#1153): no build starts until it stops draining.
+    pub fn draining(&self) -> bool {
+        match &self.drain_file {
+            Some(file) => file.exists(),
+            None => self.drain_memory.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Starts (`true`) or stops draining: see [`Ci::draining`].
+    pub fn set_draining(&self, on: bool) -> Result<(), CiError> {
+        *self.drain_reason.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        self.mark_draining(on)
+    }
+
+    /// Starts draining, saying `reason` to who asks why no build starts.
+    pub fn drain_for(&self, reason: &str) -> Result<(), CiError> {
+        *self.drain_reason.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(reason.to_owned());
+        self.mark_draining(true)
+    }
+
+    /// Why no build starts, in words, while it drains: "drenando: atualizando o servidor".
+    pub fn drain_words(&self) -> Option<String> {
+        if !self.draining() {
+            return None;
+        }
+        let reason = self.drain_reason.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        Some(format!("drenando: {}", reason.as_deref().unwrap_or("não começa build novo")))
+    }
+
+    fn mark_draining(&self, on: bool) -> Result<(), CiError> {
+        match &self.drain_file {
+            Some(file) if on => std::fs::write(file, b"drenando\n")
+                .map_err(|e| CiError::failed(format!("{}: {e}", file.display()))),
+            Some(file) => match std::fs::remove_file(file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(CiError::failed(format!("{}: {e}", file.display())))
+                }
+                _ => Ok(()),
+            },
+            None => {
+                self.drain_memory.store(on, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+    }
+
+    /// Where the drain is: whether it drains, the builds running (job, number, who runs them, since
+    /// when) and how many wait in the queue. What `GET /api/ci/drain` and `rpw drenar` show.
+    pub fn drain_report(&self) -> Result<DrainReport, CiError> {
+        let mut running = Vec::new();
+        // The queue holds what waits; what runs is read from the builds of each job.
+        let queued = self.queue()?.len();
+        // The names first: the database's lock goes before each job's builds are read.
+        let names = model::job_names(&self.db())?;
+        for name in names {
+            for build in self.builds(&name)? {
+                if build.status != BuildStatus::Running || build.worker.is_none() {
+                    continue;
+                }
+                let since = self.build_log(&build.job, build.number, 0)?.first().map(|line| line.at_ms);
+                running.push(DrainRunning {
+                    job: build.job,
+                    number: build.number,
+                    worker: build.worker,
+                    since_ms: since.unwrap_or(build.created_ms),
+                });
+            }
+        }
+        let draining = self.draining();
+        let reason = self.drain_reason.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        Ok(DrainReport {
+            draining,
+            running,
+            queued,
+            reason: reason.filter(|_| draining),
+            now_ms: self.store.now_ms(),
+        })
+    }
+
+    /// Interrupts the builds the executors `workers` of this server run, saying `reason`: their
+    /// steps are stopped with what they started, as a cancel does, and the build ends as
+    /// interrupted. What the server does when it is told to stop and its drain ran out of time
+    /// (#1172, #1153). How many.
+    pub fn interrupt_local(&self, workers: &[String], reason: &str) -> Result<usize, CiError> {
+        let runtime = self.runtime();
+        let mut stopped = 0;
+        for worker in workers {
+            for run in runtime.held_by(worker).map_err(runtime_error)? {
+                runtime.cancel(&run, &format!("{} {reason}", model::INTERRUPTED)).map_err(runtime_error)?;
+                stopped += 1;
+            }
+        }
+        Ok(stopped)
+    }
+
     /// Cancels the build `number` of `job`, saying `reason`; where it is after.
     pub fn cancel(&self, job: &str, number: u64, reason: &str) -> Result<BuildStatus, CiError> {
         let row = model::build(&self.db(), job, number)?;
@@ -537,6 +782,22 @@ impl Ci {
     /// Asks for the build `number` of `job` again, with the same parameters and the same flow;
     /// the number of the new build.
     pub fn rebuild(&self, job: &str, number: u64, actor: Option<&str>) -> Result<u64, CiError> {
+        self.not_the_update(job)?;
+        let row = model::build(&self.db(), job, number)?;
+        let objective = format!("repete o #{number}: {}", row.objective.as_deref().unwrap_or(NO_OBJECTIVE));
+        let objective = rpw_plugin_api::objective_cut(&objective);
+        self.ask_again(job, number, actor, format!("repetição do #{number}"), Some(objective))
+    }
+
+    /// Asks for the build `number` of `job` again, saying `cause` and what it is for; its new number.
+    pub(crate) fn ask_again(
+        &self,
+        job: &str,
+        number: u64,
+        actor: Option<&str>,
+        cause: String,
+        objective: Option<String>,
+    ) -> Result<u64, CiError> {
         let row = model::build(&self.db(), job, number)?;
         let _one = self.requests.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let run_id = self.runtime().rerun(&row.run_id, Revision::Original).map_err(runtime_error)?;
@@ -549,7 +810,8 @@ impl Ci {
                 number: next,
                 run_id,
                 flow: row.flow,
-                cause: format!("repetição do #{number}"),
+                cause,
+                objective,
                 actor: actor.map(str::to_owned),
                 parameters: row.parameters,
                 origin: Some(number),
@@ -574,7 +836,14 @@ impl Ci {
             .runtime()
             .put_blob(&row.run_id, &attachment.mime, &attachment.bytes)
             .map_err(runtime_error)?;
-        model::insert_attachment(&self.db(), job, number, attachment, &blob.location)
+        let id = model::insert_attachment(&self.db(), job, number, attachment, &blob.location)?;
+        // What the build left running is also counted, for the metrics (#964).
+        if attachment.kind == leftovers::KIND
+            && let Ok(left) = serde_json::from_slice(&attachment.bytes)
+        {
+            model::count_leftovers(&self.db(), job, &left)?;
+        }
+        Ok(id)
     }
 
     /// What the build `number` of `job` left.
@@ -628,8 +897,18 @@ impl Ci {
     /// folder, its code, the post steps, publishers, status and notices: see `lifecycle`); the
     /// job and number, or `None` when nothing was due. Once it ends, the job's retention runs.
     pub fn work_once(&self, worker: &str) -> Result<Option<(String, u64)>, CiError> {
+        self.work(worker, false)
+    }
+
+    /// Runs the update of the server, when it was asked for (#1168): what a server with no executors of
+    /// its own calls, as no agent takes that build.
+    pub fn work_update(&self, worker: &str) -> Result<Option<(String, u64)>, CiError> {
+        self.work(worker, true)
+    }
+
+    fn work(&self, worker: &str, only_update: bool) -> Result<Option<(String, u64)>, CiError> {
         let runtime = self.runtime();
-        let Some(run_id) = self.claim_local(&runtime, worker)? else { return Ok(None) };
+        let Some(run_id) = self.claim_local(&runtime, worker, only_update)? else { return Ok(None) };
         let row = model::build_by_run(&self.db(), &run_id)?;
         let Some(row) = row else {
             // A run of the same queue that is not a build: the Test Studio's, say.
@@ -653,6 +932,15 @@ impl Ci {
     /// How many builds the retention of `job` keeps, when it keeps a number (#969).
     pub fn kept_builds(&self, job: &str) -> Option<u32> {
         self.keep_builds_of(&self.job(job).ok()?)
+    }
+
+    /// What the job `spec` is for (#1214): its own description, from the configuration of the
+    /// server, or else its pipeline's `[pipeline].description`; `None` when neither says.
+    pub fn job_objective(&self, spec: &JobSpec) -> Option<String> {
+        spec.description.clone().or_else(|| {
+            let format = self.format(&spec.format).ok()?;
+            format.read(&spec.name, &spec.pipeline).ok()?.description
+        })
     }
 
     /// The job's own number, from the configuration of the server, or else the pipeline's `keep`
@@ -932,6 +1220,7 @@ impl Clock for ClockOf {
 pub struct Executors {
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
+    names: Vec<String>,
 }
 
 impl std::fmt::Debug for Executors {
@@ -944,7 +1233,12 @@ impl Executors {
     /// `count` executors on `ci`, looking at the queue every `poll` when it is empty. With none,
     /// the server runs no build itself and leaves every one to its agents.
     pub fn start(ci: Arc<Ci>, count: usize, poll: Duration) -> Self {
+        ci.set_own_executors(count);
+        for said in leftovers::sweep_abandoned() {
+            ci.log().write(&said);
+        }
         let stop = Arc::new(AtomicBool::new(false));
+        let names: Vec<String> = (1..=count).map(|n| format!("executor-{n}")).collect();
         let threads = (1..=count)
             .filter_map(|n| {
                 let (ci, stop) = (ci.clone(), stop.clone());
@@ -966,7 +1260,31 @@ impl Executors {
                     .ok()
             })
             .collect();
-        Self { stop, threads }
+        Self { stop, threads, names }
+    }
+
+    /// Stops taking builds and waits up to `grace` for the ones running to end; past it, they are
+    /// interrupted on `ci` (their steps stopped with what they started, #1172) and it waits for
+    /// them to end so. How many it interrupted.
+    pub fn stop_within(self, ci: &Ci, grace: Duration) -> usize {
+        self.stop.store(true, Ordering::SeqCst);
+        let until = std::time::Instant::now() + grace;
+        while std::time::Instant::now() < until && self.threads.iter().any(|t| !t.is_finished()) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mut interrupted = 0;
+        if self.threads.iter().any(|t| !t.is_finished()) {
+            interrupted = ci
+                .interrupt_local(&self.names, "o servidor parou antes de o build terminar")
+                .unwrap_or_else(|e| {
+                    ci.log().write(&format!("interromper os builds ao parar: {e}"));
+                    0
+                });
+        }
+        for thread in self.threads {
+            let _ = thread.join();
+        }
+        interrupted
     }
 
     /// Stops taking builds and waits for the ones running to end.
@@ -997,6 +1315,10 @@ impl host::Attachments for Ci {
 
     fn attach(&self, job: &str, number: u64, attachment: &Attachment) -> Result<i64, CiError> {
         Ci::attach(self, job, number, attachment)
+    }
+
+    fn hold(&self, machine: &str, until_ms: i64, reason: &str, by: &str) -> Result<bool, CiError> {
+        self.hold_free_machine(machine, until_ms, reason, by)
     }
 }
 

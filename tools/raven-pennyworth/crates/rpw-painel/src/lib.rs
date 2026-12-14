@@ -15,12 +15,14 @@
 //!
 //! The design is the one approved for #803 (D-01): pages T1 to T7 and interactions I1 to I7.
 
+pub mod bandeja;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod e2e;
 pub mod endereco;
 pub mod texto;
 mod ui;
 
+pub use bandeja::Bandeja;
 pub use endereco::Endereco;
 use ravenrs::prelude::*;
 pub use ravenrs_app_remote::RemoteClient;
@@ -63,7 +65,11 @@ mod web_entry {
     pub fn start() {
         console_error_panic_hook::set_once();
         let origin = web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default();
-        let client = super::RemoteClient::http(origin);
+        let agent = web_sys::window().and_then(|w| w.navigator().user_agent().ok()).unwrap_or_default();
+        // Who asks to stay signed in is kept by the browser, in a cookie this page cannot read (#1175).
+        let client = super::RemoteClient::http(origin)
+            .keep_in_cookie()
+            .device_name(super::ui::aparelhos::browser_name(&agent));
         let address = super::Endereco::new().on_shown(|page| {
             let wanted = format!("#{}", page.to_path());
             if hash() != wanted
@@ -88,7 +94,15 @@ mod web_entry {
         if let Some(page) = super::Pagina::from_path(&hash()) {
             painel = painel.abrir(page);
         }
+        if let Some(code) = super::endereco::first_access_code(&hash()) {
+            painel = painel.codigo(&code);
+        }
         wasm_bindgen_futures::spawn_local(async move {
+            // The arrangement of the panels of each page is kept in the browser (#1225); without
+            // IndexedDB it lasts while the page is open.
+            if let Ok(storage) = ravenrs::web::IndexedDbStorage::open("rpw-painel").await {
+                painel = painel.guardando(std::rc::Rc::new(storage));
+            }
             let options = ravenrs::web::WebOptions::new("raven-canvas");
             match ravenrs::web::start(super::app_of(painel), options).await {
                 Ok(app) => APP.with(|a| *a.borrow_mut() = Some(app)),

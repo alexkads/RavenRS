@@ -121,6 +121,16 @@ pub struct Labels {
     pub selection_many: String,
     /// The name of an `AudioPlayerButton`'s progress.
     pub audio_player: String,
+    /// The name of a `VideoPreview`.
+    pub video_preview: String,
+    /// What a `VideoPreview` with nothing to play says.
+    pub video_empty: String,
+    /// The button that plays a `VideoPreview`.
+    pub video_play: String,
+    /// The button that pauses a `VideoPreview`.
+    pub video_pause: String,
+    /// The position of a `VideoPreview`, for screen readers.
+    pub video_position: String,
     /// Plays a recording.
     pub audio_play: String,
     /// Stops a recording.
@@ -159,6 +169,9 @@ pub struct Labels {
     pub sortable_hint: String,
     /// What is announced after a reorder. `{position}` and `{total}` are filled in.
     pub moved_to: String,
+    /// What is announced after a named piece moved. `{name}`, `{position}` and `{total}` are
+    /// filled in.
+    pub moved_named_to: String,
     /// A `DocumentTabs`' name.
     pub document_tabs_name: String,
     /// A `DockArea`'s name.
@@ -222,6 +235,42 @@ pub struct Labels {
     pub dock_split_right: String,
     /// Opens a group below a panel's own in a `DockArea`.
     pub dock_split_below: String,
+    /// What a drop does over a `DockArea`: joins a group, with `{title}` for what shows in it.
+    pub dock_join: String,
+    /// Splits a group, the panel going to its left.
+    pub dock_split_to_left: String,
+    /// Splits a group, the panel going to its right.
+    pub dock_split_to_right: String,
+    /// Splits a group, the panel going above it.
+    pub dock_split_to_top: String,
+    /// Splits a group, the panel going below it.
+    pub dock_split_to_bottom: String,
+    /// Docks along the whole left edge of the area.
+    pub dock_border_left: String,
+    /// Docks along the whole right edge of the area.
+    pub dock_border_right: String,
+    /// Docks along the whole top edge of the area.
+    pub dock_border_top: String,
+    /// Docks along the whole bottom edge of the area.
+    pub dock_border_bottom: String,
+    /// Opens the panel in the empty center of a `DockArea`.
+    pub dock_to_center: String,
+    /// Docks between the two parts a bar divides.
+    pub dock_between: String,
+    /// Puts a tab elsewhere in its own strip.
+    pub dock_reorder: String,
+    /// Leaves what is dragged floating under the pointer.
+    pub dock_float_here: String,
+    /// Opens a panel in a window of its own, which goes to any monitor.
+    pub dock_open_window: String,
+    /// Moves a window of a `DockArea` without docking it.
+    pub dock_move_window: String,
+    /// Over a place a panel cannot go to.
+    pub dock_not_here: String,
+    /// Over a place where a drop changes nothing.
+    pub dock_no_change: String,
+    /// After the title of a window of several panels, with `{count}`.
+    pub dock_and_more: String,
     /// Closes a panel of a `DockArea`, in a menu.
     pub dock_close: String,
     /// The item of a `DockArea`'s menu that lists closed panels.
@@ -408,6 +457,10 @@ pub struct Labels {
     pub no_commands: String,
     /// A command palette's name.
     pub command_palette: String,
+    /// What the arrow keys do in a command palette, beside them.
+    pub command_navigate: String,
+    /// What Enter does in a command palette, beside it.
+    pub command_run: String,
     /// A theme switcher's name.
     pub theme: String,
     /// The dark theme.
@@ -416,6 +469,8 @@ pub struct Labels {
     pub theme_light: String,
     /// The glass theme.
     pub theme_glass: String,
+    /// The darkroom theme, of neutral grays for looking at photos.
+    pub theme_darkroom: String,
     /// Following the system between light and dark.
     pub theme_system: String,
     /// A theme editor's group: backgrounds and borders.
@@ -1234,6 +1289,8 @@ pub struct Labels {
     pub grid_of: String,
     /// After the row count.
     pub grid_rows: String,
+    /// After a row count of one: `1 de 1 linha`.
+    pub grid_row: String,
     /// After the count of selected rows.
     pub grid_selected: String,
     /// What a `Rating` is called when nothing says what is rated.
@@ -1415,6 +1472,11 @@ impl Labels {
             selection_one: texts.get("widgets.selection_one"),
             selection_many: texts.get("widgets.selection_many"),
             audio_player: texts.get("widgets.audio_player"),
+            video_preview: texts.get("widgets.video_preview"),
+            video_empty: texts.get("widgets.video_empty"),
+            video_play: texts.get("widgets.video_play"),
+            video_pause: texts.get("widgets.video_pause"),
+            video_position: texts.get("widgets.video_position"),
             audio_play: texts.get("widgets.audio_play"),
             audio_stop: texts.get("widgets.audio_stop"),
             audio_loading: texts.get("widgets.audio_loading"),
@@ -1434,6 +1496,7 @@ impl Labels {
             sortable_name: texts.get("widgets.sortable_name"),
             sortable_hint: texts.get("widgets.sortable_hint"),
             moved_to: texts.get("widgets.moved_to"),
+            moved_named_to: texts.get("widgets.moved_named_to"),
             document_tabs_name: texts.get("widgets.document_tabs_name"),
             dock_area_name: texts.get("widgets.dock_area_name"),
             dock_tabs_name: texts.get("widgets.dock_tabs_name"),
@@ -1465,6 +1528,24 @@ impl Labels {
             dock_with: texts.get("widgets.dock_with"),
             dock_split_right: texts.get("widgets.dock_split_right"),
             dock_split_below: texts.get("widgets.dock_split_below"),
+            dock_join: texts.get("widgets.dock_join"),
+            dock_split_to_left: texts.get("widgets.dock_split_to_left"),
+            dock_split_to_right: texts.get("widgets.dock_split_to_right"),
+            dock_split_to_top: texts.get("widgets.dock_split_to_top"),
+            dock_split_to_bottom: texts.get("widgets.dock_split_to_bottom"),
+            dock_border_left: texts.get("widgets.dock_border_left"),
+            dock_border_right: texts.get("widgets.dock_border_right"),
+            dock_border_top: texts.get("widgets.dock_border_top"),
+            dock_border_bottom: texts.get("widgets.dock_border_bottom"),
+            dock_to_center: texts.get("widgets.dock_to_center"),
+            dock_between: texts.get("widgets.dock_between"),
+            dock_reorder: texts.get("widgets.dock_reorder"),
+            dock_float_here: texts.get("widgets.dock_float_here"),
+            dock_open_window: texts.get("widgets.dock_open_window"),
+            dock_move_window: texts.get("widgets.dock_move_window"),
+            dock_not_here: texts.get("widgets.dock_not_here"),
+            dock_no_change: texts.get("widgets.dock_no_change"),
+            dock_and_more: texts.get("widgets.dock_and_more"),
             dock_close: texts.get("widgets.dock_close"),
             dock_reopen: texts.get("widgets.dock_reopen"),
             dock_close_panel: texts.get("widgets.dock_close_panel"),
@@ -1556,10 +1637,13 @@ impl Labels {
             search_commands: texts.get("widgets.search_commands"),
             no_commands: texts.get("widgets.no_commands"),
             command_palette: texts.get("widgets.command_palette"),
+            command_navigate: texts.get("widgets.command_navigate"),
+            command_run: texts.get("widgets.command_run"),
             theme: texts.get("widgets.theme"),
             theme_dark: texts.get("widgets.theme_dark"),
             theme_light: texts.get("widgets.theme_light"),
             theme_glass: texts.get("widgets.theme_glass"),
+            theme_darkroom: texts.get("widgets.theme_darkroom"),
             theme_system: texts.get("widgets.theme_system"),
             theme_surfaces: texts.get("widgets.theme_surfaces"),
             theme_text: texts.get("widgets.theme_text"),
@@ -1960,6 +2044,7 @@ impl Labels {
             grid_empty: texts.get("widgets.grid_empty"),
             grid_of: texts.get("widgets.grid_of"),
             grid_rows: texts.get("widgets.grid_rows"),
+            grid_row: texts.get("widgets.grid_row"),
             grid_selected: texts.get("widgets.grid_selected"),
             rating: texts.get("widgets.rating"),
             rating_value: texts.get("widgets.rating_value"),
@@ -2038,6 +2123,16 @@ impl Labels {
         self.dock_with.replace("{title}", title)
     }
 
+    /// What a drop that joins the group where `title` shows does.
+    pub fn dock_join_name(&self, title: &str) -> String {
+        self.dock_join.replace("{title}", title)
+    }
+
+    /// How many panels a window has besides the one it is named after.
+    pub fn dock_and_more_name(&self, count: usize) -> String {
+        self.dock_and_more.replace("{count}", &count.to_string())
+    }
+
     /// The name of the button that closes the panel `title`.
     pub fn dock_close_name(&self, title: &str) -> String {
         self.dock_close_panel.replace("{title}", title)
@@ -2061,6 +2156,14 @@ impl Labels {
     /// What is announced after a reorder, such as "Moved to position 2 of 5".
     pub fn moved_to_position(&self, position: usize, total: usize) -> String {
         self.moved_to.replace("{position}", &position.to_string()).replace("{total}", &total.to_string())
+    }
+
+    /// What is announced after a named piece moved, such as "Slide 7 moved to position 3 of 12".
+    pub fn named_moved_to_position(&self, name: &str, position: usize, total: usize) -> String {
+        self.moved_named_to
+            .replace("{name}", name)
+            .replace("{position}", &position.to_string())
+            .replace("{total}", &total.to_string())
     }
 
     /// The name of a page, such as "Page 2 of 9".

@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Builds the whole site into a folder: the home page, the WebAssembly demos, the playground, the
-# component pages and the API docs. The build uses the configured site origin so it serves at
-# the root of a domain (Vercel) or under a path (GitHub Pages, /RavenRS/).
+# Builds the whole site into a folder: the home page, the Astro guides, the WebAssembly demos, the playground, the
+# component pages and the API docs. The links use RAVENRS_SITE_URL, by default
+# the address on GitHub Pages, which serves the site under /RavenRS/.
 #
 #   scripts/build-site.sh <folder>
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
+export RAVENRS_SITE_URL="${RAVENRS_SITE_URL:-https://alexkads.github.io/RavenRS}"
 site="${1:?usage: scripts/build-site.sh <folder>}"
 mkdir -p "$site"
 site="$(cd "$site" && pwd)"
@@ -22,7 +24,7 @@ if [ -n "${RAVENRS_SITE_ASSETS_FROM:-}" ]; then
     for wasm in pkg/site_home_bg.wasm demo/pkg/component_gallery_bg.wasm; do
         test -f "$assets/$wasm" || { echo "missing published asset: $wasm" >&2; exit 1; }
     done
-    rsync -a --exclude=.git --exclude=.vercel --exclude=vercel.json "$assets/" "$site/"
+    rsync -a --exclude=.git "$assets/" "$site/"
     RAVENRS_API_DOCS_DIR="$site/api" ./scripts/check-component-list.py
 else
     cargo xtask web hello-world
@@ -32,31 +34,37 @@ else
     cargo xtask web component-gallery
     cargo xtask web raven-report-designer
     cargo xtask web site-home
-    cargo doc --no-deps --workspace --features ravenrs-widgets/code --exclude hello-world --exclude quick-app --exclude quick-plan --exclude raven-feature-center --exclude component-gallery --exclude raven-report-designer --exclude site-home --exclude family-finance --quiet
+    # Each layer of the library is its own workspace (camadas.toml); one target folder gathers their docs.
+    for layer in camadas/*/; do
+        features=()
+        if [ "$layer" = camadas/widgets/ ]; then features=(--features ravenrs-widgets/code); fi
+        cargo doc --no-deps --workspace --quiet --manifest-path "${layer}Cargo.toml" ${features[@]+"${features[@]}"}
+    done
     ./scripts/check-component-list.py
 fi
-# Markdown is rendered locally; the same docs ship on Pages and Vercel.
-npm ci --prefix site/docs --ignore-scripts --no-audit --no-fund
-node scripts/build-docs.mjs "$site/docs"
+# Astro + Starlight builds the guides under docs/, their search and the llms.txt files.
+npm ci --prefix site --ignore-scripts --no-audit --no-fund
+node scripts/build-docs.mjs "$site"
+node scripts/test-starlight.mjs "$site"
 
 mkdir -p "$site/demo" "$site/playground" "$site/quick" "$site/hello" "$site/designer" "$site/assets" "$site/components"
 # The home page is a RavenRS app: its page and its WebAssembly go at the root.
 if [ -z "${RAVENRS_SITE_ASSETS_FROM:-}" ]; then cp -R examples/site-home/web/. "$site/"; fi
-cp -R site/components/. "$site/components/"
+cp -R site/public/components/. "$site/components/"
 ./scripts/gen-component-pages.py "$site/components"
 if [ -z "${RAVENRS_SITE_ASSETS_FROM:-}" ]; then cp -R examples/component-gallery/web/. "$site/demo/"; fi
 # The playground of every example: its own page over the gallery's build, which `demo/` holds.
-cp -R site/playground/. "$site/playground/"
+cp -R site/public/playground/. "$site/playground/"
 if [ -z "${RAVENRS_SITE_ASSETS_FROM:-}" ]; then cp -R examples/hello-world/web/. "$site/hello/"; fi
 if [ -z "${RAVENRS_SITE_ASSETS_FROM:-}" ]; then cp -R examples/quick-app/web/. "$site/quick/"; fi
 if [ -z "${RAVENRS_SITE_ASSETS_FROM:-}" ]; then cp -R tools/raven-report-designer/web/. "$site/designer/"; fi
 # What the installed app reads to learn of a new version, when raw.githubusercontent.com does not answer.
 mkdir -p "$site/family-finance"
 cp examples/family-finance/novidades.json examples/family-finance/historico-de-novidades.json "$site/family-finance/"
-cp -R site/assets/. "$site/assets/"
+cp -R site/public/assets/. "$site/assets/"
 mkdir -p "$site/api"
 if [ -z "${RAVENRS_SITE_ASSETS_FROM:-}" ]; then
-    cp -R "${CARGO_TARGET_DIR:-target}/doc/." "$site/api/"
+    cp -R "$CARGO_TARGET_DIR/doc/." "$site/api/"
 fi
 node scripts/build-seo.mjs "$site"
 node scripts/check-site-seo.mjs "$site"

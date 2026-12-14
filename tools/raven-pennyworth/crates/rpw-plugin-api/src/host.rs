@@ -121,4 +121,16 @@ pub trait Host: Send + Sync {
         let _ = (job, number, attachment);
         Err(CiError::unavailable("este núcleo não guarda anexos dos plugins"))
     }
+
+    /// Puts the machine `name` in maintenance until `until_ms`, 7 days from now at most, saying `reason`:
+    /// it takes no new build, what runs there goes on, and it comes back by itself. `false` when somebody
+    /// had stopped it, and it is left as it was. Needs [`Permission::Machines`].
+    ///
+    /// **Its role.** For a plugin that knows when a machine has something else to do (#1217). The core
+    /// keeps it, so the machine stays stopped with the plugin off. A host with no machines answers
+    /// [`CiError::Unavailable`], as this default does, and so does the host of an external plugin.
+    fn hold_machine(&self, name: &str, until_ms: i64, reason: &str) -> Result<bool, CiError> {
+        let _ = (name, until_ms, reason);
+        Err(CiError::unavailable("este núcleo não deixa um plugin parar máquinas"))
+    }
 }

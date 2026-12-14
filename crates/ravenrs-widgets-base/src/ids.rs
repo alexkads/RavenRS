@@ -12,6 +12,10 @@ impl WidgetId {
     #[doc(hidden)]
     pub const ROOT: Self = Self(0x5241_5645_4e52_5321);
 
+    pub(crate) fn get(self) -> u64 {
+        self.0
+    }
+
     #[doc(hidden)]
     pub fn child(self, key: u64) -> Self {
         let mut h = self.0 ^ key.wrapping_mul(0x9e37_79b9_7f4a_7c15);

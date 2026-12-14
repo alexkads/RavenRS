@@ -86,7 +86,9 @@ fn a_server_that_stops_answering_for_a_while_loses_no_line_and_repeats_none() {
 
 #[test]
 fn an_agent_that_does_not_come_back_leaves_its_build_interrupted_and_forgets_it_later() {
-    let server = Server::start("some", 0, Duration::from_secs(2));
+    // The grace is short only once the agent is dead: it says hello every 5 s, and on a full machine
+    // a short one ended the build before its first step.
+    let server = Server::start("some", 0, Duration::from_secs(60));
     server.job("apps/site", &pipeline(&["echo comecou".to_owned(), sleep_step(30)]));
     let number = server.request("apps/site");
     let token = server.ci.agent_token("some-1", &["teste".to_owned()], 1).expect("a token");
@@ -94,9 +96,11 @@ fn an_agent_that_does_not_come_back_leaves_its_build_interrupted_and_forgets_it_
     let mut agent = Agent::start(&server, "some-1", &dir.0, "teste", Some(&token), &[]);
     assert!(
         server.wait(Duration::from_secs(30), |_| step_done(&server, "apps/site", number, 0)),
-        "it started"
+        "it started: {:#?}",
+        server.ci.log().lines()
     );
     agent.kill();
+    server.ci.set_agent_grace(Duration::from_secs(2));
     let status = server.wait_end("apps/site", number, Duration::from_secs(30));
     let build = server.ci.build("apps/site", number).expect("build");
     assert_eq!(status, BuildStatus::Interrupted, "{build:?}");

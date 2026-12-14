@@ -1,15 +1,35 @@
 {
-  "versao": "0.1.44",
-  "titulo": "As novidades passam a ser as mesmas em todos os apps do RavenRS.",
+  "versao": "0.1.45",
+  "titulo": "O painel fica ao lado do relógio com a fila de tarefas e as notificações do sistema.",
   "importante": false,
   "novidades": [
-    "A tela de novidades e o aviso de versão nova agora são os mesmos do Raven Test Studio e do Raven Flows; para você, nada muda."
+    "O painel fica ao lado do relógio com a fila de tarefas e as notificações do sistema.",
+    "Criteria, widgets, periféricos e dfe usam ravenrs_core::civil.",
+    "Raiz como W10, publicação e release na ordem das camadas (F4 da #1080).",
+    "Biblioteca em nove workspaces por camada (F3 da #1080).",
+    "Apps e Raven CI em workspaces próprios, mantidos pelo scripts/camadas.py.",
+    "Leitura tipada dos campos de Object e um hoje do framework.",
+    "Dinheiro exato em centavos, com leitura, formatação e rateio.",
+    "As checagens viram cargo xtask; check.sh e build-web.sh saem.",
+    "Os textos que sobravam fixos nos componentes vêm de Labels.",
+    "Os temas do Finanças gravados para o RCB levam o control-border.",
+    "Serviço do sistema (systemd, launchd, Agendador do Windows) e raven-ci servico instalar.",
+    "Cenários do RTS no Finanças, no raven-flows e no mini-pdv.",
+    "Temas das aplicações, ficha do EntityForm e um idioma por história.",
+    "Números, valores, datas e horas por extenso na fala em pt-BR.",
+    "Token control-border com 3:1 no contorno de campos e controles."
   ],
-  "por_que_atualizar": "Para manter o app em dia com os outros apps do RavenRS.",
+  "por_que_atualizar": "Para ter as correções e melhorias desta versão.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    744
+    377,
+    702,
+    768,
+    775,
+    883,
+    1080,
+    1163
   ]
 }

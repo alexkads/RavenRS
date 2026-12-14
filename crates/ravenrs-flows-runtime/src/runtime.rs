@@ -557,10 +557,11 @@ impl Runtime {
             if !store::holds(&db, id, worker)? {
                 return Ok(Held { held: false, cancel: None });
             }
+            let now = self.now();
             match step {
-                StepRecord::Started { node } => store::started(&db, id, node)?,
+                StepRecord::Started { node } => store::started(&db, id, node, now)?,
                 StepRecord::Settled { node, part } => {
-                    store::settled(&db, id, node, &serde_json::to_string(part)?)?;
+                    store::settled(&db, id, node, &serde_json::to_string(part)?, now)?;
                 }
                 StepRecord::LoopDone { head } => store::loop_done(&db, id, head)?,
             }
@@ -746,6 +747,13 @@ impl Runtime {
             }
         }
         Ok(parts)
+    }
+
+    /// When each node of `id` started and, once it settled, ended, in ms on the runtime's clock:
+    /// `(node, started, ended)`, for the nodes that kept a start. A run kept by a version that did
+    /// not keep times has none.
+    pub fn step_times(&self, id: &str) -> Result<Vec<(String, i64, Option<i64>)>, StoreError> {
+        store::step_times(&self.db(), id)
     }
 
     /// Keeps `bytes` for the run `id`; the reference an item carries to them.

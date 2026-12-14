@@ -2,7 +2,7 @@
 //! listens for them on the connection winit already has: gestures go to the client that owns
 //! the window, and a connection of our own would never hear of them.
 //!
-//! This crate holds the only `unsafe` call in the workspace, and goes away with a winit that
+//! This crate holds one of the two `unsafe` calls of the workspace, and goes away with a winit that
 //! delivers these gestures on Wayland.
 
 use std::ffi::c_void;

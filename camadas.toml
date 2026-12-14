@@ -62,7 +62,7 @@ rotulo = "W6"
 separada = true
 pasta = "camadas/plataforma"
 pacotes = [
-    "ravenrs-render", "ravenrs-wayland-gestures", "ravenrs-platform-native", "ravenrs-platform-web",
+    "ravenrs-render", "ravenrs-macos-quit", "ravenrs-wayland-gestures", "ravenrs-platform-native", "ravenrs-platform-web",
     "ravenrs-movie", "ravenrs",
 ]
 
@@ -122,7 +122,7 @@ rotulo = "W13"
 # A IA local (candle) e o vídeo (openh264) só compilam quando são a tarefa (F5, #1096; #348).
 separada = true
 pasta = "camadas/ia-video"
-pacotes = ["ravenrs-ai", "ravenrs-movie-video"]
+pacotes = ["ravenrs-ai", "ravenrs-movie-video", "ravenrs-effects"]
 
 [infra]
 rotulo = "W14"
@@ -149,7 +149,8 @@ pacotes = [
     "rpw-plugin-agent-local", "rpw-plugin-agent-remote", "rpw-plugin-api-trigger",
     "rpw-plugin-api", "rpw-plugin-artifacts", "rpw-plugin-azure-devops",
     "rpw-plugin-cargo", "rpw-plugin-credentials", "rpw-plugin-cron", "rpw-plugin-docker",
-    "rpw-plugin-email", "rpw-plugin-explain", "rpw-plugin-format-jenkinsfile",
+    "rpw-plugin-email", "rpw-plugin-explain", "rpw-plugin-fleet",
+    "rpw-plugin-format-azure-pipelines", "rpw-plugin-format-jenkinsfile",
     "rpw-plugin-format-toml", "rpw-plugin-git", "rpw-plugin-github", "rpw-plugin-junit",
     "rpw-plugin-kubernetes", "rpw-plugin-lock", "rpw-plugin-metrics", "rpw-plugin-shell",
     "rpw-plugin-webhook-github", "rpw-plugin-webhook-out", "rpw-plugin-workspace",
@@ -164,5 +165,5 @@ pacotes = [
     "bpmn-editor", "calculator", "dock-workbench", "family-finance", "flow-chat-bot", "flow-design-board",
     "flow-whiteboard", "grid-poc", "hello-world", "lista-fixa-cockpit", "mini-pdv", "quick-app", "quick-plan",
     "raven-channel-video", "raven-code", "raven-flows", "raven-movie-editor", "raven-report-designer",
-    "raven-test-studio", "site-home", "spreadsheet", "tasks-sqlite", "tutorial-tasks", "ravenrs-perf",
+    "raven-test-studio", "ravenrs-effects-video-cli", "site-home", "spreadsheet", "tasks-sqlite", "tutorial-tasks", "ravenrs-perf",
 ]

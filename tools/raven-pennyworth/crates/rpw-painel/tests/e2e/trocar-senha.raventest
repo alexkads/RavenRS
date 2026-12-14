@@ -1,0 +1,16 @@
+scenario: Raven Pennyworth: escolher a própria senha
+// dora foi criada por uma administradora, com senha provisória: entra e escolhe a sua antes de ver qualquer coisa.
+open Raven Pennyworth                                          | Abrir o painel do Raven Pennyworth
+fill #door:user = dora                                         | Escrever o usuário
+fill #door:password = senha-do-teste-e2e                       | Escrever a senha que deram a ela
+click #door:enter                                              | Entrar
+wait Escolha a sua senha                                       | O painel pede uma senha nova
+fill #door:new-password = curta                                | Escrever uma senha curta demais
+fill #door:repeat = outra                                      | Repetir diferente
+click #door:save-password                                      | Tentar salvar
+wait A senha precisa ter pelo menos 8 caracteres.              | O painel diz que é curta
+wait As duas senhas não são iguais.                            | E que as duas não batem
+fill #door:new-password = só a dora sabe 42                    | Escrever uma senha boa
+fill #door:repeat = só a dora sabe 42                          | Repetir igual
+click #door:save-password                                      | Salvar
+wait Pipelines deste servidor, com o último build de cada um.  | O painel abre em Jobs

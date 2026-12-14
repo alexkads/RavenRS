@@ -6,23 +6,24 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use ravenrs_app::{Module, ModuleManifest};
+use ravenrs_app::{FieldInfo, FieldKind, Module, ModuleManifest};
 use ravenrs_app_server::ApiRequest;
 use ravenrs_flows::{
     CancelToken, Catalog, FlowDefinition, ManualClock, NodeContext, NodeDef, NodeError, NodeKind, NodeSpec,
     Ports, RunOutcome, SystemClock,
 };
 use rpw_core::agents::{AgentLine, End, Hello, Join, LogBatch, ROLE_AGENT};
-use rpw_core::{Ci, CiOptions, Executors, JobSpec, api};
+use rpw_core::{Ci, CiOptions, Executors, JobSpec, MemorySecrets, api};
 use rpw_plugin_api::{
-    AgentLauncher, Attachment, BuildRequest, BuildStatus, CiPlugin, FormatError, LaunchRequest,
-    LaunchedAgent, PLUGIN_KEY, Pipeline, PipelineFormat, ROLE_ADMIN, ROLE_READ, STAGE_KEY, Use,
+    AgentLauncher, Attachment, BuildRequest, BuildStatus, Checkout, CheckoutRequest, CiPlugin, FormatError,
+    LaunchRequest, LaunchedAgent, PLUGIN_KEY, Pipeline, PipelineFormat, ROLE_ADMIN, ROLE_READ, STAGE_KEY,
+    Scm, Use,
 };
 use serde_json::{Value, json};
 
 use crate::common::OnDisk;
 
-const PASSWORD: &str = "uma-senha-de-teste";
+pub const PASSWORD: &str = "uma-senha-de-teste";
 
 /// How many times `conta` ran, by its parameter `marca`.
 fn counted() -> &'static Mutex<HashMap<String, u32>> {
@@ -31,7 +32,7 @@ fn counted() -> &'static Mutex<HashMap<String, u32>> {
 }
 
 /// The step `conta`: counts its runs by its `marca` and waits `sleep_ms`.
-struct Conta;
+pub struct Conta;
 
 impl NodeKind for Conta {
     fn spec(&self) -> NodeSpec {
@@ -48,7 +49,8 @@ impl NodeKind for Conta {
     }
 }
 
-/// `{"agent": "linux", "steps": [{"sleep_ms": 10}]}`: one `conta` per step.
+/// `{"agent": "linux", "steps": [{"sleep_ms": 10}]}`: one `conta` per step. An `agent` that is a table
+/// is what `.rpw.toml` gives in it; `checkout` and `text` are the names of parameters of those types.
 struct Format;
 
 impl PipelineFormat for Format {
@@ -80,10 +82,50 @@ impl PipelineFormat for Format {
             pipeline.agent =
                 Some(Use { id: "label".into(), plugin: None, settings: json!({ "label": label }) });
         }
+        if value["agent"].is_object() {
+            pipeline.agent =
+                Some(Use { id: "machine".into(), plugin: None, settings: value["agent"].clone() });
+        }
+        for kind in ["checkout", "text"] {
+            if let Some(name) = value[kind].as_str() {
+                let mut field = FieldInfo::new(name, FieldKind::Text);
+                field.editor = (kind == "checkout").then(|| kind.to_owned());
+                pipeline.parameters.push(field);
+            }
+        }
+        for said in value["resources"].as_array().into_iter().flatten() {
+            pipeline.resources.push(serde_json::from_value(said.clone()).unwrap_or_default());
+        }
         if let Some(launcher) = value["launcher"].as_str() {
             pipeline.agent = Some(Use { id: launcher.into(), plugin: None, settings: value["with"].clone() });
         }
         Ok(pipeline)
+    }
+}
+
+/// What a test does in the middle of a take, once the build is claimed and before it is given.
+type MidTake = Box<dyn FnOnce()>;
+
+thread_local! {
+    static MID_TAKE: std::cell::RefCell<Option<MidTake>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The code `devagar`: counts its fetches by its url, and each takes 2.5 s.
+struct Slow;
+
+impl Scm for Slow {
+    fn id(&self) -> &str {
+        "devagar"
+    }
+
+    fn checkout(
+        &self,
+        request: &CheckoutRequest,
+        _: &dyn Fn(&str),
+    ) -> Result<Checkout, rpw_plugin_api::CiError> {
+        *counted().lock().expect("lock").entry(request.url.clone()).or_default() += 1;
+        std::thread::sleep(Duration::from_millis(2500));
+        Ok(Checkout { commit: "abc".into(), branch: None, merged_onto: None })
     }
 }
 
@@ -104,12 +146,24 @@ impl CiPlugin for Plugin {
         catalog.add(Conta);
     }
 
+    fn scms(&self) -> Vec<Arc<dyn Scm>> {
+        vec![Arc::new(Slow)]
+    }
+
     fn pipeline_formats(&self) -> Vec<Arc<dyn PipelineFormat>> {
         vec![Arc::new(Format)]
     }
 
     fn agent_launchers(&self) -> Vec<Arc<dyn AgentLauncher>> {
         vec![Arc::new(Dying), Arc::new(Living)]
+    }
+
+    // The core asks for the hooks of a build while it puts together what the agent will get.
+    fn build_hooks(&self) -> Vec<Arc<dyn rpw_plugin_api::BuildHook>> {
+        if let Some(act) = MID_TAKE.with(|act| act.borrow_mut().take()) {
+            act();
+        }
+        Vec::new()
     }
 }
 
@@ -196,8 +250,14 @@ fn reopen(disk: &OnDisk, clock: &ManualClock) -> Ci {
 }
 
 /// A core on disk with the plugin of this test, an administrator and a reader.
-fn core(disk: &OnDisk, clock: Option<&ManualClock>) -> Ci {
-    let mut options = CiOptions { data_dir: Some(disk.dir.clone()), ..CiOptions::default() };
+pub fn core(disk: &OnDisk, clock: Option<&ManualClock>) -> Ci {
+    core_with(disk, clock, MemorySecrets::default())
+}
+
+/// [`core`] with these credentials in its vault.
+pub fn core_with(disk: &OnDisk, clock: Option<&ManualClock>, secrets: MemorySecrets) -> Ci {
+    let mut options =
+        CiOptions { data_dir: Some(disk.dir.clone()), secrets: Arc::new(secrets), ..CiOptions::default() };
     if let Some(clock) = clock {
         options.clock = Arc::new(clock.clone());
     }
@@ -210,7 +270,7 @@ fn core(disk: &OnDisk, clock: Option<&ManualClock>) -> Ci {
     ci
 }
 
-fn hello(session: &str, labels: &[&str]) -> Hello {
+pub fn hello(session: &str, labels: &[&str]) -> Hello {
     Hello {
         labels: labels.iter().map(|l| (*l).to_owned()).collect(),
         executors: 1,
@@ -221,13 +281,13 @@ fn hello(session: &str, labels: &[&str]) -> Hello {
 }
 
 /// Lets the agent `name` in; its key.
-fn join(ci: &Ci, name: &str, labels: &[&str]) -> String {
+pub fn join(ci: &Ci, name: &str, labels: &[&str]) -> String {
     let labels_owned: Vec<String> = labels.iter().map(|l| (*l).to_owned()).collect();
     let token = ci.agent_token(name, &labels_owned, 1).expect("a token");
     ci.agent_join(&Join { name: name.into(), token, hello: hello("s1", labels) }).expect("in").key
 }
 
-fn job(ci: &Ci, name: &str, pipeline: Value) -> u64 {
+pub fn job(ci: &Ci, name: &str, pipeline: Value) -> u64 {
     ci.save_job(JobSpec::new(name, "agentes", pipeline.to_string())).expect("the job");
     ci.request_build(BuildRequest::new(name, "teste")).expect("asked").number
 }
@@ -310,6 +370,29 @@ fn a_build_goes_only_to_an_agent_with_its_label_and_never_to_the_servers_executo
     assert_eq!(ci.work_once("executor-1").expect("ran"), Some(("apps/livre".to_owned(), free)));
 }
 
+/// Two executors of one agent ask at the same moment: the second found the build held and not yet
+/// given, took it for one the agent had lost, and ran it too (#964).
+#[test]
+fn two_executors_that_ask_together_never_get_the_same_build() {
+    let disk = OnDisk::new("agentes-juntos");
+    let ci = core(&disk, None);
+    join(&ci, "linux-1", &["linux"]);
+    for round in 0..150 {
+        job(&ci, &format!("apps/site-{round}"), json!({ "agent": "linux", "steps": [{}] }));
+        let together = std::sync::Barrier::new(4);
+        let given: usize = std::thread::scope(|scope| {
+            let ask = || {
+                together.wait();
+                // Over and over, so that some ask while another is being given it.
+                (0..20).filter(|_| ci.agent_take("linux-1").expect("looked").is_some()).count()
+            };
+            let asking: Vec<_> = (0..4).map(|_| scope.spawn(ask)).collect();
+            asking.into_iter().map(|one| one.join().expect("asked")).sum()
+        });
+        assert_eq!(given, 1, "round {round}");
+    }
+}
+
 #[test]
 fn a_build_run_on_an_agent_ends_on_the_server_with_its_log_once_and_its_attachment_whole() {
     let disk = OnDisk::new("agentes-fim");
@@ -336,7 +419,8 @@ fn a_build_run_on_an_agent_ends_on_the_server_with_its_log_once_and_its_attachme
     assert_eq!(ci.agent_log("linux-1", &batch(0, &["um", "dois", "três"])).expect("kept"), 3);
     let texts: Vec<String> =
         ci.build_log("apps/site", number, 0).expect("log").into_iter().map(|l| l.text).collect();
-    assert_eq!(texts, ["um", "dois", "três"]);
+    assert!(texts[0].starts_with("foi para linux-1"), "where it runs, and why, comes first: {texts:?}");
+    assert_eq!(texts[1..], ["um", "dois", "três"]);
     assert!(ci.agent_log("mac-1", &batch(3, &["x"])).is_err(), "only the agent that holds it writes");
 
     let part = |bytes: &[u8]| Attachment {
@@ -362,8 +446,9 @@ fn a_build_run_on_an_agent_ends_on_the_server_with_its_log_once_and_its_attachme
 fn a_step_longer_than_the_lease_runs_once_with_two_executors() {
     let disk = OnDisk::new("agentes-lease");
     let ci = Arc::new(core(&disk, None));
-    ci.set_lease(Duration::from_millis(300));
-    let number = job(&ci, "apps/longo", json!({ "steps": [{ "sleep_ms": 1500, "marca": "longo" }] }));
+    // Renewed every half a second: a full machine may hold the renewal back for a while.
+    ci.set_lease(Duration::from_secs(2));
+    let number = job(&ci, "apps/longo", json!({ "steps": [{ "sleep_ms": 5000, "marca": "longo" }] }));
     let executors = Executors::start(ci.clone(), 2, Duration::from_millis(20));
     let until = std::time::Instant::now() + Duration::from_secs(20);
     while !ci.build("apps/longo", number).expect("build").status.ended() && std::time::Instant::now() < until
@@ -373,6 +458,30 @@ fn a_step_longer_than_the_lease_runs_once_with_two_executors() {
     executors.stop();
     assert_eq!(ci.build("apps/longo", number).expect("build").status, BuildStatus::Succeeded);
     assert_eq!(counted().lock().expect("lock")["longo"], 1, "the second executor never took it");
+}
+
+/// Fetching the code writes nothing either: the second executor took the build and deleted the
+/// folder the first was still fetching into.
+#[test]
+fn code_that_takes_longer_than_the_lease_to_fetch_is_fetched_once_with_two_executors() {
+    let disk = OnDisk::new("agentes-lease-codigo");
+    let ci = Arc::new(core(&disk, None));
+    ci.set_lease(Duration::from_secs(1));
+    let spec =
+        JobSpec::new("apps/codigo", "agentes", json!({ "steps": [{ "marca": "codigo-passo" }] }).to_string())
+            .settings(json!({ "scm": { "id": "devagar", "url": "codigo-busca" } }));
+    ci.save_job(spec).expect("saved");
+    let number = ci.request_build(BuildRequest::new("apps/codigo", "teste")).expect("asked").number;
+    let executors = Executors::start(ci.clone(), 2, Duration::from_millis(20));
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while !ci.build("apps/codigo", number).expect("build").status.ended() && std::time::Instant::now() < until
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    executors.stop();
+    let build = ci.build("apps/codigo", number).expect("build");
+    assert_eq!(build.status, BuildStatus::Succeeded, "{build:?}");
+    assert_eq!(counted().lock().expect("lock")["codigo-busca"], 1, "the second executor never took it");
 }
 
 #[test]
@@ -449,9 +558,14 @@ fn a_build_in_the_queue_says_what_it_waits_for() {
     // An agent with the label, connected, takes it when free.
     ci.enable_plugin("agentes").expect("on");
     join(&ci, "docker-1", &["docker"]);
+    assert_eq!(ci.waiting_for("apps/imagens", number).expect("why").why, "indo para docker-1");
+    // Busy with another build, it says so by the name of its machine.
+    let mut busy = hello("s1", &["docker"]);
+    busy.free = 0;
+    ci.agent_hello("docker-1", &busy).expect("hello");
     assert_eq!(
         ci.waiting_for("apps/imagens", number).expect("why").why,
-        "espera um agente com o rótulo docker ficar livre"
+        "esperando máquina ociosa: docker-1 sem executor livre"
     );
 }
 
@@ -571,6 +685,45 @@ fn the_leftovers_of_agents_taken_down_outlive_a_restart_until_an_agent_says_they
     assert!(!left.contains(&third), "past 30 days: forgotten {left:?}");
 }
 
+/// An idle agent whose time is up while it takes a build stays: taken down then, it would go with
+/// the build, which no agent would run and no watch would look at. With nothing to do, it goes.
+#[test]
+fn an_agent_taking_a_build_is_not_taken_down_as_idle() {
+    let disk = OnDisk::new("agentes-ocioso-pegando");
+    let clock = ManualClock::at(1_000_000);
+    let ci = Arc::new(core(&disk, Some(&clock)));
+    let template = rpw_core::agents::AgentTemplate { idle_ms: 1_000, ..leftover_template("pega") };
+    ci.save_agent_template(&template).expect("saved");
+    let name = bring_up(&ci, "pega", &mut 0);
+    ci.tick_agents();
+    clock.advance(1_500);
+
+    let (watch, looked) = (ci.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let saw = looked.clone();
+    MID_TAKE.with(|act| {
+        *act.borrow_mut() = Some(Box::new(move || {
+            watch.tick_agents();
+            saw.store(true, std::sync::atomic::Ordering::SeqCst);
+        }));
+    });
+    let task = ci.agent_take(&name).expect("looked").expect("the build");
+    assert!(looked.load(std::sync::atomic::Ordering::SeqCst), "the watch looked in the middle of the take");
+    assert_eq!(task.order.job, "apps/pega-1");
+    assert!(ci.agents().expect("agents").iter().any(|a| a.name == name), "{:#?}", ci.log().lines());
+
+    // It holds the build: still not idle. Once it ends, the time counts from then.
+    ci.tick_agents();
+    assert_eq!(ci.agents().expect("agents").len(), 1);
+    let run = task.lease.id.clone();
+    ci.agent_outcome(&name, &run, &RunOutcome::Cancelled { reason: "fim do teste".into() }).expect("ended");
+    ci.agent_end(&name, &End { run, status: BuildStatus::Cancelled, commit: None }).expect("given back");
+    ci.tick_agents();
+    assert_eq!(ci.agents().expect("agents").len(), 1, "idle only from now");
+    clock.advance(1_500);
+    ci.tick_agents();
+    assert!(ci.agents().expect("agents").is_empty(), "{:#?}", ci.log().lines());
+}
+
 /// An agent that comes back after it died sends again, under its old session and from its old
 /// place, the lines it is not sure arrived; the server, even restarted since, writes none twice
 /// (#966).
@@ -598,5 +751,5 @@ fn lines_sent_again_after_the_server_restarted_are_not_written_twice() {
     assert_eq!(ci.agent_log("linux-1", &again).expect("kept"), 3);
     let texts: Vec<String> =
         ci.build_log("apps/site", number, 0).expect("log").into_iter().map(|l| l.text).collect();
-    assert_eq!(texts, ["um", "dois", "três"], "each line once");
+    assert_eq!(texts[1..], ["um", "dois", "três"], "each line once");
 }

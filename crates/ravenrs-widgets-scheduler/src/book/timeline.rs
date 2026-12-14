@@ -24,9 +24,31 @@ use std::rc::Rc;
 
 const MIN: u64 = 60_000;
 
-/// The tracks of a sample: a video, a work session of an hour, or a working day.
+/// The tracks of a sample: a video, a slideshow with the click of each change of slide, a work
+/// session of an hour, or a working day.
 fn tracks(sample: &str) -> (Vec<TimelineTrack>, u64, Vec<TimelineRange>) {
     match sample {
+        "Slideshow" => {
+            let slide = 5_000;
+            let slides = (0..4).map(|i| {
+                TimelineItem::new(i + 1, i * slide, slide, format!("Slide {}", i + 1)).tone(Tone::Accent)
+            });
+            let clacks = (1..4)
+                .map(|i| TimelineMarker { at_ms: i * slide, title: format!("Clack · slide {}", i + 1) });
+            (
+                vec![
+                    TimelineTrack::new("Slides", 44.0, slides.collect()),
+                    TimelineTrack::new(
+                        "Music",
+                        34.0,
+                        vec![TimelineItem::new(10, 0, 20_000, "Music").trimmable()],
+                    ),
+                    TimelineTrack::new("Clack", 28.0, Vec::new()).marks(clacks.collect()),
+                ],
+                7_000,
+                Vec::new(),
+            )
+        }
         "Session" => {
             let step = |name: &str, icon: IconName, tone: Tone, item: TimelineItem| {
                 TimelineTrack::new(name, 30.0, vec![item]).icon(icon, tone)
@@ -172,8 +194,8 @@ fn render(args: &Args) -> AnyView {
 impl ComponentBook for Timeline {
     fn book() -> Meta {
         Meta::new("Forms/Timeline", render)
-            .summary("Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress and shaded ranges.")
-            .arg(ArgType::choice("sample", &["Video", "Session", "Work day"], "Video"))
+            .summary("Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress, shaded ranges and moments marked on a track.")
+            .arg(ArgType::choice("sample", &["Video", "Slideshow", "Session", "Work day"], "Video"))
             .arg(ArgType::choice("unit", &["Seconds", "Minutes", "Millis"], "Seconds"))
             .arg(ArgType::bool("fit", false).description("Fits from the start to the end in the width it gets."))
             .arg(ArgType::number("position_ms", -1.0, -1.0, 36_000_000.0, 1.0).description("-1 takes the sample's own."))
@@ -184,6 +206,7 @@ impl ComponentBook for Timeline {
             .arg(ArgType::bool("playhead", true))
             .arg(ArgType::bool("playhead_label", false))
             .story("Example", Args::new())
+            .story("Slideshow with clacks", Args::new().with("sample", ArgValue::choice("Slideshow")))
             .story(
                 "Session of 1 h (fit)",
                 Args::new()

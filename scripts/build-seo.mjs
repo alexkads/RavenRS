@@ -28,7 +28,7 @@ import { socialImage } from "./seo/social.mjs";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] || "target/site-preview");
 const canonicalBase = (
-  process.env.RAVENRS_CANONICAL_URL || "https://ravenrs.vercel.app"
+  process.env.RAVENRS_CANONICAL_URL || "https://alexkads.github.io/RavenRS"
 ).replace(/\/$/, "");
 const siteBase = (
   process.env.RAVENRS_SITE_URL || "https://alexkads.github.io/RavenRS"
@@ -49,7 +49,7 @@ const esc = (s) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 const catalog = parse(
-  await readFile(join(root, "site/components/index.html"), "utf8"),
+  await readFile(join(root, "site/public/components/index.html"), "utf8"),
 );
 const components = walk(
   catalog,
@@ -92,7 +92,7 @@ const exampleRoutes = Object.fromEntries(
 );
 await mkdir(join(out, "assets/seo"), { recursive: true });
 for (const file of ["canvas.js", "playground.js"])
-  await copyFile(join(root, "site/seo", file), join(out, "assets/seo", file));
+  await copyFile(join(root, "site/public/assets/seo", file), join(out, "assets/seo", file));
 const playground = await readFile(join(out, "playground/index.html"), "utf8");
 for (const sample of samples) {
   const folder = join(out, "playground/examples", sample.slug);
@@ -351,7 +351,8 @@ for (const file of await htmlFiles(out)) {
       body,
       (n) =>
         n.tagName === "noscript" ||
-        attribute(n, "data-raven-intro") !== undefined,
+        attribute(n, "data-raven-intro") !== undefined ||
+        attribute(n, "data-raven-loader") !== undefined,
     ).forEach(remove);
     const choices = sample ? samples : components;
     const navigation = choices
@@ -367,12 +368,20 @@ for (const file of await htmlFiles(out)) {
       `<main data-raven-intro><div class="raven-intro-inner"><p class="raven-intro-brand">RavenRS · Rust GUI</p><h1>${esc(info.heading)}</h1><p>${esc(info.description)}</p><p>One declarative Rust interface, GPU rendering, reactive state and semantic design tokens. Free and open source under MIT OR Apache-2.0.</p><nav aria-label="Explore RavenRS"><a href="${publicPath("docs/getting-started/")}">Get started</a><a href="${publicPath("components/")}">Components</a><a href="${publicPath("playground/")}">Playground</a><a href="${publicPath("api/ravenrs/")}">Rust API</a></nav>${code}<p class="raven-loading" data-raven-loading>The interactive preview loads when JavaScript and WebGPU or WebGL2 are available. You can read the guide and examples here at any time.</p><h2>${sample ? "More examples" : "Explore the components"}</h2><div class="raven-intro-links">${navigation}</div></div></main>`,
     );
     for (const child of fragment.childNodes) append(body, child);
+    // The loading screen covers the crawlable text while the WASM app loads;
+    // pages without their own #opening get the same one the home uses.
+    if (!walk(body, (n) => attribute(n, "id") === "opening").length) {
+      const loader = parseFragment(
+        `<div id="opening" data-raven-loader aria-hidden="true"><div><div class="mark"><i></i></div><p>Loading RavenRS</p></div></div>`,
+      );
+      for (const child of loader.childNodes) append(body, child);
+    }
     append(
       head,
       element(
         "style",
         { "data-raven-seo": "" },
-        `[data-raven-intro]{position:fixed;inset:0;overflow:auto;z-index:2;background:#0b0d12;color:#eef1f7;font:16px/1.65 system-ui,sans-serif;padding:32px 24px}[data-raven-intro][hidden]{display:none}.raven-intro-inner{max-width:1000px;margin:auto}.raven-intro-brand{color:#9aabff;font-weight:650}.raven-intro-inner h1{font-size:clamp(30px,5vw,54px);line-height:1.15}.raven-intro-inner nav,.raven-intro-links{display:flex;flex-wrap:wrap;gap:10px 20px}.raven-intro-inner a{color:#a5b8ff}.raven-intro-inner pre{white-space:pre-wrap;background:#171d2a;padding:18px;border-radius:12px}.raven-loading{color:#a5afc4} .raven-error{z-index:5}#opening{display:none!important}`,
+        `[data-raven-intro]{position:fixed;inset:0;overflow:auto;z-index:2;background:#0b0d12;color:#eef1f7;font:16px/1.65 system-ui,sans-serif;padding:32px 24px}[data-raven-intro][hidden]{display:none}.raven-intro-inner{max-width:1000px;margin:auto}.raven-intro-brand{color:#9aabff;font-weight:650}.raven-intro-inner h1{font-size:clamp(30px,5vw,54px);line-height:1.15}.raven-intro-inner nav,.raven-intro-links{display:flex;flex-wrap:wrap;gap:10px 20px}.raven-intro-inner a{color:#a5b8ff}.raven-intro-inner pre{white-space:pre-wrap;background:#171d2a;padding:18px;border-radius:12px}.raven-loading{color:#a5afc4} .raven-error{z-index:5}#opening{position:fixed;inset:0;z-index:3;display:grid;place-items:center;background:#0b0d12;transition:opacity .4s ease}#opening.done{opacity:0;pointer-events:none}#opening .mark{width:64px;height:64px;border-radius:18px;background:#222734;display:grid;place-items:center;margin:auto}#opening .mark i{width:30px;height:30px;border-radius:9px;background:#4c66ee;animation:raven-beat 1.2s ease-in-out infinite}#opening p{margin:20px 0 0;font:600 12px/16px system-ui,sans-serif;letter-spacing:.4px;text-transform:uppercase;color:#9aa3b5;text-align:center}#opening .raven-slow{text-transform:none;letter-spacing:0;font-weight:400;font-size:13px;line-height:20px;max-width:320px}#opening .raven-slow a{color:#a5b8ff}@keyframes raven-beat{50%{transform:scale(.82)}}@media (prefers-reduced-motion:reduce){#opening .mark i{animation:none}}@media (scripting:none){#opening{display:none}}`,
       ),
     );
     append(
@@ -459,23 +468,6 @@ await writeFile(
 await writeFile(
   join(out, "robots.txt"),
   `User-agent: *\nAllow: /\n\nSitemap: ${siteBase}/sitemap.xml\n`,
-);
-// Redirect before the filesystem: rewrites cannot override playground/index.html.
-const config = JSON.parse(
-  await readFile(join(root, "site/vercel.json"), "utf8"),
-);
-config.redirects = [
-  ...samples.map((s) => ({
-    source: "/playground/",
-    has: [{ type: "query", key: "example", value: s.name }],
-    destination: `/playground/examples/${s.slug}/`,
-    permanent: true,
-  })),
-  ...(config.redirects || []),
-];
-await writeFile(
-  join(out, "vercel.json"),
-  JSON.stringify(config, null, 2) + "\n",
 );
 await writeFile(join(out, ".nojekyll"), "");
 console.log(

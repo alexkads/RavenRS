@@ -9,6 +9,14 @@
 //!   memory of another process, such as a child, on Linux and macOS. With the feature `process`,
 //!   `tree_rss_bytes` is the memory of a process and everything it started, on Linux, macOS and
 //!   Windows.
+//! * [`group_processes`] lists the processes of a process group and their descendants that
+//!   left it, and [`GroupSampler`] takes
+//!   samples of one (how many, which programs, CPU and memory), on Linux and macOS; `None` on
+//!   Windows. [`recent_files`] counts the files a folder had written lately and where most are, and
+//!   [`written_files`] says which files some processes hold open for writing and wrote lately.
+//! * [`MachineSample`] is how busy the whole machine is: load, CPUs, CPU and memory free. With the
+//!   feature `machine`, `MachineSampler` takes them on Linux, macOS and Windows, and
+//!   [`parse_load_average`] reads the load a machine gives over SSH.
 //!
 //! Everything is safe to use from any thread. Names and labels are checked when a metric is made,
 //! and a mistake is an error, never a panic.
@@ -16,6 +24,18 @@
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+mod group;
+mod groups;
+mod machine;
+
+pub use group::{
+    GroupProcess, GroupSample, GroupSampler, RecentFiles, group_processes, recent_files, written_files,
+};
+pub use groups::{CGROUPS, GroupMemory, group_memory, group_memory_in, memory_pressure_pct};
+#[cfg(feature = "machine")]
+pub use machine::MachineSampler;
+pub use machine::{MachineSample, parse_load_average};
 
 /// The `Content-Type` of what [`Registry::render`] writes.
 pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";

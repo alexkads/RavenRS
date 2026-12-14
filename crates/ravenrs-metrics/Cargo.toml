@@ -19,6 +19,8 @@ categories = ["development-tools::profiling"]
 disk = ["dep:sysinfo", "sysinfo/disk"]
 # tree_rss_bytes, through sysinfo's list of processes.
 process = ["dep:sysinfo", "sysinfo/system"]
+# MachineSampler, through sysinfo's CPUs and memory.
+machine = ["dep:sysinfo", "sysinfo/system"]
 
 [dependencies]
 sysinfo = { version = "0.38", default-features = false, optional = true }

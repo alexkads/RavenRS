@@ -10,6 +10,7 @@ Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, r
 |---|---|---|---|
 | `auto_hide` | on/off | `true` |  |
 | `floatable` | on/off | `true` |  |
+| `floating` | on/off | `false` | Opens with two panels in a window over the area. |
 | `free_placement` | on/off | `false` |  |
 | `label` | text | `` | Empty leaves it as the component has it. |
 | `movable` | on/off | `true` |  |
@@ -17,13 +18,16 @@ Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, r
 
 ## Stories
 
-- **Example**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
-- **Tab bar: WhenSeveral**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"free_placement":false,"label":"","movable":true,"tab_bar":"WhenSeveral"}`
-- **Tab bar: Never**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"free_placement":false,"label":"","movable":true,"tab_bar":"Never"}`
+- **Example**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
+- **Floating window of two panels**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"floating":true,"free_placement":false,"label":"","movable":true,"tab_bar":"Always"}`
+- **Tab bar: WhenSeveral**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"WhenSeveral"}`
+- **Tab bar: Never**: 728 × 420 pt, settings `{"auto_hide":true,"floatable":true,"floating":false,"free_placement":false,"label":"","movable":true,"tab_bar":"Never"}`
 
 ## Sizing
 
 Fills the width of its parent: 288, 728, 1168 pt wide in parents of 320, 760, 1200 pt.
+
+- **Floating window of two panels**: Hugs its content: 260 × 180 pt in a parent of 760 pt.
 
 ## Interaction
 
@@ -65,6 +69,12 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Button "Hide top dock" | 264.0 × 12.0 | 0.0 | transparent | — | — | chevron-up 10.0px ink-muted | 127.0 |
 | Example | Button "Hide bottom dock" | 264.0 × 12.0 | 0.0 | transparent | — | — | chevron-down 10.0px ink-muted | 127.0 |
 | Example | Status "" | 0.0 × 0.0 | — | — | — | — | — | — |
+| Floating window of two panels | Label "What photo shows" | 132.0 × 22.0 | — | — | — | Inter 400 15.0px ink | x 12.0px ink | 0.0 |
+| Floating window of two panels | Button "Hide top dock" | 486.0 × 12.0 | 0.0 | transparent | — | — | chevron-up 10.0px ink-muted | 238.0 |
+| Floating window of two panels | Button "Hide bottom dock" | 486.0 × 12.0 | 0.0 | transparent | — | — | chevron-down 10.0px ink-muted | 238.0 |
+| Floating window of two panels | Dialog "History and 1 more, floating" | 260.0 × 180.0 | radius-md | bg-100 | 1.0 border | Inter 400 13.0px ink-muted | x 12.0px ink | 34.0 |
+| Floating window of two panels | Button "Move History" | 260.0 × 32.0 | radius-md | bg-200 | — | Inter 400 13.0px ink-muted | x 12.0px ink | 34.0 |
+| Floating window of two panels | Button "Dock History back" | 22.0 × 22.0 | radius-md | transparent | — | — | minimize-2 12.0px ink | 5.0 |
 
 ## API
 

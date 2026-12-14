@@ -5,7 +5,7 @@
 use ravenrs::widgets::book::{Args, Meta};
 
 /// The list of components the site keeps, with each one's family and sentence.
-const CATALOG: &str = include_str!("../../../site/components/index.html");
+const CATALOG: &str = include_str!("../../../site/public/components/index.html");
 /// The examples of the gallery, whose code is shown for the components still pending.
 const SAMPLES: [&str; 11] = [
     include_str!("../../../examples/component-gallery/src/samples/buttons.rs"),

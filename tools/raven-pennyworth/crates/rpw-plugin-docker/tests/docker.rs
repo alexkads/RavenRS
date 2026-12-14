@@ -19,8 +19,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use ravenrs_flows::{CancelToken, Catalog, Executor, FlowDefinition, NodeDef, NodeStatus, Plan, Run};
-use rpw_plugin_api::{BuildContext, BuildScope, MemoryLog, ScopeGuard, enter};
-use rpw_plugin_docker::{COMPOSE, CONTAINER, Compose, Container, Engine, LABEL, State};
+use rpw_plugin_api::{BuildContext, BuildScope, DIR_KEY, ENV_KEY, EXPAND_KEY, MemoryLog, ScopeGuard, enter};
+use rpw_plugin_docker::{
+    COMPOSE, CONTAINER, Compose, Container, DOCKER_BUILD, DockerBuild, Engine, LABEL, State,
+};
 use serde_json::json;
 
 /// The engine of this machine, or `None`, saying why the test is skipped.
@@ -132,6 +134,7 @@ fn run_in(build: &Build, engine: &Engine, nodes: Vec<NodeDef>, token: Option<Can
     let state = State::with_engine(engine.clone());
     let mut catalog = Catalog::builtin();
     catalog.add(Container(state.clone()));
+    catalog.add(DockerBuild(state.clone()));
     catalog.add(Compose(state));
     let mut flow = FlowDefinition::new("site", "site").node(NodeDef::new("start", "manual"));
     let mut before = "start".to_owned();
@@ -172,6 +175,49 @@ fn cargo_version_runs_inside_rust_1() {
     assert!(build.log.texts().iter().any(|t| t.starts_with("cargo 1.")), "{:?}", build.log.texts());
     build.end();
     assert!(left(&engine, &build).is_empty(), "{:?}", left(&engine, &build));
+}
+
+#[test]
+fn a_step_in_an_image_has_its_folder_its_variables_and_its_shell() {
+    let Some(engine) = engine() else { return };
+    let build = build(&engine, &[("VERSAO", "1.2")]);
+    std::fs::create_dir_all(build.workspace.join("site")).expect("a folder");
+    let step = container(&build, "bash:5", "pwd; echo \"v=$(VERSAO) cor=$COR\"; echo ${BASH_VERSION%%.*}")
+        .parameter(DIR_KEY, json!("site"))
+        .parameter(ENV_KEY, json!({ "COR": "azul" }))
+        .parameter("shell", json!("bash"))
+        .parameter(EXPAND_KEY, json!(true));
+    let run = run_in(&build, &engine, vec![step], None);
+    let said = build.log.texts();
+    assert_eq!(run.nodes["passo"].status, NodeStatus::Done, "{:?}\n{said:?}", run.nodes["passo"].error);
+    assert!(said.iter().any(|t| t.ends_with("/site")), "{said:?}");
+    assert!(said.iter().any(|t| t == "v=1.2 cor=azul"), "{said:?}");
+    assert!(said.iter().any(|t| t == "5"), "{said:?}");
+}
+
+#[test]
+fn an_image_is_built_with_more_words_and_the_variables_of_the_build() {
+    let Some(engine) = engine() else { return };
+    let build = build(&engine, &[("VERSAO", "1.2")]);
+    let site = build.workspace.join("site");
+    std::fs::create_dir_all(&site).expect("a folder");
+    std::fs::write(
+        site.join("Dockerfile"),
+        "FROM scratch AS um\nCOPY Dockerfile /um\nFROM nao-existe/rpw:0\n",
+    )
+    .expect("the Dockerfile");
+    let step = NodeDef::new("passo", DOCKER_BUILD)
+        .parameter("tag", json!(format!("{}:$(VERSAO)", build.run)))
+        .parameter(DIR_KEY, json!("site"))
+        .parameter("args", json!(["--target", "um", "--label", format!("{TEST_LABEL}={}", build.run)]))
+        .parameter(EXPAND_KEY, json!(true));
+    let run = run_in(&build, &engine, vec![step], None);
+    let image = format!("{}:1.2", build.run);
+    let found = engine.lines(["image", "ls", "-q", &image]);
+    let _ = engine.ask(["image", "rm", "-f", &image]);
+    let said = build.log.texts();
+    assert_eq!(run.nodes["passo"].status, NodeStatus::Done, "{:?}\n{said:?}", run.nodes["passo"].error);
+    assert_eq!(found.len(), 1, "{image}: {said:?}");
 }
 
 #[test]

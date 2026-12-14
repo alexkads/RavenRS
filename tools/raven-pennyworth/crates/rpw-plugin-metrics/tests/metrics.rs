@@ -8,7 +8,7 @@ use rpw_core::{Ci, JobSpec};
 use rpw_plugin_api::testing::FakeHost;
 use rpw_plugin_api::{
     AgentSnapshot, BuildRequest, BuildStatus, BuildTotal, CiPlugin, CiSnapshot, HttpRequest, JobSnapshot,
-    PluginSnapshot,
+    LeftoverTotal, PluginSnapshot,
 };
 use rpw_plugin_format_toml::TomlFormatPlugin;
 use rpw_plugin_metrics::{MetricsPlugin, OPEN_PATH, PATH, render};
@@ -60,6 +60,14 @@ fn a_picture_becomes_the_series_prometheus_reads() {
             seconds: 12.5,
         }],
         totals_since_ms: Some(1_700_000_000_000),
+        leftovers: [("stopped", 2, 6_000_000_000), ("kept", 1, 1_000)]
+            .map(|(action, processes, bytes)| LeftoverTotal {
+                job: "apps/site".into(),
+                action: action.into(),
+                processes,
+                bytes,
+            })
+            .to_vec(),
     };
     let text = render(&snapshot).expect("rendered");
     assert_eq!(value(&text, "rpw_queue_builds"), Some(2.0), "{text}");
@@ -82,6 +90,9 @@ fn a_picture_becomes_the_series_prometheus_reads() {
     assert_eq!(value(&text, r#"rpw_builds_total{job="apps/site",status="succeeded"}"#), Some(9.0));
     assert_eq!(value(&text, r#"rpw_build_seconds_total{job="apps/site",status="succeeded"}"#), Some(12.5));
     assert_eq!(value(&text, "rpw_totals_since_seconds"), Some(1_700_000_000.0));
+    let left = r#"rpw_build_leftover_processes_total{job="apps/site",action="stopped"}"#;
+    assert_eq!(value(&text, left), Some(2.0), "{text}");
+    assert_eq!(value(&text, r#"rpw_build_leftover_bytes_total{job="apps/site"}"#), Some(6_000_001_000.0));
     assert!(text.contains("# TYPE rpw_builds_total counter"), "{text}");
     assert!(text.contains("# TYPE rpw_build_seconds_total counter"), "{text}");
 }
@@ -193,4 +204,46 @@ fn a_host_with_no_picture_answers_503_saying_why() {
     assert!(text.contains("retrato"), "{text}");
     let off = MetricsPlugin::new();
     assert_eq!(get(&off, PATH).0, 503);
+}
+
+#[test]
+fn a_build_keeps_what_its_steps_measure_and_says_what_it_refuses() {
+    let dir = std::env::temp_dir().join(format!("rpw-medidas-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let (ci, _) = core_on(&dir);
+    let text = r#"metrics = true
+[[stages]]
+name = "Medir"
+steps = [
+  "echo ::metrica build_s=203 s",
+  "echo ::metrica Build-S=1",
+  """echo '{ "temp_max_c": 100 }' > "$RPW_METRICAS" """,
+]
+"#;
+    ci.save_job(JobSpec::new("varredura", "toml", text).every_request()).expect("saved");
+    ci.request_build(BuildRequest::new("varredura", "teste")).expect("asked");
+    ci.work_until_idle("e1").expect("runs");
+
+    let log: Vec<String> =
+        ci.build_log("varredura", 1, 0).expect("a log").into_iter().map(|line| line.text).collect();
+    assert!(log.iter().any(|line| line == "métrica build_s = 203 s"), "{log:#?}");
+    assert!(!log.iter().any(|line| line.starts_with("::metrica")), "the line itself stays out: {log:#?}");
+    assert!(log.iter().any(|line| line.contains("recusada") && line.contains("Build-S")), "{log:#?}");
+
+    let summary = ci.summary("varredura", 1).expect("a summary");
+    let words: Vec<String> = summary.metrics.iter().map(rpw_plugin_api::BuildMetric::words).collect();
+    assert_eq!(words, ["build_s = 203 s", "temp_max_c = 100"]);
+    let json = serde_json::to_value(&summary).expect("JSON");
+    assert_eq!(json["metricas"][0]["value"], 203);
+    let markdown = rpw_core::summary::to_markdown(&summary);
+    assert!(markdown.contains("## Métricas\n\n- build_s = 203 s"), "{markdown}");
+
+    // One that does not ask for them keeps nothing.
+    let without = text.replace("metrics = true", "");
+    ci.save_job(JobSpec::new("outro", "toml", without).every_request()).expect("saved");
+    ci.request_build(BuildRequest::new("outro", "teste")).expect("asked");
+    ci.work_until_idle("e1").expect("runs");
+    assert!(ci.summary("outro", 1).expect("a summary").metrics.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
 }

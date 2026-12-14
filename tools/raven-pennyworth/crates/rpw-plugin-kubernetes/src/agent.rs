@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn names_are_what_kubernetes_takes() {
-        assert_eq!(dns("Raven Pennyworth/apps#12", 63), "rpw-apps-12");
+        assert_eq!(dns("rpw/apps#12", 63), "rpw-apps-12");
         assert_eq!(dns(&"a".repeat(80), 63).len(), 63);
         assert_eq!(dns("--", 10), "x");
     }

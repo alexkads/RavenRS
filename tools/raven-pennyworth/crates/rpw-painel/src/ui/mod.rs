@@ -7,25 +7,30 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use ravenrs::prelude::*;
-use ravenrs_app_remote::{LiveFeed, LiveState, RemoteClient, SignInError};
+use ravenrs_app_remote::{LiveFeed, LiveState, RemoteClient, SignInGate};
 
 use crate::Endereco;
 use serde_json::{Value as Json, json};
 
 mod admin;
+pub(crate) mod aparelhos;
+mod atualizacao;
+mod bandeja;
 mod build;
 mod casca;
 mod config;
 mod fila;
 mod historico;
 mod jobs;
+mod maquinas;
+mod paineis;
 mod plugin;
 
-/// The role that administers the server.
 /// The margins of a page beside the sidebar, as the boards draw them: 24 above, 32 on the sides
 /// and below (T1).
 const PAGE_PADDING: Insets = Insets { top: 24.0, right: 32.0, bottom: 32.0, left: 32.0 };
 
+/// The role that administers the server.
 const ADMIN: &str = "Administradores";
 /// The role that runs builds.
 const RUN: &str = "Executores";
@@ -62,11 +67,13 @@ pub(crate) struct S {
     address: RefCell<Option<Endereco>>,
     /// Why the build an address asked for is not there: what the page of jobs says on top.
     gone: State<Option<String>>,
-    // Signing in.
-    name: State<String>,
-    password: State<String>,
-    sign_in_error: State<String>,
-    signed_in: State<bool>,
+    /// The door: signing in, the first access and choosing a password, of the library.
+    gate: SignInGate,
+    /// The place of the live channel to go on from, while a session that was over is renewed.
+    live_after: Cell<Option<u64>>,
+    live_renewing: Cell<bool>,
+    /// Opened with a key (`RemoteClient::with_token`): it signs in by itself on its first frame.
+    key_pending: Cell<bool>,
     roles: State<Vec<String>>,
     me: State<String>,
     // What the server said.
@@ -82,7 +89,25 @@ pub(crate) struct S {
     /// The explanation of a failure asked on the page of a build (#942): `{job, number, state,
     /// texto, modelo, ms, message}`, `state` being `gerando`, `pronta` or `erro`.
     explanation: State<Json>,
+    /// Where the build open runs and why (#1216), as `GET /api/ci/placement` says it.
+    placement: State<Json>,
+    placement_open: State<bool>,
     plugin_data: State<BTreeMap<String, Json>>,
+    /// The page of a plugin: the filter and the search of its cards, the action whose form is open with
+    /// what is filled in it and what the server refused, and when it was last read (#1217).
+    cards_filter: State<usize>,
+    cards_query: State<String>,
+    action: State<Json>,
+    action_values: State<BTreeMap<String, String>>,
+    action_error: State<String>,
+    screen_read: Cell<f64>,
+    toasts: Toasts,
+    /// The dialogs of the machines (#1217).
+    maquinas: maquinas::Estado,
+    /// The update of the server (#1168).
+    atualizacao: atualizacao::Estado,
+    /// Where people are signed in (#1175).
+    aparelhos: aparelhos::Estado,
     history: State<Json>,
     // How wide the window is, read at each build: the pages lay out by it (I7).
     width: Cell<f32>,
@@ -98,6 +123,7 @@ pub(crate) struct S {
     job_keys: State<BTreeSet<String>>,
     dispatch_open: State<bool>,
     dispatch_job: State<String>,
+    dispatch_objective: State<String>,
     dispatch_values: State<ParamValues>,
     dispatch_error: State<String>,
     // A build (P-02).
@@ -115,10 +141,6 @@ pub(crate) struct S {
     graph_of: RefCell<String>,
     // The queue (P-03).
     selected_event: State<Option<u64>>,
-    agent_dialog: State<bool>,
-    agent_name: State<String>,
-    agent_labels: State<String>,
-    agent_token: State<String>,
     // The pipeline (P-04).
     config_job: State<Option<String>>,
     config_new: State<bool>,
@@ -151,9 +173,22 @@ pub(crate) struct S {
     new_user: State<String>,
     new_password: State<String>,
     new_role: State<usize>,
+    // The icon beside the clock (#1163).
+    bandeja: RefCell<Option<crate::Bandeja>>,
+    tray_started: Cell<bool>,
+    tray_queue: State<Json>,
+    tray_machines: State<Json>,
+    tray_seen: RefCell<BTreeSet<String>>,
+    tray_notices: Cell<bool>,
+    tray_before: RefCell<Json>,
+    tray_down_since: RefCell<Option<f64>>,
+    // The panels of the docked pages (#1225): where their arrangements are kept, and each one read.
+    storage: RefCell<Rc<dyn ravenrs::core::Storage>>,
+    docks: RefCell<[Option<State<DockLayout>>; 4]>,
 }
 
-/// The whole panel.
+/// The whole panel. A clone is the same panel: its state is shared.
+#[derive(Clone)]
 pub struct Painel {
     s: Rc<S>,
 }
@@ -168,15 +203,16 @@ impl Painel {
     /// The panel over `client`; with `live`, it listens to the live channel once signed in.
     pub fn new(client: RemoteClient, live: bool) -> Self {
         let s = S {
-            client,
             live_wanted: live,
             page: State::new(Pagina::Jobs),
             address: RefCell::new(None),
             gone: State::new(None),
-            name: State::new(String::new()),
-            password: State::new(String::new()),
-            sign_in_error: State::new(String::new()),
-            signed_in: State::new(false),
+            gate: casca::gate(&client),
+            client,
+            live_after: Cell::new(None),
+            live_renewing: Cell::new(false),
+            aparelhos: aparelhos::Estado::default(),
+            key_pending: Cell::new(false),
             roles: State::new(Vec::new()),
             me: State::new(String::new()),
             server: State::new(Json::Null),
@@ -189,7 +225,18 @@ impl Painel {
             audit: State::new(json!([])),
             build: State::new(Json::Null),
             explanation: State::new(Json::Null),
+            placement: State::new(Json::Null),
+            placement_open: State::new(false),
             plugin_data: State::new(BTreeMap::new()),
+            cards_filter: State::new(0),
+            cards_query: State::new(String::new()),
+            action: State::new(Json::Null),
+            action_values: State::new(BTreeMap::new()),
+            action_error: State::new(String::new()),
+            screen_read: Cell::new(0.0),
+            toasts: Toasts::new(),
+            maquinas: maquinas::Estado::default(),
+            atualizacao: atualizacao::Estado::default(),
             history: State::new(Json::Null),
             width: Cell::new(1440.0),
             sidebar: SidebarState::new(true),
@@ -202,6 +249,7 @@ impl Painel {
             job_keys: State::new(BTreeSet::new()),
             dispatch_open: State::new(false),
             dispatch_job: State::new(String::new()),
+            dispatch_objective: State::new(String::new()),
             dispatch_values: State::new(ParamValues::new()),
             dispatch_error: State::new(String::new()),
             log: LogBuffer::new(),
@@ -217,10 +265,6 @@ impl Painel {
             graph: State::new(FlowGraph::new()),
             graph_of: RefCell::new(String::new()),
             selected_event: State::new(None),
-            agent_dialog: State::new(false),
-            agent_name: State::new(String::new()),
-            agent_labels: State::new(String::new()),
-            agent_token: State::new(String::new()),
             config_job: State::new(None),
             config_new: State::new(false),
             config_name: State::new(String::new()),
@@ -250,8 +294,65 @@ impl Painel {
             new_user: State::new(String::new()),
             new_password: State::new(String::new()),
             new_role: State::new(2),
+            bandeja: RefCell::new(None),
+            tray_started: Cell::new(false),
+            tray_queue: State::new(bandeja::empty_queue()),
+            tray_machines: State::new(Json::Null),
+            tray_seen: RefCell::new(BTreeSet::new()),
+            tray_notices: Cell::new(true),
+            tray_before: RefCell::new(Json::Null),
+            tray_down_since: RefCell::new(None),
+            storage: RefCell::new(Rc::new(ravenrs::core::MemoryStorage::default())),
+            docks: RefCell::new([None, None, None, None]),
         };
-        Self { s: Rc::new(s) }
+        let s = Rc::new(s);
+        // The door is of the panel, so it knows it only while it lasts.
+        let (entering, leaving) = (Rc::downgrade(&s), Rc::downgrade(&s));
+        let _ = s
+            .gate
+            .clone()
+            .on_entered(move |_| {
+                if let Some(s) = entering.upgrade() {
+                    s.entered();
+                }
+            })
+            .on_session_over(move || leaving.upgrade().map(|s| s.left()));
+        Self { s }
+    }
+
+    /// The panel with the code of the first access already typed (#1173), as the address in the log of the
+    /// server brings it (`/painel/#codigo=7KQX-M2PD`).
+    #[must_use]
+    pub fn codigo(self, code: &str) -> Self {
+        let _ = self.s.gate.clone().code(code);
+        self
+    }
+
+    /// The panel keeping the icon beside the clock: its menu, its state and the notices of what
+    /// ended (#1163).
+    #[must_use]
+    pub fn bandeja(self, link: crate::Bandeja) -> Self {
+        *self.s.bandeja.borrow_mut() = Some(link);
+        self
+    }
+
+    /// The panel keeping the arrangement of its panels in `storage` (#1225): a folder of the
+    /// person's on the desktop, the browser's IndexedDB on the web. Without it, the arrangement
+    /// lasts while the panel is open.
+    #[must_use]
+    pub fn guardando(self, storage: Rc<dyn ravenrs::core::Storage>) -> Self {
+        *self.s.storage.borrow_mut() = storage;
+        self.s.docks.borrow_mut().fill(None);
+        self
+    }
+
+    /// The panel signed in with the key its client already presents (`RemoteClient::with_token`),
+    /// with no sign-in screen: the desktop panel this computer's `rpw` opens with the key it keeps.
+    /// A key the server refuses brings the sign-in screen back.
+    #[must_use]
+    pub fn com_chave(self) -> Self {
+        self.s.key_pending.set(true);
+        self
     }
 
     /// The panel opening on `page` instead of the jobs: what an address asked for. Not signed
@@ -269,6 +370,12 @@ impl Painel {
         self
     }
 
+    /// Whether someone is signed in now: with a password, or with the key of [`Painel::com_chave`]
+    /// that the server accepted.
+    pub fn entrou(&self) -> bool {
+        self.s.gate.inside()
+    }
+
     /// Why the build an address asked for is not there, while the page of jobs says it.
     pub fn gone(&self) -> Option<String> {
         self.s.gone.get()
@@ -277,9 +384,7 @@ impl Painel {
     /// Signs in as `name` with `password`, as the screen of sign in does: what a test does
     /// before its first step.
     pub fn sign_in(&self, name: &str, password: &str) {
-        self.s.name.set(name.to_owned());
-        self.s.password.set(password.to_owned());
-        S::sign_in(&self.s);
+        self.s.gate.sign_in_as(name, password);
     }
 
     /// The client it talks to the server with.
@@ -339,7 +444,7 @@ impl S {
             match answer {
                 Ok((200, body)) => done(&s, body),
                 Ok((404, body)) => missing(&s, body),
-                Ok((401, _)) => s.signed_in.set(false),
+                Ok((401, _)) => s.gate.session_over(),
                 Ok((_, body)) => s.message.set(said(&body)),
                 Err(why) => s.message.set(format!("O servidor não respondeu: {why}")),
             }
@@ -357,7 +462,7 @@ impl S {
         let s = self.clone();
         self.client.send_json("POST", path, body, move |answer| {
             match answer {
-                Ok((401, _)) => s.signed_in.set(false),
+                Ok((401, _)) => s.gate.session_over(),
                 Ok((status, body)) => done(&s, status, body),
                 Err(why) => s.message.set(format!("O servidor não respondeu: {why}")),
             }
@@ -376,7 +481,7 @@ impl S {
         let s = self.clone();
         self.client.send_json(method, path, &Json::Null, move |answer| {
             match answer {
-                Ok((401, _)) => s.signed_in.set(false),
+                Ok((401, _)) => s.gate.session_over(),
                 Ok((status, body)) => done(&s, status, body),
                 Err(why) => s.message.set(format!("O servidor não respondeu: {why}")),
             }
@@ -384,42 +489,41 @@ impl S {
         });
     }
 
-    fn sign_in(self: &Rc<Self>) {
-        let s = self.clone();
-        let name = self.name.get();
-        self.client.sign_in(name.trim(), &self.password.get(), move |answer| {
-            match answer {
-                Ok(_) => {
-                    s.password.set(String::new());
-                    s.sign_in_error.set(String::new());
-                    s.signed_in.set(true);
-                    s.read("/api/me", |s, me| {
-                        s.me.set(me["name"].as_str().unwrap_or_default().to_owned());
-                        let roles = me["roles"]
-                            .as_array()
-                            .map(|r| r.iter().filter_map(|role| role.as_str().map(str::to_owned)).collect());
-                        s.roles.set(roles.unwrap_or_default());
-                    });
-                    s.load_shell();
-                    s.go(s.page.get());
-                    s.listen();
-                }
-                Err(SignInError::Rejected) => {
-                    s.sign_in_error.set("O nome ou a senha não conferem.".to_owned())
-                }
-                Err(other) => s.sign_in_error.set(format!("Não deu para entrar: {other:?}")),
-            }
-            s.wake();
+    /// What follows signing in, with a password or with a key: who it is, the shell, the page and
+    /// the live channel. A key the server refuses answers 401 to these, which shows the sign-in
+    /// screen again.
+    fn entered(self: &Rc<Self>) {
+        self.read("/api/me", |s, me| {
+            s.me.set(me["name"].as_str().unwrap_or_default().to_owned());
+            let roles = me["roles"]
+                .as_array()
+                .map(|r| r.iter().filter_map(|role| role.as_str().map(str::to_owned)).collect());
+            s.roles.set(roles.unwrap_or_default());
         });
+        self.load_shell();
+        self.load_update();
+        self.go(self.page.get());
+        self.listen();
     }
 
     fn sign_out(self: &Rc<Self>) {
-        self.client.sign_out();
+        self.close();
+        self.gate.sign_out();
+    }
+
+    /// Lets go of what only someone signed in has.
+    fn close(&self) {
         if let Some(feed) = self.live.borrow_mut().take() {
             feed.close();
         }
-        self.signed_in.set(false);
+        self.live_after.set(None);
         self.roles.set(Vec::new());
+    }
+
+    /// The session is over and nobody asked to leave: where they were, which is where they go back to.
+    fn left(&self) -> String {
+        self.close();
+        format!("Você estava em {}. Volta para lá depois de entrar.", casca::place(&self.page.get()))
     }
 
     /// Whether whoever signed in administers the server.
@@ -434,17 +538,35 @@ impl S {
 
     /// What every page shows around it: the server and the screens of the plugins.
     fn load_shell(self: &Rc<Self>) {
-        self.read("/api/ci/server", |s, body| s.server.set(body));
+        self.read("/api/ci/server", |s, body| {
+            crate::texto::set_offset(body["utc_offset_ms"].as_i64().unwrap_or(0));
+            s.server.set(body);
+        });
         self.read("/api/ci/screens", |s, body| s.screens.set(body));
     }
 
     /// Opens the live channel, when it is wanted and not open.
     fn listen(self: &Rc<Self>) {
-        if !self.live_wanted || self.live.borrow().is_some() {
+        if !self.live_wanted || self.live_renewing.get() {
+            return;
+        }
+        // A channel refused for a session that is over goes on from where it was, with a new one (#1175).
+        if self.client.can_renew() && matches!(self.live_state(), Some(LiveState::Refused(401))) {
+            let after = self.live.borrow_mut().take().map(|feed| feed.last_id());
+            self.live_after.set(after);
+            self.live_renewing.set(true);
+            let s = self.clone();
+            self.client.renew(move |_| {
+                s.live_renewing.set(false);
+                s.wake();
+            });
+            return;
+        }
+        if self.live.borrow().is_some() {
             return;
         }
         let Some(waker) = self.waker.borrow().clone() else { return };
-        *self.live.borrow_mut() = Some(self.client.listen("ci", None, waker));
+        *self.live.borrow_mut() = Some(self.client.listen("ci", self.live_after.take(), waker));
     }
 
     /// How the live channel is doing, when there is one.
@@ -468,6 +590,8 @@ impl S {
             Pagina::Historico => self.read("/api/ci/history?limit=200", |s, body| s.history.set(body)),
             Pagina::Build(job, number) => self.open_build(&job, number),
             Pagina::Fila => {
+                // Its card is here: somebody who comes without the live channel sees it as it is.
+                self.load_update();
                 self.load_occupancy();
                 self.load_overview();
             }
@@ -508,29 +632,38 @@ impl S {
             None => return,
         };
         let (mut builds, mut plugins, mut all) = (false, false, false);
+        let mut kinds = BTreeSet::new();
         for event in events {
+            kinds.insert(event.kind.clone());
             match event.kind.as_str() {
                 "line" => self.heard_line(&event.data),
                 "build" => builds = true,
                 "plugins" => plugins = true,
+                "update" => self.heard_update(&event.data),
                 _ => all = true,
             }
         }
         if plugins || all {
+            self.load_update();
             self.load_shell();
         }
         if builds || plugins || all {
-            // The count of the queue in the menu comes from the overview, whatever the page.
-            if !matches!(
-                self.page.get(),
-                Pagina::Jobs | Pagina::Fila | Pagina::Configuracao | Pagina::Plugins
-            ) {
+            // The count of the queue in the menu comes from the overview, whatever the page; the
+            // icon beside the clock reads it on every page.
+            if self.bandeja.borrow().is_some()
+                || !matches!(
+                    self.page.get(),
+                    Pagina::Jobs | Pagina::Fila | Pagina::Configuracao | Pagina::Plugins
+                )
+            {
                 self.load_overview();
             }
+            self.load_queue_for_tray();
             match self.page.get() {
                 Pagina::Build(job, number) => self.reload_build(&job, number),
                 Pagina::Plugins if plugins => self.go(Pagina::Plugins),
                 Pagina::Jobs | Pagina::Fila | Pagina::Historico => self.go(self.page.get()),
+                Pagina::Plugin(name) => self.plugin_page_heard(&name, &kinds),
                 _ => {}
             }
         }
@@ -546,22 +679,29 @@ impl View for Painel {
                 address.wake_with(cx.ui_waker());
             }
         }
+        if s.key_pending.take() {
+            s.gate.let_in();
+            s.entered();
+        }
         // An address asked for a page: back, forward or a link. Not signed in, it is where the
         // panel goes once someone signs in.
         let asked = s.address.borrow().as_ref().and_then(Endereco::take);
         if let Some(page) = asked {
-            if !s.signed_in.get() {
+            if !s.gate.inside() {
                 s.page.set(page);
             } else if page != s.page.get() {
                 s.go(page);
             }
         }
-        if !s.signed_in.get() {
-            return cx.child(&self.sign_in_screen());
+        if !s.gate.inside() {
+            return cx.child(&s.gate);
         }
         s.listen();
         s.hear();
+        s.keep_tray(cx);
         S::poll_without_live(s, cx);
+        S::poll_plugin_page(s, cx);
+        s.follow_restart(cx);
         s.fit_to(cx.viewport().width);
         let page = s.page.get();
         // Keyed by the kind of page: two pages never share the local state of a view at the same
@@ -589,6 +729,15 @@ impl View for Painel {
             Pagina::Usuarios => admin::users(s),
             Pagina::Plugin(name) => plugin::page(s, &name),
         };
+        // The pages of panels fill the room under the header with their dock (#1225), and the
+        // pages of a grid with their grid (#1230): neither scrolls, the grid scrolls inside. The
+        // others, and every page on a phone, scroll as they always did.
+        let fills = s.arranjo_da_pagina().is_some() || s.pagina_de_grade();
+        let page_room: AnyView = if fills && !s.phone() {
+            Box::new(VStack::new((Keyed::new(kind, content),)).align(Align::Stretch).grow(1.0))
+        } else {
+            Box::new(ScrollView::new((Keyed::new(kind, content),)).grow(1.0))
+        };
         // On a phone the menu hides behind a button on a bar of its own, and the status bar goes (T7).
         let top: AnyView = if s.phone() {
             let search = s.palette_open.clone();
@@ -605,6 +754,12 @@ impl View for Painel {
         } else {
             nada()
         };
+        let page_room: AnyView = match atualizacao::restarting_notice(s, cx.now()) {
+            Some(notice) => {
+                Box::new(VStack::new((notice, page_room)).spacing(0.0).align(Align::Stretch).grow(1.0))
+            }
+            None => page_room,
+        };
         let status: AnyView = if s.phone() { nada() } else { Box::new(self.status_bar()) };
         // The sidebar runs the height of the window; the page and its status bar sit beside it,
         // with no gap (T1).
@@ -613,10 +768,7 @@ impl View for Painel {
                 top,
                 HStack::new((
                     self.sidebar(),
-                    VStack::new((ScrollView::new((Keyed::new(kind, content),)).grow(1.0), status))
-                        .spacing(0.0)
-                        .align(Align::Stretch)
-                        .grow(1.0),
+                    VStack::new((page_room, status)).spacing(0.0).align(Align::Stretch).grow(1.0),
                 ))
                 .spacing(0.0)
                 .align(Align::Stretch)
@@ -624,6 +776,11 @@ impl View for Painel {
                 s.confirm.clone(),
                 jobs::dispatch_dialog(s),
                 self.palette(),
+                plugin::action_dialog(s),
+                maquinas::dialogs(s),
+                atualizacao::dialog(s),
+                aparelhos::dialog(s),
+                Toaster::new(s.toasts.clone()).bottom_inset(40.0),
             ))
             .spacing(0.0)
             .align(Align::Stretch)

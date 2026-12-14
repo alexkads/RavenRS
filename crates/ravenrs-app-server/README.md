@@ -19,4 +19,6 @@ serve(listener, || {
 
 `LiveChannels` with `ApiOptions::live` streams events at `GET /api/live/{topic}`, as Server-Sent Events.
 
+Over a storage that knows `remembered_device_entity`, `"keep": true` at `POST /api/auth/token` signs a device in for days: a refresh token that turns at each use, with a list of devices and a way to sign one out. `ApiService::first_access` lets the first administrator of a new server be made from the app, by who brings the code the application gave in its log.
+
 An application whose routes change while it runs, as the plugins of a CI switched on and off, answers them with `ApiService::fallback`: it is asked first, with the request and a way to know who sent it (`Caller`: name, roles, whether an administrator), checked as every route checks a token, and it answers or leaves the request to the API. `ApiResponse::raw` answers a body that is not JSON with its own `Content-Type`, as the text of `/metrics`. A path a service of another company calls with no token, as a webhook, is opened with `ApiOptions::open("/hooks/")`, and its headers come with `ApiOptions::pass_header("x-hub-")`; everything else with no token is still turned away before its body is read. See the [application framework guide](../../docs/APP-FRAMEWORK.md) for the routes. It speaks plain HTTP: put it behind something that does TLS before leaving the machine.

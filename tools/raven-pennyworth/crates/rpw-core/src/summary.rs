@@ -24,14 +24,25 @@
 //!   the whole JSON stays under [`MOST_BYTES`]: when it would pass, the lists are cut further and
 //!   `truncated` says so.
 //!
+//! - **What runs now** (#1208): each step running with a sample of its activity (processes,
+//!   CPU, memory, the time since its last line, the files it writes), in `running`; absent once
+//!   none runs.
+//! - **CPU e memória** (#1208): the peak and the average of the CPU and the peak of the memory of
+//!   each step that ran programs, from the series the build keeps, in `usage`.
+//!
+//! - **What it left running** (#964): the processes alive at its end, and whether they were stopped, in
+//!   `leftovers`; absent when there was none.
+//!
 //! [`to_markdown`] writes the same as a `resumo.md` for a pull request, a person or a session
 //! that prefers text.
 
-use rpw_plugin_api::{BuildStatus, CiError};
+use rpw_plugin_api::{Activity, BuildMetric, BuildStatus, CiError, METRICS_KIND, memory_words};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::Ci;
+use crate::agents::BuildMachine;
+use crate::leftovers::Leftovers;
 
 /// How many of the last lines of the step that failed the summary keeps.
 pub const TAIL_LINES: usize = 30;
@@ -55,6 +66,8 @@ pub struct BuildSummary {
     pub status_words: String,
     /// Why it was asked for.
     pub cause: String,
+    /// What it is for (#1214): the objective asked, else the job's, else "sem objetivo escrito".
+    pub objective: String,
     /// Who asked.
     pub actor: Option<String>,
     /// The commit it fetched.
@@ -63,14 +76,32 @@ pub struct BuildSummary {
     pub duration_ms: Option<i64>,
     /// Why it did not pass, as the core says it.
     pub reason: Option<String>,
+    /// Why it waits, while it is in the queue (#1215): "esperando máquina ociosa: mac carga 4,6/CPU".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
+    /// Where it runs, or ran, and how busy that machine was when it got there and at the most (#1215).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub machine: Option<BuildMachine>,
     /// Each stage, with its status.
     pub stages: Vec<StageLine>,
+    /// The steps running now, with what each is doing (#1208).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub running: Vec<RunningStep>,
+    /// What each step that ran programs used: its peak and average CPU and its peak memory.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub usage: Vec<UsageLine>,
     /// The step that failed, with its last lines.
     pub failed: Option<FailedStep>,
     /// The tests, when the build kept a report of them.
     pub tests: Option<Tests>,
     /// The diagnostics of `cargo`, when the build kept them.
     pub diagnostics: Option<Diagnostics>,
+    /// What the steps measured, when the pipeline keeps it (#1157).
+    #[serde(rename = "metricas", skip_serializing_if = "Vec::is_empty")]
+    pub metrics: Vec<BuildMetric>,
+    /// What the build left running at its end, and whether it was stopped (#964).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leftovers: Option<Leftovers>,
     /// What else the build kept, to download by id.
     pub attachments: Vec<AttachmentLine>,
     /// Some list was cut to keep the summary small.
@@ -84,6 +115,36 @@ pub struct StageLine {
     pub name: String,
     /// `done`, `failed`, `running`, `pending`.
     pub status: String,
+}
+
+/// A step running now and what it is doing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RunningStep {
+    /// Its stage.
+    pub stage: String,
+    /// Its node in the flow.
+    pub step: String,
+    /// What it is called.
+    pub title: String,
+    /// Its last sample: processes, CPU, memory, the time since its last line, files.
+    pub activity: Activity,
+}
+
+/// What a step used while it ran, from the series of its samples.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct UsageLine {
+    /// Its node in the flow.
+    pub step: String,
+    /// What it is called.
+    pub title: String,
+    /// The highest CPU sampled, in percent of one core.
+    pub cpu_peak: u32,
+    /// The average CPU sampled.
+    pub cpu_avg: u32,
+    /// The most memory sampled, in bytes.
+    pub rss_peak: u64,
+    /// How many samples there were.
+    pub samples: usize,
 }
 
 /// The step that failed.
@@ -337,6 +398,16 @@ impl BuildSummary {
                 diagnostics.first.truncate(most);
                 cut_any = true;
             }
+            if self.metrics.len() > most {
+                self.metrics.truncate(most);
+                cut_any = true;
+            }
+            if let Some(left) = &mut self.leftovers
+                && left.processes.len() > most
+            {
+                left.processes.truncate(most);
+                cut_any = true;
+            }
             if self.attachments.len() > most {
                 self.attachments.truncate(most);
                 cut_any = true;
@@ -415,17 +486,55 @@ impl Ci {
             status: build.status,
             status_words: build.status.words().to_owned(),
             cause: build.cause.clone(),
+            objective: build
+                .objective
+                .clone()
+                .or_else(|| self.job(&build.job).ok().and_then(|spec| self.job_objective(&spec)))
+                .unwrap_or_else(|| crate::NO_OBJECTIVE.to_owned()),
             actor: build.actor.clone(),
             commit: build.commit.clone(),
             duration_ms,
             reason: build.reason.as_deref().map(cut),
+            waiting: self.why_waits(&build).map(|waiting| cut(&waiting.why)),
+            machine: build.machine.clone(),
             stages: stages
                 .iter()
                 .map(|s| StageLine { name: s.name.clone(), status: s.status.clone() })
                 .collect(),
+            running: stages
+                .iter()
+                .flat_map(|stage| {
+                    stage.steps.iter().filter_map(|step| {
+                        Some(RunningStep {
+                            stage: stage.name.clone(),
+                            step: step.node.clone(),
+                            title: step.title.clone(),
+                            activity: step.activity.clone()?,
+                        })
+                    })
+                })
+                .collect(),
+            usage: self
+                .usage(job, number)?
+                .into_iter()
+                .map(|usage| UsageLine {
+                    title: stages
+                        .iter()
+                        .flat_map(|stage| &stage.steps)
+                        .find(|step| step.node == usage.step)
+                        .map_or_else(|| usage.step.clone(), |step| step.title.clone()),
+                    step: usage.step,
+                    cpu_peak: usage.cpu_peak,
+                    cpu_avg: usage.cpu_avg,
+                    rss_peak: usage.rss_peak,
+                    samples: usage.samples.len(),
+                })
+                .collect(),
             failed,
             tests: None,
             diagnostics: None,
+            metrics: Vec::new(),
+            leftovers: None,
             attachments: Vec::new(),
             truncated: false,
         };
@@ -438,6 +547,14 @@ impl Ci {
             match attachment.kind.as_str() {
                 "junit" => summary.tests = read().map(|value| tests_of(&value)),
                 "cargo" => summary.diagnostics = read().map(|value| diagnostics_of(&value)),
+                crate::leftovers::KIND => {
+                    summary.leftovers = read().and_then(|value| serde_json::from_value(value).ok());
+                }
+                METRICS_KIND => {
+                    summary.metrics = read()
+                        .and_then(|value| serde_json::from_value(value["metricas"].clone()).ok())
+                        .unwrap_or_default();
+                }
                 _ => {}
             }
             summary.attachments.push(AttachmentLine {
@@ -455,7 +572,8 @@ impl Ci {
 /// The summary as Markdown: the `resumo.md` that goes with a pull request.
 pub fn to_markdown(summary: &BuildSummary) -> String {
     let mut out = format!("# {} #{}: {}\n\n", summary.job, summary.number, summary.status_words);
-    let mut facts = vec![format!("- **Causa:** {}", summary.cause)];
+    let mut facts =
+        vec![format!("- **Objetivo:** {}", summary.objective), format!("- **Causa:** {}", summary.cause)];
     if let Some(actor) = &summary.actor {
         facts.push(format!("- **Quem pediu:** {actor}"));
     }
@@ -468,6 +586,12 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
     if let Some(reason) = &summary.reason {
         facts.push(format!("- **Motivo:** {reason}"));
     }
+    if let Some(waiting) = &summary.waiting {
+        facts.push(format!("- **Espera:** {waiting}"));
+    }
+    if let Some(machine) = &summary.machine {
+        facts.push(format!("- **Máquina:** {}", machine.words()));
+    }
     out.push_str(&facts.join("\n"));
     out.push_str("\n\n## Estágios\n\n");
     for stage in &summary.stages {
@@ -478,6 +602,29 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
             _ => "·",
         };
         out.push_str(&format!("- {mark} {} ({})\n", stage.name, stage.status));
+    }
+    if !summary.running.is_empty() {
+        out.push_str("\n## Rodando agora\n\n");
+        for step in &summary.running {
+            out.push_str(&format!("- **{} › {}:** {}\n", step.stage, step.title, step.activity.words));
+            if let Some(stalled) = &step.activity.stalled {
+                out.push_str(&format!("  - ⚠️ {stalled}\n"));
+            }
+        }
+    }
+    if !summary.usage.is_empty() {
+        out.push_str(
+            "\n## CPU e memória\n\n| Passo | CPU pico | CPU média | Memória pico |\n|---|---:|---:|---:|\n",
+        );
+        for usage in &summary.usage {
+            out.push_str(&format!(
+                "| {} | {}% | {}% | {} |\n",
+                usage.title,
+                usage.cpu_peak,
+                usage.cpu_avg,
+                memory_words(usage.rss_peak)
+            ));
+        }
     }
     if let Some(failed) = &summary.failed {
         let at = if failed.stage.is_empty() {
@@ -502,6 +649,18 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
                 out.push('\n');
             }
             out.push_str("```\n");
+        }
+    }
+    if !summary.metrics.is_empty() {
+        out.push_str("\n## Métricas\n\n");
+        for metric in &summary.metrics {
+            out.push_str(&format!("- {}\n", metric.words()));
+        }
+    }
+    if let Some(left) = &summary.leftovers {
+        out.push_str(&format!("\n## O que ficou rodando\n\nO build deixou {}.\n\n", left.words()));
+        for one in &left.processes {
+            out.push_str(&format!("- {}{}\n", one.words(), if one.forced { ", à força (KILL)" } else { "" }));
         }
     }
     if let Some(tests) = &summary.tests {

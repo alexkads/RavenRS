@@ -542,16 +542,18 @@ impl BranchSource for FakeBranches {
     fn discover(&self, settings: &Value) -> Result<Vec<Head>, CiError> {
         let forks = settings.get("forks").and_then(Value::as_bool).unwrap_or(false);
         let mut heads = vec![
-            Head { name: "main".to_owned(), kind: HeadKind::Branch, commit: "a1".to_owned() },
+            Head { name: "main".to_owned(), kind: HeadKind::Branch, commit: "a1".to_owned(), title: None },
             Head {
                 name: "PR-1".to_owned(),
                 kind: HeadKind::PullRequest { number: 1, target: "main".to_owned(), from_fork: false },
                 commit: "b2".to_owned(),
+                title: Some("Corrige o login".to_owned()),
             },
             Head {
                 name: "PR-2".to_owned(),
                 kind: HeadKind::PullRequest { number: 2, target: "main".to_owned(), from_fork: true },
                 commit: "c3".to_owned(),
+                title: None,
             },
         ];
         if !forks {

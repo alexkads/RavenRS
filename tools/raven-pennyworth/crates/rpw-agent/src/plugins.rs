@@ -23,6 +23,7 @@ pub fn builtin() -> Vec<Arc<dyn CiPlugin>> {
         Arc::new(rpw_plugin_artifacts::ArtifactsPlugin::new()),
         Arc::new(rpw_plugin_junit::JunitPlugin::new()),
         Arc::new(rpw_plugin_cargo::CargoPlugin::new()),
+        Arc::new(rpw_plugin_metrics::MetricsPlugin::new()),
         Arc::new(rpw_plugin_docker::DockerPlugin::new()),
         Arc::new(rpw_plugin_kubernetes::KubernetesPlugin::new()),
     ]

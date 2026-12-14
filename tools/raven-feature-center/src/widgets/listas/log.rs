@@ -1,6 +1,7 @@
 //! LogView: a build log with the colors the programs wrote, that follows the end as lines come,
 //! with search, stages that fold and say how they went, words that give a line its tone, one stage
-//! shown alone, a copy saved as a file, and a line pointed at by its number.
+//! shown alone, a copy saved as a file, a line pointed at by its number, and a log that fills the
+//! pane it is in.
 use ravenrs::prelude::*;
 
 /// The control registered in the center.
@@ -46,6 +47,7 @@ impl View for LogPage {
         let added = cx.use_state(|| 0_u32);
         let tones = cx.use_state(|| true);
         let alone = cx.use_state(|| false);
+        let fills = cx.use_state(|| false);
         let only: State<Option<String>> = cx.use_state(|| None);
         // The switch picks the stage; "Mostrar tudo", inside the log, turns the switch off.
         let was_alone = cx.use_state(|| false);
@@ -62,7 +64,6 @@ impl View for LogPage {
             .line_numbers(numbers.get())
             .searchable(search.get())
             .controls(bar.get())
-            .height(260.0)
             .label("Log do build 42")
             .on_line(move |number| told.set(format!("Linha apontada: {number}.")))
             .only_section(only.binding())
@@ -74,6 +75,12 @@ impl View for LogPage {
                 .keyword("FAIL", Tone::Danger)
                 .keyword("RUN", Tone::Accent);
         }
+        // A fixed height, or the whole of a pane of 420 as a panel of a DockArea gives it (fill).
+        let view: Box<dyn View> = if fills.get() {
+            Box::new(VStack::new((view.fill(),)).height(420.0).align(Align::Stretch))
+        } else {
+            Box::new(view.height(260.0))
+        };
         let (more, count) = (log.clone(), added.clone());
         let lines = log.len();
         cx.child(
@@ -92,6 +99,7 @@ impl View for LogPage {
                     Toggle::new(bar.binding()).label("Barra sobre as linhas"),
                     Toggle::new(tones.binding()).label("Tons pela primeira palavra"),
                     Toggle::new(alone.binding()).label("Só o estágio Testes"),
+                    Toggle::new(fills.binding()).label("Ocupar o painel"),
                     Button::new("Chegar linha nova").style(ButtonStyle::Secondary).on_click(move || {
                         count.update(|n| *n += 1);
                         more.push(&format!("    \u{1b}[32mPASS\u{1b}[0m [0.001s] nova::linha_{}", count.get()));

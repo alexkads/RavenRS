@@ -34,7 +34,14 @@ fn pictures_of_the_screens() {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let gpu = pollster::block_on(GpuContext::new(&instance, None)).expect("a GPU");
     let (_ci, painel) = rpw_painel::e2e::panel(&home).expect("the server of the tests");
-    let (width, height) = (1440, 900);
+    // RPW_TELAS_TAMANHO=1920x1080 draws them at the size of a bigger screen.
+    let (width, height) = std::env::var("RPW_TELAS_TAMANHO")
+        .ok()
+        .and_then(|size| {
+            let (w, h) = size.split_once('x')?;
+            Some((w.parse::<u32>().ok()?, h.parse::<u32>().ok()?))
+        })
+        .unwrap_or((1440, 900));
     let mut door = Ui::new(
         Localized::new(Labels::pt_br(), rpw_painel::Painel::new(painel_client(&painel), false)),
         Theme::raven_dark(),
@@ -72,7 +79,14 @@ fn pictures_of_the_screens() {
     };
     let press = |ui: &mut Ui, name: &str| {
         settle(ui);
-        let id = ui.access_tree().nodes.iter().find(|n| n.name.as_deref() == Some(name)).expect(name).id;
+        let tree = ui.access_tree();
+        let id = match tree.nodes.iter().find(|n| n.name.as_deref() == Some(name)) {
+            Some(n) => n.id,
+            None => panic!(
+                "{name} não está em {:?}",
+                tree.nodes.iter().map(|n| (n.role, n.name.clone())).collect::<Vec<_>>()
+            ),
+        };
         ui.perform_action(id, AccessAction::Click);
         settle(ui);
     };
@@ -80,6 +94,10 @@ fn pictures_of_the_screens() {
     snap(&mut ui, "1-jobs");
     open_row(&mut ui, "apps/site");
     snap(&mut ui, "2-build");
+    press(&mut ui, "Jobs");
+    open_row(&mut ui, "oficina/faxina");
+    press(&mut ui, "Detalhes");
+    snap(&mut ui, "2b-build-sobras");
     press(&mut ui, "Fila e agentes");
     snap(&mut ui, "3-fila");
     press(&mut ui, "Plugins");
@@ -106,6 +124,8 @@ fn pictures_of_the_screens() {
     snap(&mut ui, "6-pagina-de-plugin");
     press(&mut ui, "Usuários e papéis");
     snap(&mut ui, "7-usuarios");
+    press(&mut ui, "Credenciais");
+    snap(&mut ui, "7b-credenciais");
     press(&mut ui, "Histórico");
     snap(&mut ui, "8-historico");
     press(&mut ui, "Jobs");

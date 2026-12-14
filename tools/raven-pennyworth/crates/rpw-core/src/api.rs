@@ -47,7 +47,9 @@ use crate::Ci;
 /// The prefix of the paths that come in with no token: the webhooks of other services.
 pub const OPEN_PREFIX: &str = "/hooks/";
 
-pub use crate::people::{USERS_FILE, create_user, roles, users};
+pub use crate::people::{
+    Created, GivenPassword, USERS_FILE, create_person, create_user, reset_password, roles, users,
+};
 
 /// The service one thread of the server answers with: the people of `users_file`, and `ci` behind
 /// its fallback.
@@ -67,7 +69,15 @@ pub fn service_with(
 ) -> Result<ApiService, String> {
     let maker = users(users_file).map_err(|e| e.to_string())?;
     UserDirectory::new(maker.clone(), roles()).map_err(|e| e.to_string())?;
-    let service = ApiService::new(maker, roles()).map_err(|e| e.to_string())?.title("Raven Pennyworth");
+    // The first administrator is made from the panel, by who has the code of this server (#1173).
+    let data = users_file.parent().unwrap_or(Path::new(".")).to_path_buf();
+    let mut service = ApiService::new(maker, roles())
+        .map_err(|e| e.to_string())?
+        .title("Raven Pennyworth")
+        .first_access(crate::first_access::FirstAccessCode { ci: ci.clone(), data });
+    if let Some(days) = options.keep_days {
+        service = service.remember_days(days);
+    }
     let mut options = options;
     options.users_file.get_or_insert_with(|| users_file.to_path_buf());
     Ok(service.fallback(move |request, who| {
@@ -129,6 +139,9 @@ fn answer(ci: &Ci, request: &ApiRequest, who: &mut dyn FnMut() -> Option<Caller>
             ));
         }
     }
+    if path.as_slice() == ["api", "ci", "drain"] {
+        return Some(drain(ci, request, who));
+    }
     if path.as_slice() == ["api", "ci", "credentials"] {
         return Some(credentials(ci, request, who));
     }
@@ -183,6 +196,39 @@ fn write(ci: &Ci, what: &str, request: &ApiRequest, who: &mut dyn FnMut() -> Opt
             .map(|changes| json!({ "changes": changes }))
     };
     done.map_or_else(|e| from_error(&e), |body| json(200, &body))
+}
+
+/// `/api/ci/drain` (#1153): `GET` says where the drain is ([`Ci::drain_report`]); `POST` with
+/// `{"on": true}` starts draining and `{"on": false}` stops it, only for administrators (403
+/// `sem_permissao` otherwise).
+fn drain(ci: &Ci, request: &ApiRequest, who: &mut dyn FnMut() -> Option<Caller>) -> ApiResponse {
+    let Some(caller) = who() else { return unauthorized() };
+    if request.method == "POST" {
+        if !caller.administrator {
+            return json(
+                403,
+                &json!({ "error": "sem_permissao", "message": "só administradores drenam o servidor" }),
+            );
+        }
+        let on = serde_json::from_slice::<Json>(&request.body)
+            .ok()
+            .and_then(|body| body.get("on").and_then(Json::as_bool))
+            .unwrap_or(true);
+        if let Err(e) = ci.set_draining(on) {
+            return from_error(&e);
+        }
+        if on {
+            ci.log().write(&format!("{} pediu para drenar: nenhum build novo começa", caller.name));
+        } else {
+            ci.log().write(&format!("{} parou de drenar: a fila volta a andar", caller.name));
+        }
+    } else if request.method != "GET" {
+        return from_error(&CiError::settings(
+            "método",
+            format!("{} não serve aqui: GET ou POST", request.method),
+        ));
+    }
+    ci.drain_report().map_or_else(|e| from_error(&e), |report| json(200, &to_json(&report)))
 }
 
 /// What `POST /api/ci/credentials` takes: the fields go in the body, never in the address.
@@ -267,7 +313,19 @@ fn missing_build(ci: &Ci, job: &str, n: u64) -> Json {
 /// The reading routes of the core.
 fn read(ci: &Ci, what: &str, query: &BTreeMap<String, String>) -> Result<ApiResponse, CiError> {
     let body = match what {
-        "jobs" => to_json(&ci.jobs()?),
+        // Each job with `objective`, what it is for: its own description or its pipeline's (#1214).
+        "jobs" => Json::Array(
+            ci.jobs()?
+                .iter()
+                .map(|job| {
+                    let mut said = to_json(job);
+                    if let Json::Object(fields) = &mut said {
+                        fields.insert("objective".to_owned(), json!(ci.job_objective(job)));
+                    }
+                    said
+                })
+                .collect(),
+        ),
         "builds" => to_json(&ci.builds(wanted(query, "job")?)?),
         "build" => {
             let (job, n) = (wanted(query, "job")?, number(query, "number")?);
@@ -280,13 +338,16 @@ fn read(ci: &Ci, what: &str, query: &BTreeMap<String, String>) -> Result<ApiResp
                 .map(|(stage, start, end)| json!({ "stage": stage, "start_ms": start, "end_ms": end }))
                 .collect();
             let started = ci.build_log(job, n, 0)?.first().map(|line| line.at_ms);
+            let build = ci.build(job, n)?;
             json!({
-                "build": to_json(&ci.build(job, n)?),
+                "build": to_json(&build),
+                "waiting": ci.why_waits(&build).map(|waiting| to_json(&waiting)),
                 "stages": to_json(&ci.stages(job, n)?),
                 "attachments": to_json(&ci.attachments(job, n)?),
                 "stage_times": times,
                 "started_ms": started,
                 "plugins": ci.plugins_of(job, n)?,
+                "usage": to_json(&ci.usage(job, n)?),
             })
         }
         "log" => {
@@ -294,7 +355,19 @@ fn read(ci: &Ci, what: &str, query: &BTreeMap<String, String>) -> Result<ApiResp
             let after = query.get("after").and_then(|a| a.parse().ok()).unwrap_or(0);
             to_json(&ci.build_log(job, n, after)?)
         }
-        _ => to_json(&ci.queue()?),
+        // Each build with `waiting`, why it has not left (#1215).
+        _ => Json::Array(
+            ci.queue()?
+                .iter()
+                .map(|build| {
+                    let mut said = to_json(build);
+                    if let (Json::Object(fields), Some(waiting)) = (&mut said, ci.why_waits(build)) {
+                        fields.insert("waiting".to_owned(), to_json(&waiting));
+                    }
+                    said
+                })
+                .collect(),
+        ),
     };
     Ok(json(200, &body))
 }

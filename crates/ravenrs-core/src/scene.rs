@@ -214,6 +214,11 @@ pub struct GlyphRun {
 
 /// Decoded pixels: RGBA8, straight (not premultiplied) alpha, sRGB, row-major.
 /// Cloning is cheap; the renderer caches the GPU texture by `id`.
+///
+/// A picture that changes many times a second, as the frames of a video, is made with
+/// [`streaming`](Self::streaming) and changed with [`next_frame`](Self::next_frame): each frame keeps
+/// the `id` and moves the [`revision`](Self::revision) on, and the renderer writes it over the
+/// same texture instead of making one per frame.
 #[derive(Clone)]
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct ImageData {
@@ -221,6 +226,8 @@ pub struct ImageData {
     width: u32,
     height: u32,
     pixels: Arc<[u8]>,
+    revision: u64,
+    streaming: bool,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -233,7 +240,46 @@ impl ImageData {
         }
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Some(Self { id, width, height, pixels })
+        Some(Self { id, width, height, pixels, revision: 0, streaming: false })
+    }
+
+    /// Wraps RGBA8 pixels as the first frame of a picture that will be replaced in place, such as
+    /// a video: the renderer keeps one texture for it, with no smaller copies (mipmaps), and writes
+    /// each [`next_frame`](Self::next_frame) over it. Returns `None` when the buffer does not match
+    /// the size.
+    pub fn streaming(width: u32, height: u32, pixels: impl Into<Arc<[u8]>>) -> Option<Self> {
+        Self::from_rgba8(width, height, pixels).map(|image| Self { streaming: true, ..image })
+    }
+
+    /// The next frame of this picture: the same `id` and size, the next
+    /// [`revision`](Self::revision), these pixels. The renderer writes it over the texture it
+    /// already has. Returns `None` when the buffer does not match the size: a frame of another
+    /// size is a new picture.
+    pub fn next_frame(&self, pixels: impl Into<Arc<[u8]>>) -> Option<Self> {
+        let pixels = pixels.into();
+        (pixels.len() == self.pixels.len()).then(|| Self {
+            pixels,
+            revision: self.revision.wrapping_add(1),
+            streaming: true,
+            ..self.clone()
+        })
+    }
+
+    /// How many times the pixels of this picture were replaced with
+    /// [`next_frame`](Self::next_frame): 0 for one made once.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Whether it is replaced in place, frame after frame (see [`streaming`](Self::streaming)).
+    pub fn is_streaming(&self) -> bool {
+        self.streaming
+    }
+
+    /// The pixels, shared: a frame passed to [`next_frame`](Self::next_frame) this way is not
+    /// copied.
+    pub fn shared_pixels(&self) -> Arc<[u8]> {
+        self.pixels.clone()
     }
 
     /// Builds an image by evaluating `f(x, y)` for every pixel (procedural art, tests).
@@ -283,7 +329,7 @@ impl fmt::Debug for ImageData {
 
 impl PartialEq for ImageData {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
+        self.id == other.id && self.revision == other.revision
     }
 }
 
@@ -791,6 +837,23 @@ impl Scene {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_streaming_picture_keeps_its_id_and_counts_its_frames() {
+        use super::ImageData;
+        let first = ImageData::streaming(2, 1, vec![0_u8; 8]).expect("a frame");
+        assert!(first.is_streaming() && first.revision() == 0);
+        let second = first.next_frame(vec![255_u8; 8]).expect("the same size");
+        assert_eq!((second.id(), second.revision()), (first.id(), 1));
+        assert_ne!(first, second, "a new frame is a change");
+        assert_eq!(second.pixels()[0], 255);
+        assert!(first.next_frame(vec![0_u8; 4]).is_none(), "another size is another picture");
+        let shared = second.shared_pixels();
+        let third = second.next_frame(shared).expect("shared");
+        assert_eq!(third.revision(), 2);
+        let still = ImageData::from_rgba8(1, 1, vec![0_u8; 4]).expect("a picture");
+        assert!(!still.is_streaming());
+    }
+
     use super::*;
 
     #[test]

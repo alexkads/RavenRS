@@ -636,10 +636,14 @@ fn an_installed_copy_finds_the_new_version_and_swaps_only_after_it_answers() {
     assert_eq!(decision, Decision::Announce { news: news("0.1.39"), start: true });
 
     let stages = std::sync::Mutex::new(Vec::new());
-    let result =
-        run_installer(&setup(&home, &binary, fake_installer(&binary, "0.1.39")), "0.1.39", &|stage| {
+    let result = run_installer(
+        &setup(&home, &binary, fake_installer(&binary, "0.1.39")),
+        "0.1.39",
+        &|stage| {
             stages.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(stage);
-        });
+        },
+        None,
+    );
     assert_eq!(result, Ok(()));
     assert_eq!(answer_of(&binary), "0.1.39");
     let mut previous = binary.clone().into_os_string();
@@ -661,7 +665,8 @@ fn a_version_that_did_not_answer_waits_a_day_by_the_clock() {
     let home = root.join(TEST_APP.home_dir);
     let binary = installed_at(&root, "0.1.38");
     // It "installs" a binary that still says the old version.
-    let result = run_installer(&setup(&home, &binary, fake_installer(&binary, "0.1.38")), "0.1.39", &|_| {});
+    let result =
+        run_installer(&setup(&home, &binary, fake_installer(&binary, "0.1.38")), "0.1.39", &|_| {}, None);
     assert_eq!(result, Err("o instalado responde 0.1.38, e não 0.1.39.".to_owned()));
     let memory = read_memory(&home.join(MEMORY));
     assert_eq!(memory.failed.as_deref(), Some("0.1.39"));
@@ -685,7 +690,7 @@ fn an_installer_cut_in_half_is_refused_and_nothing_is_touched() {
     let binary = installed_at(&root, "0.1.38");
     let whole = fake_installer(&binary, "0.1.39");
     let half = whole[..whole.len() / 2].to_owned();
-    let result = run_installer(&setup(&home, &binary, half), "0.1.39", &|_| {});
+    let result = run_installer(&setup(&home, &binary, half), "0.1.39", &|_| {}, None);
     assert!(result.as_ref().is_err_and(|reason| reason.contains("incompleto")), "{result:?}");
     assert_eq!(answer_of(&binary), "0.1.38");
     assert!(!home.join("install.cmd").exists(), "the cut installer was never written");
@@ -738,4 +743,30 @@ fn the_menu_beside_the_clock_says_the_update_and_installs_it() {
     assert_eq!(tray_choice(&UpdateStatus::Compiling(n.clone()), TRAY_UPDATE), None);
     assert_eq!(tray_choice(&UpdateStatus::Ready(n), "run"), None);
     assert_eq!(Updater::idle(&TEST_APP).tray_select(TRAY_UPDATE), None, "nothing to install");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_installer_told_to_stop_leaves_the_program_from_before_and_no_failure() {
+    let root = scratch("parada");
+    let home = root.join(TEST_APP.home_dir);
+    let binary = installed_at(&root, "0.1.38");
+    let alive = root.join("vivo");
+    let installer = fake_installer(&binary, "0.1.39").replace(
+        "INSTALADO=",
+        &format!("(while :; do date > '{}'; sleep 0.1; done) &\nsleep 60\nINSTALADO=", alive.display()),
+    );
+    let began = std::time::Instant::now();
+    let result =
+        run_installer(&setup(&home, &binary, installer), "0.1.39", &|_| {}, Some(&|| !alive.exists()));
+    assert!(result.is_err_and(|why| why.contains("parada no meio")));
+    assert!(began.elapsed() < Duration::from_secs(30), "it did not wait for the installer");
+    assert_eq!(answer_of(&binary), "0.1.38");
+    assert_eq!(read_memory(&home.join(MEMORY)), Memory::default(), "stopped is not failed");
+    assert!(!is_locked(&home.join(LOCK), seconds_now()));
+    // What it started went with it.
+    let _ = std::fs::remove_file(&alive);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!alive.exists(), "the compiler it started is still there");
+    let _ = std::fs::remove_dir_all(root);
 }

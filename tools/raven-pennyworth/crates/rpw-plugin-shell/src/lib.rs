@@ -33,8 +33,8 @@
 //! - when it ends on its own, what it left running in the background (`sleep 600 &`, a server of
 //!   `sccache` started by the build) is stopped too, at once, and the log names it (#931): nothing
 //!   of a build outlives it, nor keeps the mount namespace or the `/tmp` of a server that was
-//!   restarted since. With `keep_daemons = true` it stays, and the log says so. A daemon that
-//!   leaves the process group itself (`setsid`) is not reached.
+//!   restarted since. With `keep_daemons = true` it stays, after the build too, and the log says so.
+//!   A daemon that leaves the process group itself (`setsid`) is stopped at the end of the build (#964).
 //!
 //! It ends well when the program ends with code 0, and fails with "o comando terminou com o
 //! código N" otherwise: a failure worth trying again when its node has a `retry`, so the run
@@ -45,10 +45,22 @@
 //! A format makes a node of kind [`SH`] with the parameters `script` and, when it wants, `nice`.
 //! The plugin needs the permission `ci.process`.
 //!
+//! While the program runs, a sample of its process group is taken every 5 s (#1208): how many
+//! processes and which programs, the CPU and memory they use, how long since the last line and
+//! how many files the workspace had written in the last minute (or the folder of the parameter
+//! `activity_dir`, inside the workspace or the temporary folder; another is refused with the
+//! reason, without reading it). Only the last sample is kept, in the build's
+//! [`BuildScope::activities`], and it goes when the step ends; on Windows there is none.
+//!
+//! A line `::metrica build_s=203 s` on its output is a metric (#1157): it is kept, for the publisher
+//! `metricas`, and the log says it in the line's place. `$RPW_METRICAS` is the path of a JSON file for the same.
+//!
 //! A step of another plugin that runs a program (`container` of `docker`, `kubectl` of
 //! `kubernetes`) watches it with [`watch`], the same loop `sh` uses: each line to the log, the
 //! program stopped when the build is cancelled or runs out of time, and the last lines of its
 //! errors kept for the message of a failure.
+
+mod activity;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -56,8 +68,8 @@ use std::time::Duration;
 
 use ravenrs_app::{Module, ModuleManifest};
 use ravenrs_flows::{Catalog, Item, NodeContext, NodeError, NodeKind, NodeSpec, Ports, Reconciled};
-use ravenrs_process::{End, Event, Spec};
-use rpw_plugin_api::{BuildScope, CiError, CiPlugin, Host, Permission};
+use ravenrs_process::{End, Event, KEPT_NOTE, Spec};
+use rpw_plugin_api::{BuildScope, COOKIE, CiError, CiPlugin, Host, Permission};
 use serde_json::{Value, json};
 
 /// The kind of the step.
@@ -131,8 +143,8 @@ pub struct Watched {
     pub end: End,
     /// The last lines of its errors, up to [`KEPT_ERRORS`], in order: what a failure says.
     pub errors: Vec<String>,
-    /// What it left running in the background and was stopped when it ended, by name, when its
-    /// spec said [`Spec::stop_leftovers`].
+    /// What it left running in the background and was stopped when it ended, by name; nothing when
+    /// the step says `keep_daemons`.
     pub leftovers: Vec<String>,
 }
 
@@ -156,14 +168,54 @@ pub fn watch(
     log: &dyn Fn(&str),
     on_stop: &dyn Fn(),
 ) -> Result<Watched, NodeError> {
-    let running = spec.spawn().map_err(|e| NodeError::new(format!("o comando não começou: {e}")))?;
+    // The group is noted while it runs (#1172): a server that dies here leaves the note, and the
+    // one that resumes the build stops what is left before running the step again.
+    let build = BuildScope::of(cx).ok();
+    let keep = cx.parameter("keep_daemons").and_then(Value::as_bool) == Some(true);
+    let spec = match &build {
+        // What it leaves goes on after the build, so it is not marked as the build's (#964).
+        Some(build) if keep => {
+            let note = format!("{}{KEPT_NOTE}", note_name(&cx.node().id));
+            spec.note_group(build.context().groups_dir().join(note)).env(COOKIE, "")
+        }
+        Some(build) => {
+            let spec = spec.note_group(build.context().groups_dir().join(note_name(&cx.node().id)));
+            match build.cgroup() {
+                Some(cgroup) => spec.cgroup(cgroup),
+                None => spec,
+            }
+        }
+        None => spec,
+    };
+    // What the program leaves in the background goes with it (#931), whatever step runs it.
+    let spec = if keep { spec } else { spec.stop_leftovers() };
+    // The folder of `$RPW_METRICAS`, where the program may write what it measured (#1157).
+    if let Some(build) = &build {
+        rpw_plugin_api::prepare_metrics(&build.context().workspace);
+    }
+    let running = spec.spawn().map_err(|e| NodeError::new(format!("{NOT_STARTED}: {e}")))?;
     let control = running.control();
+    // What the step is doing, while it runs (#1208); dropped when this returns, which forgets it.
+    let sampler = build.map(|build| {
+        let asked = cx.parameter("activity_dir").and_then(Value::as_str);
+        let folder = activity::activity_folder(&build.context().workspace, asked);
+        activity::Sampler::start(build, cx.node().id.clone(), control.pid(), folder)
+    });
+    let heard = || {
+        if let Some(sampler) = &sampler {
+            sampler.line();
+        }
+    };
     let mut errors: std::collections::VecDeque<String> = std::collections::VecDeque::new();
     let mut stopped: Option<NodeError> = None;
     let end = loop {
         match running.next_within(LOOK_EVERY) {
-            Some(Event::Out(line)) => log(&line),
+            Some(Event::Out(line)) => {
+                heard();
+                log(&line);
+            }
             Some(Event::Err(line)) => {
+                heard();
                 log(&line);
                 if errors.len() == KEPT_ERRORS {
                     errors.pop_front();
@@ -184,8 +236,26 @@ pub fn watch(
     };
     match stopped {
         Some(why) => Err(why),
-        None => Ok(Watched { end, errors: errors.into(), leftovers: control.leftovers() }),
+        None => {
+            let leftovers = control.leftovers();
+            if !leftovers.is_empty() {
+                log(&format!(
+                    "o comando deixou {} processo(s) rodando ({}); parados, como todo passo faz (keep_daemons = true os deixa)",
+                    leftovers.len(),
+                    leftovers.join(", ")
+                ));
+            }
+            Ok(Watched { end, errors: errors.into(), leftovers })
+        }
     }
+}
+
+pub use activity::SAMPLE_EVERY;
+
+/// The name of the note of the step `id`: its letters, with anything that is not a letter, a
+/// digit, `-` or `_` as `_`, so a step's name never leaves the folder of the notes.
+fn note_name(id: &str) -> String {
+    id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
 }
 
 /// How `end` reads as the end of a step: code 0 is fine; any other code fails with "o comando
@@ -239,14 +309,35 @@ fn variable(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// Writes `content` to `path`, readable by its owner only.
+/// Writes `content` to `path`, readable by its owner only, in the place of one a step that died
+/// left there.
 fn write_private(path: &Path, content: &str) -> std::io::Result<()> {
     use std::io::Write as _;
+    let _ = std::fs::remove_file(path);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     options.open(path)?.write_all(content.as_bytes())
+}
+
+impl SecretFiles {
+    /// The folder of the step's own files, made when the first one is asked.
+    fn folder(&mut self, build: &BuildScope, step: &str) -> Result<PathBuf, NodeError> {
+        if let Some(dir) = &self.0 {
+            return Ok(dir.clone());
+        }
+        let dir = build.context().secrets_dir().join(step);
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| NodeError::new(format!("a pasta dos segredos {}: {e}", dir.display())))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        }
+        self.0 = Some(dir.clone());
+        Ok(dir)
+    }
 }
 
 impl Sh {
@@ -301,19 +392,7 @@ impl Sh {
                             "credentials.{name}: o nome do arquivo {file_name:?} não serve"
                         )));
                     }
-                    let dir = build.context().secrets_dir().join(step);
-                    if files.0.is_none() {
-                        std::fs::create_dir_all(&dir).map_err(|e| {
-                            NodeError::new(format!("a pasta dos segredos {}: {e}", dir.display()))
-                        })?;
-                        #[cfg(unix)]
-                        {
-                            use std::os::unix::fs::PermissionsExt as _;
-                            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
-                        }
-                        files.0 = Some(dir.clone());
-                    }
-                    let path = dir.join(file_name);
+                    let path = files.folder(build, step)?.join(file_name);
                     write_private(&path, &value).map_err(|e| {
                         NodeError::new(format!("credentials.{name}: o arquivo {}: {e}", path.display()))
                     })?;
@@ -341,6 +420,101 @@ fn command(script: &str, nice: Option<i64>, log: &dyn Fn(&str)) -> Spec {
     }
 }
 
+/// Who reads the script of a step: its `shell` (#1250).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Interpreter {
+    Sh,
+    Bash,
+    Pwsh,
+    PowerShell,
+    Cmd,
+}
+
+impl Interpreter {
+    /// The one `name` says: `sh`, `bash`, `pwsh`, `powershell` or `cmd`.
+    fn named(name: &str) -> Result<Self, NodeError> {
+        match name {
+            "sh" => Ok(Self::Sh),
+            "bash" => Ok(Self::Bash),
+            "pwsh" => Ok(Self::Pwsh),
+            "powershell" => Ok(Self::PowerShell),
+            "cmd" if cfg!(windows) => Ok(Self::Cmd),
+            "cmd" => Err(NodeError::new("shell = \"cmd\" só existe no Windows")),
+            other => Err(NodeError::new(format!("shell {other:?} não existe: use {}", SHELLS.join(", ")))),
+        }
+    }
+
+    /// The end of the name of its files.
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Sh | Self::Bash => "sh",
+            Self::Pwsh | Self::PowerShell => "ps1",
+            Self::Cmd => "cmd",
+        }
+    }
+
+    /// `script` as its file has it. A PowerShell script stops at the first error and ends with
+    /// the code of the last program it ran, as a step of Azure Pipelines does.
+    fn file_text(self, script: &str) -> String {
+        match self {
+            Self::Sh | Self::Bash => script.to_owned(),
+            // The mark at the start makes Windows PowerShell read the file as UTF-8.
+            Self::Pwsh | Self::PowerShell => format!(
+                "\u{feff}$ErrorActionPreference = 'stop'\n{script}\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) {{ exit $LASTEXITCODE }}\n"
+            ),
+            Self::Cmd => format!("@echo off\r\n{}\r\n", script.lines().collect::<Vec<_>>().join("\r\n")),
+        }
+    }
+
+    /// The program and its words that run `file`.
+    fn words(self, file: &Path) -> Vec<String> {
+        let file = file.display().to_string();
+        let start: &[&str] = match self {
+            Self::Sh => &["sh", "-e"],
+            Self::Bash => &["bash", "--noprofile", "--norc", "-e"],
+            Self::Pwsh => &["pwsh", "-NoLogo", "-NoProfile", "-NonInteractive", "-File"],
+            Self::PowerShell => &[
+                "powershell",
+                "-NoLogo",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Unrestricted",
+                "-File",
+            ],
+            Self::Cmd => &["cmd", "/D", "/E:ON", "/V:OFF", "/C"],
+        };
+        start.iter().map(|word| (*word).to_owned()).chain([file]).collect()
+    }
+}
+
+/// The shells a step may ask for: `shell = "bash"`.
+pub const SHELLS: &[&str] = &["sh", "bash", "pwsh", "powershell", "cmd"];
+
+/// The command that runs `script` from a file of its own, read by `interpreter`: its variables may
+/// be filled with secrets, which must not be in the words of a command anyone on the machine sees.
+fn file_command(
+    interpreter: Interpreter,
+    script: &str,
+    folder: &Path,
+    nice: Option<i64>,
+    log: &dyn Fn(&str),
+) -> Result<Spec, NodeError> {
+    let path = folder.join(format!("passo.{}", interpreter.extension()));
+    write_private(&path, &interpreter.file_text(script))
+        .map_err(|e| NodeError::new(format!("o arquivo do script {}: {e}", path.display())))?;
+    let mut words = interpreter.words(&path);
+    match nice {
+        Some(_) if cfg!(windows) => log("nice não existe no Windows: o comando roda na prioridade normal"),
+        Some(level) => {
+            words.splice(0..0, ["nice".to_owned(), "-n".to_owned(), level.to_string()]);
+        }
+        None => {}
+    }
+    let program = words.remove(0);
+    Ok(Spec::new(program).args(words))
+}
+
 impl NodeKind for Sh {
     fn spec(&self) -> NodeSpec {
         NodeSpec::new(SH, 1).title("Comando").input("main").output("main").output(UNSTABLE).requires("script")
@@ -361,39 +535,46 @@ impl NodeKind for Sh {
             .ok_or_else(|| NodeError::new("o passo sh precisa do script, em texto"))?;
         let nice = cx.parameter("nice").and_then(Value::as_i64);
         let log = |line: &str| build.log(&step, line);
-        let mut spec = command(script, nice, &log).dir(&build.context().workspace);
-        for (name, value) in build.environment() {
-            spec = spec.env(name, value);
-        }
         let asked = cx.parameter("credentials").cloned().unwrap_or(Value::Null);
         // The files stay until this function returns: after the program, however it ended.
-        let (variables, _files) =
+        let (variables, mut files) =
             self.credentials(&asked, &build, &step).inspect_err(|why| log(&why.message))?;
-        for (name, value) in variables {
+        let scope = build.step(cx, &variables);
+        let folder = scope.folder(cx, &build.context().workspace)?;
+        let shell = cx.parameter("shell").and_then(Value::as_str);
+        let mut spec = if shell.is_none() && !scope.expands() {
+            command(script, nice, &log)
+        } else {
+            let interpreter = match shell {
+                Some(name) => Interpreter::named(name)?,
+                None if cfg!(windows) => Interpreter::Cmd,
+                None => Interpreter::Sh,
+            };
+            file_command(interpreter, &scope.text(script), &files.folder(&build, &step)?, nice, &log)?
+        }
+        .dir(&folder);
+        for (name, value) in scope.environment() {
             spec = spec.env(name, value);
         }
         if let Some(ms) = cx.node().timeout_ms {
             // A second guard: the run stops waiting at its deadline, and this stops the program.
             spec = spec.timeout(Duration::from_millis(ms));
         }
-        // What the command leaves in the background goes with it (#931), unless the step keeps it.
-        let keep = cx.parameter("keep_daemons").and_then(Value::as_bool) == Some(true);
-        if !keep {
-            spec = spec.stop_leftovers();
-        }
-        let watched = watch(cx, spec, &log, &|| {})?;
-        if !watched.leftovers.is_empty() {
-            log(&format!(
-                "o comando deixou {} processo(s) rodando ({}); parados, como todo passo faz (keep_daemons = true os deixa)",
-                watched.leftovers.len(),
-                watched.leftovers.join(", ")
-            ));
-        } else if keep {
+        let watched =
+            watch(cx, spec, &|line| build.program_line(cx, line), &|| {}).map_err(|why| {
+                match shell.filter(|_| why.message.starts_with(NOT_STARTED)) {
+                    Some(shell) => {
+                        NodeError::new(format!("{}; o {shell} está instalado nesta máquina?", why.message))
+                    }
+                    None => why,
+                }
+            })?;
+        if cx.parameter("keep_daemons").and_then(Value::as_bool) == Some(true) {
             log("keep_daemons: o que o comando deixou rodando fica vivo depois do passo");
         }
         if let End::Code(code) = watched.end
             && code != 0
-            && unstable_codes(cx).contains(&i64::from(code))
+            && leaves_unstable(cx, i64::from(code))
         {
             let reason = format!("o comando terminou com o código {code}");
             log(&format!("{reason}: o build fica instável e segue (unstable)"));
@@ -408,13 +589,15 @@ impl NodeKind for Sh {
 /// The output of a step whose end is a warning (#947): the core makes the build unstable.
 pub const UNSTABLE: &str = "unstable";
 
-/// The exit codes that leave the build unstable and go on: `unstable = [3]` on the step or its
-/// stage.
-fn unstable_codes(cx: &NodeContext<'_>) -> Vec<i64> {
-    cx.parameter("unstable")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_i64)
-        .collect()
+/// Whether the exit code `code` leaves the build unstable and goes on: `unstable = [3]` on the
+/// step or its stage says which ones, and `unstable = true` is any.
+pub fn leaves_unstable(cx: &NodeContext<'_>, code: i64) -> bool {
+    match cx.parameter("unstable") {
+        Some(Value::Bool(any)) => *any,
+        Some(Value::Array(codes)) => codes.iter().any(|each| each.as_i64() == Some(code)),
+        _ => false,
+    }
 }
+
+/// How the error of a program that did not start begins.
+const NOT_STARTED: &str = "o comando não começou";

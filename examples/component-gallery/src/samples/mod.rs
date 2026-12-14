@@ -141,6 +141,8 @@ catalog! {
     "Chart" => data,
     "ChartReference" => data,
     "SankeyChart" => data,
+    "TrackMap" => data,
+    "ParticleField" => data,
     "FlowCanvas" => data,
     "FlowInspector" => data,
     "FlowLayers" => data,
@@ -207,6 +209,8 @@ catalog! {
     "EmptyState" => display,
     "HeroBanner" => display,
     "MultiProgress" => display,
+    "Speedometer" => display,
+    "LedBar" => display,
     "ShimmerText" => display,
     "DaySeparator" => display,
     "ShortcutSheet" => navigation,
@@ -257,6 +261,7 @@ catalog! {
     "Lottie" => media,
     "Carousel" => media,
     "Canvas" => media,
+    "VideoPreview" => media,
 }
 
 /// The files of examples, where the code of each one is read from.

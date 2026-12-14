@@ -1,8 +1,8 @@
 scenario: Raven Pennyworth: abrir um build, ler o log e filtrar um estágio
 // O último build de apps/site passou, com os quatro estágios; um clique no estágio deixa só o log dele.
 open Raven Pennyworth                                          | Abrir o painel do Raven Pennyworth
-fill Usuário = bia                                     | Escrever o usuário
-fill Senha = senha-do-teste-e2e                        | Escrever a senha
+fill #door:user = bia                                     | Escrever o usuário
+fill #door:password = senha-do-teste-e2e                        | Escrever a senha
 click Entrar                                           | Entrar
 duplo-clique #row:apps/site                            | Abrir o último build do site
 wait Build #2                                          | A página do build abre
@@ -11,7 +11,7 @@ mention Apontar a linha 7 SLOW [12.4s] rpw registry::reloads_without_restart = S
 click #node:estagio-2                                  | Escolher o estágio Testes
 mention Só Testes = Só Testes                          | O log mostra só o estágio Testes
 click Mostrar tudo                                     | Voltar a todas as linhas
-click Parâmetros                                       | Ver os parâmetros
-click Log                                              | Voltar ao log
+click #panel:parametros                                | Ver os parâmetros
+click #panel:log                                       | Voltar ao log
 click Repetir                                          | Repetir o build
 wait Build #3                                          | O build #3 abre

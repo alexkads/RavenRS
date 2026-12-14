@@ -141,6 +141,7 @@ pub fn drag_handler(
             }
             state.set(None);
         }
+        DragPhase::Cancel => state.set(None),
     })
 }
 

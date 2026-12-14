@@ -258,7 +258,9 @@ def grafo_de_texto(pastas):
     vale antes de o workspace existir, quando o `cargo metadata` ainda não responde."""
     grafo = {}
     for nome, lugar in pastas.items():
-        texto = (root / lugar / "Cargo.toml").read_text(encoding="utf-8")
+        # Só a parte escrita à mão: o bloco gerado de um workspace de um pacote só lista todas as
+        # dependências da raiz, que ele não usa.
+        texto = a_mao((root / lugar / "Cargo.toml").read_text(encoding="utf-8"))
         grafo[nome] = {
             d for d in re.findall(r'^\s*"?([\w-]+)"?\s*(?:\.workspace\s*=|=)', texto, re.M)
             if d in pastas and d != nome
@@ -302,10 +304,23 @@ def serie(versao):
     return ".".join(partes[:2]) if partes[1] != "0" else ".".join(partes[:3])
 
 
-def divergencias(locks):
+# Versões que uma dependência prende com `~` ou `=`, sem versão mais nova dela que solte: o outro
+# lado não tem como alinhar. {(crate, versão presa): quem prende}. Só entra aqui o que
+# `cargo update --precise` recusa; a entrada sai quando quem prende soltar.
+PRESAS = {
+    (crate, "2.3.0"): "boa_engine 0.22 (o JavaScript das expressões do ravenrs-effects, #1283; a 0.22.0 é a mais nova) pede ~2.3.0"
+    for crate in (
+        "icu_collections", "icu_locale_fallback", "icu_locale_fallback_data", "icu_normalizer", "icu_normalizer_data",
+        "icu_properties", "icu_properties_data", "icu_segmenter", "icu_segmenter_data",
+    )
+}
+
+
+def divergencias(locks, presas=PRESAS):
     """`locks`: {pasta: {crate: {versões}}}. Dois workspaces que usam a mesma série de um crate
     externo (serde 1.x, sha2 0.10.x) precisam resolver a mesma versão: senão as duas pastas
-    compilam código diferente com o mesmo nome. Séries diferentes (sha2 0.10 e 0.11) são legítimas."""
+    compilam código diferente com o mesmo nome. Séries diferentes (sha2 0.10 e 0.11) são legítimas,
+    e uma versão de `presas` também: a dependência que a prende não aceita outra."""
     problemas = []
     pastas = sorted(locks)
     for i, a in enumerate(pastas):
@@ -314,7 +329,7 @@ def divergencias(locks):
                 por_serie_b = {serie(v): v for v in locks[b][crate]}
                 for va in sorted(locks[a][crate]):
                     vb = por_serie_b.get(serie(va))
-                    if vb and vb != va:
+                    if vb and vb != va and (crate, va) not in presas and (crate, vb) not in presas:
                         problemas.append(
                             f"{crate}: {a}/Cargo.lock resolve {va} e {b}/Cargo.lock resolve {vb}; alinhe com "
                             f"`cargo update -p {crate}@{vb} --precise {va}` dentro de {b}, ou o contrário"
@@ -487,6 +502,10 @@ def autoteste():
     assert len(divergente) == 1 and divergente[0].startswith("serde: ./Cargo.lock resolve 1.0.1 e examples/c/Cargo.lock resolve 1.0.2"), divergente
     # Séries diferentes do mesmo crate não divergem: sha2 0.10 num, 0.11 noutro.
     assert divergencias({".": {"sha2": {"0.11.1"}}, "examples/c": {"sha2": {"0.10.9"}}}) == []
+    # Uma versão presa por uma dependência não pede alinhamento; a mesma série solta, sim.
+    presa = {("icu", "2.3.0"): "x pede ~2.3.0"}
+    assert divergencias({".": {"icu": {"2.4.0"}}, "camadas/c": {"icu": {"2.3.0"}}}, presa) == []
+    assert len(divergencias({".": {"icu": {"2.4.0"}}, "camadas/c": {"icu": {"2.4.1"}}}, presa)) == 1
     assert [serie(v) for v in ("1.2.3", "0.10.7", "0.0.4", "2.0.0-rc.1")] == ["1", "0.10", "0.0.4", "2"]
 
     assert pacotes_de(camadas, "tools/ci", pastas) == ["ci", "ci-core"], pacotes_de(camadas, "tools/ci", pastas)

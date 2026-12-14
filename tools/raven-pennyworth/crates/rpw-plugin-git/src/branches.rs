@@ -125,7 +125,7 @@ impl BranchSource for GitBranches {
         for (commit, name) in refs {
             if let Some(branch) = name.strip_prefix("refs/heads/") {
                 if branch_chosen(branch, &wanted) {
-                    heads.push(Head { name: branch.to_owned(), kind: HeadKind::Branch, commit });
+                    heads.push(Head { name: branch.to_owned(), kind: HeadKind::Branch, commit, title: None });
                 }
             } else if let Some(number) = name
                 .strip_prefix("refs/pull/")
@@ -136,6 +136,7 @@ impl BranchSource for GitBranches {
                     name: format!("PR-{number}"),
                     kind: HeadKind::PullRequest { number, target: target.clone(), from_fork: false },
                     commit,
+                    title: None,
                 });
             }
         }

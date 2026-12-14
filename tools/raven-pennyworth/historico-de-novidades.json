@@ -1,5 +1,378 @@
 [
   {
+    "versao": "0.1.28",
+    "data": "2026-12-13",
+    "titulo": "Nada de um build fica vivo depois dele, nem o que se soltou do passo.",
+    "importante": true,
+    "novidades": [
+      "No fim de todo build, com sucesso, falha, prazo estourado ou cancelamento, o RPW encerra os processos que o build deixou, inclusive os que se soltaram do passo, como os daemons do Gradle e do Kotlin.",
+      "O log diz cada um: nome, pid, memória e há quanto tempo estava vivo. O resumo, o resumo.md, o MCP e a página do build mostram a lista.",
+      "No Linux, cada build roda num cgroup próprio, e nada escapa dele. No macOS, os processos são achados pela marca do build no ambiente e pelos descendentes vistos enquanto os passos rodam; docs/agents.md diz o que não é alcançado.",
+      "keep_daemons = true no [pipeline] deixa esses processos vivos e só lista. No passo, continua como era: o que ele deixa fica vivo, também depois do build.",
+      "O passo cargo e os passos do docker também param o que deixaram no próprio grupo, como o sh já fazia.",
+      "Métricas novas: rpw_build_leftover_processes_total e rpw_build_leftover_bytes_total, por job.",
+      "O serviço instalado por rpw-agent servico instalar e o do RPM ganham Delegate=yes. Para um agente já instalado, rode o instalar de novo.",
+      "Um agente com mais de um executor podia receber o mesmo build duas vezes, se dois pedissem no mesmo instante, e rodar o passo em dobro. Não acontece mais."
+    ],
+    "por_que_atualizar": "Um daemon esquecido chegou a prender 6 GB na máquina dos builds e a atrasar uma subida para produção.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      964
+    ]
+  },
+  {
+    "versao": "0.1.27",
+    "data": "2026-12-03",
+    "titulo": "Os builds que cabem juntos na máquina rodam juntos, e os ramos de um parallel também.",
+    "importante": false,
+    "novidades": [
+      "O pipeline diz quanto o build usa: weight = 4, ou resources = { cpu = 8, memory = \"6G\" }, que pode mudar com um parâmetro.",
+      "rpw servir --capacidade cpu=8,memoria=12G, e o mesmo no rpw-agent: roda o que cabe, e o que não cabe espera dizendo quanto pede e quanto sobra. Quem espera demais passa na frente.",
+      "--pressao-maxima 85%: com a máquina ocupada, por builds ou por outro programa, nada novo começa.",
+      "Os ramos de um parallel rodam ao mesmo tempo, cada um com o seu log. A falha de um cancela os outros, salvo com fail_fast = false.",
+      "Os passos de um build que diz o peso recebem a fatia dele em CARGO_BUILD_JOBS, NEXTEST_TEST_THREADS e RPW_NUCLEOS.",
+      "Um passo freado pelo limite de memória do grupo do sistema diz isso, e um build que diz a memória espera o grupo ter o bastante.",
+      "A fila do painel mostra quanto de cada máquina está em uso. Sem --capacidade e sem peso, nada muda."
+    ],
+    "por_que_atualizar": "Para usar a máquina inteira sem ela travar quando várias tarefas chegam juntas.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1162
+    ]
+  },
+  {
+    "versao": "0.1.26",
+    "data": "2026-12-03",
+    "titulo": "Um build guarda o que mediu, e o resumo mostra.",
+    "importante": false,
+    "novidades": [
+      "Um passo diz uma medida com ::metrica nome=valor unidade na saída, ou escreve em $RPW_METRICAS. Com metrics = true no pipeline, o build guarda todas no anexo metricas.json.",
+      "O resumo do build mostra as medidas, no painel, em rpw resumo, no MCP e no resumo.md da evidência.",
+      "Uma linha de medida malfeita não derruba o build: o log diz o que faltou nela."
+    ],
+    "por_que_atualizar": "Para ver o tamanho, o tempo ou a cobertura de um build sem procurar no log.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1157
+    ]
+  },
+  {
+    "versao": "0.1.25",
+    "data": "2026-12-03",
+    "titulo": "O primeiro acesso é pelo painel, e quem entrou continua conectado.",
+    "importante": false,
+    "novidades": [
+      "Servidor novo: o painel abre em Primeiro acesso e cria o administrador com o código que o servidor escreve no log. rpw servico instalar e estado mostram o endereço e o código.",
+      "Manter conectado: o aparelho fica conectado por 30 dias sem uso, mesmo que o servidor reinicie. O aplicativo guarda a sessão no cofre do sistema, e o navegador num cookie que a página não lê.",
+      "Meus aparelhos, no menu da pessoa, mostra onde ela está conectada e desconecta qualquer um. Um administrador vê os de todos.",
+      "Quem foi criado por um administrador escolhe a própria senha ao entrar. Sem senha no pedido, sai uma provisória, dita uma vez.",
+      "rpw usuario senha NOME gera uma senha provisória para quem esqueceu a sua. --senha-definitiva cria uma pessoa sem a troca, para automação.",
+      "Quando a sessão termina, a entrada diz por quê e volta para a página em que a pessoa estava."
+    ],
+    "por_que_atualizar": "Para não digitar a senha todo dia, nem criar o administrador pelo terminal.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1173,
+      1175
+    ]
+  },
+  {
+    "versao": "0.1.24",
+    "data": "2026-12-03",
+    "titulo": "O servidor avisa quando sai uma versão nova e se atualiza pela própria fila.",
+    "importante": false,
+    "novidades": [
+      "O servidor procura versão nova ao subir e a cada 6 horas. rpw atualizar --ver mostra o que ela traz.",
+      "rpw atualizar, como administrador, põe a tarefa rpw/atualizar na fila: ela compila, espera os builds que rodam terminarem e reinicia o serviço. Nenhum build é derrubado por isso.",
+      "No painel, um administrador vê a versão nova na barra de baixo, com as novidades, e acompanha cada parte em Fila e agentes. Se os builds demoram, ele escolhe esperar mais ou reiniciar agora.",
+      "Se o instalador falha, o servidor continua na versão de antes, e o fim do log dele fica na tarefa.",
+      "Quem instalou pelo RPM vê que há versão nova e que o caminho é o dnf. --sem-atualizacao desliga a procura.",
+      "rpw machines mostra os agentes mais velhos que o servidor.",
+      "rpw servico instalar leva --painel e --config ao serviço."
+    ],
+    "por_que_atualizar": "Para não precisar lembrar do instalador, nem parar a fila na mão, a cada versão.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1168
+    ]
+  },
+  {
+    "versao": "0.1.23",
+    "data": "2026-12-03",
+    "titulo": "A página Máquinas: ver o que cada uma faz, pausar, desligar e acrescentar, sem abrir o terminal.",
+    "importante": false,
+    "novidades": [
+      "Página Máquinas no painel (plugin fleet): um cartão por máquina com o build de agora, a última linha do log, CPU, memória, disco e carga, e quem espera por ela.",
+      "Pausar 30 min em um clique, com Desfazer, ou Pausar… com a hora de voltar e o motivo. O que já roda continua, e a máquina volta sozinha.",
+      "Desligar e Manutenção tiram a máquina da fila, e o motivo aparece para quem espera um build.",
+      "Adicionar máquina: instala o agente por SSH nas máquinas da Tailscale com tag:rpw, ou dá o comando com um token, ou cria um modelo.",
+      "rpw-agent servico instalar deixa o agente como serviço, que sobe com a máquina.",
+      "Pausas marcadas para o que se repete, como toda noite das 23h às 7h.",
+      "rpw machines pause, off, maintenance e resume fazem o mesmo no terminal, e o MCP também.",
+      "Telas de plugin ganham botões, formulários e atualização ao vivo."
+    ],
+    "por_que_atualizar": "Para usar a sua máquina sem disputar com a fila, e sem parar o agente na mão.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1217
+    ]
+  },
+  {
+    "versao": "0.1.22",
+    "data": "2026-12-03",
+    "titulo": "O build da fila vai para a máquina onde ele termina primeiro.",
+    "importante": false,
+    "novidades": [
+      "Para cada build que espera, o servidor calcula quando ele terminaria em cada máquina, pelo histórico do job, pela fila, pela carga, pela memória e pelo cache, e diz onde acabaria antes.",
+      "rpw servir --redistribute escolhe o que fazer com isso: suggest (o padrão) só mostra, act manda o build para lá e off não calcula nada.",
+      "rpw status, GET /api/ci/placement e a ferramenta placement do MCP explicam a escolha: a previsão em cada máquina, as descartadas com o motivo e quem decidiu.",
+      "Cada agente conta o sistema, as ferramentas, os plugins e a velocidade da máquina dele, e o que um job precisa é lido dos passos: um xcodebuild nunca vai para o Linux. O job também pode dizer, com requires e prefers.",
+      "Um parâmetro do tipo checkout deixa o build ir para outra máquina, que traz o mesmo commit. Pasta com mudança não publicada fica onde está, com o motivo.",
+      "A tabela [placement] do .rpw.toml muda a escolha de um job: a estratégia, o ganho mínimo, quanto esperar, o que evitar e um comando que decide.",
+      "rpw rodar --on MÁQUINA manda o build para uma máquina só, e é recusado com o motivo quando ela não serve; --placement troca a estratégia daquele build.",
+      "when aceita uma condição sobre a máquina, num estágio ou num passo: when = \"os == 'linux'\".",
+      "rpw machines mostra o erro médio da previsão de cada máquina; a que erra mais de 50% volta a ser só sugerida."
+    ],
+    "por_que_atualizar": "Para a fila andar sozinha para a máquina certa, e saber por que cada build foi para onde foi.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1216
+    ]
+  },
+  {
+    "versao": "0.1.21",
+    "data": "2026-12-02",
+    "titulo": "O build vai para a máquina que está ociosa, e um comando mostra a frota inteira.",
+    "importante": false,
+    "novidades": [
+      "Cada agente conta a carga e a memória da máquina dele, e o build é oferecido primeiro à menos carregada. Máquina ocupada com outra coisa não pega build, e volta a pegar sozinha quando a carga cai.",
+      "Um build que espera diz o que espera: \"esperando máquina ociosa: mac carga 4,6/CPU, fedora sem executor livre\".",
+      "A regra é ajustável por máquina, com --max-load e --min-free-memory no rpw-agent ou no modelo de agente.",
+      "Um modelo do agent-remote aceita várias máquinas em hosts: o agente sobe na menos carregada, e a que não responde em 5 segundos fica de fora por 5 minutos sem atrasar ninguém.",
+      "As máquinas podem vir da Tailscale pela tag, e só por ela: máquina sem a tag nunca recebe agente.",
+      "rpw machines mostra carga, memória, executores, versão e o que cada máquina está rodando; rpw machines check experimenta a SSH, o agente e o caminho de volta de cada uma.",
+      "Cada build guarda em que máquina rodou e a carga dela no início e no pico: aparece em rpw status, rpw log e no resumo.",
+      "Um agente que parou de falar aparece como \"sem resposta há N s\", com o build que segurava e o prazo que falta.",
+      "Para as sessões de IA, as ferramentas overview, machines e machine dizem o que roda onde e por que algo espera, sem abrir SSH em cada máquina.",
+      "Com remote_servers no arquivo do servidor, um Raven Pennyworth lê as máquinas e a fila dos outros, sem nunca mexer neles.",
+      "Os modelos de agente também entram no arquivo do servidor, em agent_templates, e rpw validar os confere.",
+      "O rpw-agent diz a versão de verdade; antes dizia sempre 0.1.0."
+    ],
+    "por_que_atualizar": "Para parar de esperar numa máquina ocupada enquanto a outra está parada, e saber num lugar só o que cada máquina está fazendo.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1215
+    ]
+  },
+  {
+    "versao": "0.1.20",
+    "data": "2026-12-02",
+    "titulo": "O azure-pipelines.yml roda aqui, sem publicar nada.",
+    "importante": false,
+    "novidades": [
+      "Um job lê o azure-pipelines.yml do repositório e o roda como ele é: modelos, parâmetros, matrizes, condições e as tarefas mais usadas, na ordem de dependsOn.",
+      "Nada sai para fora: o envio de uma imagem, um deployment e as tarefas de publicação só aparecem no log, com o que seria enviado. Só um administrador liga azure.publicar, nos ajustes do job.",
+      "\"rpw azure conferir azure-pipelines.yml --branch main\" diz, sem servidor e antes do push, se o arquivo roda inteiro e o que não roda, com a linha.",
+      "\"rpw azure converter\" escreve o .rpw.toml do mesmo arquivo, com uma nota para cada diferença.",
+      "Uma parte sem equivalente é um erro na linha dela, e nada roda: um pipeline nunca roda pela metade. O mesmo vale para um modelo de fora do repositório e para um ciclo em dependsOn.",
+      "Os grupos de variáveis e as conexões de registro vêm dos ajustes do job, com as senhas no cofre.",
+      "O .rpw.toml ganha needs, when.result e when.only_needs: um estágio diz de quais depende, e roda depois de uma falha se pedir.",
+      "Um passo também diz env, dir, shell e expand, e um script troca o valor de uma variável para os passos seguintes com ##vso[task.setvariable], como no Azure.",
+      "Uma sessão de IA confere o arquivo do Azure com a ferramenta converter_azure_pipelines, e \"rpw validar\" lê os três formatos."
+    ],
+    "por_que_atualizar": "Para saber que a esteira do Azure está quebrada antes do push, sem esperar a fila dela.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1250
+    ]
+  },
+  {
+    "versao": "0.1.19",
+    "data": "2026-12-01",
+    "titulo": "Uma revisão da interface do painel: as grades ocupam a tela e some o texto que só atrapalhava.",
+    "importante": false,
+    "novidades": [
+      "Jobs, Histórico, Plugins, Credenciais, Usuários e as páginas de plugin usam a altura toda da janela; a grade não para mais na metade com espaço vazio embaixo.",
+      "Credenciais e Usuários põem o formulário ao lado da grade. Em Credenciais o botão diz \"Girar o valor\" quando o nome já existe, e \"Apagar\" só aparece para uma credencial que existe.",
+      "Usuários e Auditoria viram duas abas; a ficha de um plugin mostra a auditoria só dele, sem a coluna Quem.",
+      "Job sem objetivo escrito mostra só o nome, sem o aviso \"sem objetivo escrito\" em cada linha, e um nome longo termina em reticências em vez de se sobrepor.",
+      "No build, Testes e Artefatos vazios dizem que estão vazios no próprio painel, e os detalhes não repetem mais a lista de plugins, que já tem o seu painel.",
+      "A fila mostra o motivo da espera embaixo do job, numa coluna mais larga, e a grade dos agentes cabe no painel.",
+      "As abas da Configuração não se recolhem mais em \"Mais abas\" numa janela larga.",
+      "Plugins: a grade vai até o rodapé, sem a faixa vazia embaixo, e a contagem diz \"1 ligado\" ou \"1 desligado ou recusado\" no singular.",
+      "Cada estágio diz quanto durou de verdade: o servidor guarda quando cada passo começa e termina, e o que leva menos de um segundo aparece em milissegundos, nunca \"0 s\".",
+      "O Toggle do RavenRS não desliza mais ao aparecer: só o valor que muda faz o pino andar, e uma grade que se arruma não o arrasta junto.",
+      "O DataGrid do RavenRS diz \"1 de 1 linha\" no singular.",
+      "Um agente lançado por modelo não é mais derrubado por ociosidade enquanto pega um build, o que deixava o build preso.",
+      "Um build que pede um agente não é mais tomado pelo executor do servidor logo depois do pedido.",
+      "Com mais de um executor, um build que leva mais de um minuto para buscar o código não é mais tomado por outro no meio da busca."
+    ],
+    "por_que_atualizar": "Para ver mais linhas de uma vez em cada grade e ler as páginas sem os avisos repetidos.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1230,
+      1247,
+      1248
+    ]
+  },
+  {
+    "versao": "0.1.18",
+    "data": "2026-12-01",
+    "titulo": "O build, o pipeline e a fila viram painéis que você arruma, e o painel lembra o arranjo.",
+    "importante": false,
+    "novidades": [
+      "A página do build é uma área de painéis: os estágios em cima, o log no centro ocupando a altura toda, os detalhes e o \"Por que falhou\" à direita, e testes, artefatos, parâmetros e plugins embaixo. Arraste um painel para outro lado, recolha na borda, solte flutuando ou redimensione pela divisória.",
+      "O editor do pipeline mostra o .rpw.toml no centro e os problemas embaixo; Converter Jenkinsfile põe o Jenkinsfile e o .rpw.toml gerado lado a lado, com o que não foi convertido embaixo.",
+      "Fila e agentes: a linha do tempo dos agentes no centro, o que espera na fila à direita e a grade dos agentes embaixo.",
+      "Cada página lembra como você deixou os painéis: num arquivo em ~/.rpw/painel no desktop e no IndexedDB do navegador. \"Restaurar painéis\", na paleta de comandos, põe a página como veio.",
+      "Numa janela estreita os painéis laterais começam recolhidos na borda; no celular as páginas seguem como antes, sem painéis.",
+      "O LogView do RavenRS ganhou .fill(): o log ocupa a altura que o painel lhe dá."
+    ],
+    "por_que_atualizar": "Para ler o log de um build na altura toda da janela e arrumar os painéis do seu jeito, sem perder o arranjo ao reabrir.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1225
+    ]
+  },
+  {
+    "versao": "0.1.17",
+    "data": "2026-12-01",
+    "titulo": "O painel do navegador volta a compilar, e a checagem do PR passa a compilá-lo.",
+    "importante": false,
+    "novidades": [
+      "O painel do navegador volta a compilar: a tabela de CPU e memória por passo, na página do build, escreve a memória com o formatador do próprio painel, que existe também no wasm32. Na 0.1.16, o rpw/atualizar parava no passo \"Painel web\", e o servidor seguia servindo o painel web da 0.1.14.",
+      "A cargo xtask pr compila o rpw-painel para wasm32 quando a mudança alcança tools/raven-pennyworth, e só ele: o servidor, o agente e os plugins rodam na máquina. Um erro como o da 0.1.16 para no PR, antes do merge."
+    ],
+    "por_que_atualizar": "Para o painel no navegador mostrar as novidades da 0.1.15 e da 0.1.16 (o que cada passo faz, CPU e memória, o objetivo de cada build).",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1219
+    ]
+  },
+  {
+    "versao": "0.1.16",
+    "data": "2026-11-30",
+    "titulo": "Cada job diz para que serve e cada build diz por que foi pedido.",
+    "importante": false,
+    "novidades": [
+      "description em [pipeline] e em [[jobs]] do rpw.toml diz para que o job serve (a do job vale mais). Ela aparece embaixo do nome do job no painel, em rpw resumo e na ferramenta jobs do MCP. Sem ela, aparece \"sem objetivo escrito\", e rpw validar dá um aviso, não um erro.",
+      "rpw rodar JOB --objetivo \"TEXTO\", objective no POST /api/ci/run e objetivo no rodar do MCP dizem por que o build foi pedido, em até 200 caracteres (acima disso, 400 e nenhum build). O objetivo aparece no cabeçalho do build, na grade e na fila do painel, na linha objetivo: de rpw status, em rpw resumo e no MCP. Sem objetivo, o build mostra o do job.",
+      "Os gatilhos automáticos preenchem o objetivo sozinhos: \"PR #N: título\" e \"push em BRANCH: assunto\" no GitHub, \"agendado: EXPRESSÃO\" no cron e \"repete o #N: objetivo\" ao repetir.",
+      "A atividade do passo deixa de dizer \"parado\" quando o build trabalha fora do grupo do passo ou escreve num arquivo: conta os descendentes que saíram do grupo (como o SWBBuildService do xcodebuild e os seus clang), mostra \"escrevendo em ARQUIVO\" e, sem prova de que parou, diz só \"sem saída há X min\"."
+    ],
+    "por_que_atualizar": "Para saber o que está rodando e o que vem a seguir sem abrir os parâmetros nem perguntar a quem pediu, e para não ver um build do Xcode marcado como parado enquanto compila.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1214,
+      1208
+    ]
+  },
+  {
+    "versao": "0.1.15",
+    "data": "2026-11-30",
+    "titulo": "O build mostra o que cada passo está fazendo e guarda o uso de CPU e memória.",
+    "importante": false,
+    "novidades": [
+      "Enquanto um passo roda, a cada 5 s o rpw mostra quantos processos ele tem e quais programas mais aparecem, a CPU, a memória, há quanto tempo saiu a última linha e quantos arquivos ele escreveu no último minuto, com a pasta mais ativa. Isso aparece no painel (no nó do estágio e em Detalhes), em rpw status, em rpw resumo --format json e na ferramenta build do MCP.",
+      "Um passo sem linha nova há 5 min e sem CPU ganha o aviso \"parado há X min, sem CPU\". Um passo calado, mas trabalhando, não ganha aviso.",
+      "A CPU e a memória de cada amostra ficam guardadas com o build: o painel desenha o gráfico durante o build e depois dele, e o resumo traz o pico e a média de cada passo.",
+      "activity_dir num passo sh escolhe a pasta cujos arquivos a atividade conta. Uma pasta fora do workspace e da pasta temporária é recusada, com o motivo. No Windows, o passo roda sem atividade."
+    ],
+    "por_que_atualizar": "Para saber se um build longo está trabalhando ou travado, sem abrir o log nem a máquina.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1208
+    ]
+  },
+  {
+    "versao": "0.1.14",
+    "data": "2026-11-29",
+    "titulo": "O painel aberto pelo app já entra, sem pedir usuário e senha.",
+    "importante": false,
+    "novidades": [
+      "Aberto pelo app (Launchpad, Dock, menu Iniciar), o painel entra com a chave que este computador já guarda para o rpw (a de rpw ia instalar, em ~/.rpw/chave-do-servidor), sem a tela de usuário e senha. Uma chave que o servidor recusa traz a tela de entrar de volta.",
+      "A chave vai ao painel pelo ambiente (RPW_TOKEN), nunca pela linha de comando, e o rpw-painel aberto à mão também a aceita assim."
+    ],
+    "por_que_atualizar": "Para não ter de entrar no painel toda vez que ele abre.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1175
+    ]
+  },
+  {
+    "versao": "0.1.13",
+    "data": "2026-11-29",
+    "titulo": "O painel fica ao lado do relógio, com a fila de tarefas no ícone e as notificações do sistema.",
+    "importante": false,
+    "novidades": [
+      "O painel de desktop ganha um ícone ao lado do relógio que fica lá com a janela aberta ou fechada. O desenho da gravata diz o estado: ocioso, rodando (com o número da fila ao lado), falhou ou instável sem ninguém ter visto, e servidor fora do ar.",
+      "O menu do ícone diz a tarefa que está rodando e em que estágio, a fila com o motivo de cada espera, as últimas tarefas de cada job e como terminaram; dispara um job (os que têm parâmetros abrem o Disparar do painel) e repete a que falhou.",
+      "Fechar a janela deixa o painel no ícone, ouvindo o servidor pelo canal ao vivo: o menu muda na hora, sem consultar de tempo em tempo.",
+      "Notificações do sistema (macOS, Windows e Linux): a tarefa que falhou, com Ver e Repetir; a que ficou instável; a que voltou a passar; e a que você mesmo pediu e passou. Clicar abre a tarefa no painel. Dá para desligar no menu.",
+      "Com uma chave de Leitores, Disparar e Repetir aparecem desligados, dizendo por quê.",
+      "Abrir o Raven Pennyworth pelo Launchpad, pelo Dock, pelo menu Iniciar ou pelo menu de aplicativos abre o painel ligado ao servidor deste computador, que fica ao lado do relógio. O endereço vem do serviço instalado (rpw servico instalar --endereco), sem precisar de --servidor. Sem o painel de desktop instalado, abre o painel no navegador. No terminal, rpw sem comando continua dizendo o que aceita."
+    ],
+    "por_que_atualizar": "Para acompanhar a fila de tarefas sem abrir o painel e saber na hora quando uma tarefa falha.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1163,
+      1176
+    ]
+  },
+  {
+    "versao": "0.1.12",
+    "data": "2026-11-29",
+    "titulo": "Atualizar ou reiniciar o servidor não mata mais um build no meio.",
+    "importante": true,
+    "novidades": [
+      "rpw drenar: o servidor para de começar builds, espera os que rodam terminarem e diz o que falta (\"drenando: 1 build rodando (termostato/varredura #9, há 2m10s), 4 na fila\"). --prazo 30m limita a espera, --local funciona pela pasta de dados sem token e --cancelar volta ao normal. Pela API, POST /api/ci/drain, só para administradores.",
+      "A atualização pelo RPM drena antes de trocar o pacote: o build que roda termina como \"passou\", não como \"interrompido\". RPW_ATUALIZAR_SEM_DRENAR=1 pula a espera numa emergência.",
+      "Ao receber SIGTERM, o servidor espera os builds até o --prazo-parada (15 s se nada for dito) e, passado o prazo, os interrompe, encerrando os passos com tudo o que eles abriram, antes de sair.",
+      "O servidor que sobe depois de um que morreu no meio de um passo encerra o que sobrou dele antes de retomar o build e diz isso no log. Nunca ficam duas cópias do mesmo passo disputando a máquina, e um pid reaproveitado por outro programa não é tocado.",
+      "O rpw-agent, ao receber SIGTERM, não pega build novo, termina o passo que roda e manda o resultado antes de sair. Um segundo SIGTERM sai na hora."
+    ],
+    "por_que_atualizar": "Na 0.1.11, uma atualização com um build rodando matava o build e podia deixar o passo antigo vivo, órfão, disputando a máquina com o novo.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1153,
+      1172
+    ]
+  },
+  {
     "versao": "0.1.11",
     "data": "2026-11-29",
     "titulo": "As credenciais do Raven CI voltam a abrir no Raven Pennyworth.",

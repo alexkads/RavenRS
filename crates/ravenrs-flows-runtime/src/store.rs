@@ -86,6 +86,8 @@ CREATE TABLE IF NOT EXISTS steps (
     state TEXT NOT NULL,
     part TEXT,
     seq INTEGER NOT NULL,
+    started_ms INTEGER,
+    ended_ms INTEGER,
     PRIMARY KEY (run_id, node)
 );
 CREATE TABLE IF NOT EXISTS loops_done (run_id TEXT NOT NULL, head TEXT NOT NULL, PRIMARY KEY (run_id, head));
@@ -109,6 +111,17 @@ pub(crate) fn prepare(conn: &Connection) -> Result<(), StoreError> {
     for (column, kind) in ADDED_COLUMNS {
         if !columns.iter().any(|c| c == column) {
             conn.execute_batch(&format!("ALTER TABLE runs ADD COLUMN {column} {kind}"))?;
+        }
+    }
+    // Files made before steps kept their times get the columns, empty: those steps say no time.
+    let step_columns: Vec<String> = {
+        let mut stmt = conn.prepare("PRAGMA table_info(steps)")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for column in ["started_ms", "ended_ms"] {
+        if !step_columns.iter().any(|c| c == column) {
+            conn.execute_batch(&format!("ALTER TABLE steps ADD COLUMN {column} INTEGER"))?;
         }
     }
     conn.execute_batch(
@@ -220,26 +233,48 @@ pub(crate) fn renew(
     Ok(changed == 1)
 }
 
-/// Writes that `node` of `run` started, keeping where it first came in the run.
-pub(crate) fn started(conn: &Connection, run: &str, node: &str) -> Result<(), StoreError> {
+/// Writes that `node` of `run` started at `now_ms`, keeping where it first came in the run and
+/// when it first started (a node a loop runs again keeps its first start).
+pub(crate) fn started(conn: &Connection, run: &str, node: &str, now_ms: i64) -> Result<(), StoreError> {
     conn.execute(
-        "INSERT INTO steps (run_id, node, state, part, seq)
-         VALUES (?1, ?2, 'started', NULL, (SELECT COUNT(*) FROM steps WHERE run_id = ?1))
-         ON CONFLICT (run_id, node) DO UPDATE SET state = 'started'",
-        params![run, node],
+        "INSERT INTO steps (run_id, node, state, part, seq, started_ms)
+         VALUES (?1, ?2, 'started', NULL, (SELECT COUNT(*) FROM steps WHERE run_id = ?1), ?3)
+         ON CONFLICT (run_id, node) DO UPDATE SET state = 'started',
+             started_ms = COALESCE(steps.started_ms, excluded.started_ms)",
+        params![run, node, now_ms],
     )?;
     Ok(())
 }
 
-/// Writes the part of `node` of `run`, as JSON.
-pub(crate) fn settled(conn: &Connection, run: &str, node: &str, part: &str) -> Result<(), StoreError> {
+/// Writes the part of `node` of `run`, as JSON, settled at `now_ms`.
+pub(crate) fn settled(
+    conn: &Connection,
+    run: &str,
+    node: &str,
+    part: &str,
+    now_ms: i64,
+) -> Result<(), StoreError> {
     conn.execute(
-        "INSERT INTO steps (run_id, node, state, part, seq)
-         VALUES (?1, ?2, 'settled', ?3, (SELECT COUNT(*) FROM steps WHERE run_id = ?1))
-         ON CONFLICT (run_id, node) DO UPDATE SET state = 'settled', part = excluded.part",
-        params![run, node, part],
+        "INSERT INTO steps (run_id, node, state, part, seq, started_ms, ended_ms)
+         VALUES (?1, ?2, 'settled', ?3, (SELECT COUNT(*) FROM steps WHERE run_id = ?1), ?4, ?4)
+         ON CONFLICT (run_id, node) DO UPDATE SET state = 'settled', part = excluded.part,
+             started_ms = COALESCE(steps.started_ms, excluded.started_ms), ended_ms = excluded.ended_ms",
+        params![run, node, part, now_ms],
     )?;
     Ok(())
+}
+
+/// When each node of `run` started and, once settled, ended, in ms: the nodes that kept a start.
+pub(crate) fn step_times(
+    conn: &Connection,
+    run: &str,
+) -> Result<Vec<(String, i64, Option<i64>)>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT node, started_ms, ended_ms FROM steps
+         WHERE run_id = ?1 AND started_ms IS NOT NULL ORDER BY seq, node",
+    )?;
+    let rows = stmt.query_map(params![run], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Writes that the loop `head` of `run` went round for the last time.

@@ -3895,6 +3895,31 @@ impl View for NodeBox {
             .map(|q| Point::new((q.x - node.x) * zoom, (q.y - node.y) * zoom))
             .collect();
         let drawn = outline.clone();
+        // A card running with the icons of its state: the ring of the library's Spinner turns
+        // over its tile, where draw_node leaves the still icon out. The paint of the card has no
+        // clock; a live paint does, and keeps the frames coming while it shows.
+        let spinning = !is_group
+            && shape == FlowShape::Card
+            && !card_only
+            && zoom >= TEXT_ZOOM
+            && node.status == FlowNodeStatus::Running
+            && look.as_ref().is_some_and(|l| l.icon == IconName::LoaderCircle);
+        if spinning {
+            let tone = look.as_ref().map_or(p.accent, |l| theme.color(l.tone));
+            let size = 18.0 * zoom;
+            let (pad, tile) = (theme.spacing.s3 * zoom, 36.0 * zoom);
+            let ring = cx.container(
+                LayoutStyle {
+                    absolute: Some((pad + (tile - size) / 2.0, (h - size) / 2.0)),
+                    width: Some(size),
+                    height: Some(size),
+                    ..LayoutStyle::leaf()
+                },
+                &[],
+                ravenrs_widgets_base::util::spinner_paint(size, tone),
+            );
+            ports.push(ring);
+        }
         let paint = Paint::Rich(Rc::new(move |frame: Rect, paint: &mut PaintCx<'_>| {
             if is_group {
                 draw_group(paint, frame, zoom, &theme, p, &title, selected, hovered);
@@ -4216,7 +4241,9 @@ fn draw_node(
         return;
     }
     let tone = if disabled { p.muted } else { look.map_or(p.accent, |l| theme.color(l.tone)) };
-    if let Some(look) = look {
+    // A running card turns the Spinner's ring over its tile instead (NodeBox::build).
+    let turning = *status == FlowNodeStatus::Running;
+    if let Some(look) = look.filter(|l| !(turning && l.icon == IconName::LoaderCircle)) {
         let size = 18.0 * zoom;
         let mut glyph = [0u8; 4];
         let glyph = look.icon.glyph().encode_utf8(&mut glyph);

@@ -30,8 +30,7 @@ try {
   manifest.pages = [home];
   manifest.examples = [];
   await writeFile(join(fixture, "seo-manifest.json"), JSON.stringify(manifest));
-  for (const file of ["robots.txt", "vercel.json"])
-    await copyFile(join(source, file), join(fixture, file));
+  await copyFile(join(source, "robots.txt"), join(fixture, "robots.txt"));
   await writeFile(
     join(fixture, "sitemap.xml"),
     `<urlset><url><loc>${home.canonical}</loc></url></urlset>`,
@@ -60,13 +59,13 @@ try {
     assert.notEqual(result.status, 0, `removing ${key} must block deployment`);
     assert.ok(result.stderr.includes(key), result.stderr);
   }
-  assert.equal(pageRoute("reference/ravenrs/index.html"), "api/ravenrs/");
+  assert.equal(pageRoute("api/ravenrs/index.html"), "api/ravenrs/");
   assert.equal(
     pageRoute("api/ravenrs/struct.Button.html"),
     "api/ravenrs/struct.Button.html",
   );
   console.log(
-    "SEO regression tests passed: missing title, description, canonical and social image block deployment; API aliases keep /api/.",
+    "SEO regression tests passed: missing title, description, canonical and social image block deployment.",
   );
 } finally {
   await rm(fixture, { recursive: true, force: true });

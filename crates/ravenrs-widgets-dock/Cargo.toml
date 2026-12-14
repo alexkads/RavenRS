@@ -15,6 +15,7 @@ keywords = ["gui", "ui", "widgets", "components"]
 categories = ["gui"]
 
 [dependencies]
+ravenrs-animation.workspace = true
 ravenrs-e2e = { workspace = true, optional = true }
 ravenrs-widgets-base.workspace = true
 ravenrs-widgets-kit.workspace = true

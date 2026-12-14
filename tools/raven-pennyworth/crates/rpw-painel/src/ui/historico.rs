@@ -72,8 +72,10 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
     .key_column(0)
     .striped(true)
     .empty_text("Nenhum build ainda.")
-    .on_row_open(open)
-    .height(560.0);
+    .on_row_open(open);
+    // In the window it fills the page (#1230); on a phone the page scrolls, and it is as tall as
+    // twelve rows.
+    let grid = if s.phone() { grid.height(38.0 + 50.0 + 36.0 * 12.0) } else { grid };
     Box::new(
         VStack::new((
             PageHeader::new("Histórico")
@@ -83,6 +85,7 @@ pub(super) fn page(s: &Rc<S>) -> AnyView {
         ))
         .spacing(24.0)
         .padding(super::PAGE_PADDING)
-        .align(Align::Stretch),
+        .align(Align::Stretch)
+        .grow(1.0),
     )
 }

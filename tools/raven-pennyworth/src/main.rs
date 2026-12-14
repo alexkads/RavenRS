@@ -14,6 +14,8 @@
 //! rpw aplicar ARQUIVO [--remover] [--servidor URL]
 //! rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA]
 //! rpw agentes listar|token NOME|remover NOME|modelos|modelo NOME …
+//! rpw atualizar [--ver] [--esperar] [--servidor URL]
+//! rpw machines [check] [--json] [--servidor URL]
 //! rpw <comando de um plugin> ...
 //! rpw --self-test
 //! rpw --versao
@@ -24,13 +26,16 @@
 #![allow(clippy::print_stdout, clippy::print_stderr, reason = "a tool run from the terminal")]
 
 mod agentes;
+mod app;
 mod apply;
 mod backup;
 mod chave;
 mod cli;
 mod cliente;
 mod compilar;
+mod drenar;
 mod ia;
+mod machines;
 mod mcp;
 mod no_servidor;
 mod plugins;
@@ -39,6 +44,7 @@ mod saida;
 mod self_test;
 mod server;
 mod service;
+mod update;
 mod versao;
 
 fn main() {
@@ -57,6 +63,10 @@ fn main() {
             }
         }
         return;
+    }
+    // Opened by a click on the app (#1176): the panel of this computer's server.
+    if app::opened_as_app(&args) {
+        std::process::exit(app::open());
     }
     let mut out = std::io::stdout();
     let code = match cli::Invocation::parse(&args) {

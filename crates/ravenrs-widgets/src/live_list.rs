@@ -92,8 +92,11 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     ravenrs_core::FileStorage::__live_expose(registry);
     ravenrs_core::TrayEntry::__live_expose_variants(registry);
     ravenrs_core::TrayEntry::__live_expose(registry);
+    ravenrs_core::TrayIcon::__live_expose_fields(registry);
+    ravenrs_core::TrayIcon::__live_expose(registry);
     ravenrs_core::TrayMenu::__live_expose_fields(registry);
     ravenrs_core::TrayMenu::__live_expose(registry);
+    ravenrs_core::TrayMenu::__live_expose_part1(registry);
     ravenrs_style::Semantic::__live_expose_variants(registry);
     ravenrs_style::Palette::__live_expose_fields(registry);
     ravenrs_style::Palette::__live_expose(registry);
@@ -302,6 +305,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Clipboard::__live_expose(registry);
     crate::ColorPicker::__live_expose_fields(registry);
     crate::ColorPicker::__live_expose(registry);
+    crate::ChildWindow::__live_expose_fields(registry);
+    crate::ChildWindow::__live_expose(registry);
+    crate::WindowRequest::__live_expose(registry);
     crate::QuadPaint::__live_expose_fields(registry);
     crate::QuadPaint::__live_expose(registry);
     crate::Paint::__live_expose_variants(registry);
@@ -529,6 +535,12 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Ui::__live_expose_fields(registry);
     crate::Ui::__live_expose_part2(registry);
     crate::Keyed::<crate::AnyView>::__live_expose(registry);
+    crate::WindowKey::__live_expose_fields(registry);
+    crate::WindowKey::__live_expose(registry);
+    crate::WindowPlace::__live_expose_fields(registry);
+    crate::WindowPlace::__live_expose(registry);
+    crate::Windows::__live_expose_fields(registry);
+    crate::Windows::__live_expose(registry);
     crate::ZoomView::__live_expose_fields(registry);
     crate::ZoomView::__live_expose(registry);
     crate::ZoomControl::__live_expose_fields(registry);
@@ -930,6 +942,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::CropOverlay::__live_expose_fields(registry);
     crate::CropOverlay::__live_expose(registry);
     crate::CropOverlay::__live_expose_builders(registry);
+    crate::VideoPreview::__live_expose_fields(registry);
+    crate::VideoPreview::__live_expose(registry);
     crate::CompareMode::__live_expose_variants(registry);
     crate::CompareSide::__live_expose_variants(registry);
     crate::CompareView::__live_expose_fields(registry);
@@ -968,6 +982,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::DockArea::__live_expose_fields(registry);
     crate::DockArea::__live_expose(registry);
     crate::DockArea::__live_expose_part1(registry);
+    crate::DockArea::__live_expose_part2(registry);
     crate::DockEdge::__live_expose_variants(registry);
     crate::DockDrop::__live_expose_variants(registry);
     crate::DockChange::__live_expose_variants(registry);
@@ -977,6 +992,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::DockLayout::__live_expose_fields(registry);
     crate::DockLayoutError::__live_expose_variants(registry);
     crate::DockLayout::__live_expose(registry);
+    crate::DockArea::__live_expose_part3(registry);
     crate::RibbonSize::__live_expose_variants(registry);
     crate::RibbonItem::__live_expose_fields(registry);
     crate::RibbonItem::__live_expose(registry);
@@ -1344,6 +1360,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::TransformHandles>(registry);
     crate::live::view::<crate::TreeView>(registry);
     crate::live::view::<crate::ValueSlider>(registry);
+    crate::live::view::<crate::VideoPreview>(registry);
     crate::live::view::<crate::VirtualList>(registry);
     crate::live::view::<crate::Wizard>(registry);
     crate::live::view::<crate::YearView>(registry);

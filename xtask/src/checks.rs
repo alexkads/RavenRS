@@ -127,6 +127,9 @@ pub fn cheap(check: &mut Check) -> Done {
     check.run(PYTHON, &["scripts/check-fixed-texts.py", "--self-test"])?;
     check.run(PYTHON, &["scripts/check-fixed-texts.py"])?;
 
+    check.step("the storytold converter reads each source at the revision its project pins (#1283)");
+    check.run(PYTHON, &["scripts/storytold/convert_test.py"])?;
+
     check.step("every app with a window keeps scenarios the Raven Test Studio finds and runs (CONTRIBUTING.md, #702)");
     check.run(PYTHON, &["scripts/e2e-scenarios.py", "--self-test"])?;
     check.run(PYTHON, &["scripts/e2e-scenarios.py"])
@@ -154,6 +157,10 @@ fn clippy(check: &mut Check, selection: &[String]) -> Done {
     check.run("cargo", &strs(&args))
 }
 
+/// The configuration of nextest every workspace runs with, at the root of the repository, found
+/// from xtask's own folder so it holds whatever folder `cargo xtask` runs from.
+const NEXTEST_CONFIG: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../.config/nextest.toml");
+
 /// The tests of a selection on nextest, compiling and running apart so the table says where the
 /// time went, then the doctests, which nextest does not run, through `cargo test --doc`.
 ///
@@ -163,6 +170,10 @@ fn clippy(check: &mut Check, selection: &[String]) -> Done {
 fn tests(check: &mut Check, selection: &[String], documented: Option<&[String]>) -> Done {
     let whole_report = !check.mode.starts_with("dev");
     let mut compile = vec!["nextest".to_owned(), "run".to_owned()];
+    // One configuration for every workspace: nextest reads `.config/nextest.toml` from the root
+    // of the workspace it runs, and the layers (`camadas/*`) and apps are workspaces of their own,
+    // so without this only the root one followed the slow tests, the JUnit and the guards of time.
+    compile.extend(["--config-file".to_owned(), NEXTEST_CONFIG.to_owned()]);
     compile.extend(selection.iter().cloned());
     let mut run = compile.clone();
     compile.push("--no-run".to_owned());
@@ -245,7 +256,7 @@ fn design_reached(check: &Check) -> bool {
         "docs/design-system/export",
         "scripts/gen-design-system.py",
         "docs/design-system/README.md",
-        "site/components/index.html",
+        "site/public/components/index.html",
     ];
     let mut diff = vec!["diff", "--quiet", fork.trim(), "--"];
     diff.extend(paths);
@@ -319,22 +330,25 @@ fn folder_and_packages(line: &str) -> (&str, Vec<&str>) {
 }
 
 /// rustfmt, clippy and, unless `lint`, the tests of each workspace apart that `folders` names.
-/// Clippy for wasm32 on a browser application of [`WASM_APPS`], a workspace of its own.
+/// Clippy for wasm32 on a browser application of [`WASM_APPS`], a workspace of its own: the whole
+/// workspace, or only the packages [`WASM_APPS`] names when the rest is not for the browser.
 fn clippy_wasm_app(check: &mut Check, folder: &str) -> Done {
     let manifest = format!("{folder}/Cargo.toml");
-    check.run(
-        "cargo",
-        &[
-            "clippy",
-            "--manifest-path",
-            &manifest,
-            "--target",
-            "wasm32-unknown-unknown",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    )
+    let mut args = vec!["clippy", "--manifest-path", &manifest];
+    for package in wasm_packages(folder) {
+        args.extend(["-p", package]);
+    }
+    args.extend(["--target", "wasm32-unknown-unknown", "--", "-D", "warnings"]);
+    check.run("cargo", &args)
+}
+
+/// The packages of `folder` that [`WASM_APPS`] builds for the browser; none means all of them.
+fn wasm_packages(folder: &str) -> &'static [&'static str] {
+    WASM_APPS.iter().find(|(app, _)| *app == folder).map_or(&[], |(_, packages)| *packages)
+}
+
+fn is_wasm_app(folder: &str) -> bool {
+    WASM_APPS.iter().any(|(app, _)| *app == folder)
 }
 
 fn check_apart(check: &mut Check, lines: &[String], with_tests: bool) -> Done {
@@ -360,7 +374,7 @@ fn check_apart(check: &mut Check, lines: &[String], with_tests: bool) -> Done {
         }
         // A browser application is checked for wasm32 too, before the pull request and not only in
         // the release: its web entry builds only there.
-        if WASM_APPS.contains(&folder) {
+        if is_wasm_app(folder) {
             check.step(&format!("{folder}: clippy (wasm32)"));
             clippy_wasm_app(check, folder)?;
         }
@@ -528,18 +542,21 @@ const WASM: &[&str] = &[
 ];
 
 /// The applications built for the browser, each in its own workspace (#1084).
-const WASM_APPS: &[&str] = &[
-    "tools/raven-feature-center",
-    "examples/component-gallery",
-    "examples/quick-app",
-    "examples/quick-plan",
-    "examples/calculator",
-    "examples/hello-world",
-    "tools/raven-report-designer",
-    "examples/spreadsheet",
-    "examples/tutorial-tasks",
-    "examples/tasks-sqlite",
-    "examples/lista-fixa-cockpit",
+/// A workspace with server and command-line packages names only the ones for the browser.
+const WASM_APPS: &[(&str, &[&str])] = &[
+    ("tools/raven-feature-center", &[]),
+    ("examples/component-gallery", &[]),
+    ("examples/quick-app", &[]),
+    ("examples/quick-plan", &[]),
+    ("examples/calculator", &[]),
+    ("examples/hello-world", &[]),
+    ("tools/raven-report-designer", &[]),
+    ("examples/spreadsheet", &[]),
+    ("examples/tutorial-tasks", &[]),
+    ("examples/tasks-sqlite", &[]),
+    ("examples/lista-fixa-cockpit", &[]),
+    // The panel only: the server, the agent and the plugins run on the machine (#1219).
+    ("tools/raven-pennyworth", &["rpw-painel"]),
 ];
 
 /// On their own: together with the rest, Cargo unifies features and rand_core asks for getrandom.
@@ -548,6 +565,8 @@ const WASM_ALONE: &[&str] = &["ravenrs-dfe", "ravenrs-nfe", "ravenrs-nfse", "rav
 /// What the minimum Rust version does not build.
 const NOT_ON_MSRV: &[&str] = &[
     "ravenrs-movie-video",
+    // The motion-graphics engine of EffectCraft asks for 1.95 (#1283).
+    "ravenrs-effects",
     "ravenrs-sheet",
     "ravenrs-pdf",
     "ravenrs-word",
@@ -576,6 +595,8 @@ const NOT_ON_MSRV_APART: &[&str] = &[
     "examples/family-finance",
     "crates/ravenrs-perf",
     "tools/raven-pennyworth",
+    // Embeds ravenrs-effects, which asks for 1.95 (#1283).
+    "tools/ravenrs-effects-video-cli",
 ];
 
 /// What the API docs leave out: applications, whose docs nobody reads.
@@ -632,7 +653,7 @@ pub fn release(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
             check.run("cargo", &strs(&args))?;
         }
     }
-    for folder in WASM_APPS {
+    for (folder, _) in WASM_APPS {
         clippy_wasm_app(check, folder)?;
     }
 

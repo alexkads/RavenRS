@@ -99,7 +99,7 @@ scripts/storytold/merge.py wordcraft $S/old $S/new
 ## Testar
 
 ```bash
-# num slot fixo (slot-a ou slot-b), com o target dele: sem CARGO_TARGET_DIR
+# na worktree da tarefa, com o target dela: sem CARGO_TARGET_DIR
 cargo test --manifest-path camadas/documentos/Cargo.toml -p ravenrs-word
 cargo clippy --manifest-path camadas/documentos/Cargo.toml -p ravenrs-word --all-targets -- -D warnings
 cargo check --manifest-path camadas/documentos/Cargo.toml -p ravenrs-word --target wasm32-unknown-unknown

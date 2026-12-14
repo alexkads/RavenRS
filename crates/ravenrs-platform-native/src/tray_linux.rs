@@ -4,11 +4,12 @@ use ksni::blocking::TrayMethods as _;
 use ksni::menu::{CheckmarkItem, StandardItem, SubMenu};
 use ksni::{MenuItem, ToolTip};
 
-use super::{ImageData, Notify, Row, SystemTray, TrayAction, action_of};
+use super::{ImageData, Look, Notify, Row, SystemTray, TrayAction, action_of};
 
 struct Item {
     id: String,
     name: String,
+    tooltip: String,
     rows: Vec<Row>,
     icon: ksni::Icon,
     notify: Notify,
@@ -28,7 +29,7 @@ impl ksni::Tray for Item {
     }
 
     fn tool_tip(&self) -> ToolTip {
-        ToolTip { title: self.name.clone(), ..ToolTip::default() }
+        ToolTip { title: self.tooltip.clone(), ..ToolTip::default() }
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
@@ -89,20 +90,43 @@ impl Drop for Icon {
     }
 }
 
-pub(super) fn show(tray: &SystemTray, id: &str, icon: &ImageData, notify: Notify) -> Result<Icon, String> {
-    // RGBA to the ARGB of the protocol.
+/// RGBA to the ARGB of the protocol. A template picture is shown as it is: the panels of Linux
+/// do not paint one.
+fn pixmap(icon: &ImageData) -> Result<ksni::Icon, String> {
     let data = icon.pixels().as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
-    let icon = ksni::Icon {
+    Ok(ksni::Icon {
         width: i32::try_from(icon.width()).map_err(|e| e.to_string())?,
         height: i32::try_from(icon.height()).map_err(|e| e.to_string())?,
         data,
+    })
+}
+
+pub(super) fn show(tray: &SystemTray, id: &str, look: &Look, notify: Notify) -> Result<Icon, String> {
+    let item = Item {
+        id: id.to_owned(),
+        name: tray.name.clone(),
+        tooltip: look.tooltip.clone(),
+        rows: tray.rows(),
+        icon: pixmap(&look.image)?,
+        notify,
     };
-    let item = Item { id: id.to_owned(), name: tray.name.clone(), rows: tray.rows(), icon, notify };
     // Fails when nothing hosts the icon, which is the answer for plain GNOME.
     item.spawn().map(Icon).map_err(|e| e.to_string())
 }
 
-pub(super) fn refresh(icon: &Icon, tray: &SystemTray) -> Result<(), String> {
+pub(super) fn refresh(icon: &Icon, tray: &SystemTray, look: Option<&Look>) -> Result<(), String> {
     let rows = tray.rows();
-    icon.0.update(move |item| item.rows = rows).ok_or_else(|| "the icon is gone".to_owned())
+    let looks = match look {
+        Some(look) => Some((pixmap(&look.image)?, look.tooltip.clone())),
+        None => None,
+    };
+    icon.0
+        .update(move |item| {
+            item.rows = rows;
+            if let Some((pixmap, tooltip)) = looks {
+                item.icon = pixmap;
+                item.tooltip = tooltip;
+            }
+        })
+        .ok_or_else(|| "the icon is gone".to_owned())
 }

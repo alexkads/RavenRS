@@ -60,7 +60,9 @@ pub use news::{
     News, Notice, NoticeAction, UpdateStatus, is_newer, join_history, notice, parse_history, parse_news,
 };
 pub use release::{assert_release_files_agree, check_release_files};
-pub use service::{Installed, ServiceManager, ServiceSpec, ServiceStatus, ServiceSystem};
+pub use service::{
+    Installed, ServiceManager, ServiceSpec, ServiceStatus, ServiceSystem, service_of_this_process,
+};
 pub use template::{INSTALLER_TEMPLATE, WRITE_INSTALLER_ENV, assert_installer_is_current, check_installer};
 pub use tray::{TRAY_NEWS, TRAY_UPDATE, TrayChoice, tray_choice, tray_entries};
 
@@ -291,13 +293,7 @@ impl Updater {
             );
             let history = match decision {
                 Decision::Nothing => Vec::new(),
-                Decision::Announce { .. } => app
-                    .history_urls
-                    .iter()
-                    .find_map(|url| {
-                        download(url).ok().map(|text| parse_history(&text)).filter(|h| !h.is_empty())
-                    })
-                    .unwrap_or_default(),
+                Decision::Announce { .. } => published_history(app),
             };
             // The receiver going away only means the window closed.
             let _ = send.send(Message::Checked { decision, failure, history });
@@ -415,10 +411,15 @@ impl Updater {
             // so a thread that died cannot leave it waiting.
             let _wake_when_done = WakeOnDrop(waker.clone());
             let stages = send.clone();
-            let result = run_installer(&Setup::of(app), &news.versao, &move |stage| {
-                let _ = stages.send(Message::Stage(stage));
-                waker.wake();
-            });
+            let result = run_installer(
+                &Setup::of(app),
+                &news.versao,
+                &move |stage| {
+                    let _ = stages.send(Message::Stage(stage));
+                    waker.wake();
+                },
+                None,
+            );
             let _ = send.send(Message::Finished(news, result));
         });
     }
@@ -487,11 +488,37 @@ pub fn check_now(app: &InstalledApp) -> Result<(News, Decision), String> {
     Ok((news, decision))
 }
 
+/// What each version brought, newest first, as the repository tells it and as `app` knew when it was made:
+/// with no network, only the versions up to the one running. It is asked on this thread, as [`check_now`].
+pub fn history_now(app: &InstalledApp) -> Vec<News> {
+    join_history([published_history(app), app.history()])
+}
+
+/// The history of the repository, or nothing.
+fn published_history(app: &InstalledApp) -> Vec<News> {
+    app.history_urls
+        .iter()
+        .find_map(|url| download(url).ok().map(|text| parse_history(&text)).filter(|h| !h.is_empty()))
+        .unwrap_or_default()
+}
+
 /// Installs `news` now, on this thread, with the installer the window runs: the same lock,
 /// the same memory of a failed version and the same check that the installed copy answers
 /// with the new version. `on_stage` hears each stage the installer reports, to show it.
 pub fn install_now(app: &InstalledApp, news: &News, on_stage: &dyn Fn(String)) -> Result<(), String> {
-    run_installer(&Setup::of(app), &news.versao, on_stage)
+    run_installer(&Setup::of(app), &news.versao, on_stage, None)
+}
+
+/// [`install_now`] for as long as `go_on` says: it is asked every second, and the installer is stopped,
+/// with the compiler it started, when it says no. The installed program is left as it was. For a server
+/// that runs the update as a task somebody may cancel.
+pub fn install_while(
+    app: &InstalledApp,
+    news: &News,
+    on_stage: &dyn Fn(String),
+    go_on: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    run_installer(&Setup::of(app), &news.versao, on_stage, Some(go_on))
 }
 
 /// The latest version the repository announces, or why it could not be known.

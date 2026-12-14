@@ -561,8 +561,10 @@ fn group(v: f64) -> String {
 fn reporting(reports: Rc<Reports>, narrow: bool, links: Links) -> impl View {
     let last = reports.sales.pages.len().saturating_sub(1);
     let fan = PageFan::new()
-        .width(if narrow { 200.0 } else { 260.0 })
-        .spread(if narrow { 20.0 } else { 56.0 })
+        // The pages turn into an arc, which widens the fan: these sizes keep it beside the
+        // words on a desktop and inside a 375 px phone.
+        .width(if narrow { 170.0 } else { 240.0 })
+        .spread(if narrow { 16.0 } else { 40.0 })
         // Each page opens its own report in the designer (#130).
         .page(&reports.customers, 0, "Customer list", "designer/?report=customers")
         .page(&reports.invoice, 0, "Invoice", "designer/?report=invoice")

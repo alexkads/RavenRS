@@ -219,6 +219,7 @@ pub struct LogView {
     searchable: bool,
     controls: bool,
     height: f32,
+    fill: bool,
     label: Option<String>,
     on_line: Option<Rc<dyn Fn(usize)>>,
     keywords: Rc<Vec<(String, Tone)>>,
@@ -247,6 +248,7 @@ impl LogView {
             searchable: true,
             controls: true,
             height: 320.0,
+            fill: false,
             label: None,
             on_line: None,
             keywords: Rc::new(Vec::new()),
@@ -283,6 +285,14 @@ impl LogView {
     /// How tall the list of lines is, in points.
     pub fn height(mut self, height: f32) -> Self {
         self.height = height;
+        self.fill = false;
+        self
+    }
+
+    /// Takes the height its parent gives it instead of a fixed one: the lines fill what is left
+    /// under the bar, as in a panel of a `DockArea` or a pane that changes size.
+    pub fn fill(mut self) -> Self {
+        self.fill = true;
         self
     }
 
@@ -591,9 +601,9 @@ impl View for LogView {
             .row_height(LINE)
             .follow_end(following)
             .commands(commands.clone())
-            .scroll_across(widest)
-            .height(self.height)
-            .label(self.label.clone().unwrap_or_else(|| labels.log_name.clone()));
+            .scroll_across(widest);
+        let list = if self.fill { list } else { list.height(self.height) };
+        let list = list.label(self.label.clone().unwrap_or_else(|| labels.log_name.clone()));
         let said = if wanted.is_empty() {
             String::new()
         } else {
@@ -646,6 +656,8 @@ impl View for LogView {
             LayoutStyle {
                 spacing: 8.0,
                 min_width: Some(0.0),
+                min_height: Some(0.0),
+                grow: if self.fill { 1.0 } else { 0.0 },
                 align: Align::Stretch,
                 ..LayoutStyle::stack(Axis::Vertical)
             },
