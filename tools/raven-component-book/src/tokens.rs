@@ -43,7 +43,8 @@ pub fn color_roles() -> Vec<Semantic> {
     let mut roles = Semantic::TOKENS.to_vec();
     roles.extend([Semantic::Scrim, Semantic::Chart1]);
     roles.extend(Semantic::CHART_TOKENS);
-    roles.extend([Semantic::ChartGrid, Semantic::Guide]);
+    roles.extend([Semantic::ChartGrid, Semantic::Guide, Semantic::AccentSoft]);
+    roles.extend(Semantic::MARK_TOKENS);
     roles
 }
 

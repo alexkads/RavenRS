@@ -72,3 +72,22 @@ fn the_pointer_moves_the_points_it_passes() {
     };
     assert_ne!(run(still), run(lively), "the lively field moved where the pointer went");
 }
+
+#[test]
+fn it_grows_with_the_height_its_column_has_and_keeps_its_own_without_it() {
+    let height = |field: ParticleField| {
+        let column = VStack::new((field.label("Dust"),)).align(ravenrs_layout::Align::Stretch).height(500.0);
+        let mut ui =
+            Ui::new(VStack::new((column,)).align(ravenrs_layout::Align::Stretch), Theme::raven_dark());
+        ui.set_viewport(Size::new(600.0, 800.0), 1.0);
+        ui.update();
+        let tree = ui.access_tree();
+        tree.nodes.iter().find(|n| n.role == Role::Image).expect("the field").bounds.height()
+    };
+    let dust = || ParticleField::new(ParticleShape::cloud()).count(50);
+    assert_eq!(height(dust()), 240.0);
+    assert_eq!(height(dust().grow(1.0)), 500.0);
+    for odd in [f32::NAN, f32::INFINITY, -1.0] {
+        assert_eq!(height(dust().grow(odd)), 240.0, "{odd} is no growth");
+    }
+}

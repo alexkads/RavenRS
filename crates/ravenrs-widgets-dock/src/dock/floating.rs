@@ -10,7 +10,7 @@ use ravenrs_style::{Semantic, TextStyle, Weight};
 
 use super::area::{
     Actions, DockArea, FLOAT_MIN, GRAB, KEY_FLOATING, KEY_STRIP, Options, Parts, Sizing, TAB_HEIGHT,
-    float_key, key_of, panel_items, placed, unsaved_dot,
+    badge_of, float_key, heard, key_of, panel_items, placed, unsaved_dot,
 };
 use super::drag::{self, Dragger, Shown, WindowBox};
 use super::geometry::{self, Arranged};
@@ -326,6 +326,7 @@ impl DockArea {
         let attrs = util::attrs(&theme, TextStyle::Callout, Some(Weight::SEMIBOLD));
         let room = LayoutStyle { grow: 1.0, min_width: Some(0.0), ..LayoutStyle::leaf() };
         parts_of.push(cx.text_truncated(self.title_of(front), &attrs, ink, room));
+        parts_of.extend(self.panel(front).and_then(|panel| badge_of(cx, panel)));
         if self.panel(front).is_some_and(|panel| panel.unsaved) {
             parts_of.push(unsaved_dot(cx));
         }
@@ -570,6 +571,8 @@ impl WindowView<'_> {
             };
             let paint = if single { Paint::Custom(Rc::new(record)) } else { Paint::None };
             inside.push(cx.container(style, &[text], paint));
+            let only = self.area.panel(&id).filter(|_| single);
+            inside.extend(only.and_then(|panel| badge_of(cx, panel)));
             if single && self.area.panel(&id).is_some_and(|panel| panel.unsaved) {
                 inside.push(unsaved_dot(cx));
             }
@@ -751,8 +754,21 @@ impl View for WindowView<'_> {
         }
         let name = self.area.name_of(&labels, &self.panels, id);
         let semantics = Semantics::new(Role::Dialog).name(labels.dock_floating_name(&name));
-        let unsaved = self.panels.iter().any(|id| self.area.panel(id).is_some_and(|panel| panel.unsaved));
-        cx.semantics(node, if unsaved { semantics.description(labels.unsaved.clone()) } else { semantics });
+        let heard = match self.panels.as_slice() {
+            [only] => self.area.panel(only).and_then(|panel| heard(panel, &labels)),
+            // Each of several has its badge on its own tab.
+            panels => {
+                let unsaved = panels.iter().any(|id| self.area.panel(id).is_some_and(|panel| panel.unsaved));
+                unsaved.then(|| labels.unsaved.clone())
+            }
+        };
+        cx.semantics(
+            node,
+            match heard {
+                Some(heard) => semantics.description(heard),
+                None => semantics,
+            },
+        );
         cx.test_id(node, &format!("floating:{id}"));
         node
     }

@@ -137,6 +137,8 @@ pub(super) struct Field<'a> {
     pub borders: bool,
     /// Whether what is held can be let go over nothing.
     pub floats: bool,
+    /// The docks the area shows as rails because it is too narrow for them.
+    pub collapsed: &'a [DockSide],
 }
 
 /// The arrangement after a drop, or nothing if it would stay as it is. Docks grow no further than
@@ -430,9 +432,13 @@ impl Field<'_> {
                 .or_else(|| self.windows.iter().find_map(|window| self.box_of(window, holder)));
         }
         let next = dropped(self.layout, held, target, self.metrics)?;
-        let Tree::Window(id) = next.tree_of(&held.front)? else {
-            let arranged = arrange(&next, self.arranged.size, self.metrics);
-            return self.box_of(&arranged, &held.front);
+        let id = match next.tree_of(&held.front)? {
+            Tree::Window(id) => id,
+            Tree::Side(side) => {
+                let arranged = arrange(&next.collapsed(self.collapsed), self.arranged.size, self.metrics);
+                let rail = || arranged.rails.iter().find(|(at, _)| *at == side).map(|(_, rail)| *rail);
+                return self.box_of(&arranged, &held.front).or_else(rail);
+            }
         };
         let window = std::iter::once(self.arranged)
             .chain(self.windows)
@@ -521,6 +527,7 @@ mod tests {
         windows: Vec<Arranged>,
         floats: bool,
         refuses: Option<DockSide>,
+        collapsed: Vec<DockSide>,
     }
 
     impl Scene {
@@ -535,7 +542,7 @@ mod tests {
                     Some(arrange_window(node, id, rect, &METRICS))
                 })
                 .collect();
-            Self { layout, arranged, windows, floats: true, refuses: None }
+            Self { layout, arranged, windows, floats: true, refuses: None, collapsed: Vec::new() }
         }
 
         fn find(&self, held: &Held, at: Point, last: Option<&Aim>) -> Found {
@@ -556,6 +563,7 @@ mod tests {
                 refusal: &|side| (self.refuses == Some(side)).then(|| "no".to_owned()),
                 borders: true,
                 floats: self.floats,
+                collapsed: &self.collapsed,
             }
             .find(held, at, last)
         }
@@ -612,6 +620,19 @@ mod tests {
             let after = Scene::new(next, 1200.0, 800.0);
             assert_eq!(aim.mark, Some(after.group("d")), "{:?}", aim.what);
         }
+    }
+
+    #[test]
+    fn a_dock_shown_as_a_rail_is_marked_on_the_rail() {
+        let mut scene = Scene::new(full(), 900.0, 700.0);
+        scene.collapsed = vec![DockSide::Right];
+        scene.arranged = arrange(&full().collapsed(&scene.collapsed), Size::new(900.0, 700.0), &METRICS);
+        let rail = scene.arranged.rails.iter().find(|(side, _)| *side == DockSide::Right).expect("a rail").1;
+        let inside = scene.body("c").center();
+        let border = button(&scene.find(&one("d"), inside, None), Spot::Border(DockSide::Right)).clone();
+        let aim = scene.find(&one("d"), border.rect.center(), None).aim.expect("an aim");
+        assert_eq!(aim.target, DockDrop::Outer(DockSide::Right));
+        assert_eq!(aim.mark, Some(rail));
     }
 
     #[test]

@@ -102,10 +102,27 @@ fn line_of(lines: &[(usize, usize)], caret: usize) -> usize {
     lines.iter().rposition(|(start, _)| *start <= caret).unwrap_or(0)
 }
 
-/// Something a code area can put at the caret: what the list shows, a muted detail beside
-/// it (a type, say), and the text that goes in.
+/// What a code area can put at the caret: what the list shows, a muted detail beside it (a
+/// type, say), and the text that goes in, read where whoever offers them keeps them.
 #[doc(hidden)]
-pub type Suggestion = (String, Option<String>, String);
+pub trait Suggestions {
+    /// The ones that fit `word`, the word being typed in small letters, in the order to show.
+    fn narrow(&self, word: &str) -> Rc<Narrowed>;
+    /// The label, the detail and what goes in, of the one at `index`.
+    fn at(&self, index: usize) -> Option<(&str, Option<&str>, &str)>;
+}
+
+/// The suggestions that fit the word being typed.
+#[derive(Debug, Default)]
+#[doc(hidden)]
+pub struct Narrowed {
+    /// The index of each one the list goes through.
+    #[doc(hidden)]
+    pub shown: Vec<usize>,
+    /// How many more fit, past the limit of the list.
+    #[doc(hidden)]
+    pub more: usize,
+}
 
 /// Something asked at a char index of the text: suggestions there, a tip about what is there,
 /// or where it is defined.
@@ -160,7 +177,7 @@ pub struct CodeLook {
     pub on_complete: Option<AtIndex>,
     /// What the list under the caret offers, narrowed by the word being typed.
     #[doc(hidden)]
-    pub suggestions: Rc<Vec<Suggestion>>,
+    pub suggestions: Option<Rc<dyn Suggestions>>,
     /// Asked for a tip about what is under the pointer once it rests there.
     #[doc(hidden)]
     pub on_hover: Option<AtIndex>,
@@ -188,7 +205,7 @@ impl CodeLook {
             follow_caret: false,
             follow_end: false,
             on_complete: None,
-            suggestions: Rc::new(Vec::new()),
+            suggestions: None,
             on_hover: None,
             hover: None,
             on_go_to: None,
@@ -198,7 +215,8 @@ impl CodeLook {
 
 /// The list of suggestions under the caret of a code area.
 struct SuggestionList {
-    items: Vec<Suggestion>,
+    offered: Rc<dyn Suggestions>,
+    narrowed: Rc<Narrowed>,
     chosen: usize,
     pick: Rc<dyn Fn(usize)>,
 }
@@ -212,13 +230,15 @@ impl View for SuggestionList {
         let caption = util::attrs(&theme, TextStyle::Caption, None);
         // Twelve at most, with the chosen one among them.
         let first = self.chosen.saturating_sub(SHOWN_SUGGESTIONS - 1);
-        let rows: Vec<NodeId> = self
-            .items
+        let mut rows: Vec<NodeId> = self
+            .narrowed
+            .shown
             .iter()
             .enumerate()
             .skip(first)
             .take(SHOWN_SUGGESTIONS)
-            .map(|(i, (label, detail, _))| {
+            .filter_map(|(i, index)| {
+                let (label, detail, _) = self.offered.at(*index)?;
                 let name = cx.text(label, &attrs, theme.color(Semantic::Ink), LayoutStyle::leaf());
                 let mut parts = vec![name];
                 if let Some(detail) = detail {
@@ -245,13 +265,23 @@ impl View for SuggestionList {
                 let pick = self.pick.clone();
                 cx.on_click(row, Rc::new(move || pick(i)));
                 cx.cursor(row, CursorIcon::Pointer);
-                cx.semantics(
-                    row,
-                    Semantics::new(Role::ListBoxOption).name(label.clone()).selected(i == self.chosen),
-                );
-                row
+                cx.semantics(row, Semantics::new(Role::ListBoxOption).name(label).selected(i == self.chosen));
+                Some(row)
             })
             .collect();
+        if self.narrowed.more > 0 {
+            let words = cx.labels().code_more_suggestions.replace("{count}", &self.narrowed.more.to_string());
+            let note = cx.text(&words, &caption, theme.color(Semantic::InkMuted), LayoutStyle::leaf());
+            rows.push(cx.container(
+                LayoutStyle {
+                    padding: Insets::symmetric(3.0, 8.0),
+                    align_self: Some(Align::Stretch),
+                    ..LayoutStyle::stack(Axis::Horizontal)
+                },
+                &[note],
+                Paint::None,
+            ));
+        }
         let list = cx.container(
             LayoutStyle {
                 padding: Insets::uniform(4.0),
@@ -789,19 +819,17 @@ impl View for TextArea {
         // The suggestions that fit the word being typed, and a point under its start for them.
         let prefix_start = word_before(&chars, caret);
         let typed_word: String = chars[prefix_start..caret].iter().collect::<String>().to_lowercase();
-        let offered: Vec<Suggestion> = match &code {
-            Some(look) if focused && suggesting.get() => look
-                .suggestions
-                .iter()
-                .filter(|(label, _, _)| {
-                    typed_word.is_empty() || label.to_lowercase().starts_with(&typed_word)
-                })
-                .take(50)
-                .cloned()
-                .collect(),
-            _ => Vec::new(),
-        };
-        let list_anchor = (!offered.is_empty()).then(|| {
+        let offered: Option<(Rc<dyn Suggestions>, Rc<Narrowed>)> = match &code {
+            Some(look) if focused && suggesting.get() => look.suggestions.clone(),
+            _ => None,
+        }
+        .map(|offered| {
+            let narrowed = offered.narrow(&typed_word);
+            (offered, narrowed)
+        })
+        .filter(|(_, narrowed)| !narrowed.shown.is_empty());
+        let offered_count = offered.as_ref().map_or(0, |(_, narrowed)| narrowed.shown.len());
+        let list_anchor = offered.is_some().then(|| {
             let spot = (x_at(prefix_start, caret_line), (caret_line + 1) as f32 * line_height);
             cx.container(
                 LayoutStyle {
@@ -1034,7 +1062,10 @@ impl View for TextArea {
                 (self.value.clone(), cursor.clone(), history.clone(), suggesting.clone());
             let offered = offered.clone();
             Rc::new(move |i| {
-                let Some((_, _, put)) = offered.get(i) else { return };
+                let Some((all, narrowed)) = &offered else { return };
+                let Some((_, _, put)) = narrowed.shown.get(i).and_then(|index| all.at(*index)) else {
+                    return;
+                };
                 let before = value.get();
                 let c = cursor.get();
                 let chars: Vec<char> = before.chars().collect();
@@ -1048,14 +1079,15 @@ impl View for TextArea {
                 suggesting.set(false);
             })
         };
-        if let Some(anchor) = list_anchor {
+        if let (Some(anchor), Some((all, narrowed))) = (list_anchor, offered) {
             let close: Rc<dyn Fn()> = {
                 let suggesting = suggesting.clone();
                 Rc::new(move || suggesting.set(false))
             };
             let list = SuggestionList {
-                items: offered.clone(),
-                chosen: chosen.get().min(offered.len() - 1),
+                offered: all,
+                narrowed,
+                chosen: chosen.get().min(offered_count - 1),
                 pick: accept.clone(),
             };
             cx.overlay(anchor, Placement::Below, &list, Some(close));
@@ -1121,7 +1153,6 @@ impl View for TextArea {
         let (value, clipboard) = (self.value.clone(), cx.clipboard());
         let indent = code.as_ref().map_or(0, |c| c.indent);
         let complete = code.as_ref().and_then(|c| c.on_complete.clone());
-        let offered_count = offered.len();
         cx.on_key(
             node,
             Rc::new(move |key, modifiers| {

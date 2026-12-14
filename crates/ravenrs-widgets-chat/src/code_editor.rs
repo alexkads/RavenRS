@@ -1,6 +1,7 @@
 //! An editor of source code: a monospaced text area with line numbers, colors by
 //! language, and lines marked where something is wrong.
 
+use std::cell::{OnceCell, RefCell};
 use std::fmt;
 use std::rc::Rc;
 
@@ -10,7 +11,7 @@ use ravenrs_reactive::{Binding, State};
 use ravenrs_style::{Semantic, TextStyle};
 
 use crate::context::{BuildCx, NodeId, Paint, QuadPaint};
-use crate::editors::{CodeLook, Highlighter, LineMark};
+use crate::editors::{CodeLook, Highlighter, LineMark, Narrowed, Suggestions};
 use crate::text_field::{Cursor, TextHistory};
 use crate::{Button, ButtonSize, ButtonStyle, IconButton, IconName, TextArea, TextField, Tone, View, util};
 
@@ -27,6 +28,12 @@ pub enum CodeLanguage {
     /// TOML: tables, keys, strings, numbers, booleans and comments, as a `.rpw.toml` or a
     /// `Cargo.toml` (#902).
     Toml,
+    /// JSON: keys, strings, numbers, booleans and `null`. The place where the text stops being
+    /// JSON is marked as an error, with no diagnostic from the app.
+    Json,
+    /// A shell script, as `sh` and `bash` read it: keywords, strings, variables (inside double
+    /// quotes too), numbers and comments.
+    Shell,
 }
 
 /// Something found at a place in the code: what [`CodeEditor::diagnostics`] marks and
@@ -74,6 +81,7 @@ pub fn tone_color(tone: Tone) -> Semantic {
         Tone::Warning => Semantic::Warning,
         Tone::Success => Semantic::Success,
         Tone::Accent => Semantic::Accent,
+        Tone::Ink => Semantic::Ink,
         Tone::Neutral => Semantic::InkMuted,
         // The base may add more.
         _ => Semantic::InkMuted,
@@ -102,6 +110,7 @@ pub fn tone_color(tone: Tone) -> Semantic {
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
 pub struct CodeEditor {
     value: Binding<String>,
+    label: Option<String>,
     language: CodeLanguage,
     line_numbers: bool,
     diagnostics: Vec<CodeDiagnostic>,
@@ -114,10 +123,30 @@ pub struct CodeEditor {
     history: Option<State<TextHistory>>,
     follow_end: bool,
     on_complete: Option<Rc<dyn Fn(usize)>>,
-    completions: Vec<CodeCompletion>,
+    completions: Rc<[CodeCompletion]>,
+    completion_match: CompletionMatch,
+    completion_limit: usize,
     on_hover: Option<Rc<dyn Fn(usize)>>,
     hover: Option<String>,
     on_go_to: Option<Rc<dyn Fn(usize)>>,
+}
+
+/// How many suggestions a [`CodeEditor`] lists when no limit is given.
+const COMPLETION_LIMIT: usize = 50;
+
+/// Which suggestions fit the word being typed in a [`CodeEditor`], whatever its capitals.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "variants"))]
+pub enum CompletionMatch {
+    /// The ones that start with it.
+    #[default]
+    Prefix,
+    /// The ones that have it anywhere: `lines` finds `PO_LINES_ALL`.
+    Contains,
+    /// The ones whose parts start with it, in order: `pla` and `lines` find `PO_LINES_ALL`, and
+    /// `gn` finds `getName`. A part starts after `_` or `.`, and at a capital letter.
+    Words,
 }
 
 /// Something a [`CodeEditor`] offers to put at the caret, from
@@ -169,6 +198,7 @@ impl CodeEditor {
     pub fn new(value: Binding<String>) -> Self {
         Self {
             value,
+            label: None,
             language: CodeLanguage::Rust,
             line_numbers: true,
             diagnostics: Vec::new(),
@@ -181,7 +211,9 @@ impl CodeEditor {
             history: None,
             follow_end: false,
             on_complete: None,
-            completions: Vec::new(),
+            completions: Rc::new([]),
+            completion_match: CompletionMatch::Prefix,
+            completion_limit: COMPLETION_LIMIT,
             on_hover: None,
             hover: None,
             on_go_to: None,
@@ -206,7 +238,29 @@ impl CodeEditor {
 
     /// What the list of suggestions offers, once [`on_complete`](Self::on_complete) asked.
     pub fn completions(mut self, completions: Vec<CodeCompletion>) -> Self {
+        self.completions = completions.into();
+        self
+    }
+
+    /// The same, for a list the app makes once and keeps, such as the thousands of names of a
+    /// catalog: building the editor again copies nothing of it.
+    pub fn completions_shared(mut self, completions: Rc<[CodeCompletion]>) -> Self {
         self.completions = completions;
+        self
+    }
+
+    /// Which suggestions fit the word being typed: the ones that start with it by default. With
+    /// the other ways, the ones that start with it come first, and the rest after them, in the
+    /// order they were given.
+    pub fn completion_match(mut self, way: CompletionMatch) -> Self {
+        self.completion_match = way;
+        self
+    }
+
+    /// How many suggestions the list goes through, at least 1; 50 by default. When more fit,
+    /// its last line says how many stayed out.
+    pub fn completion_limit(mut self, limit: usize) -> Self {
+        self.completion_limit = limit.max(1);
         self
     }
 
@@ -251,6 +305,12 @@ impl CodeEditor {
         self
     }
 
+    /// What screen readers call it, such as the name of the file.
+    pub fn label(mut self, name: impl Into<String>) -> Self {
+        self.label = Some(name.into());
+        self
+    }
+
     /// The language it colors.
     pub fn language(mut self, language: CodeLanguage) -> Self {
         self.language = language;
@@ -292,6 +352,141 @@ impl CodeEditor {
         self.read_only = read_only;
         self
     }
+}
+
+/// The suggestions of a [`CodeEditor`], and what was worked out to search them, kept while they
+/// are the same list searched the same way.
+struct Catalog {
+    items: Rc<[CodeCompletion]>,
+    way: CompletionMatch,
+    limit: usize,
+    /// The labels in small letters, once something is typed.
+    lower: OnceCell<Vec<String>>,
+    /// The parts of each label in small letters, apart by `\0`, for [`CompletionMatch::Words`].
+    parts: OnceCell<Vec<String>>,
+    /// The last word searched, and what fit it: the list is built again while it stays open.
+    last: RefCell<Option<(String, Rc<Narrowed>)>>,
+}
+
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl Catalog {
+    fn of(editor: &CodeEditor) -> Self {
+        Self {
+            items: editor.completions.clone(),
+            way: editor.completion_match,
+            limit: editor.completion_limit,
+            lower: OnceCell::new(),
+            parts: OnceCell::new(),
+            last: RefCell::new(None),
+        }
+    }
+
+    /// Whether it is still what `editor` offers.
+    fn is_of(&self, editor: &CodeEditor) -> bool {
+        Rc::ptr_eq(&self.items, &editor.completions)
+            && self.way == editor.completion_match
+            && self.limit == editor.completion_limit
+    }
+
+    fn search(&self, word: &str) -> Narrowed {
+        let count = self.items.len();
+        if word.is_empty() {
+            let shown = count.min(self.limit);
+            return Narrowed { shown: (0..shown).collect(), more: count - shown };
+        }
+        let lower =
+            self.lower.get_or_init(|| self.items.iter().map(|item| item.label.to_lowercase()).collect());
+        let mut first = Vec::new();
+        let mut rest = Vec::new();
+        match self.way {
+            CompletionMatch::Prefix => {
+                first.extend((0..count).filter(|&i| lower[i].starts_with(word)));
+            }
+            CompletionMatch::Contains => {
+                for (i, label) in lower.iter().enumerate() {
+                    if label.starts_with(word) {
+                        first.push(i);
+                    } else if label.contains(word) {
+                        rest.push(i);
+                    }
+                }
+            }
+            CompletionMatch::Words => {
+                let parts =
+                    self.parts.get_or_init(|| self.items.iter().map(|item| parts_of(&item.label)).collect());
+                // `_` is between the parts, and in none of them.
+                let typed: Vec<char> = word.chars().filter(|c| *c != '_').collect();
+                let mut reached = Vec::new();
+                for (i, label) in lower.iter().enumerate() {
+                    if label.starts_with(word) {
+                        first.push(i);
+                    } else if !typed.is_empty() && starts_parts(&typed, &parts[i], &mut reached) {
+                        rest.push(i);
+                    }
+                }
+            }
+        }
+        first.append(&mut rest);
+        let more = first.len().saturating_sub(self.limit);
+        first.truncate(self.limit);
+        Narrowed { shown: first, more }
+    }
+}
+
+impl Suggestions for Catalog {
+    fn narrow(&self, word: &str) -> Rc<Narrowed> {
+        let known = self.last.borrow().as_ref().filter(|(last, _)| last == word).map(|(_, fit)| fit.clone());
+        known.unwrap_or_else(|| {
+            let fit = Rc::new(self.search(word));
+            *self.last.borrow_mut() = Some((word.to_owned(), fit.clone()));
+            fit
+        })
+    }
+
+    fn at(&self, index: usize) -> Option<(&str, Option<&str>, &str)> {
+        let item = self.items.get(index)?;
+        Some((item.label.as_str(), item.detail.as_deref(), item.insert.as_str()))
+    }
+}
+
+/// The parts of a name in small letters, apart by `\0`: they start after `_` and `.`, and where
+/// capitals do, as in `getName` and `HTTPServer`.
+fn parts_of(label: &str) -> String {
+    let chars: Vec<char> = label.chars().collect();
+    let mut parts = String::with_capacity(label.len() + 4);
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '_' || c == '.' {
+            parts.push('\0');
+            continue;
+        }
+        let after_capital = i.checked_sub(1).is_some_and(|b| chars[b].is_uppercase());
+        let before_small = chars.get(i + 1).is_some_and(|next| next.is_lowercase());
+        if c.is_uppercase() && (!after_capital || before_small) {
+            parts.push('\0');
+        }
+        parts.extend(c.to_lowercase());
+    }
+    parts
+}
+
+/// Whether `word` is made of the starts of some of `parts`, in their order. `reached` is room
+/// to work in, kept from one label to the next.
+fn starts_parts(word: &[char], parts: &str, reached: &mut Vec<bool>) -> bool {
+    // How much of the word the parts so far can make.
+    reached.clear();
+    reached.resize(word.len() + 1, false);
+    reached[0] = true;
+    for part in parts.split('\0') {
+        // From the end, so a part is not used twice.
+        for from in (0..word.len()).rev() {
+            if !reached[from] {
+                continue;
+            }
+            let same = part.chars().zip(&word[from..]).take_while(|(a, b)| a == *b).count();
+            reached[from + 1..=from + same].fill(true);
+        }
+    }
+    reached[word.len()]
 }
 
 /// What the find bar of a [`CodeEditor`] holds.
@@ -369,8 +564,10 @@ impl View for CodeEditor {
             CodeLanguage::Plain => None,
             CodeLanguage::Rust => Some(Rc::new(highlight_rust)),
             CodeLanguage::Toml => Some(Rc::new(highlight_toml)),
+            CodeLanguage::Json => Some(Rc::new(highlight_json)),
+            CodeLanguage::Shell => Some(Rc::new(highlight_shell)),
         };
-        let marks: Vec<LineMark> = self
+        let mut marks: Vec<LineMark> = self
             .diagnostics
             .iter()
             .filter(|d| d.line > 0)
@@ -379,6 +576,28 @@ impl View for CodeEditor {
                 (d.line - 1, tone_color(d.tone), columns)
             })
             .collect();
+        // What the mark of an error in JSON says to who does not see it.
+        let mut problem = None;
+        if self.language == CodeLanguage::Json
+            && let Some((from, to)) = json_error(&text)
+        {
+            let (line, column) = line_and_column(&text, from);
+            marks.push((line - 1, tone_color(Tone::Danger), Some((column - 1, column - 1 + to - from))));
+            problem = Some(
+                cx.labels()
+                    .code_json_error
+                    .replace("{line}", &line.to_string())
+                    .replace("{column}", &column.to_string()),
+            );
+        }
+        // Kept while the suggestions are the same, so searching them works out little each time.
+        let kept = cx.use_state(|| Rc::new(RefCell::new(None::<Rc<Catalog>>))).get();
+        let same = kept.borrow().as_ref().filter(|catalog| catalog.is_of(self)).cloned();
+        let catalog = same.unwrap_or_else(|| {
+            let catalog = Rc::new(Catalog::of(self));
+            *kept.borrow_mut() = Some(catalog.clone());
+            catalog
+        });
         let look = CodeLook {
             highlight,
             line_numbers: self.line_numbers,
@@ -390,12 +609,7 @@ impl View for CodeEditor {
             follow_caret: open,
             follow_end: self.follow_end,
             on_complete: self.on_complete.clone(),
-            suggestions: Rc::new(
-                self.completions
-                    .iter()
-                    .map(|c| (c.label.clone(), c.detail.clone(), c.insert.clone()))
-                    .collect(),
-            ),
+            suggestions: Some(catalog),
             on_hover: self.on_hover.clone(),
             hover: self.hover.clone(),
             on_go_to: self.on_go_to.clone(),
@@ -408,6 +622,7 @@ impl View for CodeEditor {
             .focus_request(focus.clone())
             .history(history.clone());
         let area = cx.keyed_child(1, &area);
+        cx.rename_control(area, self.label.as_deref(), problem.as_deref());
         let mut children = Vec::new();
         if open {
             let bar = FindBar {
@@ -795,6 +1010,280 @@ fn highlight_toml(text: &str) -> Vec<(usize, usize, Semantic)> {
                 Some((_, end, last)) if *end == start && *last == semantic => *end = i,
                 _ => spans.push((start, i, semantic)),
             }
+        }
+    }
+    spans
+}
+
+/// Adds a colored stretch, joined to the one before it when they touch in the same color.
+fn color(spans: &mut Vec<(usize, usize, Semantic)>, from: usize, to: usize, semantic: Semantic) {
+    match spans.last_mut() {
+        Some((_, end, last)) if *end == from && *last == semantic => *end = to,
+        _ => spans.push((from, to, semantic)),
+    }
+}
+
+/// The colored stretches of JSON `text`, by character: keys, strings, numbers, booleans and
+/// `null`, in the colors [`highlight_rust`] gives the same kinds of thing. It reads tokens, so
+/// text that is not JSON yet is colored too.
+fn highlight_json(text: &str) -> Vec<(usize, usize, Semantic)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let start = i;
+        if c == '"' {
+            i += 1;
+            while i < chars.len() && chars[i] != '"' && chars[i] != '\n' {
+                i += if chars[i] == '\\' && chars.get(i + 1).is_some_and(|next| *next != '\n') {
+                    2
+                } else {
+                    1
+                };
+            }
+            i = (i + usize::from(chars.get(i) == Some(&'"'))).min(chars.len());
+            let key = chars[i..].iter().find(|c| !c.is_whitespace()) == Some(&':');
+            color(&mut spans, start, i, if key { Semantic::Chart2 } else { Semantic::Success });
+        } else if c.is_ascii_digit() || (c == '-' && chars.get(i + 1).is_some_and(char::is_ascii_digit)) {
+            i += 1;
+            while i < chars.len()
+                && (chars[i].is_ascii_digit() || matches!(chars[i], '.' | 'e' | 'E' | '+' | '-'))
+            {
+                i += 1;
+            }
+            color(&mut spans, start, i, Semantic::Chart3);
+        } else if c.is_alphanumeric() || c == '_' {
+            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            if matches!(word.as_str(), "true" | "false" | "null") {
+                color(&mut spans, start, i, Semantic::FocusRing);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    spans
+}
+
+/// What may come next in JSON.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JsonNext {
+    Value,
+    /// A value, or the end of the list that just opened.
+    FirstValue,
+    Key,
+    /// A key, or the end of the object that just opened.
+    FirstKey,
+    Colon,
+    CommaOrEnd,
+    Nothing,
+}
+
+/// Where `text` stops being JSON, as the char indices of what is wrong; `None` when it is JSON,
+/// and while nothing is written. A text that ends too soon is wrong at its end.
+fn json_error(text: &str) -> Option<(usize, usize)> {
+    let chars: Vec<char> = text.chars().collect();
+    let blank = |c: char| matches!(c, ' ' | '\t' | '\n' | '\r');
+    let end = chars.iter().rposition(|c| !blank(*c))? + 1;
+    // The closing of each list and object still open.
+    let mut open: Vec<char> = Vec::new();
+    let mut next = JsonNext::Value;
+    let mut i = 0;
+    while i < end {
+        let c = chars[i];
+        if blank(c) {
+            i += 1;
+            continue;
+        }
+        let value = matches!(next, JsonNext::Value | JsonNext::FirstValue);
+        let key = matches!(next, JsonNext::Key | JsonNext::FirstKey);
+        let wrong = Some((i, i + 1));
+        match c {
+            '"' if value || key => match json_string_end(&chars, i) {
+                Ok(after) => i = after,
+                Err(problem) => return Some(problem),
+            },
+            '{' if value => {
+                open.push('}');
+                next = JsonNext::FirstKey;
+                i += 1;
+                continue;
+            }
+            '[' if value => {
+                open.push(']');
+                next = JsonNext::FirstValue;
+                i += 1;
+                continue;
+            }
+            '}' | ']' => {
+                let closes = matches!(next, JsonNext::CommaOrEnd | JsonNext::FirstKey | JsonNext::FirstValue);
+                if !closes || open.last() != Some(&c) {
+                    return wrong;
+                }
+                open.pop();
+                i += 1;
+            }
+            ',' if next == JsonNext::CommaOrEnd => {
+                next = if open.last() == Some(&'}') { JsonNext::Key } else { JsonNext::Value };
+                i += 1;
+                continue;
+            }
+            ':' if next == JsonNext::Colon => {
+                next = JsonNext::Value;
+                i += 1;
+                continue;
+            }
+            '"' | '{' | '[' | ',' | ':' => return wrong,
+            _ => {
+                let length = chars[i..end]
+                    .iter()
+                    .take_while(|c| !blank(**c) && !matches!(**c, '"' | '{' | '}' | '[' | ']' | ',' | ':'))
+                    .count();
+                let word: String = chars[i..i + length].iter().collect();
+                let known = matches!(word.as_str(), "true" | "false" | "null") || is_json_number(&word);
+                if !(value && known) {
+                    return Some((i, i + length));
+                }
+                i += length;
+            }
+        }
+        // Past a key, or past a whole value.
+        next = if key && c == '"' {
+            JsonNext::Colon
+        } else if open.is_empty() {
+            JsonNext::Nothing
+        } else {
+            JsonNext::CommaOrEnd
+        };
+    }
+    (next != JsonNext::Nothing).then_some((end, end + 1))
+}
+
+/// The index after the JSON string that opens at `from`, or where it goes wrong.
+fn json_string_end(chars: &[char], from: usize) -> Result<usize, (usize, usize)> {
+    let mut i = from + 1;
+    while let Some(&c) = chars.get(i) {
+        match c {
+            '"' => return Ok(i + 1),
+            '\\' => match chars.get(i + 1) {
+                Some('"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't') => i += 2,
+                Some('u')
+                    if chars.get(i + 2..i + 6).is_some_and(|hex| hex.iter().all(char::is_ascii_hexdigit)) =>
+                {
+                    i += 6;
+                }
+                _ => return Err((i, i + 2)),
+            },
+            // Not closed on its line.
+            '\n' | '\r' => break,
+            c if c < ' ' => return Err((i, i + 1)),
+            _ => i += 1,
+        }
+    }
+    Err((from, i))
+}
+
+/// Whether `word` is a number as JSON writes it: no `+` before it, no zeros before it, and a
+/// digit on both sides of the point.
+fn is_json_number(word: &str) -> bool {
+    let word = word.strip_prefix('-').unwrap_or(word);
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let (amount, power) = match word.split_once(['e', 'E']) {
+        Some((amount, power)) => (amount, Some(power)),
+        None => (word, None),
+    };
+    let (whole, part) = match amount.split_once('.') {
+        Some((whole, part)) => (whole, Some(part)),
+        None => (amount, None),
+    };
+    digits(whole)
+        && (whole == "0" || !whole.starts_with('0'))
+        && part.is_none_or(digits)
+        && power.is_none_or(|power| digits(power.strip_prefix(['+', '-']).unwrap_or(power)))
+}
+
+const SHELL_KEYWORDS: &[&str] = &[
+    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "in",
+    "select", "function", "return", "break", "continue", "exit", "export", "local", "readonly", "set",
+    "unset", "shift", "source", "true", "false",
+];
+
+/// The index after the shell variable that starts at the `$` in `from`: `$HOME`, `${HOME:-/}`,
+/// `$1` or `$?`. The same index when no name follows it.
+fn shell_variable_end(chars: &[char], from: usize) -> usize {
+    match chars.get(from + 1) {
+        Some('{') => {
+            let close = chars[from..].iter().position(|c| matches!(c, '}' | '\n'));
+            match close {
+                Some(at) => from + at + usize::from(chars[from + at] == '}'),
+                None => chars.len(),
+            }
+        }
+        Some(c) if c.is_ascii_digit() || matches!(c, '?' | '#' | '@' | '*' | '$' | '!' | '-') => from + 2,
+        Some(c) if c.is_ascii_alphabetic() || *c == '_' => {
+            let rest = chars[from + 1..].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == '_');
+            from + 1 + rest.count()
+        }
+        _ => from,
+    }
+}
+
+/// The colored stretches of a shell script, by character: keywords, strings, variables, numbers
+/// and comments, in the colors [`highlight_rust`] gives the same kinds of thing.
+fn highlight_shell(text: &str) -> Vec<(usize, usize, Semantic)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut spans = Vec::new();
+    let mut i = 0;
+    // Inside double quotes, where variables are still read.
+    let mut quoted = false;
+    while i < chars.len() {
+        let c = chars[i];
+        let start = i;
+        if c == '\\' {
+            // What comes after it stands for itself.
+            i = (i + 2).min(chars.len());
+            if quoted {
+                color(&mut spans, start, i, Semantic::Success);
+            }
+        } else if c == '$' && shell_variable_end(&chars, i) > i {
+            i = shell_variable_end(&chars, i);
+            color(&mut spans, start, i, Semantic::Chart2);
+        } else if c == '"' {
+            i += 1;
+            quoted = !quoted;
+            color(&mut spans, start, i, Semantic::Success);
+        } else if quoted {
+            i += 1;
+            color(&mut spans, start, i, Semantic::Success);
+        } else if c == '\'' {
+            let close = chars[i + 1..].iter().position(|c| *c == '\'');
+            i = close.map_or(chars.len(), |at| i + at + 2);
+            color(&mut spans, start, i, Semantic::Success);
+        } else if c == '#' && (i == 0 || chars[i - 1].is_whitespace() || chars[i - 1] == ';') {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            color(&mut spans, start, i, Semantic::InkMuted);
+        } else if c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/') {
+            // A whole word, so `for` in `--for` or `4` in `x86/4` is not taken apart.
+            while i < chars.len() && (chars[i].is_alphanumeric() || matches!(chars[i], '_' | '-' | '.' | '/'))
+            {
+                i += 1;
+            }
+            let word: String = chars[start..i].iter().collect();
+            if chars.get(i) == Some(&'=') && !word.contains(['-', '.', '/']) {
+                // A variable being given its value.
+                color(&mut spans, start, i, Semantic::Chart2);
+            } else if SHELL_KEYWORDS.contains(&word.as_str()) {
+                color(&mut spans, start, i, Semantic::FocusRing);
+            } else if word.starts_with(|c: char| c.is_ascii_digit()) && word.parse::<f64>().is_ok() {
+                color(&mut spans, start, i, Semantic::Chart3);
+            }
+        } else {
+            i += 1;
         }
     }
     spans

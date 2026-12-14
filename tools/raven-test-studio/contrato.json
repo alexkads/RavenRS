@@ -1450,7 +1450,10 @@
    "crate": "ravenrs-widgets-charts",
    "tipo": "FlowLibrary",
    "rts": {
-    "ids": [],
+    "ids": [
+     "document:<nome>",
+     "template:<nome>"
+    ],
     "acoes": [
      "Click"
     ]
@@ -1582,6 +1585,7 @@
    "rts": {
     "ids": [
      "panel:<id>",
+     "rail:<id>",
      "floating:<id>",
      "floating-move:<id>"
     ],

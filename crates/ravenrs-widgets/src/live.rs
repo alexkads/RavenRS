@@ -84,10 +84,31 @@ fn view_methods(registry: &mut Registry) {
     });
 }
 
-/// `Canvas::new(|frame, scene| ..)`: the closure draws into a scene of its own, which is then
-/// added to the real one, as a `&mut Scene` cannot leave the paint.
+/// `Canvas::new(|frame, scene| ..)` and `Canvas::live(|frame, time, theme, scene| ..)`: the closure
+/// draws into a scene of its own, which is then added to the real one, as a `&mut Scene` cannot
+/// leave the paint.
 fn canvas(registry: &mut Registry) {
     use ravenrs_core::{Rect, Scene};
+    use ravenrs_style::Theme;
+
+    registry.function("Canvas", "live", |args: Vec<Value>| {
+        let Some(Value::Closure(draw)) = args.first().map(Value::read) else {
+            return Err("`Canvas::live` takes a closure of the frame, time, theme and scene".into());
+        };
+        let canvas = crate::Canvas::live(move |frame: Rect, time: f64, theme: &Theme, scene: &mut Scene| {
+            let own = ravenrs_live::Host::new("Scene", Scene::new());
+            let frame = Value::Host(ravenrs_live::Host::cloneable("Rect", frame));
+            let theme = Value::Host(ravenrs_live::Host::cloneable("Theme", *theme));
+            if let Err(problem) = draw.call(vec![frame, Value::Float(time), theme, Value::Host(own.clone())])
+            {
+                ravenrs_live::report(problem);
+            }
+            if let Ok(drawn) = own.take::<Scene>() {
+                scene.extend_from_slice(drawn.primitives());
+            }
+        });
+        Ok(Value::Host(ravenrs_live::Host::new("Canvas", canvas)))
+    });
     registry.function("Canvas", "new", |args: Vec<Value>| {
         let Some(Value::Closure(draw)) = args.first().map(Value::read) else {
             return Err("`Canvas::new` takes a closure of the frame and the scene".into());

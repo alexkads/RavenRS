@@ -162,3 +162,20 @@ fn links_work_with_the_keyboard() {
     }
     assert_eq!(clicks.get(), 1);
 }
+
+#[test]
+fn a_theme_chooses_the_width_where_the_areas_stack() {
+    let mut theme = Theme::raven_dark();
+    theme.breakpoints.footer = 300.0;
+    let mut ui = Ui::new(page(sample()), theme);
+    ui.set_viewport(Size::new(639.0, 600.0), 1.0);
+    ui.update();
+    let (left, right) = (bounds(&mut ui, "A long copyright line on the left"), bounds(&mut ui, "v1"));
+    assert!(
+        (left.center().y - right.center().y).abs() < 40.0 && right.x() > left.x() + 100.0,
+        "side by side"
+    );
+    let mut usual = self::ui(page(sample()), 639.0);
+    let (left, right) = (bounds(&mut usual, "A long copyright line on the left"), bounds(&mut usual, "v1"));
+    assert!(left.max_y() <= right.y(), "under 640 the usual theme stacks them");
+}

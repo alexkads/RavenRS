@@ -587,6 +587,8 @@ impl View for Playground {
         let language = match self.language {
             CodeLanguage::Rust => "Rust".to_owned(),
             CodeLanguage::Toml => "TOML".to_owned(),
+            CodeLanguage::Json => "JSON".to_owned(),
+            CodeLanguage::Shell => "Shell".to_owned(),
             _ => labels.playground_plain_text.clone(),
         };
         let file_tab = HStack::new((

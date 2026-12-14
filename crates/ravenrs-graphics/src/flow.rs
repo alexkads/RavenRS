@@ -4,6 +4,11 @@
 //! [`route`] turns an edge into the outline of its line, and the helpers after it flatten that
 //! outline, measure how near a point is to it, find its middle for a label and cut it into
 //! dashes. The UI draws and hit-tests with them, and an exporter can draw the same lines.
+//!
+//! A [`FlowTemplate`] is a diagram to start from: its texts hold `{{ key }}` where each person puts
+//! their own words, [`FlowTemplate::instantiate`] gives the diagram with them in place, and
+//! [`FlowTemplate::from_graph`] makes a template of a finished diagram. A [`FlowShelf`] keeps the
+//! documents and the templates of a library in one JSON.
 
 use std::collections::BTreeMap;
 
@@ -18,6 +23,7 @@ mod picture;
 mod routing;
 mod run;
 mod style;
+mod template;
 
 pub use document::{FlowDocument, FlowShelf};
 pub use layout::{FlowDirection, FlowLayout, FlowLayoutKind};
@@ -25,6 +31,7 @@ pub use picture::{FlowColors, FlowExportFormat, FlowPicture, FlowText, PICTURE_M
 pub use routing::{ROUTE_MARGIN, RouteCache, route_around};
 pub use run::{FlowGate, FlowRun, FlowRunEvent, FlowRunRules, RUN_LIMIT};
 pub use style::{FlowStyle, color_hex, parse_color};
+pub use template::{FlowMark, FlowParam, FlowTemplate, FlowTemplateError};
 
 /// Which side of a node a port sits on, and the way a line leaves it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

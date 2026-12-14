@@ -84,9 +84,40 @@ pub enum Paint {
     /// Arbitrary drawing into the scene, given the element's absolute frame.
     Custom(DrawFn),
     /// Arbitrary drawing that keeps changing (spinners, pulses), without rebuilding.
+    /// [`Paint::live_themed`] makes one that is given the theme too.
     Live(LiveFn),
     /// Arbitrary drawing that also shapes text or needs the device scale.
     Rich(RichFn),
+}
+
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl Paint {
+    /// [`Paint::Live`] that takes its colors from `theme`, the one of the build (`cx.theme()`): a
+    /// view is built again when the theme changes, so what it draws changes color with it.
+    ///
+    /// ```
+    /// use ravenrs_core::{Quad, Rect};
+    /// use ravenrs_layout::LayoutStyle;
+    /// use ravenrs_style::Semantic;
+    /// use ravenrs_widgets::{BuildCx, NodeId, Paint, View};
+    ///
+    /// struct Pulse;
+    /// impl View for Pulse {
+    ///     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+    ///         let paint = Paint::live_themed(cx.theme(), |frame: Rect, time, theme, scene| {
+    ///             let strength = 0.6 + 0.4 * (time * 3.0).sin() as f32;
+    ///             let color = theme.color(Semantic::Highlight).faded(strength);
+    ///             scene.push_quad(Quad::new(frame, color).radius(theme.radii.full));
+    ///         });
+    ///         let style = LayoutStyle { width: Some(12.0), height: Some(12.0), ..LayoutStyle::leaf() };
+    ///         cx.container(style, &[], paint)
+    ///     }
+    /// }
+    /// ```
+    pub fn live_themed(theme: &Theme, draw: impl Fn(Rect, f64, &Theme, &mut Scene) + 'static) -> Self {
+        let theme = *theme;
+        Self::Live(Rc::new(move |frame: Rect, time: f64, scene: &mut Scene| draw(frame, time, &theme, scene)))
+    }
 }
 
 impl fmt::Debug for Paint {

@@ -1,5 +1,6 @@
 //! Stat: a headline number with its label, the change since before (up or down, good or bad),
-//! the large size for the one number a screen is about, and a muted caption under the value.
+//! the large size for the one number a screen is about, the compact one for several numbers in a
+//! narrow panel, and a muted caption under the value.
 use ravenrs::prelude::*;
 
 /// The control registered in the center.
@@ -70,6 +71,17 @@ impl View for StatPage {
                 ))
                 .spacing(16.0)
                 .wrap(),
+                VStack::new((
+                    Text::new("Num painel estreito").style(TextStyle::Headline),
+                    HStack::new((
+                        Card::new(Stat::new("Contexto", "42%").compact()).compact(),
+                        Card::new(Stat::new("Disco", "310 GB").compact()).compact(),
+                        Card::new(Stat::new("Custo", "US$ 12,40").compact()).compact(),
+                    ))
+                    .spacing(8.0)
+                    .wrap(),
+                ))
+                .spacing(12.0),
             ))
             .spacing(12.0)
             .padding(16.0)

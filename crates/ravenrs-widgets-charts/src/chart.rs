@@ -32,7 +32,7 @@ pub use ravenrs_graphics::plot::{
 
 use crate::context::{BuildCx, NodeId, Paint, PaintCx, Placement, QuadPaint, Semantics};
 use crate::motion::{self, Motion};
-use crate::{AnyView, Card, IconName, View, util};
+use crate::{AnyView, Card, Fill, IconName, View, util};
 
 /// How a chart with [`Chart::animate_changes`] goes from its old data to the new: quick to
 /// start, settling softly, in the curve the data draws in with.
@@ -786,7 +786,7 @@ pub fn plain_number(value: f64) -> String {
 
 struct Series {
     name: String,
-    color: Option<Color>,
+    color: Option<Fill>,
     icon: Option<IconName>,
     values: Vec<f64>,
 }
@@ -1447,16 +1447,27 @@ impl Chart {
         self
     }
 
-    /// Adds a series in a color of your choosing.
+    /// Adds a series in a color of your choosing: a role of the theme, which changes with it, or
+    /// a literal color.
+    ///
+    /// ```
+    /// use ravenrs_style::Semantic;
+    /// use ravenrs_widgets::{Chart, ChartKind};
+    ///
+    /// let tests = Chart::new(ChartKind::Bar)
+    ///     .categories(["Mon", "Tue"])
+    ///     .series_color("Passed", Semantic::Success, [120.0, 124.0])
+    ///     .series_color("Failed", Semantic::Danger, [3.0, 0.0]);
+    /// ```
     pub fn series_color(
         mut self,
         name: impl Into<String>,
-        color: Color,
+        color: impl Into<Fill>,
         values: impl IntoIterator<Item = f64>,
     ) -> Self {
         self.series.push(Rc::new(Series {
             name: name.into(),
-            color: Some(color),
+            color: Some(color.into()),
             icon: None,
             values: values.into_iter().collect(),
         }));
@@ -1964,8 +1975,8 @@ impl Chart {
             || (self.kind == ChartKind::RadialBar && self.look.stack == ChartStack::None)
     }
 
-    fn color_of_series(&self, index: usize, colors: &[Color]) -> Color {
-        self.series[index].color.unwrap_or(colors[index % colors.len()])
+    fn color_of_series(&self, index: usize, colors: &[Color], theme: &Theme) -> Color {
+        self.series[index].color.map_or(colors[index % colors.len()], |fill| fill.resolve(theme))
     }
 
     fn category_color(&self, index: usize, colors: &[Color], theme: &Theme) -> Color {
@@ -2081,7 +2092,7 @@ impl Chart {
             .iter()
             .enumerate()
             .map(|(i, series)| {
-                KeyRow::named(series.name.clone(), self.color_of_series(i, colors), series.icon, None)
+                KeyRow::named(series.name.clone(), self.color_of_series(i, colors, theme), series.icon, None)
             })
             .collect()
     }
@@ -2127,7 +2138,7 @@ impl Chart {
                     let color = if self.look.concentric || self.vary_colors || !self.item_colors.is_empty() {
                         self.category_color(index, colors, theme)
                     } else {
-                        self.color_of_series(i, colors)
+                        self.color_of_series(i, colors, theme)
                     };
                     let mut row = KeyRow::named(series.name.clone(), color, series.icon, Some(value));
                     if tooltip.percent {
@@ -2210,7 +2221,7 @@ impl Chart {
         let mut style = self.plot_style(&theme, &colors);
         let series = self.series.iter().enumerate().map(|(i, series)| SeriesData {
             name: series.name.clone(),
-            color: self.color_of_series(i, &colors),
+            color: self.color_of_series(i, &colors, &theme),
             values: series.values.clone(),
         });
         let mut data = ChartData {
@@ -2476,7 +2487,7 @@ impl Chart {
     fn small_drawing(&self, theme: &Theme, colors: &[Color], placed: bool) -> DrawingFn {
         let series = self.series.iter().enumerate().map(|(i, series)| SeriesData {
             name: series.name.clone(),
-            color: series.color.unwrap_or(colors[i % colors.len()]),
+            color: self.color_of_series(i, colors, theme),
             values: series.values.clone(),
         });
         let data = ChartData {
@@ -2598,9 +2609,8 @@ impl AreaChart {
 
 impl View for AreaChart {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
-        let color = cx.theme().color(self.tone);
         let chart = Chart::new(ChartKind::SparkArea)
-            .series_color("", color, self.values.iter().map(|value| f64::from(*value)))
+            .series_color("", self.tone, self.values.iter().map(|value| f64::from(*value)))
             .height(self.height);
         cx.child(&chart)
     }

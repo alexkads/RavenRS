@@ -41,7 +41,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | With description | Label "Wait for the beep before you take it out." | 281.0 × 22.0 | — | — | — | Inter 400 15.0px scrim | — | 0.0 |
 | With description | Alert "Do not remove the card" | 357.0 × 68.0 | radius-lg | danger | — | Inter 600 22.0px scrim | circle-alert 32.0px scrim | 33.0 |
 | Tone: Neutral | Status "You can remove the card" | 340.0 × 68.0 | radius-lg | ink-muted | — | Inter 600 22.0px scrim | circle-check 32.0px scrim | space-4 |
-| Tone: Accent | Status "You can remove the card" | 340.0 × 68.0 | radius-lg | mix(accent, focus-ring, 35) | — | Inter 600 22.0px on-accent | circle-check 32.0px on-accent | space-4 |
+| Tone: Accent | Status "You can remove the card" | 340.0 × 68.0 | radius-lg | accent-soft | — | Inter 600 22.0px on-accent | circle-check 32.0px on-accent | space-4 |
 | Tone: Accent | Label "You can remove the card" | 264.0 × 28.0 | — | — | — | Inter 600 22.0px on-accent | — | 0.0 |
 | Tone: Warning | Alert "You can remove the card" | 340.0 × 68.0 | radius-lg | warning | — | Inter 600 22.0px scrim | circle-check 32.0px scrim | space-4 |
 | Tone: Danger | Alert "You can remove the card" | 340.0 × 68.0 | radius-lg | danger | — | Inter 600 22.0px scrim | circle-check 32.0px scrim | space-4 |

@@ -1296,3 +1296,23 @@ fn under_reduced_motion_a_chart_changes_at_once() {
     run_to(&mut ui, 2.0, 2.05);
     assert_eq!(bar_heights(&ui), [before[1], before[0]]);
 }
+
+#[test]
+fn a_series_in_a_role_of_the_theme_changes_color_with_it_and_a_literal_color_does_not() {
+    let own = ravenrs_core::Color::hex(0x7c2d92);
+    let chart = Chart::new(ChartKind::Bar)
+        .categories(["A", "B"])
+        .series_color("Passed", Semantic::Success, [5.0, 6.0])
+        .series_color("Own", own, [7.0, 8.0]);
+    let (dark, light) = (Theme::raven_dark(), Theme::raven_light());
+    let mut ui = Ui::new(VStack::new((chart,)).align(Align::Stretch), dark);
+    ui.set_viewport(Size::new(800.0, 600.0), 1.0);
+    ui.update();
+    assert_eq!(bars_on_top(&ui, dark.color(Semantic::Success)).len(), 2);
+    assert_eq!(bars_on_top(&ui, own).len(), 2);
+    ui.set_theme(light);
+    ui.update();
+    assert_eq!(bars_on_top(&ui, light.color(Semantic::Success)).len(), 2, "the new theme's color");
+    assert!(bars_on_top(&ui, dark.color(Semantic::Success)).is_empty());
+    assert_eq!(bars_on_top(&ui, own).len(), 2, "the literal color stays");
+}

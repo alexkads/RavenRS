@@ -1,6 +1,6 @@
 //! List and ListItem: rows with an icon or an avatar, a title, a subtitle, words at the end, an
 //! action and a tone for the icon; picked or opened with a click. Compact, the rows are 48 tall
-//! with the subtitle beside the title, as a list of stages or a queue.
+//! with the subtitle beside the title, as a list of stages or a queue; dense, they are 32.
 use ravenrs::prelude::*;
 
 /// The control registered in the center.
@@ -23,6 +23,7 @@ pub struct ListPage;
 impl View for ListPage {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let compact = cx.use_state(|| true);
+        let dense = cx.use_state(|| false);
         let picked = cx.use_state(|| 2_usize);
         let said = cx.use_state(|| "Nada aconteceu ainda.".to_owned());
         let rows: Vec<AnyView> = STAGES
@@ -46,7 +47,13 @@ impl View for ListPage {
             })
             .collect();
         let stages = List::new(rows);
-        let stages: AnyView = if compact.get() { Box::new(stages.compact()) } else { Box::new(stages) };
+        let stages: AnyView = if dense.get() {
+            Box::new(stages.dense())
+        } else if compact.get() {
+            Box::new(stages.compact())
+        } else {
+            Box::new(stages)
+        };
         let lift = said.clone();
         let queue = List::new((ListItem::new("imagens-base #7")
             .icon(IconName::Plug)
@@ -64,10 +71,14 @@ impl View for ListPage {
                 Text::new(PAGE).style(TextStyle::Title),
                 Text::new(
                     "Linhas com ícone ou avatar, título, subtítulo, palavras no fim, uma ação e o tom do ícone. Compacta, \
-                     cada linha tem 48 e o subtítulo vai ao lado do título.",
+                     cada linha tem 48 e o subtítulo vai ao lado do título; densa, cada linha tem 32.",
                 )
                 .foreground(Semantic::InkMuted),
-                Toggle::new(compact.binding()).label("Compacta"),
+                HStack::new((
+                    Toggle::new(compact.binding()).label("Compacta"),
+                    Toggle::new(dense.binding()).label("Densa"),
+                ))
+                .spacing(16.0),
                 Text::new("Os estágios").style(TextStyle::Headline),
                 stages,
                 Text::new("A fila").style(TextStyle::Headline),

@@ -126,6 +126,22 @@ fn render(args: &Args) -> AnyView {
     Box::new(it)
 }
 
+/// As tall as the column it is in lets it.
+fn growing(_: &Args) -> AnyView {
+    Box::new(
+        VStack::new((
+            ParticleField::new(ParticleShape::sphere())
+                .count(1_200)
+                .physics(ParticlePhysics::gentle())
+                .grow(1.0),
+            Text::new("All quiet").style(TextStyle::Caption).foreground(Semantic::InkMuted),
+        ))
+        .spacing(12.0)
+        .align(Align::Stretch)
+        .height(420.0),
+    )
+}
+
 const SHAPES: &[&str] = &[
     "Cloud",
     "Text",
@@ -253,5 +269,6 @@ impl ComponentBook for ParticleField {
                     .with("trail", 0.5)
                     .with("colors", ArgValue::choice("Gradient")),
             )
+            .story_with("Growing in a column", Args::new(), growing)
     }
 }

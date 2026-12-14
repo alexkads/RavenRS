@@ -285,6 +285,7 @@ impl Dragger {
             },
             borders: native.is_none(),
             floats,
+            collapsed: &self.actions.collapsed,
         }
         .find(&now.held, now.at, now.found.aim.as_ref())
     }

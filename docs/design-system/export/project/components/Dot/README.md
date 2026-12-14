@@ -8,7 +8,7 @@ Small round mark of state, such as not saved.
 
 | Setting | Control | Default | What it does |
 |---|---|---|---|
-| `tone` | Neutral · Accent · Success · Warning · Danger | `Warning` |  |
+| `tone` | Neutral · Accent · Success · Warning · Danger · Ink | `Warning` |  |
 | `label` | text | `Not saved` |  |
 
 ## Stories
@@ -18,6 +18,7 @@ Small round mark of state, such as not saved.
 - **Tone: Accent**: 145 × 18 pt, settings `{"label":"Not saved","tone":"Accent"}`
 - **Tone: Success**: 145 × 18 pt, settings `{"label":"Not saved","tone":"Success"}`
 - **Tone: Danger**: 145 × 18 pt, settings `{"label":"Not saved","tone":"Danger"}`
+- **Tone: Ink**: 145 × 18 pt, settings `{"label":"Not saved","tone":"Ink"}`
 
 ## Sizing
 
@@ -37,9 +38,10 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Label "Not saved" | 63.0 × 18.0 | — | — | — | Inter 400 13.0px ink | — | 0.0 |
 | Example | Image "Online" | 10.0 × 10.0 | radius-full | success | — | — | — | — |
 | Tone: Neutral | Image "Not saved" | 8.0 × 8.0 | radius-full | ink-muted | — | — | — | — |
-| Tone: Accent | Image "Not saved" | 8.0 × 8.0 | radius-full | mix(accent, focus-ring, 35) | — | — | — | — |
+| Tone: Accent | Image "Not saved" | 8.0 × 8.0 | radius-full | accent-soft | — | — | — | — |
 | Tone: Success | Image "Not saved" | 8.0 × 8.0 | radius-full | success | — | — | — | — |
 | Tone: Danger | Image "Not saved" | 8.0 × 8.0 | radius-full | danger | — | — | — | — |
+| Tone: Ink | Image "Not saved" | 8.0 × 8.0 | radius-full | ink | — | — | — | — |
 
 ## API
 

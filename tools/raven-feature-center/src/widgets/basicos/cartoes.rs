@@ -58,6 +58,7 @@ impl View for CardsPage {
                         Card::new(content("Compacto", "Margem de 16 e cantos de 10."))
                             .padding(16.0)
                             .corner_radius(10.0),
+                        Card::new(content("Denso", "Margem de 10, para um painel estreito.")).compact(),
                         Card::new(content("Plano", "Sem sombra, dentro de outra superfície.")).no_shadow(),
                         Card::new(content("Elevado", "A sombra mais alta do tema.")).shadow(raised),
                         Card::new(content("Sem filete", "Fundo de painel e nenhuma borda."))
