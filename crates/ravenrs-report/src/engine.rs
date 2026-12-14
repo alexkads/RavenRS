@@ -1211,6 +1211,9 @@ impl<'r> Run<'r> {
         // Where the rows are in the columns, when they flow in several.
         let columns = report.columns.filter(|columns| columns.count > 1);
         let mut flow = ColumnCursor::default();
+        // In a single column, what goes between one row and the next on the same page.
+        let between = report.columns.filter(|columns| columns.count <= 1).map_or(0.0, |c| c.row_spacing);
+        let mut after_row = false;
         let mut i = 0;
         while i < blocks.len() {
             if let Some(columns) = columns {
@@ -1281,7 +1284,9 @@ impl<'r> Run<'r> {
                 j += 1;
             }
             let run = &blocks[i..=j];
-            let run_h: f32 = run.iter().map(|b| b.height).sum();
+            let gap = |after_row: bool, b: &Block| if after_row && b.row.is_some() { between } else { 0.0 };
+            let gaps: f32 = run.windows(2).map(|pair| gap(pair[0].row.is_some(), &pair[1])).sum();
+            let run_h = run.iter().map(|b| b.height).sum::<f32>() + gaps + gap(after_row, &run[0]);
             let at_top = y <= top + repeat.iter().flatten().map(|(h, _)| *h).sum::<f32>() + 0.01;
             if run[0].break_before && !at_top {
                 // A new group on a new page: its own header replaces the repeated one.
@@ -1291,6 +1296,7 @@ impl<'r> Run<'r> {
                     }
                 }
                 new_page(&mut pages, &mut y, &repeat);
+                after_row = false;
             } else if y + run_h > bottom + 0.01 && !at_top {
                 if let Some(level) = run[0].header_level {
                     for r in repeat.iter_mut().skip(level) {
@@ -1298,13 +1304,17 @@ impl<'r> Run<'r> {
                     }
                 }
                 new_page(&mut pages, &mut y, &repeat);
+                after_row = false;
             }
             for b in run {
                 // A single block taller than the space left starts a new page.
                 let at_top = y <= top + 0.01;
-                if y + b.height > bottom + 0.01 && !at_top {
+                if y + gap(after_row, b) + b.height > bottom + 0.01 && !at_top {
                     new_page(&mut pages, &mut y, &repeat);
+                    after_row = false;
                 }
+                y += gap(after_row, b);
+                after_row = b.row.is_some();
                 if let Some(level) = b.header_level {
                     let repeats = report.groups.get(level).is_some_and(|g| g.repeat_header);
                     for r in repeat.iter_mut().skip(level) {
@@ -1322,6 +1332,7 @@ impl<'r> Run<'r> {
                 y += b.height;
                 if b.break_after {
                     new_page(&mut pages, &mut y, &repeat);
+                    after_row = false;
                 }
             }
             i = j + 1;

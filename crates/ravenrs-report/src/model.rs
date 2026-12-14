@@ -87,7 +87,7 @@ pub struct Columns {
     pub count: u32,
     /// Between one column and the next.
     pub spacing: f32,
-    /// Between one line of rows and the next.
+    /// Between one line of rows and the next, also when there is a single column.
     pub row_spacing: f32,
     /// Which way they fill.
     pub flow: ColumnFlow,
