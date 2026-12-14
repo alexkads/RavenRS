@@ -69,6 +69,8 @@ Picked in the bar on top or with the keys 1 to 8; the choice is kept in `~/.clau
 
 The window is 400 pt wide, opens against the right edge of the screen and stays on top of the others; the pin button in the bar lets it go and takes it back (`WindowOptions::always_on_top`, `anchor`, `BuildCx::window_pin`).
 
+Every layout scrolls up and down when the window is too short for it, with the layout bar fixed on top (#1190). A new snapshot of the same session keeps the place; another layout or another session starts at the top. The wheel over the circuit scrolls too, until the circuit is zoomed.
+
 Every layout takes the width of the window it is in, from the 400 pt companion window to a browser tab or a whole screen. From 720 wide, the Cockpit, Foco no agora and Painel de bordo use two columns (four cards in a row on the Painel), the circuit grows with its column (150 to 360 tall) and the Zen dust fills the window. The width where the columns change is a value of the example until the theme has breakpoint tokens (#1179).
 
 ## RavenRS only

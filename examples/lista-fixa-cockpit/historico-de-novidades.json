@@ -1,5 +1,24 @@
 [
   {
+    "versao": "0.3.0",
+    "data": "2026-12-13",
+    "titulo": "Todo layout rola na vertical, com a barra de layouts fixa no topo.",
+    "importante": false,
+    "novidades": [
+      "Numa janela baixa ou numa sessão com muitos passos, o conteúdo rola em vez de sumir embaixo da janela, nos oito layouts.",
+      "A barra de layouts fica no lugar enquanto o conteúdo rola.",
+      "Um retrato novo da sessão mantém a posição; trocar de layout ou de sessão volta ao topo.",
+      "A roda do mouse sobre a pista rola a tela; com a pista ampliada, move a pista."
+    ],
+    "por_que_atualizar": "Para ver os setores e o rádio que ficavam cortados embaixo da janela.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1190
+    ]
+  },
+  {
     "versao": "0.2.0",
     "data": "2026-11-29",
     "titulo": "O cockpit segue a sessão que está na tela do Claude Desktop.",
