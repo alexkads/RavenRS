@@ -968,9 +968,32 @@ impl Drift {
     }
 }
 
+/// A preview without the hash its clips are named by, in `id="c1a2b3c-1"` and in `url(#c1a2b3c-1)`.
+/// The hash is of all the picture draws, so one measure rounded the other way on another system
+/// names every clip of the picture anew (#1310). Which clip is which stays: it is the number after.
+fn without_clip_hashes(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some((at, mark)) =
+        ["id=\"c", "url(#c"].iter().filter_map(|mark| rest.find(mark).map(|at| (at, *mark))).min()
+    {
+        let (before, after) = rest.split_at(at + mark.len());
+        out.push_str(before);
+        let hash = after.bytes().take_while(u8::is_ascii_hexdigit).count();
+        rest = if after[hash..].starts_with('-') { &after[hash..] } else { after };
+    }
+    out + rest
+}
+
 /// A file as it compares: the index without the time and commit of its last change, the
-/// tokens without the commit they came from.
+/// tokens without the commit they came from, a preview without the hash in the names of its clips.
 fn comparable(path: &str, bytes: Vec<u8>) -> Vec<u8> {
+    if path.ends_with("/preview.html") {
+        return match String::from_utf8(bytes) {
+            Ok(html) => without_clip_hashes(&html).into_bytes(),
+            Err(other) => other.into_bytes(),
+        };
+    }
     let mut json: Value = match path {
         "project/design-system.json" | "project/tokens.json" => {
             serde_json::from_slice(&bytes).unwrap_or_default()
@@ -1283,6 +1306,22 @@ mod tests {
 
     /// What the sine of another system rounds the other way passes; anything a person would see does
     /// not.
+    #[test]
+    fn the_hash_that_names_a_clip_may_differ_but_not_the_clip() {
+        let path = "project/components/TrackMap/preview.html";
+        let page = |hash: &str, used: u8, x: &str| {
+            format!(
+                "<clipPath id=\"c{hash}-1\"/><clipPath id=\"c{hash}-2\"/>\
+                 <g clip-path=\"url(#c{hash}-{used})\"><path d=\"M{x} 2\"/></g><p id=\"card\">"
+            )
+            .into_bytes()
+        };
+        assert!(same(path, page("37af2d", 1, "381.57"), page("c87014", 1, "381.58")), "another system");
+        assert!(!same(path, page("37af2d", 1, "381.57"), page("37af2d", 2, "381.57")), "another clip");
+        assert!(!same(path, page("37af2d", 1, "381.57"), page("c87014", 1, "381.97")), "another drawing");
+        assert_eq!(without_clip_hashes("<p id=\"card\">"), "<p id=\"card\">", "other names stay");
+    }
+
     #[test]
     fn only_the_last_decimal_of_a_measure_may_differ() {
         let file = "project/components/TrackMap/TrackMap.json";
