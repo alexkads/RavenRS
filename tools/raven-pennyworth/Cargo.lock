@@ -5109,6 +5109,7 @@ version = "0.1.28"
 dependencies = [
  "ravenrs-app-server",
  "ravenrs-app-update",
+ "ravenrs-core",
  "ravenrs-metrics",
  "ravenrs-process",
  "rmcp",

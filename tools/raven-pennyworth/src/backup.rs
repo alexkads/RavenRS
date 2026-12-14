@@ -19,18 +19,14 @@ fn stamp_now() -> String {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
+    stamp(seconds)
+}
+
+/// An instant, in seconds since 1970-01-01, as the name of a folder.
+fn stamp(seconds: u64) -> String {
     let days = i64::try_from(seconds / 86_400).unwrap_or(0);
     let rest = seconds % 86_400;
-    // Howard Hinnant's civil_from_days.
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let (year, month, day) = ravenrs_core::civil::civil_from_days(days);
     format!("{year:04}-{month:02}-{day:02}-{:02}{:02}{:02}", rest / 3600, rest % 3600 / 60, rest % 60)
 }
 
@@ -120,4 +116,15 @@ fn criar(
 ) -> Result<(Manifest, PathBuf, Option<serde_json::Value>), CiError> {
     backup::create(data, folder, with_key, crate::versao::VERSION)
         .map(|manifest| (manifest, folder.to_owned(), None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_named_by_the_instant_in_utc() {
+        assert_eq!(stamp(1_795_450_502), "2026-11-23-161502");
+        assert_eq!(stamp(0), "1970-01-01-000000");
+    }
 }

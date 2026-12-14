@@ -453,7 +453,14 @@ fn a_server_killed_in_the_middle_of_a_step_leaves_it_to_the_next_one_to_stop() {
         || {
             sleeps(&marker) == 1
                 && rpw_core::Ci::open(&dir).ok().and_then(|ci| ci.build_log("longo", 1, 0).ok()).is_some_and(
-                    |lines| lines.iter().any(|l| l.text.contains("encerrei o que sobrou do passo")),
+                    // Stopped as the build was taken up again or, on Linux, as the server started (#964).
+                    |lines| {
+                        lines.iter().any(|l| {
+                            l.text.contains("do servidor anterior")
+                                && (l.text.contains("encerrei o que sobrou do passo")
+                                    || l.text.contains("não roda mais"))
+                        })
+                    },
                 )
         },
     );
