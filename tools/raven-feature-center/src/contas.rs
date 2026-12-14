@@ -4,7 +4,8 @@
 //! a real `MemoryDatabase` with the entities of `ravenrs_app_library::finance`. The records it
 //! writes say what they are in the words of a `Finance` (#1137): Portuguese, English or the page's own.
 use ravenrs::prelude::*;
-use ravenrs_app::{MemoryDatabase, Object, ObjectSpace, Query, Value};
+use ravenrs_app::{MemoryDatabase, Module, Object, ObjectSpace, Query, Value};
+use ravenrs_app_library::LibraryModule;
 use ravenrs_app_library::finance::{
     self, COMMITMENT, Finance, FinanceWords, LEDGER_ENTRY, SETTLEMENT, SettleInput,
 };
@@ -34,8 +35,8 @@ struct Demo {
 
 impl Demo {
     fn new() -> Self {
-        let database =
-            MemoryDatabase::new(finance::entities()).unwrap_or_else(|e| panic!("the page's model: {e}"));
+        let database = MemoryDatabase::new(LibraryModule::new().finance().entities())
+            .unwrap_or_else(|e| panic!("the page's model: {e}"));
         let mut space = database.space();
         if let Ok(mut bill) = space.new_object(COMMITMENT) {
             bill.set("id", BILL);

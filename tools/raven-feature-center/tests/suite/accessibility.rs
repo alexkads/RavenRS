@@ -66,6 +66,9 @@ fn audit() -> Audit {
         .theme(Theme::raven_darkroom())
         .open("Novo")
         .skip("Sair")
+        // Items of the navigation that open no screen: the search and what folds it.
+        .skip("Procurar comando")
+        .skip("Recolher menu")
 }
 
 #[test]
@@ -218,6 +221,28 @@ demonstrations! {
     temas_e_aparencia => "Temas e aparência",
     texto_rico => "Texto rico",
     arvores_e_arquivos => "Árvores e arquivos",
+    catalogo_de_textos => "Catálogo de textos",
+    vendas_por_mes => "Vendas por mês",
+    vendas_da_loja => "Vendas da loja",
+    solicitacoes => "Solicitações",
+    banco_em_memoria => "Banco em memória",
+    copias_de_seguranca => "Cópias de segurança",
+    mapeamento_sql => "Mapeamento SQL",
+    postgres_e_postgrest => "Postgres e PostgREST",
+    integracoes => "Integrações",
+    pdv_de_exemplo => "PDV de exemplo",
+    auditoria_de_acessibilidade => "Auditoria de acessibilidade",
+    organizacoes => "Organizações",
+    tarefas => "Tarefas",
+    anotacoes => "Anotações",
+    arquivos => "Arquivos",
+    modulos_e_manifestos => "Módulos e manifestos",
+    onde_cada_campo_aparece => "Onde cada campo aparece",
+    o_modelo_por_dentro => "O modelo por dentro",
+    entrada_pela_empresa => "Entrada pela empresa",
+    aplicacao_em_codigo => "Aplicação em código",
+    janela_montada_a_mao => "Janela montada à mão",
+    pecas_de_uma_tela => "Peças de uma tela",
     velocimetro_e_luzes => "Velocímetro e luzes",
     pista => "Pista",
     particulas => "Partículas",

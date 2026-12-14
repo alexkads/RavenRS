@@ -57,6 +57,8 @@ pub mod entrada;
 #[cfg(feature = "app")]
 pub mod fechamento;
 #[cfg(feature = "app")]
+pub mod framework;
+#[cfg(feature = "app")]
 pub mod menu;
 #[cfg(all(feature = "app", not(target_arch = "wasm32")))]
 pub mod migracao;
