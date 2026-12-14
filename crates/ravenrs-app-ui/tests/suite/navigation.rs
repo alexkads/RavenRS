@@ -6,8 +6,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ravenrs_app::{
-    EntityInfo, FieldInfo, FieldKind, MemoryDatabase, ObjectSpace, Query, SECURITY_ROLE,
-    SECURITY_TYPE_PERMISSION, SECURITY_USER, SECURITY_USER_ROLE, security_entities,
+    EntityInfo, FieldInfo, FieldKind, MemoryDatabase, MemorySettings, ObjectSpace, Query, SECURITY_ROLE,
+    SECURITY_TYPE_PERMISSION, SECURITY_USER, SECURITY_USER_ROLE, SettingScope, SettingsStore,
+    security_entities,
 };
 use ravenrs_app_ui::{App, NavigationCount, SecuredApp, Session};
 use ravenrs_core::{AccessAction, AccessNode, Event, Key, Modifiers, Role, Size};
@@ -364,6 +365,30 @@ fn an_application_inside_another_leaves_it_the_keys_of_the_window() {
     let (inside, navigation) = shown(true);
     assert!(!inside.iter().any(window), "the outer window keeps them: {inside:?}");
     assert!(navigation, "and the navigation is the same");
+}
+
+#[test]
+fn an_application_inside_another_leaves_it_the_theme_of_the_window() {
+    let light = Theme::raven_light();
+    let is_light = |inside: bool, kept: bool| {
+        let database = MemoryDatabase::new(vec![lessons()]).expect("valid");
+        let settings = MemorySettings::default();
+        if kept {
+            settings.set(&SettingScope::Global, "theme", &light.to_tokens_json()).expect("kept");
+        }
+        let app = App::new("Comunhão")
+            .entity_info(lessons())
+            .storage(move || database.space())
+            .settings(settings)
+            .inside_another(inside);
+        let app = if kept { app } else { app.themes([light]) };
+        let world = World::over(app.build().expect("it puts together"));
+        world.ui.theme().palette == light.palette
+    };
+    for kept in [false, true] {
+        assert!(is_light(false, kept), "its own window takes the theme (kept: {kept})");
+        assert!(!is_light(true, kept), "the outer window stays dark (kept: {kept})");
+    }
 }
 
 #[test]

@@ -455,7 +455,8 @@ impl App {
     }
 
     /// Shows the application inside another's window, as a page of it, as
-    /// [`AppShell::inside_another`](crate::AppShell::inside_another): ⌘K and ⌘B stay the outer one's.
+    /// [`AppShell::inside_another`](crate::AppShell::inside_another): ⌘K, ⌘B and the theme stay the
+    /// outer one's.
     pub fn inside_another(mut self, on: bool) -> Self {
         self.menu.3 = on;
         self
