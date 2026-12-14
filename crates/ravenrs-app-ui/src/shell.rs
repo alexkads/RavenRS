@@ -396,7 +396,9 @@ impl AppShell {
     }
 
     /// Shows the window inside another application's, as a page of it: the outer one keeps ⌘K
-    /// and ⌘B, so neither answers twice, and this one has no palette of its own.
+    /// and ⌘B, so neither answers twice, and this one has no palette of its own. The theme is the
+    /// window's too: what [`AppShell::theme`] and [`AppShell::themes`] say, or what was kept, does
+    /// not change it, though whoever picks one in the menu does.
     pub fn inside_another(mut self, on: bool) -> Self {
         self.menu.inside = on;
         self
@@ -414,8 +416,9 @@ impl AppShell {
 
     /// Brings back the theme this person left, the first time, and keeps it whenever it changes.
     fn keep_theme(&self, cx: &mut BuildCx<'_>) {
-        // Without the menu the theme is the application's, and nothing is kept.
-        if !self.theme_menu {
+        // Without the menu the theme is the application's, and nothing is kept. Inside another
+        // application it is the window's, and the outer one keeps it.
+        if !self.theme_menu || self.menu.inside {
             return;
         }
         let Some(store) = self.session.settings() else { return };
@@ -811,8 +814,9 @@ impl AppShell {
 
 impl View for AppShell {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
-        // The application's own look first, so a theme the person kept still wins over it.
-        if !self.theme_applied.replace(true) {
+        // The application's own look first, so a theme the person kept still wins over it. The
+        // theme is one for the window, so an application inside another leaves it alone.
+        if !self.theme_applied.replace(true) && !self.menu.inside {
             let first = self.themes.as_ref().and_then(|themes| themes.first().copied());
             if let Some(theme) = self.theme.or(first) {
                 cx.theme_state().set(theme);
