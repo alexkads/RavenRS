@@ -42,7 +42,6 @@ impl View for PlaygroundPage {
         let example = cx.use_state(|| 0_usize);
         let said = cx.use_state(|| "Nada aconteceu ainda.".to_string());
         let narrow = cx.viewport().width < 720.0;
-        let wide = (cx.viewport().width - 48.0).clamp(240.0, 1120.0);
 
         let (copied, saved) = (said.clone(), said.clone());
         let playground = Playground::new(run)
@@ -67,13 +66,14 @@ impl View for PlaygroundPage {
         cx.child(
             &VStack::new((
                 Text::new(PAGE).style(TextStyle::Title),
-                VStack::new((playground,)).width(wide),
+                playground,
                 Text::new(format!("Exemplo escolhido: {}", EXAMPLES[example.get().min(1)].0)),
                 Text::new(said.get()),
             ))
             .spacing(12.0)
             .padding(if narrow { 0.0 } else { 16.0 })
-            .align(Align::Start),
+            .max_width(1120.0)
+            .align(Align::Stretch),
         )
     }
 }

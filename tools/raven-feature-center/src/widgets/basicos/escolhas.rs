@@ -9,6 +9,7 @@ pub const PAGE: &str = "Escolhas";
 
 const PLANOS: [&str; 3] = ["Mensal", "Anual", "Vitalício"];
 const VISOES: [&str; 3] = ["Dia", "Semana", "Mês"];
+const AVISOS: [&str; 5] = ["Na hora", "Todo dia", "Toda semana", "Todo mês", "Nunca avisar"];
 
 /// Every public feature of RadioGroup, SegmentedControl and Slider on one page.
 #[derive(Debug, Default)]
@@ -19,6 +20,7 @@ impl View for ChoicesPage {
         let plan = cx.use_state(|| 0_usize);
         let view = cx.use_state(|| 0_usize);
         let density = cx.use_state(|| 1_usize);
+        let notice = cx.use_state(|| 1_usize);
         let volume = cx.use_state(|| 40.0_f32);
         let warmth = cx.use_state(|| 0.0_f32);
         let exposure = cx.use_state(|| 0.0_f32);
@@ -115,6 +117,19 @@ impl View for ChoicesPage {
                 ))
                 .spacing(4.0)
                 .width(360.0)
+                .align(Align::Stretch),
+                // As mesmas cinco opções em dois lugares: onde não cabem lado a lado, viram uma lista.
+                VStack::new((
+                    Text::new("Segmentos que viram lista").style(TextStyle::Headline),
+                    SegmentedControl::new(notice.binding(), AVISOS).label("Avisos").or_select(),
+                    VStack::new((SegmentedControl::new(notice.binding(), AVISOS)
+                        .label("Avisos no painel estreito")
+                        .or_select(),))
+                    .width(240.0)
+                    .align(Align::Stretch),
+                    Text::new(format!("Avisar: {}", AVISOS[notice.get().min(4)])),
+                ))
+                .spacing(8.0)
                 .align(Align::Stretch),
             ))
             .spacing(16.0)
