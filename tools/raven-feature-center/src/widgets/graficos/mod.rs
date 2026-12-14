@@ -4,6 +4,7 @@ pub mod barras;
 pub mod biblioteca;
 pub mod cabos;
 pub mod fluxo;
+pub mod paineis;
 pub mod painel;
 pub mod sankey;
 pub mod tipos;

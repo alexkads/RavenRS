@@ -51,6 +51,71 @@ fn alt() -> Modifiers {
     Modifiers { alt: true, ..Modifiers::default() }
 }
 
+/// Types one character as a key.
+fn character(c: &mut Center, text: &str) {
+    c.key(Key::Character(text.to_string()));
+}
+
+#[test]
+fn the_photo_zooms_and_moves_with_its_map_the_comparison_divides_and_the_gallery_turns_pages() {
+    use raven_feature_center::widgets::imagem::ver::MODES;
+    let mut c = Center::memory("ana");
+    c.press("Ver imagens");
+    assert!(c.says("Zoom: ajustado à tela"), "{:?}", c.texts());
+    // From outside, and then from the keyboard of the view.
+    c.press("Ver em 200%");
+    assert!(c.says("Zoom: 200%"), "{:?}", c.texts());
+    focus(&mut c, Role::Image, "Foto ampliável");
+    character(&mut c, "+");
+    assert!(!c.says("Zoom: 200%") && c.says("Zoom: "), "the + key zooms in: {:?}", c.texts());
+    // The map moves the view: the center goes right.
+    focus(&mut c, Role::Slider, "Mapa da foto");
+    c.key(Key::ArrowRight);
+    assert!(!c.says("centro em 50%, 50%"), "the map moves the view: {:?}", c.texts());
+    c.press("Ajustar à tela");
+    assert!(c.says("Zoom: ajustado à tela"));
+    // The plan drawn in code zooms to 100% with its key.
+    assert!(c.says("Planta inteira"));
+    focus(&mut c, Role::Image, "Planta da loja");
+    character(&mut c, "1");
+    assert!(c.says("Planta em 100%"), "{:?}", c.texts());
+    // Side by side, the arrows choose the other picture.
+    assert!(c.says("Escolhida: Antes"));
+    focus(&mut c, Role::Group, "Comparação da foto");
+    c.key(Key::ArrowRight);
+    assert!(c.says("Escolhida: Depois"), "{:?}", c.texts());
+    assert!(c.has_name("Antes") && c.has_name("Depois"), "the captions show");
+    c.activate("Legendas sobre as fotos");
+    assert!(!c.has_name("Antes"), "no captions: {:?}", c.texts());
+    // With a divider, the arrows and End move it.
+    c.activate(MODES[1]);
+    assert!(c.says("Divisória em 50%"), "{:?}", c.texts());
+    focus(&mut c, Role::Slider, "Comparação da foto");
+    key_with(&mut c, Key::ArrowRight, shift());
+    assert!(!c.says("Divisória em 50%"), "the divider moved: {:?}", c.texts());
+    c.key(Key::End);
+    assert!(c.says("Divisória em 100%"), "{:?}", c.texts());
+    // The gallery opens on the first, goes to the next and stops at the last.
+    c.press("Abrir a galeria");
+    // Over the whole app, the gallery is all a screen reader hears: its name, caption and counter.
+    assert!(c.has_name("Fotos da viagem") && c.has_name("Manhã na serra"), "{:?}", c.texts());
+    assert!(c.says("1 de 3") && !c.says("Galeria fechada"), "modal: {:?}", c.texts());
+    c.key(Key::ArrowRight);
+    assert!(c.has_name("Fim de tarde") && c.says("2 de 3"), "{:?}", c.texts());
+    c.key(Key::End);
+    c.key(Key::ArrowRight);
+    assert!(c.has_name("Pôr do sol") && c.says("3 de 3"), "no wrap, it stays: {:?}", c.texts());
+    c.key(Key::Escape);
+    assert!(c.says("Galeria fechada"), "{:?}", c.texts());
+    // With wrap, past the last comes the first.
+    c.activate("Voltar à primeira depois da última");
+    c.press("Abrir a galeria");
+    c.key(Key::End);
+    c.key(Key::ArrowRight);
+    assert!(c.has_name("Manhã na serra") && c.says("1 de 3"), "it wraps: {:?}", c.texts());
+    c.key(Key::Escape);
+}
+
 #[test]
 fn the_crop_moves_and_straightens_the_guides_show_and_the_layer_turns() {
     use raven_feature_center::widgets::imagem::recorte::{ASPECTS, LIMITS};

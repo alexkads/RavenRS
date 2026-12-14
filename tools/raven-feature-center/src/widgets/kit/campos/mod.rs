@@ -4,5 +4,6 @@
 pub mod arquivos;
 pub mod busca;
 pub mod filtro;
+pub mod formulario;
 pub mod passos;
 pub mod temas;

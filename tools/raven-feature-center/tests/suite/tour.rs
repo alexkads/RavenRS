@@ -15,6 +15,8 @@ use raven_feature_center::seed::PASSWORD;
 use raven_feature_center::{memory_database, watched};
 
 // The steps of the families of widgets, one file each, in tests/suite/tour/.
+mod agenda;
+mod basicos_avisos;
 mod basicos_controles;
 mod basicos_estrutura;
 mod conversa;

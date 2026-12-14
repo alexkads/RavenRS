@@ -28,6 +28,42 @@ fn press_last(c: &mut Center, name: &str) {
     c.settle();
 }
 
+fn typed(c: &mut Center, text: &str) {
+    for character in text.chars() {
+        c.key(Key::Character(character.to_string()));
+    }
+}
+
+#[test]
+fn the_form_fields_count_step_leave_rename_and_undo() {
+    let mut c = Center::memory("ana");
+    c.press("Campos de formulário");
+    assert!(c.says("R$ 142,21"), "the total of 3 × R$ 49,90 less 5 %: {:?}", c.texts());
+    c.press("Aumentar");
+    assert!(c.says("R$ 189,62"), "spin_buttons took a step: {:?}", c.texts());
+    c.type_into("Quantidade", "");
+    c.key(Key::Tab);
+    assert!(c.says("Quantidade conferida ao sair do campo"), "on_leave: {:?}", c.texts());
+
+    c.press("Renomear");
+    typed(&mut c, " B");
+    c.key(Key::Enter);
+    assert!(c.says("Renomeado para"), "editing and on_rename: {:?}", c.texts());
+
+    c.press("Desfazer nas observações");
+    assert!(c.says("Observações: nada a desfazer"), "history starts empty: {:?}", c.texts());
+    c.type_into("Observações para a entrega", " Ok");
+    assert!(c.says(" OkEntregar pela manhã."), "typed at the caret, at the start: {:?}", c.texts());
+    c.press("Desfazer nas observações");
+    assert!(c.says("Observações: desfeito"), "the history kept outside undoes: {:?}", c.texts());
+    assert!(!c.says(" OkEntregar"), "{:?}", c.texts());
+    c.press("Escrever nas observações");
+    assert_eq!(c.focused().as_deref(), Some("Observações para a entrega"), "focus_request");
+
+    c.activate("Avaliação");
+    assert!(c.says("Atendimento: 4 de 5"), "the tab of the stars: {:?}", c.texts());
+}
+
 #[test]
 fn the_search_asks_the_server_tags_count_models_change_and_the_scanner_reads() {
     let mut c = Center::memory("ana");

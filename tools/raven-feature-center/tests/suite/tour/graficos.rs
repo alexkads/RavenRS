@@ -86,3 +86,60 @@ fn the_barcodes_show_every_format_and_the_qr_code_holds_what_is_typed() {
     let held = c.texts().into_iter().find(|t| t.starts_with("O QR Code guarda:")).expect("the line");
     assert!(held.contains("/loja") && held.contains("ravenrs.dev"), "{held}");
 }
+
+#[test]
+fn the_flow_panels_drop_a_model_pick_a_layer_change_it_and_hide_it() {
+    let mut c = Center::memory("ana");
+    c.press("Painéis do fluxo");
+    assert!(c.says("Peças do pedido"), "{:?}", c.texts());
+    assert!(c.says("Nós no diagrama: 3"));
+    assert!(c.says("Selecione um nó ou uma ligação"), "nothing picked: {:?}", c.texts());
+    // A group of models opens, and a model, with Enter, lands in the middle of the canvas.
+    assert!(!c.has_name("Embalagem"), "only the first group starts open");
+    c.activate("Atalhos");
+    let tile =
+        c.ui.access_tree()
+            .nodes
+            .iter()
+            .find(|n| n.role == Role::Button && n.name.as_deref() == Some("Embalagem"))
+            .map(|n| n.id)
+            .unwrap_or_else(|| panic!("the model Embalagem: {:?}", c.texts()));
+    c.ui.perform_action(tile, AccessAction::Focus);
+    c.key(ravenrs_core::Key::Enter);
+    assert!(c.says("Nós no diagrama: 4"), "{:?}", c.texts());
+    // The layers hide a node and show it again.
+    c.press("Ocultar Conferir estoque");
+    assert!(c.says("Ocultos: 1"), "{:?}", c.texts());
+    c.press("Mostrar Conferir estoque");
+    assert!(c.says("Ocultos: 0"));
+    c.press("Trazer Entregar para frente");
+    // The node that arrived is the one selected, and the inspector changes its title.
+    assert!(c.says("Selecionados: 1"), "{:?}", c.texts());
+    assert!(!c.says("Selecione um nó ou uma ligação"), "a node picked");
+    c.type_into("Título", " hoje");
+    c.key(ravenrs_core::Key::Enter);
+    assert!(c.says("Propriedades:"), "the inspector asks on_change: {:?}", c.texts());
+    assert!(c.has_name("Ocultar Embalar hoje"), "the layers follow the new title: {:?}", c.texts());
+    // Picked in the layers, which list it after the canvas, another node shows there.
+    let row =
+        c.ui.access_tree()
+            .nodes
+            .iter()
+            .rev()
+            .find(|n| n.name.as_deref() == Some("Pedido chegou"))
+            .map(|n| n.id);
+    c.ui.perform_action(row.expect("the layer"), AccessAction::Click);
+    c.settle();
+    let title =
+        c.ui.access_tree()
+            .nodes
+            .iter()
+            .find(|n| n.role == Role::TextInput && n.name.as_deref() == Some("Título"))
+            .and_then(|n| n.value.clone());
+    assert_eq!(title.as_deref(), Some("Pedido chegou"), "the inspector shows the node picked");
+    c.activate("Painéis só de leitura");
+    assert!(c.says("Edição travada: só leitura"), "{:?}", c.texts());
+    c.activate("Painéis só de leitura");
+    c.activate("Busca nas peças");
+    assert!(c.says("Peças do pedido"));
+}

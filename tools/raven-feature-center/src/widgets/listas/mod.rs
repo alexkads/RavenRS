@@ -2,6 +2,7 @@
 
 pub mod arvore;
 pub mod cronologia;
+pub mod documentos;
 pub mod inspetor;
 pub mod log;
 pub mod longas;

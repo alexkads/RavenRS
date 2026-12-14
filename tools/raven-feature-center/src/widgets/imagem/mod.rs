@@ -5,6 +5,7 @@ pub mod previa_de_video;
 pub mod recorte;
 pub mod selecao;
 pub mod tons;
+pub mod ver;
 
 use ravenrs::prelude::*;
 

@@ -2,6 +2,8 @@
 //! each component in it shown.
 
 pub mod barras;
+pub mod colecoes;
 pub mod destaques;
 pub mod etapas;
+pub mod lateral;
 pub mod novidades;

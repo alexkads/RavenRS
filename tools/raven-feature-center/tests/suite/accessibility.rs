@@ -78,12 +78,6 @@ fn the_start_screen_and_the_themes_pass_the_audit() {
     audit().screen(&mut signed_in(), "start").assert_clean();
 }
 
-/// The same for this demonstration. In code Tab indents, as in any editor, so the walk with Tab
-/// would stay in the first one; Escape leaves it.
-fn audit_of(name: &str) -> Audit {
-    if name == "Código-fonte" { audit().without_focus() } else { audit() }
-}
-
 /// One test per demonstration, so they run in parallel: walked one after another in a single test,
 /// they took 30 s, and the quick check waited for that test alone (#347).
 macro_rules! demonstrations {
@@ -94,7 +88,7 @@ macro_rules! demonstrations {
         $(
             #[test]
             fn $test() {
-                audit_of($name).item(&mut signed_in(), $name).assert_clean();
+                audit().item(&mut signed_in(), $name).assert_clean();
             }
         )*
     };
@@ -224,6 +218,30 @@ demonstrations! {
     temas_e_aparencia => "Temas e aparência",
     texto_rico => "Texto rico",
     arvores_e_arquivos => "Árvores e arquivos",
+    avisos => "Avisos",
+    camadas_por_cima => "Camadas por cima",
+    menu_de_contexto => "Menu de contexto",
+    numeros_ao_vivo => "Números ao vivo",
+    espera_e_abertura => "Espera e abertura",
+    icones_e_grupos => "Ícones e grupos",
+    campos_de_texto => "Campos de texto",
+    favoritos => "Favoritos",
+    lista_com_busca => "Lista com busca",
+    numeros_e_paginas => "Números e páginas",
+    grade_e_camadas => "Grade e camadas",
+    secoes_e_cabecalhos => "Seções e cabeçalhos",
+    dividir_e_recolher => "Dividir e recolher",
+    barras_da_janela => "Barras da janela",
+    icones_e_fotos => "Ícones e fotos",
+    campos_de_formulario => "Campos de formulário",
+    menu_lateral_e_caminho => "Menu lateral e caminho",
+    tabelas_e_cartoes => "Tabelas e cartões",
+    repeticao => "Repetição",
+    anexos_e_audios => "Anexos e áudios",
+    codigo_que_executa => "Código que executa",
+    documentos_abertos => "Documentos abertos",
+    paineis_do_fluxo => "Painéis do fluxo",
+    ver_imagens => "Ver imagens",
 }
 
 #[test]
