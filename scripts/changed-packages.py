@@ -8,7 +8,8 @@ committed or not.
 The sets:
 
 - touched: packages whose own files changed, plus those a dependency change reaches (an external
-  crate that moved in Cargo.lock, a [workspace.dependencies] entry that changed);
+  crate that moved in Cargo.lock, a [workspace.dependencies] entry that changed) and those that
+  compile in a file from outside their folder that changed (scripts/embedded_files.py, #1329);
 - tested: touched and the packages that depend on them directly; cargo xtask pr runs their tests
   (and documented, those of them with a library, their doctests);
 - reached: touched and every package that depends on them, at any depth; cargo xtask pr lints
@@ -31,6 +32,9 @@ import subprocess
 import sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root / "scripts"))
+from embedded_files import embedders  # noqa: E402
+
 # What every package builds with: a change here reaches all of them.
 SHARED = (".cargo/", "rust-toolchain", "rust-toolchain.toml", "clippy.toml")
 # Read only by steps that cover the whole workspace anyway (rustfmt, cargo-deny in cargo xtask release).
@@ -277,6 +281,13 @@ def analyse():
             continue
         reached.add(name)
         waiting.extend(dependents.get(name, ()))
+    # What these say changed, not what they offer: the packages that use them stay as they were.
+    embedding = embedders(files)
+    for name, folder in packages.items():
+        if folder.as_posix() in embedding:
+            for found in (touched, tested, reached):
+                found.add(name)
+            deferred.discard(name)
     lint |= bool(touched & set(LINTED))
     # `cargo test --doc` refuses a package with no library.
     libraries = {

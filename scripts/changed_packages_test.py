@@ -2,7 +2,10 @@
 """Tests of how scripts/changed-packages.py reads Cargo.toml and Cargo.lock: what it skips is what
 the quick check does not run, so a mistake here hides a broken package. cargo xtask pr runs it."""
 import importlib.util
+import os
 import pathlib
+import re
+import subprocess
 import unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -10,6 +13,7 @@ spec = importlib.util.spec_from_file_location(
 )
 cp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cp)
+import embedded_files as ef  # noqa: E402  (changed-packages.py puts scripts/ in the path)
 
 MANIFEST = """[workspace]
 resolver = "3"
@@ -178,6 +182,73 @@ class Tested(unittest.TestCase):
         tested, deferred = self.select("ai")
         self.assertEqual(tested, {"ai", "app"})
         self.assertEqual(deferred, set())
+
+
+class Embedded(unittest.TestCase):
+    """Files a package compiles in from outside its folder (#1329)."""
+
+    def test_the_showcase_reaches_the_server_that_embeds_it(self):
+        self.assertEqual(ef.embedders({"tools/raven-feature-center/recursos.json"}), {"crates/ravenrs-mcp"})
+        self.assertIn("crates/ravenrs-mcp", ef.embedders({"tools/raven-feature-center/src/framework/telas.rs"}))
+        self.assertEqual(
+            ef.embedders({"plugins/ravenrs/skills/ravenrs/SKILL.md"}),
+            {"crates/ravenrs-mcp", "crates/cargo-ravenrs", "crates/ravenrs"},
+        )
+
+    def test_a_widget_or_a_file_nobody_embeds_reaches_no_one(self):
+        self.assertEqual(
+            ef.embedders(
+                {
+                    "crates/ravenrs-widgets-base/src/inputs.rs",
+                    "docs/design-system/export/project/README.md",
+                    "tools/raven-feature-center/tests/suite/tour.rs",
+                    "CHANGELOG.md",
+                }
+            ),
+            set(),
+        )
+
+    def test_a_star_stays_inside_a_folder(self):
+        self.assertTrue(ef.embeds("docs/QUALITY.md", "docs/*.md"))
+        self.assertFalse(ef.embeds("docs/design-system/README.md", "docs/*.md"))
+        self.assertTrue(ef.embeds("a/b/c.rs", "a/"))
+        self.assertFalse(ef.embeds("ab/c.rs", "a/"))
+
+    def test_every_file_embedded_from_outside_is_known(self):
+        """A new include_str! of a file from another folder goes in scripts/embedded_files.py."""
+        literal = re.compile(
+            r'include_(?:str|bytes)!\(\s*(?:concat!\(\s*env!\("CARGO_MANIFEST_DIR"\),\s*)?"([^"]+)"'
+        )
+        listed = subprocess.run(
+            ["git", "grep", "-lE", r"include_(str|bytes)!", "--", "*.rs"],
+            cwd=cp.root, capture_output=True, text=True, check=True,
+        )
+        unknown, embedding = set(), set()
+        for file in listed.stdout.split("\n"):
+            path = cp.root / file
+            if not file or not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            package = next((p for p in path.parents if (p / "Cargo.toml").is_file()), cp.root)
+            folder = package.relative_to(cp.root).as_posix()
+            for found in literal.findall(text):
+                base = package if found.startswith("/") else path.parent
+                embedded = os.path.relpath(os.path.normpath(f"{base}/{found.lstrip('/')}"), cp.root)
+                embedded = embedded.replace(os.sep, "/")
+                if embedded.startswith(folder + "/"):
+                    continue
+                embedding.add(folder)
+                covered = any(ef.embeds(embedded, p) for p in ef.EMBEDS.get(folder, ()))
+                if not covered and folder not in ef.ELSEWHERE:
+                    unknown.add(f"{file} embeds {embedded}")
+        self.assertEqual(sorted(unknown), [], "add them to EMBEDS in scripts/embedded_files.py")
+        self.assertEqual(sorted(set(ef.ELSEWHERE) - embedding), [], "no longer embed anything from outside")
+
+    def test_the_packages_and_the_files_named_exist(self):
+        for folder, patterns in ef.EMBEDS.items():
+            self.assertTrue((cp.root / folder / "Cargo.toml").is_file(), folder)
+            for pattern in patterns:
+                self.assertTrue(any(cp.root.glob(pattern.rstrip("/"))), f"{folder}: nothing matches {pattern}")
 
 
 if __name__ == "__main__":

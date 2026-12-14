@@ -35,6 +35,9 @@ import subprocess
 import sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root / "scripts"))
+from embedded_files import embedders  # noqa: E402
+
 INICIO = "# >>> camadas.py: gerado do Cargo.toml da raiz por `python3 scripts/camadas.py deps --write`; não edite à mão"
 FIM = "# <<< camadas.py"
 
@@ -411,6 +414,8 @@ def mudados(camadas):
     fork = git("merge-base", "HEAD", base).strip()
     arquivos = set(git("diff", "--name-only", fork).split("\n")) | set(git("ls-files", "--others", "--exclude-standard").split("\n"))
     donas = {pasta: pastas_do_workspace(pasta, membros) for pasta, membros in separados(camadas)}
+    # Quem embute um arquivo de fora da própria pasta muda com ele (#1329).
+    arquivos |= {f"{pasta}/Cargo.toml" for pasta in embedders(arquivos)}
     return workspaces_de([f for f in arquivos if f], donas)
 
 
