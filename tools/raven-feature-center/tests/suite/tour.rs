@@ -20,6 +20,7 @@ mod basicos_avisos;
 mod basicos_controles;
 mod basicos_estrutura;
 mod conversa;
+mod framework;
 mod grade;
 mod graficos;
 mod imagem;
@@ -409,8 +410,9 @@ fn a_declared_action_asks_sets_and_keeps_with_no_code() {
     c.select("ActionDemo", 2.0);
     c.run("DemoDeclared", ActionInput::None);
     assert!(c.says("Fechar e dobrar o valor dos selecionados?"), "it asks first");
-    // #160: it can be changed again, so the question is plain, not the one of deleting.
-    assert!(c.says("Confira antes de continuar."), "{:?}", c.texts());
+    // #160: it can be changed again, so the question is plain, not the one of deleting, and it
+    // says what its model says besides.
+    assert!(c.says("O valor dobra e a situação passa a Fechado"), "{:?}", c.texts());
     assert!(!c.says("Não será possível desfazer"), "{:?}", c.texts());
     c.press("Fechar e dobrar");
     assert!(c.session().error().is_none(), "{:?}", c.session().error());
@@ -545,6 +547,19 @@ fn states_go_only_by_their_ways_with_or_without_a_screen() {
     record.set("state", "draft");
     space.save(record).expect("waits");
     assert!(matches!(space.commit(), Err(SpaceError::Refused(_))), "no way back, with no screen around");
+    space.rollback();
+
+    // Approved it is locked: only going back to review lets the cost change, and nothing else.
+    for (field, value, kept) in
+        [("name", Value::Text("Outro".into()), false), ("cost", Value::Number(50.0), true)]
+    {
+        let mut record = space.find("StateDemo", &Value::Number(1.0)).expect("reads").expect("there");
+        record.set("state", "review");
+        record.set(field, value);
+        let done = space.save(record).and_then(|()| space.commit());
+        assert_eq!(done.is_ok(), kept, "{field} on reopening: {done:?}");
+        space.rollback();
+    }
 }
 
 #[test]

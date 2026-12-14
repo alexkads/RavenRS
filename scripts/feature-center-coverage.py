@@ -96,6 +96,12 @@ def main():
         for method in sorted(declared & set(methods)):
             if not re.search(rf"(\.|::){method}\s*(::<[^>]*>)?\(", center_source):
                 problems.append(f"{name}::{method} is declared but never called in tools/raven-feature-center/src")
+        # A method is matched by its name alone, and another type may have one called the same.
+        if not re.search(rf"\b{name}\b", center_source):
+            problems.append(
+                f"{name} ({crate}) is declared as shown, but tools/raven-feature-center/src never names it: "
+                "show the type itself, or name it in the page that shows it through another one"
+            )
         page = entry.get("pagina")
         if not page:
             problems.append(f"{name} ({crate}) is shown but has no \"pagina\"")
