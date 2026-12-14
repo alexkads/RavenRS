@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ravenrs_core::{AccessNode, AccessTree, Event, Point, PointerButton, Size};
+use ravenrs_core::{AccessNode, AccessTree, Event, Key, Modifiers, Point, PointerButton, Size};
 use ravenrs_reactive::State;
 use ravenrs_style::Theme;
 use ravenrs_widgets::*;
@@ -68,6 +68,31 @@ fn a_marker_takes_the_playhead_to_it() {
     let tree = ui.access_tree();
     ui.perform_action(node(&tree, "Chapter").id, ravenrs_core::AccessAction::Click);
     assert_eq!(*seeks.borrow(), [5_000]);
+}
+
+#[test]
+fn each_marker_has_a_focus_of_its_own() {
+    let seeks: Rc<RefCell<Vec<u64>>> = Rc::default();
+    let told = seeks.clone();
+    let marker = |at_ms: u64, title: &str| TimelineMarker { at_ms, title: title.to_owned() };
+    let mut ui = ui(Timeline::new(vec![TimelineTrack::new("Film", 56.0, Vec::new())])
+        .markers(vec![marker(1_000, "One"), marker(2_000, "Two"), marker(3_000, "Three")])
+        .pixels_per_second(100.0)
+        .on_seek(move |ms| told.borrow_mut().push(ms)));
+    let mut walked = Vec::new();
+    for _ in 0..8 {
+        ui.handle_event(&Event::KeyDown { key: Key::Tab, modifiers: Modifiers::default() });
+        ui.update();
+        let tree = ui.access_tree();
+        let on = tree.focus.and_then(|id| tree.get(id)).and_then(|n| n.name.clone()).unwrap_or_default();
+        if ["One", "Two", "Three"].contains(&on.as_str()) && !walked.contains(&on) {
+            walked.push(on);
+            ui.handle_event(&Event::KeyDown { key: Key::Enter, modifiers: Modifiers::default() });
+            ui.update();
+        }
+    }
+    assert_eq!(walked, ["One", "Two", "Three"], "Tab walks the markers in turn");
+    assert_eq!(*seeks.borrow(), [1_000, 2_000, 3_000], "and Enter takes the playhead to each");
 }
 
 #[test]

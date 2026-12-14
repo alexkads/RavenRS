@@ -1202,7 +1202,9 @@ impl Ui {
                         let dismiss = self.overlays.iter().rev().find_map(|o| o.on_dismiss.clone());
                         if let Some(dismiss) = dismiss {
                             dismiss();
-                        } else if self.interaction.focused.take().is_some() {
+                        } else if !self.focused_element().is_some_and(|e| e.keeps_escape)
+                            && self.interaction.focused.take().is_some()
+                        {
                             self.ask_build(BuildCause::Focus);
                         }
                     }

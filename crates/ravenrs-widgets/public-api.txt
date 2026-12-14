@@ -284,6 +284,7 @@ field Labels::code_find_count
 field Labels::code_find_next
 field Labels::code_find_previous
 field Labels::code_json_error
+field Labels::code_leave
 field Labels::code_match_case
 field Labels::code_more_suggestions
 field Labels::code_no_results

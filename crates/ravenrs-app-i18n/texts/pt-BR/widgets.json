@@ -60,6 +60,7 @@
  "widgets.code_find_next": "Próximo resultado",
  "widgets.code_find_previous": "Resultado anterior",
  "widgets.code_json_error": "JSON inválido na linha {line}, coluna {column}",
+ "widgets.code_leave": "Esc e depois Tab sai do código",
  "widgets.code_match_case": "Diferenciar maiúsculas",
  "widgets.code_more_suggestions": "mais {count}",
  "widgets.code_no_results": "Nenhum resultado",

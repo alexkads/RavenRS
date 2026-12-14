@@ -42,7 +42,7 @@ The pointer over the first control, the focus brought to it with Tab and the but
 ## Behavior
 
 - **Events**: `on_complete`, `on_go_to`, `on_hover`.
-- **Keys** its first control handles once focused: `ArrowUp`, `ArrowLeft`, `Enter`, `Space`, `Escape`.
+- **Keys** its first control handles once focused: `ArrowUp`, `ArrowLeft`, `Enter`, `Space`.
 - **Accessibility**: role `TextInput`.
 - **Focus order** (Tab): TextInput.
 

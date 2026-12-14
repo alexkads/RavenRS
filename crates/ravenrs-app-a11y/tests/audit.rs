@@ -37,6 +37,32 @@ impl View for Holds {
     }
 }
 
+/// A control that uses Tab and lets go after Escape, as a code editor does.
+struct LetsGo;
+
+impl View for LetsGo {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let node = cx.container(
+            LayoutStyle { width: Some(80.0), height: Some(30.0), ..LayoutStyle::leaf() },
+            &[],
+            Paint::None,
+        );
+        let leaving = cx.use_state(|| false);
+        cx.focusable(node, 4.0);
+        cx.keep_focus_on_escape(node);
+        cx.on_key(
+            node,
+            Rc::new(move |key, _| {
+                let left = leaving.get();
+                leaving.set(*key == Key::Escape);
+                *key == Key::Tab && !left
+            }),
+        );
+        cx.semantics(node, Semantics::new(Role::TextInput).name("Lets Tab go"));
+        node
+    }
+}
+
 #[test]
 fn named_controls_that_let_tab_go_pass() {
     let view = VStack::new((
@@ -68,6 +94,14 @@ fn a_control_that_keeps_tab_is_found() {
             .any(|f| matches!(f.problem, Problem::FocusStuck { .. } | Problem::FocusTrapped { .. })),
         "{report}"
     );
+}
+
+#[test]
+fn code_that_lets_go_after_escape_is_not_a_trap() {
+    let view = VStack::new((Button::new("Antes"), LetsGo, Button::new("Depois")));
+    let report = Audit::new().screen(&mut ui(view), "form");
+    let held = |p: &Problem| matches!(p, Problem::FocusStuck { .. } | Problem::FocusTrapped { .. });
+    assert!(!report.findings.iter().any(|f| held(&f.problem)), "{report}");
 }
 
 #[test]

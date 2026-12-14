@@ -94,7 +94,9 @@ pub fn tone_color(tone: Tone) -> Semantic {
 /// code. Diagnostics mark their lines and underline what they cover. Cmd/Ctrl+Z undoes and
 /// Cmd+Shift+Z or Ctrl+Y redoes. Cmd/Ctrl+F opens a find bar over the code, and Ctrl+H the same
 /// bar with replacing: Enter and Shift+Enter walk the matches, which are marked in the code,
-/// and Escape closes it, back in the code at the match.
+/// and Escape closes it, back in the code at the match. Escape in the code and then Tab or
+/// Shift+Tab goes to the next control or the one before, and screen readers say so; read only,
+/// Tab does it at once.
 ///
 /// ```
 /// use ravenrs_reactive::State;
@@ -622,7 +624,11 @@ impl View for CodeEditor {
             .focus_request(focus.clone())
             .history(history.clone());
         let area = cx.keyed_child(1, &area);
-        cx.rename_control(area, self.label.as_deref(), problem.as_deref());
+        // Tab stays in the code, so whoever does not see the screen is told the way out.
+        let leave = writable.then(|| cx.labels().code_leave.clone());
+        let description = [problem, leave].into_iter().flatten().collect::<Vec<_>>().join(". ");
+        let description = (!description.is_empty()).then_some(description.as_str());
+        cx.rename_control(area, self.label.as_deref(), description);
         let mut children = Vec::new();
         if open {
             let bar = FindBar {
