@@ -57,6 +57,8 @@ ravenrs-platform-native.workspace = true
 ravenrs-platform-web.workspace = true
 
 [dev-dependencies]
+# The stories of the components, which the visual tests take pictures of (#774).
+ravenrs-widgets = { workspace = true, features = ["book"] }
 ravenrs-lottie.workspace = true
 pollster.workspace = true
 image = { workspace = true }

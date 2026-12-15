@@ -42,7 +42,7 @@ Each run ends with the time per step, slowest first, saved to `<target>/check-ti
 | `cargo fmt --check` | Formatting drift |
 | `cargo clippy -D warnings` on native and `wasm32` | Lints, including `missing_docs` on every public item |
 | `cargo nextest run --workspace` and `cargo test --doc --workspace` | Unit, behavior, accessibility, property ([proptest](https://docs.rs/proptest)) and doc tests; nextest runs every test binary at once |
-| GPU golden-image tests (`crates/ravenrs/tests/suite/visual.rs`) | Visual regressions in 6 scenes × dark and light; tolerance 24/255 per channel on at most 0.4% of pixels |
+| GPU golden-image tests (`crates/ravenrs/tests/suite/visual.rs`) | Visual regressions in every scene of `visual.rs`, in dark and light; tolerance 24/255 per channel on at most 0.4% of pixels |
 | GPU pixel tests (`crates/ravenrs-render/tests/offscreen.rs`) | Renderer correctness: shapes, clipping, images |
 | `cargo doc -D warnings` | Broken intra-doc links |
 | `cargo deny check` | Vulnerable, yanked or unlicensed dependencies, and unknown sources |
@@ -236,12 +236,12 @@ Status against the definition of done. **Behavior** names the test suites that d
 | Scheduler | scheduler | ✅ | ✅ events are Tab stops; arrows move, Shift resizes, Enter opens, Delete removes, tested | Grid, rows and events named, with dates, tested. Pointer: drag, resize, draw, tested |
 | RecurrenceEditor | event_calendar | ✅ | ✅ made of tested controls | Says the rule and its next days in words, tested |
 | Ribbon | ribbon | ✅ | 🟡 Tab + Enter; its menus are fully keyboard-operable | Key tips planned |
-| DropdownMenu, ContextMenu, Menubar | keyboard_and_basics, components, batch_parity | | ✅ first item focused on open, arrows, Enter, Escape, focus returns; Menubar Left/Right between titles and open menus, tested | |
-| Tabs | components, layout_and_content, keyboard_and_basics | | ✅ arrows open tabs, Home/End, tested | |
-| Sidebar | sidebar, layout_and_content, components | | ✅ Cmd/Ctrl+B, Tab + Enter, Up/Down/Home/End between rows, Left/Right fold submenus and groups, Escape closes the sheet, tested | `navigation` landmark; rail keeps names and shows tooltips on hover and on keyboard focus, tested. Width eases and is instant under reduced motion. Sheet goes by the window width, not its container's |
-| Breadcrumb, Pagination, Accordion, Disclosure | components, layout_and_content, batch_parity | | 🟡 Tab + Enter | Links and buttons by pattern; untested |
-| CommandPalette | batch_parity | | ✅ ⌘K or the key given, type, arrows, Page Up and Down, Enter, tested | Built only near what is in sight, tested with 3000 commands |
-| Dialog, Sheet, Popover, HoverCard, Tooltip, Toaster | components, batch_parity, keyboard_and_basics | | ✅ Escape; Dialog and Sheet trap focus and return it, tested | |
+| DropdownMenu, ContextMenu, Menubar | keyboard_and_basics, components, batch_parity | ✅ | ✅ first item focused on open, arrows, Enter, Escape, focus returns; Menubar Left/Right between titles and open menus, tested | |
+| Tabs | components, layout_and_content, keyboard_and_basics | ✅ | ✅ arrows open tabs, Home/End, tested | |
+| Sidebar | sidebar, layout_and_content, components | ✅ | ✅ Cmd/Ctrl+B, Tab + Enter, Up/Down/Home/End between rows, Left/Right fold submenus and groups, Escape closes the sheet, tested | `navigation` landmark; rail keeps names and shows tooltips on hover and on keyboard focus, tested. Width eases and is instant under reduced motion. Sheet goes by the window width, not its container's |
+| Breadcrumb, Pagination, Accordion, Disclosure | components, layout_and_content, batch_parity | ✅ Breadcrumb and Pagination | 🟡 Tab + Enter | Links and buttons by pattern; untested |
+| CommandPalette | batch_parity | ✅ | ✅ ⌘K or the key given, type, arrows, Page Up and Down, Enter, tested | Built only near what is in sight, tested with 3000 commands |
+| Dialog, Sheet, Popover, HoverCard, Tooltip, Toaster | components, batch_parity, keyboard_and_basics | ✅ | ✅ Escape; Dialog and Sheet trap focus and return it, tested | |
 | SplashScreen | splash | | ✅ no focus stop: takes no input, focus leaves the page and returns on close, tested | Status and progress announced, tested |
 | DataGrid | datagrid, properties, editing_and_clipboard | ✅ | ✅ row navigation, Page Up/Down, Enter edits, Cmd/Ctrl+C copies rows as tab-separated text, Cmd/Ctrl+A, tested | See the DataGrid parity table in ARCHITECTURE.md |
 | Table, List, Stat | components | ✅ partial | n/a | |
@@ -279,5 +279,5 @@ These block a "commercial-grade" label and are prioritized ahead of new componen
 
 1. **Right-to-left layout.** Parley shapes bidirectional text, but layouts do not mirror.
 2. **Remaining keyboard patterns** in the 🟡 rows above: Ribbon key tips.
-3. **Visual coverage.** Golden images exist for 7 scenes. Overlays and navigation have none yet.
+3. **Visual coverage.** Golden images cover the overlays, the navigation and the components marked in the audit above, in Raven Dark and Raven Light. The others have none yet, and Raven Glass has none at all.
 4. **Screen reader depth.** Text fields do not expose caret position or selection, and the web mirror is rebuilt whole when the tree changes. Tested with macOS VoiceOver's API (System Events) and the browser's DOM; not yet with NVDA, Narrator or Orca.
