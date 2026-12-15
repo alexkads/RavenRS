@@ -115,6 +115,11 @@ impl Refused {
         Self { exit, why: why.into() }
     }
 
+    /// What it says, in words.
+    pub(crate) fn why(&self) -> &str {
+        &self.why
+    }
+
     /// Words of the command that are wrong.
     pub(crate) fn usage(why: impl Into<String>) -> Self {
         Self::with(Exit::Usage, why)

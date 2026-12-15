@@ -590,8 +590,7 @@ fn explicar(server: &Server, job: &str, number: Option<&str>, args: &Args, out: 
 fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
     let jobs = server.get("/api/ci/jobs", &[])?;
     let queue = server.get("/api/ci/queue", &[])?;
-    // A server before #1153 has no drain: read as not draining.
-    let drain = server.get("/api/ci/drain", &[]).unwrap_or(Value::Null);
+    let drain = server.get("/api/ci/drain", &[]);
     let mut rows = Vec::new();
     for job in jobs.as_array().into_iter().flatten() {
         let name = job.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -604,6 +603,10 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
     }
     if args.json {
         let capacity = capacity(server);
+        let drain = match &drain {
+            Ok(drain) => drain.clone(),
+            Err(refused) => json!({ "unknown": refused.why() }),
+        };
         write_json(out, &json!({ "jobs": rows, "queue": queue, "drain": drain, "capacity": capacity }))?;
         return Ok(0);
     }
@@ -636,10 +639,23 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
             writeln!(out, "  {job} #{number}: {why}")?;
         }
     }
-    if drain.get("draining").and_then(Value::as_bool) == Some(true) {
-        writeln!(out, "{}", crate::drenar::line(&drain))?;
+    if let Some(line) = drain_line(&drain) {
+        writeln!(out, "{line}")?;
     }
     Ok(0)
+}
+
+/// The last line of `rpw resumo` about the drain (#1205): the drain when it drains, nothing when it
+/// does not or the server is from before #1153 (404), and a refusal said as such, never read as
+/// "not draining".
+fn drain_line(drain: &Result<Value, Refused>) -> Option<String> {
+    match drain {
+        Ok(drain) => {
+            (drain.get("draining").and_then(Value::as_bool) == Some(true)).then(|| crate::drenar::line(drain))
+        }
+        Err(refused) if refused.why().starts_with("o servidor respondeu 404") => None,
+        Err(refused) => Some(format!("não deu para saber se o servidor drena: {}", refused.why())),
+    }
 }
 
 /// `aplicar ARQUIVO [--remover] --servidor URL`: the file read here, the `file` of its jobs with
@@ -830,5 +846,21 @@ mod tests {
         assert_eq!(inside(folder, "../fora.txt"), None);
         assert_eq!(inside(folder, "/etc/passwd"), None);
         assert_eq!(inside(folder, ""), None);
+    }
+
+    #[test]
+    fn the_summary_says_the_drain_and_says_when_it_could_not_know() {
+        let draining = json!({ "draining": true, "running": [], "queued": 2, "now_ms": 0 });
+        assert_eq!(drain_line(&Ok(draining)).as_deref(), Some("drenando: nada rodando, 2 na fila"));
+        assert_eq!(drain_line(&Ok(json!({ "draining": false }))), None);
+        let old = Refused::new("o servidor respondeu 404: não há /api/ci/drain");
+        assert_eq!(drain_line(&Err(old)), None, "a server from before the drain");
+        let denied = Refused::with(Exit::Denied, "o servidor não aceitou o RPW_TOKEN; confira a chave");
+        assert_eq!(
+            drain_line(&Err(denied)).as_deref(),
+            Some(
+                "não deu para saber se o servidor drena: o servidor não aceitou o RPW_TOKEN; confira a chave"
+            )
+        );
     }
 }

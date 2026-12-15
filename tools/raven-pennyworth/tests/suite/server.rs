@@ -327,6 +327,8 @@ fn a_drain_lets_the_build_running_end_and_starts_none_until_it_is_cancelled() {
     let said = String::from_utf8_lossy(&drained.stdout);
     assert_eq!(drained.status.code(), Some(0), "{said}");
     assert!(said.contains("drenando: 1 build(s) rodando (longo #1"), "{said}");
+    // One line while the same build runs, not one a second (#1205).
+    assert_eq!(said.lines().filter(|line| line.starts_with("drenando:")).count(), 1, "{said}");
     assert_eq!(status_of(&running, &ana, "longo", 1), "succeeded");
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(status_of(&running, &ana, "rapido", 1), "queued", "nothing new starts while it drains");
