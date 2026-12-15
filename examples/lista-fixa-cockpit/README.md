@@ -3,7 +3,7 @@
 The F1 cockpit of a Claude Code session, drawn on the GPU by RavenRS. The [lista-fixa](https://github.com/alexkads/claude-lista-fixa) mod writes a snapshot of the session to `~/.claude/lista-fixa/cockpit/<session>.json` whenever it changes; this app watches that folder, shows the most recent live session, and wakes the UI only when the file changes.
 
 ```bash
-cargo run --release --manifest-path examples/lista-fixa-cockpit/Cargo.toml
+cargo run --manifest-path examples/lista-fixa-cockpit/Cargo.toml
 ```
 
 The window follows the session on screen in the Claude Desktop (#1187): the mod writes `cockpit/atual.json` (`{"versao":1,"sessao":"<id>"}`) whenever a session gains the screen and when the Cockpit button is clicked, and the window switches to that session within a second. `--sessao <id>` picks the first session shown, until `atual.json` changes; without either, the window shows the most recent live session. An `atual.json` of another version, with an id that could leave the folder, or gone, switches nothing. `--demo` shows a sample session; `--demo --layout N` (1 to 8) opens it in one layout. `--versao` prints the app's version.
