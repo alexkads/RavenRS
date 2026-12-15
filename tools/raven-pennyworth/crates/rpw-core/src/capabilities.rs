@@ -272,11 +272,12 @@ pub fn speed(folder: &Path, version: &str) -> f64 {
     }
     let speed = measure();
     let kept = Kept { version: version.to_owned(), speed };
-    if let Ok(text) = serde_json::to_string(&kept) {
-        // Not kept, it is only measured again the next time.
-        let _ = std::fs::write(&file, text);
-    }
-    speed
+    let Ok(text) = serde_json::to_string(&kept) else { return speed };
+    // Not kept, it is only measured again the next time.
+    let _ = std::fs::write(&file, &text);
+    // The number as it reads back, so the next call says the same one: reading a decimal can
+    // differ from the measure in the last digit (seen on Linux in the check of #1237).
+    serde_json::from_str::<Kept>(&text).map_or(speed, |kept| kept.speed)
 }
 
 /// Runs a fixed work for 200 ms and says how much of it was done. The best of its slices counts, so
