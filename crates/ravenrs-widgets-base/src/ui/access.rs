@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use ravenrs_core::{AccessAction, AccessNode, AccessTree, Key, Modifiers, Point, Rect, Role};
 
 use super::Ui;
-use crate::context::{NodeId, WidgetId};
+use crate::context::{NodeId, WidgetId, readable};
 
 /// Id of the window node; widget-derived ids never collide with it in practice.
 const ROOT_ID: u64 = 1;
@@ -433,17 +433,9 @@ impl Builder<'_> {
     }
 }
 
-/// Text as a screen reader should read it: icon glyphs (private-use code
-/// points) dropped and whitespace collapsed.
-fn readable(text: &str) -> String {
-    let kept: String =
-        text.chars().filter(|c| !matches!(*c as u32, 0xE000..=0xF8FF | 0xF0000..=0x10FFFF)).collect();
-    kept.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 #[cfg(test)]
 mod tests {
-    use super::readable;
+    use crate::context::readable;
 
     #[test]
     #[cfg(not(feature = "e2e-source"))]

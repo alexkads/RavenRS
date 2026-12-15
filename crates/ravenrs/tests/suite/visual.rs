@@ -590,7 +590,7 @@ overlay!(sheet_open_right, "Overlays/Sheet", "Open", Args::new().with("width", 3
 overlay!(sheet_open_left, "Overlays/Sheet", "Side: Left", Args::new().with("width", 300.0), 360.0, nothing);
 overlay!(popover_open, "Overlays/Popover", "Open", Args::new(), 180.0, nothing);
 overlay!(tooltip_on_hover, "Overlays/Tooltip", "Example", Args::new(), 150.0, |ui: &mut Ui| {
-    hover_named(ui, Role::Button, "Open a file")
+    hover_named(ui, Role::Button, "Open")
 });
 overlay!(
     toaster_success,

@@ -74,6 +74,23 @@ fn icon_buttons_take_their_name_from_a_label_or_tooltip() {
 }
 
 #[test]
+fn a_tooltip_describes_a_button_with_a_label_instead_of_renaming_it() {
+    let tree = ui(HStack::new((
+        Tooltip::new(Button::new("Save"), "Save the file").shortcut("⌘S"),
+        Tooltip::new(Button::new("Open").icon(IconName::Folder), "Open a file"),
+        Tooltip::new(Button::new("Ship").accessible_name("Ship the order"), "Send it now"),
+        Tooltip::new(Button::new("Print"), "Print"),
+    )))
+    .access_tree();
+    let save = node(&tree, Role::Button, "Save");
+    assert_eq!(save.description.as_deref(), Some("Save the file. ⌘S"));
+    assert_eq!(node(&tree, Role::Button, "Open").description.as_deref(), Some("Open a file"));
+    assert_eq!(node(&tree, Role::Button, "Ship the order").description.as_deref(), Some("Send it now"));
+    assert_eq!(node(&tree, Role::Button, "Print").description, None, "no description that repeats the name");
+    assert!(tree.nodes.iter().all(|n| n.name.as_deref() != Some("Save the file")));
+}
+
+#[test]
 fn check_boxes_and_switches_report_and_change_their_state() {
     let (terms, wifi) = (State::new(false), State::new(true));
     let mut ui = ui(VStack::new((

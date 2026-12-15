@@ -1489,21 +1489,59 @@ impl<'a> BuildCx<'a> {
 
     /// Names the control at or under `node` with `name` unless it already has
     /// a name of its own, and sets `description` (form fields, tooltips).
-    /// When it has a name, `name` becomes its description instead.
+    /// When it has a name, `name` becomes its description instead. A control
+    /// that takes its name from the text inside it (a button with a label)
+    /// counts as named by that text.
     #[doc(hidden)]
     pub fn label_control(&mut self, node: NodeId, name: &str, description: Option<&str>) {
         let Some(i) = self.control_in(node) else { return };
+        let content = self.elements[i]
+            .semantics
+            .as_deref()
+            .filter(|s| s.name.is_none() && s.role.takes_name_from_content())
+            .map(|_| self.text_within(i))
+            .filter(|t| !t.is_empty());
         let e = &mut self.elements[i];
         let s = e.semantics.get_or_insert_with(|| Box::new(Semantics::new(Role::Button)));
-        if s.name.is_none() || s.fallback_name {
-            s.name = Some(name.to_owned());
-            s.fallback_name = false;
-            if let Some(d) = description {
-                s.description = Some(d.to_owned());
+        let own = if s.fallback_name { None } else { s.name.clone().or(content) };
+        match own {
+            None => {
+                s.name = Some(name.to_owned());
+                s.fallback_name = false;
+                if let Some(d) = description {
+                    s.description = Some(d.to_owned());
+                }
             }
-        } else if s.name.as_deref() != Some(name) {
-            s.description = Some(description.map_or_else(|| name.to_owned(), |d| format!("{name}. {d}")));
+            Some(own) if own != name => {
+                s.description = Some(description.map_or_else(|| name.to_owned(), |d| format!("{name}. {d}")));
+            }
+            Some(_) => {
+                if let Some(d) = description {
+                    s.description = Some(d.to_owned());
+                }
+            }
         }
+    }
+
+    /// The text a screen reader reads inside the node, as the accessibility
+    /// tree joins it for a name taken from content.
+    fn text_within(&self, node: usize) -> String {
+        let mut parts = Vec::new();
+        let mut stack = vec![node];
+        while let Some(n) = stack.pop() {
+            let Some(e) = self.elements.get(n) else { continue };
+            if n != node && e.semantics.as_deref().is_some_and(|s| s.hidden) {
+                continue;
+            }
+            if let Some(text) = e.text.as_deref() {
+                let text = readable(text);
+                if !text.is_empty() {
+                    parts.push(text);
+                }
+            }
+            stack.extend(e.children.iter().rev().map(|c| c.0 as usize));
+        }
+        parts.join(" ")
     }
 
     /// Gives the control at or under `node` this name and this description, replacing what it
@@ -2256,4 +2294,12 @@ impl crate::cable_plug::CablePlug {
     pub fn build(self, cx: &mut BuildCx<'_>) {
         cx.cable(self);
     }
+}
+
+/// Text as a screen reader should read it: icon glyphs (private-use code
+/// points) dropped and whitespace collapsed.
+pub(crate) fn readable(text: &str) -> String {
+    let kept: String =
+        text.chars().filter(|c| !matches!(*c as u32, 0xE000..=0xF8FF | 0xF0000..=0x10FFFF)).collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
