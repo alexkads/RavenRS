@@ -2804,19 +2804,22 @@ fn tooltips_explain_a_control_by_the_pointer_or_the_keyboard_and_escape_hides_th
     let mut c = Center::memory("ana");
     c.press("Dicas");
     c.settle();
-    // new, shortcut, open_delay and close_delay: screen readers hear each button by its tip.
-    // fill: the two tips that split a row are there too.
-    for name in [
-        "Guarda o rascunho",
-        "Espera meio segundo",
-        "Preencha o endereço antes",
-        "Abre os rascunhos",
-        "Abre os enviados",
+    // new, shortcut, open_delay and close_delay: screen readers hear each button by its own
+    // label, and the tip after it. fill: the two tips that split a row are there too.
+    for (name, tip) in [
+        ("Salvar", "Guarda o rascunho. ⌘S"),
+        ("Devagar", "Espera meio segundo"),
+        ("Enviar", "Preencha o endereço antes"),
+        ("Rascunho", "Abre os rascunhos"),
+        ("Enviados", "Abre os enviados"),
     ] {
-        assert!(c.ui.access_tree().find(Role::Button, name).is_some(), "{name}: {:?}", c.texts());
+        let tree = c.ui.access_tree();
+        let button = tree.find(Role::Button, name);
+        assert!(button.is_some(), "{name}: {:?}", c.texts());
+        assert_eq!(button.and_then(|b| b.description.as_deref()), Some(tip), "{name}");
     }
     assert!(c.says("⌘S"), "the key that does the same: {:?}", c.texts());
-    c.activate("Guarda o rascunho");
+    c.activate("Salvar");
     assert!(c.says("Salvo 1 vezes"), "{:?}", c.texts());
 }
 

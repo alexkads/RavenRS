@@ -19,7 +19,7 @@ use crate::context::{
 };
 use crate::motion::{GhostLayer, MotionEntry, MotionSystem, NodePaint, Sampled, flipped};
 
-mod access;
+pub(crate) mod access;
 
 type Waker = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 

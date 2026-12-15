@@ -435,7 +435,7 @@ impl Builder<'_> {
 
 /// Text as a screen reader should read it: icon glyphs (private-use code
 /// points) dropped and whitespace collapsed.
-fn readable(text: &str) -> String {
+pub(crate) fn readable(text: &str) -> String {
     let kept: String =
         text.chars().filter(|c| !matches!(*c as u32, 0xE000..=0xF8FF | 0xF0000..=0x10FFFF)).collect();
     kept.split_whitespace().collect::<Vec<_>>().join(" ")
