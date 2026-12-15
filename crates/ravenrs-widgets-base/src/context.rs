@@ -1534,7 +1534,7 @@ impl<'a> BuildCx<'a> {
                 continue;
             }
             if let Some(text) = e.text.as_deref() {
-                let text = crate::ui::access::readable(text);
+                let text = readable(text);
                 if !text.is_empty() {
                     parts.push(text);
                 }
@@ -2294,4 +2294,12 @@ impl crate::cable_plug::CablePlug {
     pub fn build(self, cx: &mut BuildCx<'_>) {
         cx.cable(self);
     }
+}
+
+/// Text as a screen reader should read it: icon glyphs (private-use code
+/// points) dropped and whitespace collapsed.
+pub(crate) fn readable(text: &str) -> String {
+    let kept: String =
+        text.chars().filter(|c| !matches!(*c as u32, 0xE000..=0xF8FF | 0xF0000..=0x10FFFF)).collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
