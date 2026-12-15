@@ -398,6 +398,31 @@ fn the_summary_of_a_failed_build_says_what_failed_in_few_bytes() {
         text.contains("## O que falhou: Testes") && text.contains("`pedidos::paga`: esperava 2, veio 3"),
         "{text}"
     );
+    // --format after the command, as the usage says (#1237): md is the same Markdown, json the
+    // same JSON as before the command, and another value is refused with what it takes.
+    let asked_md = remote(&running, Some(&key), &["resumo", "loja", "1", "--format", "md"]);
+    assert_eq!(asked_md.status.code(), Some(1), "{}", said(&asked_md));
+    assert_eq!(said(&asked_md), text);
+    let mut before = raven(&running.dir);
+    before.args([
+        "--format",
+        "json",
+        "resumo",
+        "loja",
+        "1",
+        "--servidor",
+        &format!("http://{}", running.address),
+    ]);
+    let before = before.env_remove("RPW_SERVIDOR").env("RPW_TOKEN", &key).output().expect("runs");
+    let after = remote(&running, Some(&key), &["resumo", "loja", "1", "--format", "json"]);
+    assert_eq!(before.stdout, after.stdout, "the same JSON before or after the command");
+    let xml = remote(&running, Some(&key), &["resumo", "loja", "1", "--format", "xml"]);
+    assert_eq!(xml.status.code(), Some(2));
+    let why = String::from_utf8_lossy(&xml.stderr).into_owned() + &said(&xml);
+    assert!(why.contains("json, text ou md"), "{why}");
+    let no_key = remote(&running, None, &["resumo", "loja", "1", "--format", "md"]);
+    assert_eq!(no_key.status.code(), Some(4), "{}", said(&no_key));
+
     let passed = remote(&running, Some(&key), &["rodar", "apps/demo", "--esperar"]);
     assert_eq!(passed.status.code(), Some(0), "{}", said(&passed));
     assert_eq!(remote(&running, Some(&key), &["resumo", "apps/demo"]).status.code(), Some(0));
