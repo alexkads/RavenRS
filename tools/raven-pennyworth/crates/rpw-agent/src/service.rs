@@ -7,7 +7,11 @@
 //!   agent's folder and **no token goes in the file of the service**; without one, the key of a life
 //!   before has to be there. The service is `rpw-agente-<nome>`, and the folder is
 //!   `~/rpw-agente/<nome>` unless `--pasta` says another.
-//! - `ver` says whether it is installed and runs. `remover` stops it and removes its file; the folder
+//! - **The `PATH`** of whoever installs goes in the service (#1266), so an agent of launchd or of
+//!   `systemctl --user`, born with the system's minimal one, still finds `cargo`, `node` and the
+//!   rest, and says so to the server. Only folders that exist, by absolute path; `--path LISTA`
+//!   says another. No other variable goes in the file: no token, no secret.
+//! - `ver` says whether it is installed and runs, the `PATH` kept and the tools found in it. `remover` stops it and removes its file; the folder
 //!   stays, with the key.
 
 use std::io::Write;
@@ -18,7 +22,7 @@ use ravenrs_app_update::{ServiceManager, ServiceSpec};
 use crate::{Config, KEY_FILE};
 
 const USAGE: &str = "rpw-agent servico instalar --servidor URL --nome NOME [--token T] [--rotulos a,b] [--pasta DIR] \
-                     [as outras opções do agente]\nrpw-agent servico ver|remover --nome NOME";
+                     [--path LISTA] [as outras opções do agente]\nrpw-agent servico ver|remover --nome NOME";
 
 fn home() -> PathBuf {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
@@ -29,8 +33,60 @@ fn value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     args.windows(2).find(|pair| pair[0] == flag).map(|pair| pair[1].as_str())
 }
 
-/// The service of the agent of `args`: its words but the token, with its folder whole.
-fn spec(args: &[String]) -> Result<ServiceSpec, String> {
+/// The `PATH` the service keeps: `given` (`--path`) or else `current`, the one of whoever installs,
+/// with only the folders that exist, by absolute path, once each. `None` when there is none to keep;
+/// a `--path` with none is refused.
+fn service_path(given: Option<&str>, current: Option<&str>) -> Result<Option<String>, String> {
+    let mut kept: Vec<PathBuf> = Vec::new();
+    for folder in std::env::split_paths(given.or(current).unwrap_or_default()) {
+        if folder.is_absolute() && folder.is_dir() && !kept.contains(&folder) {
+            kept.push(folder);
+        }
+    }
+    if kept.is_empty() {
+        return match given {
+            Some(list) => Err(format!(
+                "--path {list:?} não tem nenhuma pasta que exista, por caminho absoluto: o agente não acharia nada"
+            )),
+            None => Ok(None),
+        };
+    }
+    let joined = std::env::join_paths(&kept).map_err(|e| format!("--path: {e}"))?;
+    Ok(Some(joined.to_string_lossy().into_owned()))
+}
+
+/// The `PATH` written in the file of a service: the plist of launchd or the unit of systemd.
+fn kept_path(file: &str) -> Option<String> {
+    if let Some(at) = file.find("<key>PATH</key><string>") {
+        let rest = &file[at + "<key>PATH</key><string>".len()..];
+        let value = &rest[..rest.find("</string>")?];
+        return Some(
+            value.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&"),
+        );
+    }
+    let value = file
+        .lines()
+        .filter_map(|line| line.strip_prefix("Environment="))
+        .find_map(|line| line.trim_matches('"').strip_prefix("PATH="))?;
+    Some(value.replace("\\\"", "\"").replace("\\\\", "\\"))
+}
+
+/// The tools of the agent found in the folders of `path`.
+fn tools_in(path: &str) -> Vec<&'static str> {
+    let folders: Vec<PathBuf> = std::env::split_paths(path).collect();
+    rpw_core::capabilities::tool_names()
+        .filter(|tool| {
+            folders.iter().any(|folder| {
+                let file = folder.join(tool);
+                file.is_file() || (cfg!(windows) && folder.join(format!("{tool}.exe")).is_file())
+            })
+        })
+        .collect()
+}
+
+/// The service of the agent of `args`: its words but the token and `--path`, with its folder whole
+/// and the `PATH` of [`service_path`] (`current` is the one of whoever installs).
+fn spec(args: &[String], current: Option<&str>) -> Result<ServiceSpec, String> {
     let name = value(args, "--nome").filter(|name| !name.starts_with("--")).ok_or("falta --nome NOME")?;
     let serves = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
     if !serves {
@@ -44,7 +100,7 @@ fn spec(args: &[String]) -> Result<ServiceSpec, String> {
     let mut given = args.iter();
     while let Some(word) = given.next() {
         match word.as_str() {
-            "--token" | "--pasta" => {
+            "--token" | "--pasta" | "--path" => {
                 given.next();
             }
             _ => words.push(word.clone()),
@@ -60,7 +116,14 @@ fn spec(args: &[String]) -> Result<ServiceSpec, String> {
         program,
     );
     // Each build gets a cgroup of its own under the service's (#964).
-    let spec = spec.args(words).logs(folder.join("logs")).delegate(true);
+    let mut spec = spec.args(words).logs(folder.join("logs")).delegate(true);
+    let given = value(args, "--path").filter(|list| !list.starts_with("--"));
+    if given.is_none() && args.iter().any(|arg| arg == "--path") {
+        return Err("--path precisa de uma lista de pastas, separadas como no PATH".to_owned());
+    }
+    if let Some(path) = service_path(given, current)? {
+        spec = spec.env("PATH", path);
+    }
     spec.check()?;
     Ok(spec)
 }
@@ -90,7 +153,7 @@ fn run_with(
         say(USAGE.to_owned());
         return 2;
     }
-    let spec = match spec(args) {
+    let spec = match spec(args, env("PATH").as_deref()) {
         Ok(spec) => spec,
         Err(why) => {
             say(format!("rpw-agent: {why}\n{USAGE}"));
@@ -112,6 +175,15 @@ fn run_with(
             say(format!("serviço {} ({}): {state}", spec.name, manager.system().words()));
             say(format!("arquivo: {}", status.file.display()));
             say(format!("agente: {} {}", spec.program.display(), crate::VERSION));
+            let kept = std::fs::read_to_string(&status.file).ok().and_then(|text| kept_path(&text));
+            match kept {
+                Some(path) => {
+                    say(format!("PATH: {path}"));
+                    say(format!("ferramentas no PATH: {}", tools_in(&path).join(", ")));
+                }
+                None if status.installed => say("PATH: nenhum guardado, vale o do sistema".to_owned()),
+                None => {}
+            }
             if status.running { 0 } else { 3 }
         }),
     };
@@ -169,8 +241,9 @@ mod tests {
 
     #[test]
     fn the_service_is_the_agents_words_with_no_token_and_a_whole_folder() {
-        let made = spec(&words("--servidor http://casa:8090 --nome mesa --token rva_segredo --rotulos gpu"))
-            .unwrap();
+        let made =
+            spec(&words("--servidor http://casa:8090 --nome mesa --token rva_segredo --rotulos gpu"), None)
+                .unwrap();
         assert_eq!(
             (made.name.as_str(), made.label.as_str()),
             ("rpw-agente-mesa", "dev.ravenrs.rpw-agente-mesa")
@@ -178,8 +251,8 @@ mod tests {
         assert!(!made.args.iter().any(|arg| arg.contains("rva_")), "{:?}", made.args);
         let folder = value(&made.args, "--pasta").unwrap();
         assert!(PathBuf::from(folder).is_absolute() && folder.ends_with("mesa"), "{folder}");
-        assert!(spec(&words("--servidor http://casa:8090")).is_err());
-        assert!(spec(&words("--servidor http://casa:8090 --nome a/b")).is_err());
+        assert!(spec(&words("--servidor http://casa:8090"), None).is_err());
+        assert!(spec(&words("--servidor http://casa:8090 --nome a/b"), None).is_err());
     }
 
     #[test]
@@ -213,6 +286,76 @@ mod tests {
         assert!(unit.contains("Delegate=yes\n"), "{unit}");
         // With its key there, it is installed again with no token.
         assert_eq!(install("", &|_| Err("não era para entrar".to_owned())).0, 0);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn the_path_kept_has_only_folders_that_exist_by_absolute_path() {
+        let here = std::env::temp_dir().join(format!("rpw-agente-path-{}", std::process::id()));
+        let bin = here.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("cargo"), "").unwrap();
+        let current = std::env::join_paths([
+            bin.clone(),
+            here.join("nao-existe"),
+            PathBuf::from("relativa"),
+            bin.clone(),
+        ])
+        .unwrap()
+        .into_string()
+        .unwrap();
+        assert_eq!(service_path(None, Some(&current)).unwrap(), Some(bin.display().to_string()));
+        assert_eq!(service_path(None, Some("relativa")).unwrap(), None, "nothing to keep is no PATH");
+        assert!(service_path(Some(""), Some(&current)).unwrap_err().contains("--path"));
+        assert_eq!(tools_in(&bin.display().to_string()), ["cargo"]);
+
+        let made =
+            spec(&words("--servidor http://casa:8090 --nome mesa --token rva_x"), Some(&current)).unwrap();
+        assert_eq!(made.env, [("PATH".to_owned(), bin.display().to_string())], "only the PATH, no token");
+        assert!(!made.args.iter().any(|arg| arg == "--path"));
+        let unit = made.systemd_unit();
+        assert!(!unit.contains("rva_x"), "{unit}");
+        assert_eq!(kept_path(&unit), Some(bin.display().to_string()), "{unit}");
+        let plist = made.launchd_plist();
+        assert_eq!(kept_path(&plist), Some(bin.display().to_string()), "{plist}");
+        let given = format!("--servidor http://casa:8090 --nome mesa --path {}", here.display());
+        let other = spec(&words(&given), Some(&current)).unwrap();
+        assert_eq!(other.env, [("PATH".to_owned(), here.display().to_string())], "--path wins");
+        let _ = std::fs::remove_dir_all(&here);
+    }
+
+    #[test]
+    fn an_empty_path_is_refused_with_2_and_installing_again_writes_the_new_one() {
+        let folder = std::env::temp_dir().join(format!("rpw-agente-novo-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let (first, second) = (folder.join("p1"), folder.join("p2"));
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        let manager = ServiceManager::new(ServiceSystem::Systemd).dry_run(folder.join("units"));
+        let asked = format!(
+            "instalar --servidor http://casa:8090 --nome mesa --pasta {}",
+            folder.join("a").display()
+        );
+        let enter = |config: Config| {
+            std::fs::create_dir_all(&config.dir).map_err(|e| e.to_string())?;
+            std::fs::write(config.dir.join(KEY_FILE), "rvk").map_err(|e| e.to_string())
+        };
+        let install = |more: &str, path: &PathBuf| {
+            let mut out = Vec::new();
+            let path = path.display().to_string();
+            let env = |name: &str| (name == "PATH").then(|| path.clone());
+            let code = run_with(&manager, &words(&format!("{asked} {more}")), env, enter, &mut out);
+            (code, String::from_utf8(out).unwrap())
+        };
+        let (code, said) = install("--token rva_x --path", &first);
+        assert_eq!(code, 2, "{said}");
+        let (code, said) = install("--token rva_x --path /nao/existe", &first);
+        assert!(code == 2 && said.contains("--path"), "{said}");
+        let unit = folder.join("units/rpw-agente-mesa.service");
+        assert_eq!(install("--token rva_x", &first).0, 0);
+        assert_eq!(kept_path(&std::fs::read_to_string(&unit).unwrap()), Some(first.display().to_string()));
+        assert_eq!(install("", &second).0, 0);
+        assert_eq!(kept_path(&std::fs::read_to_string(&unit).unwrap()), Some(second.display().to_string()));
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

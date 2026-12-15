@@ -310,7 +310,15 @@ rpw-agent servico remover --nome linux-1
 It gets in first, so the file of the service has no token, only the folder with the key
 (`~/rpw-agente/<nome>` unless `--pasta`). It is a unit of `systemctl --user`, an agent of launchd or a task of
 Windows; on Linux, `loginctl enable-linger` lets it run with nobody signed in. Installing again takes the
-binary and the options of now.
+binary, the options and the `PATH` of now.
+
+**The `PATH`** of whoever installs goes in the file of the service (#1266): an agent of launchd, or a
+unit of `systemctl --user`, is born with the system's minimal one and would not see `~/.cargo/bin`,
+`/opt/homebrew/bin` and the like, so the server would not know the machine builds Rust or Node. Only
+folders that exist, by absolute path, go in; `--path LISTA` says another (one with no folder that
+exists is refused with 2). No other variable goes in the file, the token least of all. `servico ver`
+shows the `PATH` kept and the tools found in it. `rpw servico instalar`, of the server, does not keep
+one yet.
 
 ## When an agent is told to stop
 
