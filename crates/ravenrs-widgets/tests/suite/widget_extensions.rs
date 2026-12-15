@@ -294,7 +294,11 @@ fn a_tooltip_can_show_a_key_and_any_view_can_have_one() {
     let mut keyed = ui(Tooltip::new(Button::new("Save"), "Save the file").shortcut("⌘S"));
     let tree = keyed.access_tree();
     let save = named(&tree, Role::Button, "Save");
-    assert_eq!(save.description.as_deref(), Some("Save the file. ⌘S"), "the tip and its key are announced too");
+    assert_eq!(
+        save.description.as_deref(),
+        Some("Save the file. ⌘S"),
+        "the tip and its key are announced too"
+    );
     let at = save.bounds.center();
     let before = glyph_colors(&keyed).len();
     hover(&mut keyed, at);
