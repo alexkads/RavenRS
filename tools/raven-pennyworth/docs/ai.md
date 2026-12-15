@@ -152,12 +152,20 @@ one test broken: 11.2 s, 1.4 GB at the peak, and the answer named the test, `src
 | Code | Name in JSON | Means |
 |---:|---|---|
 | 0 | `ok` | done; the build passed |
-| 1 | `build_falhou` | the build ended and did not pass (`rodar --esperar`, `resumo JOB`); a file with errors (`validar`) |
+| 1 | `build_falhou` | the build ended and did not pass (`rodar --esperar`, `esperar`, `log --seguir`, `resumo JOB`); a file with errors (`validar`) |
 | 2 | `uso` | the words of the command are wrong |
 | 3 | `sem_servidor` | the server did not answer |
 | 4 | `sem_permissao` | no key, a key the server refused, or one without the role |
 | 5 | `recusado` | the server refused: a job that is not there, a wrong value |
 | 6 | `local` | a file or the input, on this machine |
+| 7 | `instavel` | the build ended unstable: it ran, with a warning |
+| 8 | `prazo` | `esperar` ran out of time with a build still running |
+
+**To wait for builds already asked**, `rpw esperar JOB N [N…] [--ultimo] [--prazo 30m]` (and the
+MCP tool `esperar`) is the way for scripts and sessions of AI: it does not follow the log, writes a
+line each time a build changes, ends with the worst result of the builds (1, then 7, then 0), with 8
+when the time runs out first, and asks a server that went quiet again for 30 s before giving 3.
+`status JOB N --esperar` is the same. Do not loop over the words of `status`: they are for people.
 
 With `--format json`, a refusal is `{"codigo": "sem_servidor", "saida": 3, "mensagem": "…"}` on the
 standard output.

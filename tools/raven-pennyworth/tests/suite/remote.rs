@@ -470,3 +470,48 @@ fn the_objective_of_a_build_is_said_by_status_the_summary_and_the_api() {
     let (_, builds) = get(&running, "/api/ci/builds?job=apps/demo", Some(&key));
     assert_eq!(builds.as_array().map(Vec::len), Some(1), "no build for what was refused: {builds}");
 }
+
+/// `rpw esperar` (#1160): it waits for builds without following their log and ends with their
+/// result, the worst of several, 8 when the time runs out; `log --seguir` and `status --esperar` too.
+#[test]
+fn waiting_for_builds_ends_with_their_result_and_eight_when_the_time_runs_out() {
+    let running = start_with("remoto-esperar", |dir| {
+        jobs(dir);
+        let ci = Ci::open(dir).expect("a core");
+        let slow = "[[stages]]\nname = \"Demora\"\nsteps = [\"sleep 20\"]\n";
+        ci.save_job(JobSpec::new("lento", "toml", slow).settings(json!({ "triggers": [{ "id": "api" }] })))
+            .expect("lento");
+    });
+    let key = token(&running, "ana");
+    for job in ["apps/demo", "quebra", "amarelo"] {
+        assert!(remote(&running, Some(&key), &["rodar", job]).status.success(), "{job}");
+    }
+    let passed = remote(&running, Some(&key), &["esperar", "apps/demo", "1"]);
+    assert_eq!(passed.status.code(), Some(0), "{}", said(&passed));
+    assert!(
+        said(&passed).lines().last().is_some_and(|line| line.starts_with("apps/demo #1: passou")),
+        "{}",
+        said(&passed)
+    );
+    assert_eq!(remote(&running, Some(&key), &["esperar", "quebra", "--ultimo"]).status.code(), Some(1));
+    assert_eq!(remote(&running, Some(&key), &["esperar", "amarelo", "1"]).status.code(), Some(7));
+    assert_eq!(remote(&running, Some(&key), &["status", "quebra", "1", "--esperar"]).status.code(), Some(1));
+    // Several: the worst of them.
+    assert!(remote(&running, Some(&key), &["rodar", "amarelo"]).status.success());
+    let both = remote(&running, Some(&key), &["esperar", "amarelo", "1", "2", "--format", "json"]);
+    assert_eq!(both.status.code(), Some(7), "{}", said(&both));
+    let value: Value = serde_json::from_slice(&both.stdout).expect("json");
+    assert_eq!(value.as_array().map(Vec::len), Some(2), "{value}");
+    assert_eq!(remote(&running, Some(&key), &["log", "quebra", "1", "--seguir"]).status.code(), Some(1));
+    // The time runs out with the build still running.
+    assert!(remote(&running, Some(&key), &["rodar", "lento"]).status.success());
+    let late = remote(&running, Some(&key), &["esperar", "lento", "1", "--prazo", "2s"]);
+    assert_eq!(late.status.code(), Some(8), "{}", said(&late));
+    let why = String::from_utf8_lossy(&late.stderr).into_owned() + &said(&late);
+    assert!(why.contains("o prazo passou"), "{why}");
+    assert_eq!(
+        remote(&running, Some(&key), &["esperar", "lento"]).status.code(),
+        Some(2),
+        "no number and no --ultimo"
+    );
+}

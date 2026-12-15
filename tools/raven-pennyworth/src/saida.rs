@@ -45,11 +45,13 @@ pub enum Exit {
     Local,
     /// 7: the build ended unstable: it ran, with a warning (#947).
     Unstable,
+    /// 8: the time to wait ran out with the build still running (#1160).
+    TimedOut,
 }
 
 impl Exit {
     /// Every one, in the order of their codes.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Done,
         Self::BuildFailed,
         Self::Usage,
@@ -58,6 +60,7 @@ impl Exit {
         Self::Refused,
         Self::Local,
         Self::Unstable,
+        Self::TimedOut,
     ];
 
     /// The exit code.
@@ -71,6 +74,7 @@ impl Exit {
             Self::Refused => 5,
             Self::Local => 6,
             Self::Unstable => 7,
+            Self::TimedOut => 8,
         }
     }
 
@@ -85,6 +89,7 @@ impl Exit {
             Self::Refused => "recusado",
             Self::Local => "local",
             Self::Unstable => "instavel",
+            Self::TimedOut => "prazo",
         }
     }
 }
@@ -113,6 +118,11 @@ impl Refused {
 
     pub(crate) fn with(exit: Exit, why: impl Into<String>) -> Self {
         Self { exit, why: why.into() }
+    }
+
+    /// How the command ends with it.
+    pub(crate) fn exit(&self) -> Exit {
+        self.exit
     }
 
     /// What it says, in words.

@@ -51,7 +51,7 @@ const WAIT_S: u64 = 30 * 60;
 
 const INSTRUCTIONS: &str = "Raven Pennyworth, o servidor de CI/CD. Para saber por que um build falhou, use build (o resumo: \
 o passo que falhou com as últimas linhas, os testes quebrados e os diagnósticos do cargo) e só abra log de um passo \
-quando o resumo não bastar. Para rodar e esperar, use rodar com esperar = true: a resposta é o resumo do fim. Mande \
+quando o resumo não bastar. Para rodar e esperar, use rodar com esperar = true: a resposta é o resumo do fim. Para esperar builds já pedidos, use esperar. Mande \
 sempre o objetivo em rodar: para que serve aquele build, numa frase. Antes \
 de aplicar um .rpw.toml, confira com validar_pipeline; esquema_pipeline diz cada campo. evidencia baixa os \
 artefatos, o log e o resumo.md de um build para anexar a um PR. Para saber o que está rodando em todas as \
@@ -133,6 +133,16 @@ struct RunOf {
     placement: Option<String>,
     /// Espera o build acabar e responde o resumo dele.
     esperar: Option<bool>,
+    /// Quanto esperar, em segundos; 1800 quando não dito.
+    prazo_s: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+struct WaitOf {
+    /// O job.
+    job: String,
+    /// Os números dos builds; sem nenhum, o mais recente do job.
+    numeros: Option<Vec<u64>>,
     /// Quanto esperar, em segundos; 1800 quando não dito.
     prazo_s: Option<u64>,
 }
@@ -399,6 +409,55 @@ impl RpwServer {
     }
 
     #[tool(
+        description = "Espera builds já pedidos acabarem (os números, ou o mais recente do job), até prazo_s, sem seguir o log. Responde cada build com o estado e a saida (0 passou, 1 falhou, 7 instável), e a pior delas; com o prazo vencido, saida 8 e os que ainda rodam. Um servidor que cala é perguntado de novo por 30 s.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn esperar(&self, Parameters(input): Parameters<WaitOf>) -> CallToolResult {
+        blocking(move |server| {
+            let numbers = match input.numeros.filter(|numbers| !numbers.is_empty()) {
+                Some(numbers) => numbers,
+                None => vec![last(server, &input.job)?],
+            };
+            let until = Instant::now() + Duration::from_secs(input.prazo_s.unwrap_or(WAIT_S));
+            let mut quiet_since: Option<Instant> = None;
+            loop {
+                let mut builds = Vec::new();
+                for number in &numbers {
+                    match server.build(&input.job, *number) {
+                        Ok(build) => {
+                            quiet_since = None;
+                            let status = build.pointer("/build/status").and_then(Value::as_str).unwrap_or_default();
+                            builds.push(json!({ "job": input.job, "number": number, "status": status }));
+                        }
+                        Err(refused) if refused.exit() == crate::saida::Exit::Unreachable => {
+                            let since = *quiet_since.get_or_insert_with(Instant::now);
+                            if since.elapsed() >= Duration::from_secs(30) {
+                                return Err(refused);
+                            }
+                            builds.push(json!({ "job": input.job, "number": number, "status": "" }));
+                        }
+                        Err(refused) => return Err(refused),
+                    }
+                }
+                let ended = |b: &Value| !matches!(b["status"].as_str().unwrap_or_default(), "queued" | "running" | "");
+                if builds.iter().all(ended) {
+                    let codes: Vec<i32> = builds.iter().map(|b| crate::remote::exit_of(b["status"].as_str().unwrap_or_default())).collect();
+                    for (build, code) in builds.iter_mut().zip(&codes) {
+                        build["saida"] = json!(code);
+                    }
+                    let worst = [1, 7].into_iter().find(|code| codes.contains(code)).unwrap_or(0);
+                    return Ok(json!({ "builds": builds, "saida": worst }));
+                }
+                if Instant::now() > until {
+                    return Ok(json!({ "builds": builds, "saida": 8, "waited": "o prazo passou e há build rodando: peça esperar de novo" }));
+                }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        })
+        .await
+    }
+
+    #[tool(
         description = "Por que um build falhou, em duas ou três frases escritas por uma IA local (o plugin explain do servidor, que precisa estar ligado), guardadas com o build: a segunda vez não roda o modelo de novo.",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
@@ -589,9 +648,9 @@ mod tests {
         for tool in ACTING {
             assert!(all.iter().any(|name| name == tool), "{tool} in {all:?}");
         }
-        assert_eq!(all.len(), 22, "{all:?}");
+        assert_eq!(all.len(), 23, "{all:?}");
         let read = names(&RpwServer::new(true));
-        assert_eq!(read.len(), 14, "{read:?}");
+        assert_eq!(read.len(), 15, "{read:?}");
         assert!(!read.iter().any(|name| ACTING.contains(&name.as_str())), "{read:?}");
     }
 }

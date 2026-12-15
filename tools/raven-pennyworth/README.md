@@ -123,7 +123,8 @@ cargo run --manifest-path tools/raven-pennyworth/Cargo.toml -p rpw -- --plugins 
 | `rpw usuario senha NOME` | a new provisional password, for who forgot theirs |
 | `rpw --self-test` | a core in memory with a fake plugin for every point, and builds through them |
 | `rpw rodar JOB [--param NOME=VALOR]... [--esperar]` | asks a server for a build (`POST /api/ci/run`); `--esperar` follows its log and ends with 0 only when it passed |
-| `rpw status JOB [NUMERO]` / `log JOB NUMERO [--seguir]` / `resumo` | the build (the last one with no number), its log (followed to its end) and every job with its last build and the queue |
+| `rpw status JOB [NUMERO]` / `log JOB NUMERO [--seguir]` / `resumo` | the build (the last one with no number), its log (followed to its end, ending with the result of the build) and every job with its last build and the queue |
+| `rpw esperar JOB N [N…] [--ultimo] [--prazo 30m]` | waits for builds already asked without following the log; ends with the worst result, 8 when the time runs out ([exit codes](docs/ai.md#exit-codes)) |
 | `rpw evidencia JOB NUMERO PASTA` | downloads the artifacts of the build and its `log.txt` to `PASTA` |
 | `rpw aplicar ARQUIVO [--remover] [--servidor URL]` | the configuration as code: jobs, folders and plugins of a `rpw.toml`, applied to the folder of data or to the server running (`servir --config ARQUIVO` applies it when it starts) |
 | `rpw servico instalar\|remover\|estado [--memoria 1G] [--endereco …]` | the server as a service of the system: systemd with `MemoryMax`, launchd, or a task of Windows |
