@@ -216,6 +216,13 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(listas::tira_de_filme::FilmstripPage),
     },
     Page {
+        id: listas::grade_de_miniaturas::ID,
+        caption: listas::grade_de_miniaturas::PAGE,
+        group: "Listas e árvores",
+        icon: IconName::Grid3x3,
+        make: || Box::new(listas::grade_de_miniaturas::ImageGridPage),
+    },
+    Page {
         id: listas::inspetor::ID,
         caption: listas::inspetor::PAGE,
         group: "Listas e árvores",
