@@ -159,7 +159,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `InputOtp` | Separate boxes for a one-time code | 2 |
 | Forms | `Label` | Form label with an optional required marker and hint | 1 |
 | Forms | `StatusBar` | One fixed line at the foot of an app window | 5 |
-| Forms | `ToolRail` | A narrow bar of tools with their names under their icons | 1 |
+| Forms | `ToolRail` | A narrow bar of tools with their names under their icons | 3 |
 | Forms | `CodeBlock` | A command to copy | 1 |
 | Forms | `ModelPicker` | Local AI models to download, try, use and remove | 1 |
 | Forms | `ReleaseNotes` | An app's versions and what each one brought | 1 |
