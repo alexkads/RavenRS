@@ -588,6 +588,9 @@ project/components/RuleOfThirdsGrid/RuleOfThirdsGrid.json
 project/components/Ruler/README.md
 project/components/Ruler/preview.html
 project/components/Ruler/Ruler.json
+project/components/RulerGuides/README.md
+project/components/RulerGuides/preview.html
+project/components/RulerGuides/RulerGuides.json
 project/components/TransformHandles/README.md
 project/components/TransformHandles/preview.html
 project/components/TransformHandles/TransformHandles.json
