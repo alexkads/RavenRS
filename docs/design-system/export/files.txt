@@ -585,6 +585,9 @@ project/components/Minimap/Minimap.json
 project/components/Protractor/README.md
 project/components/Protractor/preview.html
 project/components/Protractor/Protractor.json
+project/components/ParametricCurve/README.md
+project/components/ParametricCurve/preview.html
+project/components/ParametricCurve/ParametricCurve.json
 project/components/GuideLines/README.md
 project/components/GuideLines/preview.html
 project/components/GuideLines/GuideLines.json

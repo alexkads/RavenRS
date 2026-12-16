@@ -27,6 +27,7 @@ mod gradient;
 mod guides;
 mod liquify;
 mod overlays;
+mod parametric;
 mod transform;
 mod video;
 mod viewing;
@@ -39,6 +40,7 @@ pub use overlays::{
     CompositionGuide, ContentSpace, Eyedropper, EyedropperArea, EyedropperState, Marquee, RubberBand,
     RuleOfThirdsGrid,
 };
+pub use parametric::{ParametricCurve, ToneRegion, ToneRegions};
 pub use transform::{BoxHandle, BoxTransform, CropArea, CropOverlay, Protractor, TransformHandles};
 pub use video::{FrameSource, VideoPreview};
 pub use viewing::{CompareMode, CompareSide, CompareView, ImageLightbox, LightboxItem};

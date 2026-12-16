@@ -262,8 +262,8 @@ pub use imaging::{
     CompositionGuide, ContentSpace, CropArea, CropOverlay, CurveEditor, Eyedropper, EyedropperArea,
     EyedropperState, FrameSource, Gradient, GradientHandles, GradientKind, GuideLine, GuideLines, Histogram,
     HistogramChannel, HistogramScale, HueSaturation, ImageLightbox, LightboxItem, LiquifyBrush,
-    LiquifyStroke, LiquifyTool, Marquee, Minimap, Protractor, RubberBand, RuleOfThirdsGrid, Ruler,
-    TransformHandles, VideoPreview, ZoomPanPaint, ZoomPanView,
+    LiquifyStroke, LiquifyTool, Marquee, Minimap, ParametricCurve, Protractor, RubberBand, RuleOfThirdsGrid,
+    Ruler, ToneRegion, ToneRegions, TransformHandles, VideoPreview, ZoomPanPaint, ZoomPanView,
 };
 pub use inputs::{Checkbox, RadioGroup, SegmentedControl, Slider, Stepper, ThemeSwitcher, Toggle};
 pub use inspector::{DataInspector, PathStep, SAMPLE, field_path};
