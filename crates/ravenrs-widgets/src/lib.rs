@@ -272,7 +272,8 @@ pub use link_service::{LinkOpener, Links};
 pub use links::Link;
 pub use lists::{
     Chronology, ChronologyItem, DocumentTab, DocumentTabs, FileBrowser, FileEntry, FileSort, FileSortColumn,
-    Filmstrip, FilmstripCell, LogBuffer, LogView, PagedDocumentView, SortableList, VirtualList,
+    Filmstrip, FilmstripCell, ImageGrid, ImageGridCell, LogBuffer, LogView, PagedDocumentView, SortableList,
+    VirtualList,
 };
 #[cfg(feature = "live")]
 #[doc(hidden)]

@@ -10,7 +10,7 @@ samples! {
     "MoviePlayer" => movie_player, "MovieAssistant" => movie_assistant, "Chat" => chat,
     "ModelPicker" => model_picker, "AttachmentStrip" => attachment_strip,
     "AudioPlayerButton" => audio_player_button, "CompareView" => compare_view,
-    "ImageLightbox" => image_lightbox, "Filmstrip" => filmstrip, "Image" => image, "Lottie" => lottie,
+    "ImageLightbox" => image_lightbox, "Filmstrip" => filmstrip, "ImageGrid" => image_grid, "Image" => image, "Lottie" => lottie,
     "Carousel" => carousel, "Canvas" => canvas, "VideoPreview" => video_preview,
 }
 
@@ -225,6 +225,35 @@ fn filmstrip() -> impl View {
     .cell_width(120.0)
     .height(112.0)
     .fade(Semantic::SurfaceElevated)
+}
+// end
+
+// sample: ImageGrid, 320
+fn image_grid() -> impl View {
+    let selected = State::new(BTreeSet::from([1_usize, 2, 3]));
+    ImageGrid::new(5_000, |cell: ImageGridCell| {
+        // The cell belongs to the app: its picture, its name, its stars.
+        let shade = (cell.index % 10) as f32 / 10.0;
+        let picture = ImageData::from_fn(64, 48, move |x, y| {
+            Color::rgb(0.2 + shade * 0.5, 0.3 + y as f32 / 160.0, 0.7 - x as f32 / 200.0)
+        });
+        let picture: AnyView = match picture {
+            Some(picture) => Box::new(Image::new(picture).stretch()),
+            None => Box::new(Spacer::new()),
+        };
+        VStack::new((
+            picture,
+            Text::new(format!("IMG_{:04}.jpg", cell.index + 1)).style(TextStyle::Caption),
+            Rating::read_only((cell.index % 6) as u32).size(11.0),
+        ))
+        .spacing(4.0)
+        .align(Align::Stretch)
+    })
+    .cell_name(|index| format!("Photo {}", index + 1))
+    .selection(selected.binding())
+    .cell_size(160.0)
+    .cell_height(200.0)
+    .height(320.0)
 }
 // end
 

@@ -543,6 +543,9 @@ project/components/ZoomControl/ZoomControl.json
 project/components/Filmstrip/README.md
 project/components/Filmstrip/preview.html
 project/components/Filmstrip/Filmstrip.json
+project/components/ImageGrid/README.md
+project/components/ImageGrid/preview.html
+project/components/ImageGrid/ImageGrid.json
 project/components/PagedDocumentView/README.md
 project/components/PagedDocumentView/preview.html
 project/components/PagedDocumentView/PagedDocumentView.json

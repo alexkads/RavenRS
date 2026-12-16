@@ -232,6 +232,9 @@ field GridTableColumn::title
 field GridTableColumn::total
 field HueSaturation::hue
 field HueSaturation::saturation
+field ImageGridCell::active
+field ImageGridCell::index
+field ImageGridCell::selected
 field Jack::at
 field Jack::flow
 field Jack::id
@@ -1299,6 +1302,7 @@ impl Clone for Icon
 impl Clone for IconName
 impl Clone for IconTile
 impl Clone for Image
+impl Clone for ImageGridCell
 impl Clone for IndicatorStep
 impl Clone for Jack
 impl Clone for JackFlow
@@ -1552,6 +1556,7 @@ impl ComponentBook for IconButton
 impl ComponentBook for IconTile
 impl ComponentBook for Image
 impl ComponentBook for ImageField
+impl ComponentBook for ImageGrid
 impl ComponentBook for ImageLightbox
 impl ComponentBook for InlineRename
 impl ComponentBook for InputOtp
@@ -1716,6 +1721,7 @@ impl Copy for HistogramScale
 impl Copy for HueSaturation
 impl Copy for Icon
 impl Copy for IconName
+impl Copy for ImageGridCell
 impl Copy for JackFlow
 impl Copy for LedShape
 impl Copy for LiquifyTool
@@ -1977,6 +1983,8 @@ impl Debug for IconName
 impl Debug for IconTile
 impl Debug for Image
 impl Debug for ImageField
+impl Debug for ImageGrid
+impl Debug for ImageGridCell
 impl Debug for ImageLightbox
 impl Debug for IndicatorStep
 impl Debug for InlineRename
@@ -2483,6 +2491,7 @@ impl Eq for Hemisphere
 impl Eq for HistogramScale
 impl Eq for Hotkey
 impl Eq for IconName
+impl Eq for ImageGridCell
 impl Eq for JackFlow
 impl Eq for LedShape
 impl Eq for LiquifyTool
@@ -2663,6 +2672,7 @@ impl PartialEq for HistogramScale
 impl PartialEq for Hotkey
 impl PartialEq for HueSaturation
 impl PartialEq for IconName
+impl PartialEq for ImageGridCell
 impl PartialEq for Jack
 impl PartialEq for JackFlow
 impl PartialEq for LedShape
@@ -2887,6 +2897,7 @@ impl View for IconButton
 impl View for IconTile
 impl View for Image
 impl View for ImageField
+impl View for ImageGrid
 impl View for ImageLightbox
 impl View for InlineRename
 impl View for InputOtp
@@ -4175,6 +4186,19 @@ method ImageField::most_bytes
 method ImageField::new
 method ImageField::read_only
 method ImageField::size
+method ImageGrid::cell_height
+method ImageGrid::cell_name
+method ImageGrid::cell_size
+method ImageGrid::height
+method ImageGrid::key
+method ImageGrid::label
+method ImageGrid::mode
+method ImageGrid::new
+method ImageGrid::on_activate
+method ImageGrid::on_context_menu
+method ImageGrid::on_visible
+method ImageGrid::selection
+method ImageGrid::spacing
 method ImageLightbox::label
 method ImageLightbox::new
 method ImageLightbox::wrap
@@ -5832,6 +5856,8 @@ struct IconButton
 struct IconTile
 struct Image
 struct ImageField
+struct ImageGrid
+struct ImageGridCell
 struct ImageLightbox
 struct IndicatorStep
 struct InlineRename
