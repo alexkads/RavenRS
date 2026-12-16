@@ -226,8 +226,49 @@ impl View for TonesPage {
         .spacing(8.0)
         .align(Align::Start);
 
+        // The parametric curve, as in the Tone Curve of photo editors.
+        let tone = cx.use_state(ToneRegions::default);
+        let tone_off = cx.use_state(|| false);
+        let t = tone.get();
+        let (soft, reset) = (tone.clone(), tone.clone());
+        let mut parametric_curve = ParametricCurve::new(tone.binding())
+            .histogram(channels(), HistogramScale::Linear)
+            .disabled(tone_off.get())
+            .label("Curva paramétrica da foto");
+        parametric_curve = if narrow {
+            parametric_curve.size(shown.width, 200.0)
+        } else {
+            parametric_curve.size(260.0, 240.0)
+        };
+        let parametric = VStack::new((
+            heading("Curva paramétrica"),
+            note("Arraste para cima ou para baixo dentro de uma região; os três pinos embaixo mudam as divisões."),
+            HStack::new((
+                Button::new("Suavizar os realces").style(ButtonStyle::Secondary).on_click(move || {
+                    soft.update(|t| *t = t.with(ToneRegion::Highlights, -30.0).with(ToneRegion::Shadows, 20.0));
+                }),
+                Button::new("Zerar as regiões").style(ButtonStyle::Secondary).on_click(move || reset.set(ToneRegions::default())),
+                Toggle::new(tone_off.binding()).label("Travar a paramétrica"),
+            ))
+            .spacing(12.0)
+            .wrap(),
+            parametric_curve,
+            Text::new(format!(
+                "Realces {:+.0} · Claros {:+.0} · Escuros {:+.0} · Sombras {:+.0} · divisões {:.0}/{:.0}/{:.0} · no meio: {:.2}",
+                t.highlights,
+                t.lights,
+                t.darks,
+                t.shadows,
+                t.splits[0],
+                t.splits[1],
+                t.splits[2],
+                t.value_at(0.5)
+            ))
+            .foreground(Semantic::InkMuted),
+        ))
+        .spacing(8.0);
         cx.child(
-            &VStack::new((eyedropper, wheels, curve, histogram, Text::new(said.get())))
+            &VStack::new((eyedropper, wheels, curve, parametric, histogram, Text::new(said.get())))
                 .spacing(24.0)
                 .padding(if narrow { 0.0 } else { 16.0 })
                 .align(Align::Stretch),

@@ -93,7 +93,7 @@ impl Drop for Icon {
 /// RGBA to the ARGB of the protocol. A template picture is shown as it is: the panels of Linux
 /// do not paint one.
 fn pixmap(icon: &ImageData) -> Result<ksni::Icon, String> {
-    let data = icon.pixels().as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
+    let data = icon.rgba8().as_chunks::<4>().0.iter().flat_map(|p| [p[3], p[0], p[1], p[2]]).collect();
     Ok(ksni::Icon {
         width: i32::try_from(icon.width()).map_err(|e| e.to_string())?,
         height: i32::try_from(icon.height()).map_err(|e| e.to_string())?,

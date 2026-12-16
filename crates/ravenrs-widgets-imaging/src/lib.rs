@@ -25,11 +25,13 @@ pub mod lottie;
 pub mod testing;
 
 pub use imaging::{
-    BoxHandle, BoxTransform, ColorWheel, CompareMode, CompareSide, CompareView, CompositionGuide,
-    ContentSpace, CropArea, CropOverlay, CurveEditor, Eyedropper, EyedropperArea, EyedropperState,
-    FrameSource, GuideAxis, Histogram, HistogramChannel, HistogramScale, HueSaturation, ImageLightbox,
-    LightboxItem, Marquee, Minimap, Protractor, RubberBand, RuleOfThirdsGrid, Ruler, RulerGuide, RulerGuides,
-    TransformHandles, VideoPreview, ZoomPanPaint, ZoomPanView,
+    BoxHandle, BoxTransform, BrushOverlay, ColorWheel, CompareMode, CompareSide, CompareView,
+    CompositionGuide, ContentSpace, CropArea, CropOverlay, CurveEditor, Eyedropper, EyedropperArea,
+    EyedropperState, FrameSource, Gradient, GradientHandles, GradientKind, GuideAxis, GuideLine, GuideLines,
+    Histogram, HistogramChannel, HistogramScale, HueSaturation, ImageLightbox, LightboxItem, LiquifyBrush,
+    LiquifyStroke, LiquifyTool, Marquee, Minimap, ParametricCurve, Protractor, RubberBand, RuleOfThirdsGrid,
+    Ruler, RulerGuide, RulerGuides, ToneRegion, ToneRegions, TransformHandles, VideoPreview, ZoomPanPaint,
+    ZoomPanView,
 };
 #[cfg(feature = "lottie")]
 pub use lottie::Lottie;
