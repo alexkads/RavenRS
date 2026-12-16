@@ -250,6 +250,8 @@ field Labels::audio_transcribe
 field Labels::audio_transcribing
 field Labels::audio_transcript
 field Labels::breadcrumb
+field Labels::brush
+field Labels::brush_size
 field Labels::calendar_agenda_empty
 field Labels::calendar_all_day
 field Labels::calendar_events
@@ -1469,6 +1471,7 @@ impl ComponentBook for Badge
 impl ComponentBook for BarChart
 impl ComponentBook for Barcode
 impl ComponentBook for Breadcrumb
+impl ComponentBook for BrushOverlay
 impl ComponentBook for Button
 impl ComponentBook for ButtonGroup
 impl ComponentBook for Calendar
@@ -1782,6 +1785,7 @@ impl Debug for Barcode
 impl Debug for BoxHandle
 impl Debug for BoxTransform
 impl Debug for Breadcrumb
+impl Debug for BrushOverlay
 impl Debug for BuildCx
 impl Debug for BusySignal
 impl Debug for Button
@@ -2788,6 +2792,7 @@ impl View for Badge
 impl View for BarChart
 impl View for Barcode
 impl View for Breadcrumb
+impl View for BrushOverlay
 impl View for Button
 impl View for ButtonGroup
 impl View for Calendar
@@ -3063,6 +3068,22 @@ method BoxTransform::to_world
 method Breadcrumb::new
 method Breadcrumb::on_navigate
 method Breadcrumb::root_icon
+method BrushOverlay::disabled
+method BrushOverlay::feather
+method BrushOverlay::grow
+method BrushOverlay::label
+method BrushOverlay::mask
+method BrushOverlay::mask_image
+method BrushOverlay::mask_opacity
+method BrushOverlay::mask_shown
+method BrushOverlay::max_radius
+method BrushOverlay::min_radius
+method BrushOverlay::new
+method BrushOverlay::on_stroke_end
+method BrushOverlay::on_stroke_point
+method BrushOverlay::size
+method BrushOverlay::space
+method BrushOverlay::stage
 method BuildCx::anchor
 method BuildCx::animated
 method BuildCx::animated_numbers
@@ -5643,6 +5664,7 @@ struct BarChart
 struct Barcode
 struct BoxTransform
 struct Breadcrumb
+struct BrushOverlay
 struct BuildCx
 struct BusySignal
 struct Button

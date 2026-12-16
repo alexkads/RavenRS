@@ -295,6 +295,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Marquee` | Marching ants around a rectangle, a path or loose segments | 2 |
 | Media | `Minimap` | Small copy of the content with a draggable rectangle around what is in view | 1 |
 | Media | `Protractor` | A band of ticks along an arc that sets an angle | 2 |
+| Media | `BrushOverlay` | The brush over a picture: the circle of its size and feather follows the pointer, a drag tells the stroke in the units of the picture, and the mask painted so far shows over it | 4 |
 | Media | `RubberBand` | A rectangle drawn with a drag, in the units of the content, selected on release | 2 |
 | Media | `RuleOfThirdsGrid` | Composition lines over a picture: thirds, divisions, squares or the golden ratio | 2 |
 | Media | `Ruler` | Horizontal or vertical ruler in your units, with a round step for any zoom | 1 |
