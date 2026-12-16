@@ -395,6 +395,40 @@ impl View for SelectionPage {
             Text::new(format!("{told_gradient} · guardado {} vez(es)", committed.get())).foreground(Semantic::InkMuted),
         ))
         .spacing(8.0);
+        // The pen: points and Bézier handles over the photo, closed on the first point.
+        let pen_path = cx.use_state(PenPath::default);
+        let pen_locked = cx.use_state(|| false);
+        let (penned, erased) = (said.clone(), pen_path.clone());
+        let drawn = pen_path.get();
+        let curves = drawn.segments().iter().filter(|s| matches!(s, PenSegment::Cubic(..))).count();
+        let pen = VStack::new((
+            heading("Traçar com a caneta"),
+            note(
+                "Clique põe um canto, arrastar põe uma curva; clique no primeiro ponto fecha. Depois, arraste pontos e \
+                 alças, clique num trecho para pôr um ponto, clique duplo troca canto e curva, Delete tira.",
+            ),
+            HStack::new((
+                Toggle::new(pen_locked.binding()).label("Travar a caneta"),
+                Button::new("Apagar o traçado").style(ButtonStyle::Secondary).on_click(move || erased.set(PenPath::default())),
+            ))
+            .spacing(12.0)
+            .wrap(),
+            PathEditor::new(pen_path.binding())
+                .disabled(pen_locked.get())
+                .on_change(move |path| penned.set(format!("Traçado com {} pontos", path.points.len())))
+                .label("Traçado da caneta")
+                .stage(picture(image.clone(), shown.width, shown.height, "Paisagem para traçar"))
+                .space(ContentSpace::Fit(PHOTO)),
+            Text::new(format!(
+                "Caneta: {} pontos, {} curvas, {}",
+                drawn.points.len(),
+                curves,
+                if drawn.closed { "fechado" } else { "aberto" }
+            )),
+        ))
+        .spacing(8.0)
+        .align(Align::Start);
+
         cx.child(
             &VStack::new((
                 selecting,
@@ -403,6 +437,7 @@ impl View for SelectionPage {
                 rulers,
                 liquifying,
                 gradients,
+                pen,
                 Text::new(said.get()),
             ))
             .spacing(24.0)

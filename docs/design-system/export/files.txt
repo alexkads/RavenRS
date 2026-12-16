@@ -582,6 +582,9 @@ project/components/Marquee/Marquee.json
 project/components/Minimap/README.md
 project/components/Minimap/preview.html
 project/components/Minimap/Minimap.json
+project/components/PathEditor/README.md
+project/components/PathEditor/preview.html
+project/components/PathEditor/PathEditor.json
 project/components/Protractor/README.md
 project/components/Protractor/preview.html
 project/components/Protractor/Protractor.json

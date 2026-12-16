@@ -27,6 +27,7 @@ mod lottie;
 mod marquee;
 mod minimap;
 mod parametric_curve;
+mod path_editor;
 mod protractor;
 mod rubber_band;
 mod rule_of_thirds_grid;
@@ -58,6 +59,7 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::Lottie as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Marquee as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Minimap as ravenrs_widgets_base::book::ComponentBook>::book());
+    all.push(<crate::PathEditor as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Protractor as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::ParametricCurve as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::GuideLines as ravenrs_widgets_base::book::ComponentBook>::book());

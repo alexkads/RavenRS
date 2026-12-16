@@ -190,6 +190,7 @@
 {"crate": "ravenrs-widgets-imaging", "tipo": "Marquee", "pagina": "Seleção e medida", "recursos": ["animated", "label", "path", "rect", "segments"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "Minimap", "pagina": "Ver imagens", "recursos": ["content_size", "custom", "image", "label", "max_size", "press_zoom"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "Protractor", "pagina": "Recortar e girar", "recursos": ["disabled", "label", "new", "on_commit", "range", "step", "width"]},
+{"crate": "ravenrs-widgets-imaging", "tipo": "PathEditor", "pagina": "Seleção e medida", "recursos": ["disabled", "label", "new", "on_change"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "RulerGuides", "pagina": "Recortar e girar", "recursos": ["disabled", "label", "locked", "new", "on_change", "thickness"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "ParametricCurve", "pagina": "Cor e tons", "recursos": ["disabled", "histogram", "label", "new", "size"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "GuideLines", "pagina": "Recortar e girar", "recursos": ["disabled", "label", "loupe", "max", "new", "on_change"]},

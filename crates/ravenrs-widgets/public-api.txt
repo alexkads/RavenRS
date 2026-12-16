@@ -66,6 +66,7 @@ enum Paint
 enum ParamKind
 enum ParamOptions
 enum PathStep
+enum PenSegment
 enum Placement
 enum RecurrenceEnd
 enum RibbonSize
@@ -796,6 +797,10 @@ field Labels::patch_show_back
 field Labels::patch_taken
 field Labels::patch_two_inputs
 field Labels::patch_two_outputs
+field Labels::pen_path
+field Labels::pen_path_closed
+field Labels::pen_path_open
+field Labels::pen_path_points
 field Labels::pick_color
 field Labels::pick_date
 field Labels::pick_date_range
@@ -1017,6 +1022,11 @@ field ParticlePhysics::wake
 field ParticlePhysics::wake_fade
 field PatchLink::from
 field PatchLink::to
+field PenPath::closed
+field PenPath::points
+field PenPoint::at
+field PenPoint::handle_in
+field PenPoint::handle_out
 field PickedFile::bytes
 field PickedFile::name
 field PickedFile::size
@@ -1386,6 +1396,9 @@ impl Clone for ParticleShape
 impl Clone for PatchLink
 impl Clone for PatchPanel
 impl Clone for PathStep
+impl Clone for PenPath
+impl Clone for PenPoint
+impl Clone for PenSegment
 impl Clone for PickedFile
 impl Clone for Placement
 impl Clone for ProgressBar
@@ -1636,6 +1649,7 @@ impl ComponentBook for ParameterForm
 impl ComponentBook for ParametricCurve
 impl ComponentBook for ParticleField
 impl ComponentBook for PatchPanel
+impl ComponentBook for PathEditor
 impl ComponentBook for Playground
 impl ComponentBook for Popover
 impl ComponentBook for ProgressBar
@@ -1788,6 +1802,8 @@ impl Copy for NoFilePicker
 impl Copy for NodeId
 impl Copy for ParticleCamera
 impl Copy for ParticlePhysics
+impl Copy for PenPoint
+impl Copy for PenSegment
 impl Copy for Placement
 impl Copy for QuadPaint
 impl Copy for RecurrenceEnd
@@ -2120,7 +2136,11 @@ impl Debug for ParticlePhysics
 impl Debug for ParticleShape
 impl Debug for PatchLink
 impl Debug for PatchPanel
+impl Debug for PathEditor
 impl Debug for PathStep
+impl Debug for PenPath
+impl Debug for PenPoint
+impl Debug for PenSegment
 impl Debug for PickedFile
 impl Debug for Placement
 impl Debug for Playground
@@ -2423,6 +2443,7 @@ impl Default for Paint
 impl Default for ParamValues
 impl Default for ParticleCamera
 impl Default for ParticlePhysics
+impl Default for PenPath
 impl Default for Receipt
 impl Default for RecurrenceEnd
 impl Default for RecurrenceRule
@@ -2780,6 +2801,9 @@ impl PartialEq for ParticlePhysics
 impl PartialEq for ParticleShape
 impl PartialEq for PatchLink
 impl PartialEq for PathStep
+impl PartialEq for PenPath
+impl PartialEq for PenPoint
+impl PartialEq for PenSegment
 impl PartialEq for PickedFile
 impl PartialEq for Placement
 impl PartialEq for QuadPaint
@@ -3021,6 +3045,7 @@ impl View for ParameterForm
 impl View for ParametricCurve
 impl View for ParticleField
 impl View for PatchPanel
+impl View for PathEditor
 impl View for Playground
 impl View for Popover
 impl View for ProgressBar
@@ -4702,6 +4727,22 @@ method PatchPanel::retract
 method PatchPanel::size
 method PatchPanel::texture_of
 method PatchPanel::thickness
+method PathEditor::disabled
+method PathEditor::grow
+method PathEditor::label
+method PathEditor::new
+method PathEditor::on_change
+method PathEditor::size
+method PathEditor::space
+method PathEditor::stage
+method PenPath::elements
+method PenPath::is_empty
+method PenPath::new
+method PenPath::segments
+method PenPoint::corner
+method PenPoint::is_corner
+method PenPoint::smooth
+method PenSegment::at
 method PickedFile::extension
 method PickedFile::new
 method Playground::action
@@ -6078,6 +6119,9 @@ struct ParticlePhysics
 struct ParticleShape
 struct PatchLink
 struct PatchPanel
+struct PathEditor
+struct PenPath
+struct PenPoint
 struct PickedFile
 struct Playground
 struct Popover
@@ -6770,6 +6814,8 @@ variant ParamOptions::Loading
 variant ParamOptions::Ready
 variant PathStep::Key
 variant PathStep::Row
+variant PenSegment::Cubic
+variant PenSegment::Line
 variant Placement::Above
 variant Placement::AboveCenter
 variant Placement::At

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
+pub use pen::{PathEditor, PenPath, PenPoint, PenSegment};
 use ravenrs_animation::Spring;
 use ravenrs_core::{
     AccessAction, Color, CursorIcon, ImageData, ImageQuad, Key, PathElement, PathFill, Point, Quad, Rect,
@@ -28,6 +29,7 @@ mod guides;
 mod liquify;
 mod overlays;
 mod parametric;
+mod pen;
 mod ruler_guides;
 mod transform;
 mod video;

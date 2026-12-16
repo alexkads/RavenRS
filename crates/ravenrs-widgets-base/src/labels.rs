@@ -1093,6 +1093,14 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of a `PathEditor`.
+    pub pen_path: String,
+    /// How many points a `PathEditor` has and whether it is closed.
+    pub pen_path_points: String,
+    /// Said of an open path of a `PathEditor`.
+    pub pen_path_open: String,
+    /// Said of a closed path of a `PathEditor`.
+    pub pen_path_closed: String,
     /// The name of a `RulerGuides`.
     pub ruler_guides: String,
     /// How many guides a `RulerGuides` has.
@@ -2012,6 +2020,10 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            pen_path: texts.get("widgets.pen_path"),
+            pen_path_points: texts.get("widgets.pen_path_points"),
+            pen_path_open: texts.get("widgets.pen_path_open"),
+            pen_path_closed: texts.get("widgets.pen_path_closed"),
             ruler_guides: texts.get("widgets.ruler_guides"),
             ruler_guides_count: texts.get("widgets.ruler_guides_count"),
             ruler_guides_locked: texts.get("widgets.ruler_guides_locked"),
