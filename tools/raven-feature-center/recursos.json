@@ -253,6 +253,7 @@
 {"crate": "ravenrs-widgets-lists", "tipo": "DocumentTabs", "pagina": "Documentos abertos", "recursos": ["fade", "label", "menu", "new", "on_close", "on_new", "on_rename", "on_reorder"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "FileBrowser", "pagina": "Árvores e arquivos", "recursos": ["height", "label", "mode", "new", "on_navigate", "on_open", "selection", "sort"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "Filmstrip", "pagina": "Tira de filme", "recursos": ["cell_name", "cell_width", "fade", "height", "key", "label", "mode", "new", "on_activate", "on_reorder", "reorderable", "selection", "spacing"]},
+{"crate": "ravenrs-widgets-lists", "tipo": "ImageGrid", "pagina": "Grade de miniaturas", "recursos": ["cell_height", "cell_name", "cell_size", "height", "key", "label", "mode", "new", "on_activate", "on_context_menu", "on_visible", "selection", "spacing"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "PagedDocumentView", "pagina": "Documentos abertos", "recursos": ["height", "label", "new", "page", "zoom"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "SortableList", "pagina": "Listas longas", "recursos": ["grip", "key", "label", "new", "on_reorder", "row_name", "spacing"]},
 {"crate": "ravenrs-widgets-lists", "tipo": "TreeView", "pagina": "Árvores e arquivos", "recursos": ["checked", "context_menu", "expanded", "filter", "height", "label", "new", "on_expand", "on_open", "row_height", "selected"]},
