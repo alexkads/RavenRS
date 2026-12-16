@@ -3726,6 +3726,7 @@ fn the_same_conversation_reads_from_the_phone_and_from_the_inbox() {
     assert!(!c.says("Não enviada") && c.says("Entregue"));
 }
 
+#[test]
 fn the_document_tabs_say_their_color_with_the_tab() {
     let mut c = Center::memory("ana");
     c.press("Documentos abertos");
