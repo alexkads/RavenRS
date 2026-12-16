@@ -124,6 +124,9 @@ impl View for ChatPage {
                 .align(Align::Center)
                 .wrap(),
                 VStack::new((chat,)).height(420.0).align(Align::Stretch),
+                Text::new("Eventos").style(TextStyle::Headline),
+                Text::new(said.get()),
+                Text::new(format!("Respostas interrompidas: {}", stops.get())).foreground(Semantic::InkMuted),
                 Text::new("A mesma conversa dos dois lados").style(TextStyle::Headline),
                 Text::new(
                     "À esquerda, o celular da cliente; à direita, a caixa de entrada da equipe. As duas leem a mesma lista, \
@@ -142,9 +145,6 @@ impl View for ChatPage {
                 ))
                 .spacing(16.0)
                 .align(Align::Stretch),
-                Text::new("Eventos").style(TextStyle::Headline),
-                Text::new(said.get()),
-                Text::new(format!("Respostas interrompidas: {}", stops.get())).foreground(Semantic::InkMuted),
             ))
             .spacing(12.0)
             .padding(16.0)

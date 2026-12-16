@@ -2234,10 +2234,12 @@ fn the_chat_sends_interrupts_an_answer_and_shows_one_with_a_link_and_a_document(
     // An example is sent, and the button that sends becomes the one that interrupts.
     c.press("Como eu começo?");
     assert!(c.says("Enviado: Como eu começo?"), "{:?}", c.texts());
-    assert!(c.has_name("Interromper a resposta") && !c.has_name("Enviar"), "{:?}", c.texts());
+    // The two chats of the same conversation, further down, keep their own buttons.
+    let sends = |c: &mut Center| c.texts().iter().filter(|t| t.as_str() == "Enviar").count();
+    assert!(c.has_name("Interromper a resposta") && sends(&mut c) == 2, "{:?}", c.texts());
     c.press("Interromper a resposta");
     assert!(c.says("Respostas interrompidas: 1"), "{:?}", c.texts());
-    assert!(c.has_name("Enviar") && !c.has_name("Interromper a resposta"), "{:?}", c.texts());
+    assert!(sends(&mut c) == 3 && !c.has_name("Interromper a resposta"), "{:?}", c.texts());
 
     // Written and sent with Enter, and interrupted with Escape.
     c.type_into("Pergunte algo", "oi");
