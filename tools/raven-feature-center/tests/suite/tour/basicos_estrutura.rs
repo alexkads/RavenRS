@@ -2,6 +2,7 @@
 
 use super::*;
 use raven_feature_center::widgets::basicos::estrutura::{icones, janela, rolagem};
+use ravenrs_core::{Key, Modifiers};
 
 #[test]
 fn the_strip_picks_a_category_and_the_carousel_turns() {
@@ -33,6 +34,18 @@ fn the_images_fade_and_bad_bytes_are_refused() {
     assert!(c.has_name(&format!("Foto: {}", icones::PICTURES[1])), "the crossfade changes the picture");
     assert!(c.says("Foto trocada com dissolução"));
     assert!(c.says("16:9") && c.says("1:1"), "the proportions: {:?}", c.texts());
+}
+
+#[test]
+fn a_picture_in_bgra_shows_the_colors_of_the_rgba_one() {
+    use ravenrs::prelude::PixelFormat;
+    let mut c = Center::memory("ana");
+    c.press("Ícones e fotos");
+    assert!(c.has_name("Foto em RGBA") && c.has_name("Foto em BGRA"), "{:?}", c.texts());
+    assert!(c.says("BGRA, como o motor entrega"), "{:?}", c.texts());
+    let (rgba, bgra) = (icones::picture_in(PixelFormat::Rgba8), icones::picture_in(PixelFormat::Bgra8));
+    assert_eq!(bgra.format(), PixelFormat::Bgra8);
+    assert_eq!(rgba.rgba8(), bgra.rgba8(), "the same colors, whatever the order of the bytes");
 }
 
 #[test]
@@ -96,6 +109,16 @@ fn the_menus_run_the_rail_picks_and_the_status_bar_saves() {
     assert!(c.says("Ferramenta: Selecionar"), "{:?}", c.texts());
     c.activate(janela::TOOLS[4]);
     assert!(c.says("Ferramenta: Régua"), "the rail picks a tool: {:?}", c.texts());
+    // The letter of a place opens its tool, and Shift with it goes through the group.
+    c.ui.handle_event(&Event::KeyDown { key: Key::Character("r".into()), modifiers: Modifiers::default() });
+    c.settle();
+    assert!(c.says("Ferramenta: Retângulo"), "{:?}", c.texts());
+    c.ui.handle_event(&Event::KeyDown {
+        key: Key::Character("R".into()),
+        modifiers: Modifiers { shift: true, ..Modifiers::default() },
+    });
+    c.settle();
+    assert!(c.says("Ferramenta: Elipse"), "Shift+R goes to the next of the group: {:?}", c.texts());
     assert!(c.says("Tudo salvo"), "{:?}", c.texts());
     c.press("Marcar como alterado");
     assert!(c.says("Há mudanças não salvas") && c.says("Arquivo alterado"), "{:?}", c.texts());

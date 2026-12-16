@@ -1457,6 +1457,7 @@ pub struct ToolRail {
     columns: usize,
     icons_only: bool,
     drag: Option<RailDrag>,
+    keys: bool,
 }
 
 /// What a [`ToolRail`] calls while one of its tools is dragged out of it.
@@ -1481,7 +1482,7 @@ impl ToolRail {
     ) -> Self {
         let entries =
             tools.into_iter().map(|(icon, name)| RailEntry::Tool(ToolRailItem::new(icon, name))).collect();
-        Self { selected, entries, width: None, columns: 1, icons_only: false, drag: None }
+        Self { selected, entries, width: None, columns: 1, icons_only: false, drag: None, keys: false }
     }
 
     /// Adds a place with a tool and its variants.
@@ -1515,6 +1516,15 @@ impl ToolRail {
         self
     }
 
+    /// Makes the [shortcuts](ToolRailItem::shortcut) shown work too, anywhere in the window: the
+    /// letter of a place opens the tool it shows, and Shift with the letter goes to the next tool
+    /// of its group, as in photo editors. Only a shortcut of one letter or digit counts. Off by
+    /// default, when the shortcuts are only shown.
+    pub fn shortcut_keys(mut self, keys: bool) -> Self {
+        self.keys = keys;
+        self
+    }
+
     /// Lets a tool be dragged out of the rail, as a control onto a page: `handler` gets the
     /// tool, counted as `selected` counts them, and each part of the drag. A click still opens
     /// the tool.
@@ -1531,10 +1541,24 @@ struct RailTool<'a> {
     selected: ravenrs_reactive::Binding<usize>,
     icons_only: bool,
     drag: Option<RailDrag>,
+    keys: bool,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl RailTool<'_> {
+    /// The key of this place: the first shortcut of its tools that is one letter or digit.
+    fn key(&self) -> Option<ravenrs_core::Key> {
+        self.tools.iter().filter_map(|tool| tool.shortcut.as_deref()).find_map(|keys| {
+            let mut chars = keys.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if c.is_ascii_alphanumeric() => {
+                    Some(ravenrs_core::Key::Character(c.to_ascii_lowercase().to_string()))
+                }
+                _ => None,
+            }
+        })
+    }
+
     /// The menu of the tools that share this place.
     fn variants(&self, shown: usize, last_used: &ravenrs_reactive::State<usize>) -> Vec<Entry> {
         self.tools
@@ -1577,19 +1601,25 @@ impl View for RailTool<'_> {
             parts.push(crate::util::label(cx, &tool.name, TextStyle::Caption, None, ink));
         }
         if has_variants {
-            // A small mark in the corner says there is more here.
+            // A small triangle in the corner says there is more here, as in photo editors.
+            let corner = if self.icons_only { RAIL_ICON_BUTTON - 9.0 } else { 6.0 };
             parts.push(cx.container(
                 LayoutStyle {
-                    width: Some(4.0),
-                    height: Some(4.0),
-                    absolute: Some((
-                        if self.icons_only { RAIL_ICON_BUTTON - 8.0 } else { 6.0 },
-                        if self.icons_only { RAIL_ICON_BUTTON - 8.0 } else { 6.0 },
-                    )),
+                    width: Some(5.0),
+                    height: Some(5.0),
+                    absolute: Some((corner, corner)),
                     ..LayoutStyle::leaf()
                 },
                 &[],
-                Paint::Quad(QuadPaint { corner_radius: 2.0, ..QuadPaint::new(ink) }),
+                Paint::Custom(Rc::new(move |frame: Rect, scene: &mut ravenrs_core::Scene| {
+                    let triangle = [
+                        ravenrs_core::PathElement::MoveTo(Point::new(frame.max_x(), frame.y())),
+                        ravenrs_core::PathElement::LineTo(Point::new(frame.max_x(), frame.max_y())),
+                        ravenrs_core::PathElement::LineTo(Point::new(frame.x(), frame.max_y())),
+                        ravenrs_core::PathElement::Close,
+                    ];
+                    scene.push_path(ravenrs_core::PathFill::solid(triangle, ink));
+                })),
             ));
         }
         let fill = if is_selected {
@@ -1659,6 +1689,24 @@ impl View for RailTool<'_> {
         );
         cx.focusable(node, theme.radii.md);
         cx.cursor(node, ravenrs_core::CursorIcon::Pointer);
+        if let Some(key) = self.key().filter(|_| self.keys) {
+            // Shift and the letter first, which the plain letter would otherwise answer.
+            if has_variants {
+                let (selected, last, first, count) =
+                    (self.selected.clone(), last_used.clone(), self.first, self.tools.len());
+                cx.shortcut_with_shift(
+                    key.clone(),
+                    false,
+                    Rc::new(move || {
+                        let next = (shown + 1) % count;
+                        last.set(next);
+                        selected.set(first + next);
+                    }),
+                );
+            }
+            let (selected, tool_at) = (self.selected.clone(), self.first + shown);
+            cx.shortcut(key, false, Rc::new(move || selected.set(tool_at)));
+        }
         // The button is what the pointer presses, so a drag out of the rail starts here.
         if let Some(RailDrag(handler)) = &self.drag {
             let (handler, tool) = (handler.clone(), self.first + shown);
@@ -1732,6 +1780,7 @@ impl View for ToolRail {
                         selected: self.selected.clone(),
                         icons_only,
                         drag: self.drag.clone(),
+                        keys: self.keys,
                     };
                     let name = item.tools.first().map_or("", |tool| tool.name.as_str());
                     let node = if icons_only {

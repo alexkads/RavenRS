@@ -212,8 +212,21 @@ pub struct GlyphRun {
     pub rotation: f32,
 }
 
-/// Decoded pixels: RGBA8, straight (not premultiplied) alpha, sRGB, row-major.
-/// Cloning is cheap; the renderer caches the GPU texture by `id`.
+/// The order of the four bytes of each pixel of an [`ImageData`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "variants"))]
+pub enum PixelFormat {
+    /// Red, green, blue, alpha: what [`ImageData::from_rgba8`] takes.
+    #[default]
+    Rgba8,
+    /// Blue, green, red, alpha: what many decoders and GPU engines hand over, taken as it is by
+    /// [`ImageData::from_bgra8`] and drawn without being turned around on the CPU.
+    Bgra8,
+}
+
+/// Decoded pixels: RGBA8 (or BGRA8, see [`PixelFormat`]), straight (not premultiplied) alpha,
+/// sRGB, row-major. Cloning is cheap; the renderer caches the GPU texture by `id`.
 ///
 /// A picture that changes many times a second, as the frames of a video, is made with
 /// [`streaming`](Self::streaming) and changed with [`next_frame`](Self::next_frame): each frame keeps
@@ -228,6 +241,7 @@ pub struct ImageData {
     pixels: Arc<[u8]>,
     revision: u64,
     streaming: bool,
+    format: PixelFormat,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -240,7 +254,21 @@ impl ImageData {
         }
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        Some(Self { id, width, height, pixels, revision: 0, streaming: false })
+        Some(Self { id, width, height, pixels, revision: 0, streaming: false, format: PixelFormat::Rgba8 })
+    }
+
+    /// Wraps BGRA8 pixels, as a decoder or a GPU engine hands them over: the renderer uploads them
+    /// as they are, with no pass over the picture to swap red and blue. Returns `None` when the
+    /// buffer does not match the size.
+    pub fn from_bgra8(width: u32, height: u32, pixels: impl Into<Arc<[u8]>>) -> Option<Self> {
+        Self::from_rgba8(width, height, pixels).map(|image| Self { format: PixelFormat::Bgra8, ..image })
+    }
+
+    /// [`streaming`](Self::streaming), with BGRA8 pixels (see [`from_bgra8`](Self::from_bgra8)):
+    /// a live preview that an engine renders in BGRA reaches the screen frame after frame without
+    /// being converted. Each [`next_frame`](Self::next_frame) keeps the order.
+    pub fn streaming_bgra(width: u32, height: u32, pixels: impl Into<Arc<[u8]>>) -> Option<Self> {
+        Self::from_bgra8(width, height, pixels).map(|image| Self { streaming: true, ..image })
     }
 
     /// Wraps RGBA8 pixels as the first frame of a picture that will be replaced in place, such as
@@ -269,6 +297,11 @@ impl ImageData {
     /// [`next_frame`](Self::next_frame): 0 for one made once.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// The order of the bytes of each pixel.
+    pub fn format(&self) -> PixelFormat {
+        self.format
     }
 
     /// Whether it is replaced in place, frame after frame (see [`streaming`](Self::streaming)).
@@ -310,9 +343,22 @@ impl ImageData {
         self.height
     }
 
-    /// RGBA8 pixel bytes, row-major, `width * height * 4` long.
+    /// The pixel bytes, row-major, `width * height * 4` long, in the order of
+    /// [`format`](Self::format): RGBA8 unless the image was made from BGRA8.
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
+    }
+
+    /// The pixels as RGBA8, whatever the [`format`](Self::format): borrowed when they already are,
+    /// turned around once otherwise. For code that reads pixels on the CPU; the renderer does not
+    /// need it.
+    pub fn rgba8(&self) -> std::borrow::Cow<'_, [u8]> {
+        match self.format {
+            PixelFormat::Rgba8 => std::borrow::Cow::Borrowed(&self.pixels),
+            PixelFormat::Bgra8 => std::borrow::Cow::Owned(
+                self.pixels.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, a]| [b, g, r, a]).collect(),
+            ),
+        }
     }
 
     /// Width divided by height.
@@ -852,6 +898,25 @@ mod tests {
         assert_eq!(third.revision(), 2);
         let still = ImageData::from_rgba8(1, 1, vec![0_u8; 4]).expect("a picture");
         assert!(!still.is_streaming());
+    }
+
+    #[test]
+    fn a_bgra_picture_keeps_its_order_and_reads_as_rgba() {
+        use super::{ImageData, PixelFormat};
+        // One red pixel, as BGRA: blue byte first.
+        let red = ImageData::from_bgra8(1, 1, vec![0_u8, 0, 255, 200]).expect("a picture");
+        assert_eq!(red.format(), PixelFormat::Bgra8);
+        assert_eq!(red.pixels(), &[0, 0, 255, 200], "the bytes as they came");
+        assert_eq!(&*red.rgba8(), &[255, 0, 0, 200], "red first for who reads RGBA");
+        assert!(ImageData::from_bgra8(2, 2, vec![0_u8; 15]).is_none(), "the wrong size is refused");
+        assert!(ImageData::streaming_bgra(2, 2, vec![0_u8; 12]).is_none());
+        let frame = ImageData::streaming_bgra(1, 1, vec![0_u8, 0, 255, 255]).expect("a frame");
+        let next = frame.next_frame(vec![255_u8, 0, 0, 255]).expect("the same size");
+        assert_eq!((next.format(), next.is_streaming()), (PixelFormat::Bgra8, true), "the order goes on");
+        assert_eq!(&*next.rgba8(), &[0, 0, 255, 255]);
+        let rgba = ImageData::from_rgba8(1, 1, vec![1_u8, 2, 3, 4]).expect("a picture");
+        assert_eq!(rgba.format(), PixelFormat::Rgba8);
+        assert!(matches!(rgba.rgba8(), std::borrow::Cow::Borrowed(_)), "RGBA is not copied");
     }
 
     use super::*;
