@@ -1679,8 +1679,15 @@
   },
   {
    "crate": "ravenrs-widgets-imaging",
-   "tipo": "GuideLines",
    "tipo": "GradientHandles",
+   "rts": {
+    "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-imaging",
+   "tipo": "GuideLines",
    "rts": {
     "ids": [],
     "acoes": []
