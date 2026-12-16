@@ -727,6 +727,8 @@
  "widgets.ribbon_pin": "Fixar a faixa de opções",
  "widgets.ribbon_search": "Diga o que você deseja fazer",
  "widgets.rubber_band": "Área de seleção",
+ "widgets.guide_lines": "Guias",
+ "widgets.guide_lines_count": "{count} de {max}",
  "widgets.ruler": "Régua",
  "widgets.sankey_cycle": "Estes fluxos andam em círculo",
  "widgets.progress_above": "acima do {marker}",

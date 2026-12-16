@@ -727,6 +727,8 @@
  "widgets.ribbon_pin": "Pin the ribbon",
  "widgets.ribbon_search": "Tell me what you want to do",
  "widgets.rubber_band": "Selection area",
+ "widgets.guide_lines": "Guide lines",
+ "widgets.guide_lines_count": "{count} of {max}",
  "widgets.ruler": "Ruler",
  "widgets.sankey_cycle": "These flows go in a circle",
  "widgets.progress_above": "above {marker}",

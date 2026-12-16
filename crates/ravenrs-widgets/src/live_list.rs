@@ -928,6 +928,11 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::TrackMap::__live_expose_fields(registry);
     #[cfg(feature = "charts")]
     crate::TrackMap::__live_expose(registry);
+    crate::GuideLine::__live_expose_fields(registry);
+    crate::GuideLine::__live_expose(registry);
+    crate::GuideLines::__live_expose_fields(registry);
+    crate::GuideLines::__live_expose(registry);
+    crate::GuideLines::__live_expose_builders(registry);
     crate::ContentSpace::__live_expose_variants(registry);
     crate::ContentSpace::__live_expose(registry);
     crate::CompositionGuide::__live_expose_variants(registry);
@@ -1250,6 +1255,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::FormLayout>(registry);
     crate::live::view::<crate::GlassCard<crate::AnyView>>(registry);
     crate::live::view::<crate::Grid<Vec<crate::AnyView>>>(registry);
+    crate::live::view::<crate::GuideLines>(registry);
     crate::live::view::<crate::HelpTip>(registry);
     crate::live::view::<crate::HeroBanner>(registry);
     crate::live::view::<crate::Histogram>(registry);

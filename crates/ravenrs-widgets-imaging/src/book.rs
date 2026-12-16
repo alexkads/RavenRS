@@ -16,6 +16,7 @@ mod compare_view;
 mod crop_overlay;
 mod curve_editor;
 mod eyedropper;
+mod guide_lines;
 mod histogram;
 mod image_lightbox;
 #[cfg(feature = "lottie")]
@@ -52,6 +53,7 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::Marquee as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Minimap as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Protractor as ravenrs_widgets_base::book::ComponentBook>::book());
+    all.push(<crate::GuideLines as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::RubberBand as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::RuleOfThirdsGrid as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Ruler as ravenrs_widgets_base::book::ComponentBook>::book());

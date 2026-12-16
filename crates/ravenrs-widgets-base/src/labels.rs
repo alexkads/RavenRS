@@ -1079,6 +1079,10 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of `GuideLines`.
+    pub guide_lines: String,
+    /// What `GuideLines` says of how many there are, with `{count}` and `{max}`.
+    pub guide_lines_count: String,
     /// A `Marquee`'s name.
     pub marquee: String,
     /// A `TransformHandles`'s name.
@@ -1959,6 +1963,8 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            guide_lines: texts.get("widgets.guide_lines"),
+            guide_lines_count: texts.get("widgets.guide_lines_count"),
             marquee: texts.get("widgets.marquee"),
             transform: texts.get("widgets.transform"),
             crop: texts.get("widgets.crop"),

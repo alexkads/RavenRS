@@ -22,11 +22,13 @@ use crate::context::{BuildCx, Drag, DragPhase, NodeId, Paint, PaintCx, Semantics
 use crate::util::{self, stroke_outline};
 use crate::zoom::{ZoomRange, ZoomView, zoom_percent, zoom_stop};
 
+mod guides;
 mod overlays;
 mod transform;
 mod video;
 mod viewing;
 
+pub use guides::{GuideLine, GuideLines};
 pub use overlays::{
     CompositionGuide, ContentSpace, Eyedropper, EyedropperArea, EyedropperState, Marquee, RubberBand,
     RuleOfThirdsGrid,

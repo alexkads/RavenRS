@@ -1196,3 +1196,114 @@ fn a_lightbox_speaks_portuguese_with_labels() {
     assert_eq!(labels.lightbox_counter(2, 7), "2 de 7");
     assert_eq!(labels.compare_first, "Antes");
 }
+
+// -- GuideLines --------------------------------------------------------------------------------
+
+fn guides_ui(lines: &State<Vec<GuideLine>>, max: usize) -> (Ui, State<u32>) {
+    let changes = State::new(0_u32);
+    let counted = changes.clone();
+    let ui = ui(GuideLines::new(lines.binding())
+        .max(max)
+        .on_change(move |_| counted.update(|n| *n += 1))
+        // At twice the size: a point of the picture is two on screen.
+        .space(ContentSpace::Fit(Size::new(200.0, 150.0)))
+        .size(400.0, 300.0));
+    (ui, changes)
+}
+
+#[test]
+fn a_drag_draws_a_guide_and_its_end_moves_it() {
+    let lines = State::new(Vec::<GuideLine>::new());
+    let (mut ui, changes) = guides_ui(&lines, 4);
+    drag(&mut ui, Point::new(40.0, 20.0), Point::new(60.0, 260.0));
+    assert_eq!(lines.get(), vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(30.0, 130.0))]);
+    assert_eq!(changes.get(), 1);
+    // The end at (60, 260) on screen moves alone.
+    drag(&mut ui, Point::new(60.0, 260.0), Point::new(40.0, 260.0));
+    assert_eq!(lines.get(), vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0))]);
+    assert!(near(lines.get()[0].lean(), 0.0), "upright now: {}", lines.get()[0].lean());
+    // The line between moves whole.
+    drag(&mut ui, Point::new(40.0, 140.0), Point::new(80.0, 140.0));
+    assert_eq!(lines.get(), vec![GuideLine::new(Point::new(40.0, 10.0), Point::new(40.0, 130.0))]);
+    assert_eq!(changes.get(), 3);
+}
+
+#[test]
+fn past_the_most_a_drag_draws_no_guide() {
+    let lines = State::new(Vec::<GuideLine>::new());
+    let (mut ui, changes) = guides_ui(&lines, 2);
+    drag(&mut ui, Point::new(40.0, 20.0), Point::new(40.0, 260.0));
+    drag(&mut ui, Point::new(20.0, 280.0), Point::new(380.0, 280.0));
+    assert_eq!(lines.get().len(), 2);
+    drag(&mut ui, Point::new(200.0, 20.0), Point::new(300.0, 200.0));
+    assert_eq!((lines.get().len(), changes.get()), (2, 2), "the third is not drawn");
+    assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("2 of 2"));
+}
+
+#[test]
+fn delete_removes_the_guide_chosen_and_nothing_without_one() {
+    let lines = State::new(vec![
+        GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0)),
+        GuideLine::new(Point::new(10.0, 140.0), Point::new(190.0, 140.0)),
+    ]);
+    let (mut ui, changes) = guides_ui(&lines, 4);
+    let n = node(&mut ui, Role::Group);
+    ui.perform_action(n.id, ravenrs_core::AccessAction::Focus);
+    settle(&mut ui);
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert_eq!((lines.get().len(), changes.get()), (2, 0), "none chosen: nothing goes");
+    // A click on the second one chooses it, and Delete removes that one only.
+    drag(&mut ui, Point::new(200.0, 280.0), Point::new(200.0, 280.0));
+    assert!(node(&mut ui, Role::Group).value.unwrap().contains("0.0°"), "the chosen one says its lean");
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert_eq!(lines.get(), vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0))]);
+    assert_eq!(changes.get(), 1);
+}
+
+#[test]
+fn the_arrows_move_the_guide_chosen_and_escape_lets_it_go() {
+    let lines = State::new(vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0))]);
+    let (mut ui, _) = guides_ui(&lines, 4);
+    drag(&mut ui, Point::new(40.0, 140.0), Point::new(40.0, 140.0));
+    press(&mut ui, Key::ArrowRight, shift());
+    assert_eq!(
+        lines.get()[0],
+        GuideLine::new(Point::new(25.0, 10.0), Point::new(25.0, 130.0)),
+        "ten pixels are five points"
+    );
+    press(&mut ui, Key::Escape, Modifiers::default());
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    assert_eq!(lines.get()[0].start.x, 25.0, "let go, the arrows do nothing to it");
+}
+
+#[test]
+fn a_loupe_shows_the_picture_beside_the_end_being_dragged() {
+    let lines = State::new(Vec::<GuideLine>::new());
+    let mut ui = ui(GuideLines::new(lines.binding())
+        .loupe(picture())
+        .space(ContentSpace::Fit(Size::new(100.0, 50.0)))
+        .size(400.0, 200.0));
+    let images =
+        |ui: &Ui| ui.scene().primitives().iter().filter(|p| matches!(p, Primitive::Image(_))).count();
+    down(&mut ui, Point::new(200.0, 20.0));
+    drag_to(&mut ui, Point::new(250.0, 150.0));
+    ui.set_time(1.0);
+    ui.update();
+    assert_eq!(images(&ui), 1, "the loupe, while the end moves");
+    up(&mut ui, Point::new(250.0, 150.0));
+    assert_eq!(images(&ui), 0, "and gone after");
+}
+
+#[test]
+fn disabled_guides_show_and_take_nothing() {
+    let first = vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0))];
+    let lines = State::new(first.clone());
+    let mut ui = ui(GuideLines::new(lines.binding())
+        .disabled(true)
+        .space(ContentSpace::Fit(Size::new(200.0, 150.0)))
+        .size(400.0, 300.0));
+    drag(&mut ui, Point::new(200.0, 20.0), Point::new(300.0, 200.0));
+    drag(&mut ui, Point::new(40.0, 20.0), Point::new(90.0, 20.0));
+    assert_eq!(lines.get(), first);
+    assert!(paths(&ui) > 0, "it still shows");
+}

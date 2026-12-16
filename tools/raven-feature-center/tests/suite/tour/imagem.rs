@@ -279,3 +279,42 @@ fn the_animations_are_named_and_play_pause_and_change_speed() {
     c.activate("Tocando");
     assert!(c.says("Tocando · velocidade dobro · para no último quadro"), "{:?}", c.texts());
 }
+
+#[test]
+fn a_guide_is_drawn_chosen_and_deleted_up_to_the_most() {
+    let mut c = Center::memory("ana");
+    c.press("Recortar e girar");
+    assert!(c.says("Nenhuma guia, até 4"), "{:?}", c.texts());
+    assert_eq!(value_of(&mut c, Role::Group, "Guias de perspectiva").as_deref(), Some("0 de 4"));
+    // A drag over the photo draws one, which the line says with its lean. It is low on the page:
+    // a window tall enough shows it.
+    c.ui.set_viewport(ravenrs_core::Size::new(1600.0, 3200.0), 1.0);
+    c.settle();
+    let tree = c.ui.access_tree();
+    let b = tree
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::Group && n.name.as_deref() == Some("Guias de perspectiva"))
+        .expect("the guides")
+        .bounds;
+    let (from, to) =
+        (Point::new(b.x() + 40.0, b.y() + 20.0), Point::new(b.x() + 42.0, b.y() + b.height() - 20.0));
+    c.ui.handle_event(&Event::PointerMove { position: from });
+    c.ui.handle_event(&Event::PointerDown { position: from, button: PointerButton::Primary });
+    c.settle();
+    c.ui.handle_event(&Event::PointerMove { position: to });
+    c.settle();
+    c.ui.handle_event(&Event::PointerUp { position: to, button: PointerButton::Primary });
+    c.settle();
+    assert!(c.says("Guias: 1") && c.says("Inclinações: "), "{:?}", c.texts());
+    assert!(
+        value_of(&mut c, Role::Group, "Guias de perspectiva").unwrap().starts_with("1 de 4, "),
+        "the chosen one says its lean"
+    );
+    // Delete removes the one drawn, which is chosen.
+    focus(&mut c, Role::Group, "Guias de perspectiva");
+    c.key(Key::Delete);
+    assert!(c.says("Guias: 0") && c.says("Nenhuma guia"), "{:?}", c.texts());
+    c.press("Até 2");
+    assert_eq!(value_of(&mut c, Role::Group, "Guias de perspectiva").as_deref(), Some("0 de 2"));
+}
