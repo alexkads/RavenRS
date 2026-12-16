@@ -1546,6 +1546,7 @@ impl ComponentBook for IconButton
 impl ComponentBook for IconTile
 impl ComponentBook for Image
 impl ComponentBook for ImageField
+impl ComponentBook for ImageGrid
 impl ComponentBook for ImageLightbox
 impl ComponentBook for InlineRename
 impl ComponentBook for InputOtp
