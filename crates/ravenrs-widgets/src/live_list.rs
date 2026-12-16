@@ -1082,6 +1082,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::FilmstripCell::__live_expose_fields(registry);
     crate::Filmstrip::__live_expose_fields(registry);
     crate::Filmstrip::__live_expose(registry);
+    crate::ImageGridCell::__live_expose_fields(registry);
+    crate::ImageGrid::__live_expose_fields(registry);
+    crate::ImageGrid::__live_expose(registry);
     crate::LogBuffer::__live_expose_fields(registry);
     crate::LogBuffer::__live_expose(registry);
     crate::LogView::__live_expose_fields(registry);
@@ -1260,6 +1263,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::Image>(registry);
     #[cfg(feature = "decode")]
     crate::live::view::<crate::ImageField>(registry);
+    crate::live::view::<crate::ImageGrid>(registry);
     crate::live::view::<crate::ImageLightbox>(registry);
     crate::live::view::<crate::InlineRename>(registry);
     crate::live::view::<crate::InputOtp>(registry);

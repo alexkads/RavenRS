@@ -642,3 +642,154 @@ fn a_strip_that_is_not_reorderable_does_not_move_its_cells() {
     assert!(told.borrow().is_empty(), "no drag and no Alt");
     assert_eq!(named(&mut ui, "Slide 3").description, None, "and no hint of a drag");
 }
+
+fn grid(selection: &State<BTreeSet<usize>>, count: usize) -> ImageGrid {
+    // 800 wide, cells of 100 and gaps of 10: seven columns.
+    ImageGrid::new(count, |cell: ImageGridCell| Tall(format!("picture {}", cell.index), 60.0))
+        .cell_name(|i| format!("cell {i}"))
+        .selection(selection.binding())
+        .cell_size(100.0)
+        .spacing(10.0)
+}
+
+#[test]
+fn a_grid_builds_only_the_rows_that_show() {
+    let selection = State::new(BTreeSet::new());
+    let mut ui = ui(grid(&selection, 5_000));
+    let built = of_role(&mut ui, Role::ListBoxOption).len();
+    // 600 high, rows of 110: six in view and the overscan around them, of seven cells each.
+    assert!(built > 0 && built <= 7 * 12, "{built}");
+    assert!(has(&mut ui, "cell 0"));
+    assert!(has(&mut ui, "cell 6"));
+    assert!(!has(&mut ui, "cell 4000"));
+}
+
+#[test]
+fn a_grid_lays_out_as_many_columns_as_fit() {
+    let selection = State::new(BTreeSet::new());
+    let mut ui = ui(grid(&selection, 50));
+    let first = named(&mut ui, "cell 0").bounds;
+    let seventh = named(&mut ui, "cell 6").bounds;
+    let eighth = named(&mut ui, "cell 7").bounds;
+    assert!((seventh.y() - first.y()).abs() < 0.5, "the seventh cell is on the first row");
+    assert!(eighth.y() > first.y() + 100.0, "the eighth starts the second row");
+    assert!((eighth.x() - first.x()).abs() < 0.5);
+}
+
+#[test]
+fn a_grid_selects_with_click_shift_and_ctrl() {
+    let selection = State::new(BTreeSet::new());
+    let mut ui = ui(grid(&selection, 50));
+    let at = |ui: &mut Ui, i: usize| center(&named(ui, &format!("cell {i}")));
+    let one = at(&mut ui, 1);
+    click_at(&mut ui, one, Modifiers::default());
+    assert_eq!(selection.get(), BTreeSet::from([1]));
+    let nine = at(&mut ui, 9);
+    click_at(&mut ui, nine, shift());
+    assert_eq!(selection.get(), (1..=9).collect());
+    let three = at(&mut ui, 3);
+    click_at(&mut ui, three, ctrl());
+    assert!(!selection.get().contains(&3));
+    assert_eq!(selection.get().len(), 8);
+    assert_eq!(named(&mut ui, "cell 9").selected, Some(true));
+}
+
+#[test]
+fn a_grid_moves_by_rows_and_keeps_the_cell_in_view() {
+    let selection = State::new(BTreeSet::from([0]));
+    let mut ui = ui(grid(&selection, 5_000));
+    tab_to(&mut ui, "Thumbnails");
+    press(&mut ui, Key::ArrowDown, Modifiers::default());
+    assert_eq!(selection.get(), BTreeSet::from([7]), "down goes a whole row");
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    press(&mut ui, Key::ArrowUp, Modifiers::default());
+    assert_eq!(selection.get(), BTreeSet::from([1]));
+    press(&mut ui, Key::End, Modifiers::default());
+    assert_eq!(selection.get(), BTreeSet::from([4_999]));
+    assert!(has(&mut ui, "cell 4999"), "the last cell is brought into view");
+    press(&mut ui, Key::Home, Modifiers::default());
+    assert!(has(&mut ui, "cell 0"));
+    press(&mut ui, Key::Character("a".into()), ctrl());
+    assert_eq!(selection.get().len(), 5_000);
+}
+
+#[test]
+fn the_last_short_row_is_reached_from_above() {
+    let selection = State::new(BTreeSet::from([5]));
+    // Ten cells: a row of seven and one of three.
+    let mut ui = ui(grid(&selection, 10));
+    tab_to(&mut ui, "Thumbnails");
+    press(&mut ui, Key::ArrowDown, Modifiers::default());
+    assert_eq!(selection.get(), BTreeSet::from([9]));
+    press(&mut ui, Key::ArrowDown, Modifiers::default());
+    assert_eq!(selection.get(), BTreeSet::from([9]), "nothing below the last row");
+}
+
+#[test]
+fn a_grid_with_no_selection_mode_ignores_clicks_and_keys() {
+    let selection = State::new(BTreeSet::new());
+    let mut ui = ui(grid(&selection, 50).mode(SelectionMode::None));
+    let one = center(&named(&mut ui, "cell 1"));
+    click_at(&mut ui, one, Modifiers::default());
+    tab_to(&mut ui, "Thumbnails");
+    press(&mut ui, Key::ArrowDown, Modifiers::default());
+    press(&mut ui, Key::Character("a".into()), ctrl());
+    assert!(selection.get().is_empty());
+}
+
+#[test]
+fn a_grid_zoom_keeps_the_selection() {
+    let selection = State::new(BTreeSet::from([30]));
+    let size = State::new(100.0_f32);
+    let (s, z) = (selection.clone(), size.clone());
+    let mut ui = ui(view_fn(move || grid(&s, 500).cell_size(z.get())));
+    size.set(200.0);
+    settle(&mut ui);
+    assert_eq!(selection.get(), BTreeSet::from([30]));
+    let first = named(&mut ui, "cell 0").bounds;
+    let third = named(&mut ui, "cell 3").bounds;
+    // 800 wide, cells of 200: three to a row now.
+    assert!(third.y() > first.y() + 150.0);
+    assert!(has(&mut ui, "cell 30"), "the selected cell stays in view");
+}
+
+#[test]
+fn a_right_click_selects_the_cell_and_asks_for_the_menu() {
+    let selection = State::new(BTreeSet::from([1, 2]));
+    let asked = Rc::new(Cell::new(None));
+    let told = asked.clone();
+    let mut ui = ui(grid(&selection, 50).on_context_menu(move |index, _| told.set(Some(index))));
+    let two = center(&named(&mut ui, "cell 2"));
+    right_click(&mut ui, two);
+    assert_eq!(asked.get(), Some(2));
+    assert_eq!(selection.get(), BTreeSet::from([1, 2]), "inside the selection, it stays");
+    let five = center(&named(&mut ui, "cell 5"));
+    right_click(&mut ui, five);
+    assert_eq!(asked.get(), Some(5));
+    assert_eq!(selection.get(), BTreeSet::from([5]), "outside, the cell is taken alone");
+}
+
+#[test]
+fn a_grid_says_which_cells_show() {
+    let seen = Rc::new(RefCell::new(0..0));
+    let out = seen.clone();
+    let selection = State::new(BTreeSet::new());
+    let mut ui = ui(grid(&selection, 5_000).on_visible(move |range| *out.borrow_mut() = range));
+    assert_eq!(seen.borrow().start, 0);
+    assert_eq!(seen.borrow().end % 7, 0, "whole rows: {:?}", seen.borrow());
+    wheel(&mut ui, Point::new(100.0, 100.0), Point::new(0.0, -3000.0));
+    assert!(seen.borrow().start >= 70, "{:?}", seen.borrow());
+}
+
+fn right_click(ui: &mut Ui, at: Point) {
+    ui.handle_event(&ravenrs_core::Event::PointerMove { position: at });
+    ui.handle_event(&ravenrs_core::Event::PointerDown {
+        position: at,
+        button: ravenrs_core::PointerButton::Secondary,
+    });
+    ui.handle_event(&ravenrs_core::Event::PointerUp {
+        position: at,
+        button: ravenrs_core::PointerButton::Secondary,
+    });
+    settle(ui);
+}
