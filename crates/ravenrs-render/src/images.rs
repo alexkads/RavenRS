@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use ravenrs_core::ImageData;
+use ravenrs_core::{ImageData, PixelFormat};
 
 /// Frames an image may go unused before its texture is released.
 const EVICT_AFTER_FRAMES: u64 = 240;
@@ -86,7 +86,12 @@ impl ImageCache {
             mip_level_count: levels.len() as u32,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            // BGRA pixels go up as they are: the GPU reads them in their order, with no pass on
+            // the CPU to swap red and blue.
+            format: match image.format() {
+                PixelFormat::Bgra8 => wgpu::TextureFormat::Bgra8Unorm,
+                _ => wgpu::TextureFormat::Rgba8Unorm,
+            },
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -138,7 +143,8 @@ fn write_level(
 }
 
 /// The image followed by successively halved levels (2x2 box filter, alpha
-/// weighted so transparent pixels do not darken edges), down to 1x1.
+/// weighted so transparent pixels do not darken edges), down to 1x1. The three color bytes are
+/// treated alike, so RGBA and BGRA halve the same way.
 fn mip_chain(width: u32, height: u32, pixels: &[u8]) -> Vec<(u32, u32, Vec<u8>)> {
     let mut levels = vec![(width, height, pixels.to_vec())];
     while let Some((w, h, src)) = levels.last() {
