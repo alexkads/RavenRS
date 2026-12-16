@@ -187,6 +187,23 @@ fn a_click_opens_a_tab_and_the_state_is_said() {
 }
 
 #[test]
+fn a_colored_tab_says_its_color_with_the_tab() {
+    let red = ravenrs_core::Color::rgb(0.9, 0.2, 0.2);
+    let tabs = vec![
+        DocumentTab::new(1, "Silva").color(red).color_name("red label"),
+        DocumentTab::new(2, "Souza").color(red).color_name("red label").unsaved(true),
+        DocumentTab::new(3, "Lima").color_name("red label"),
+        DocumentTab::new(4, "Costa").color(red),
+    ];
+    let active = State::new(1_u64);
+    let mut ui = ui(DocumentTabs::new(tabs, active.binding()));
+    assert_eq!(named(&mut ui, "Silva").description.as_deref(), Some("red label"));
+    assert_eq!(named(&mut ui, "Souza").description.as_deref(), Some("red label, Unsaved changes"));
+    assert_eq!(named(&mut ui, "Lima").description, None, "a name without a color describes nothing");
+    assert_eq!(named(&mut ui, "Costa").description, None, "a color without a name says nothing new");
+}
+
+#[test]
 fn the_button_and_delete_close_a_tab_except_one_that_does_not_close() {
     let open = open_tabs();
     let mut ui = ui(tabs_view(&open));

@@ -946,3 +946,105 @@ fn animated_custom_content_gets_the_time_and_still_content_asks_for_no_frames() 
     reduced.update();
     assert_eq!(reduced_seen.get(), 0.0, "with reduced motion the time stays at 0");
 }
+
+// -- ParametricCurve ---------------------------------------------------------------------------
+
+/// The graph is 214 square with a margin of 7, so its plot runs from 7 to 207; the strip of
+/// dividers sits under it.
+fn parametric(tone: &State<ToneRegions>) -> Ui {
+    ui(ParametricCurve::new(tone.binding()).size(214.0, 214.0))
+}
+
+fn focus_named(ui: &mut Ui, name: &str) {
+    let tree = ui.access_tree();
+    let id = tree.nodes.iter().find(|n| n.name.as_deref() == Some(name)).expect(name).id;
+    ui.perform_action(id, ravenrs_core::AccessAction::Focus);
+    ui.update();
+    ui.update();
+}
+
+#[test]
+fn raising_the_highlights_raises_the_curve_only_in_their_region() {
+    let neutral = ToneRegions::default();
+    let raised = neutral.with(ToneRegion::Highlights, 60.0);
+    for x in [0.05, 0.2, 0.35, 0.5] {
+        assert_eq!(raised.value_at(x), x, "the darks and the middle stay where they were at {x}");
+        assert_eq!(neutral.value_at(x), x);
+    }
+    assert!(raised.value_at(0.85) > 0.85 + 0.05, "{}", raised.value_at(0.85));
+    assert!(raised.value_at(1.0) <= 1.0, "never past white");
+    // Lowering the shadows lowers only the dark end.
+    let lowered = neutral.with(ToneRegion::Shadows, -50.0);
+    assert!(lowered.value_at(0.12) < 0.12 && lowered.value_at(0.6) == 0.6);
+    // The values hold between -100 and 100.
+    assert_eq!(neutral.with(ToneRegion::Lights, 300.0).lights, 100.0);
+}
+
+#[test]
+fn a_divider_moves_the_border_and_keeps_the_order() {
+    let tone = ToneRegions::default();
+    assert_eq!(tone.region_at(0.3), ToneRegion::Darks);
+    let moved = tone.with_split(0, 40.0);
+    assert_eq!(moved.splits, [40.0, 50.0, 75.0]);
+    assert_eq!(moved.region_at(0.3), ToneRegion::Shadows, "the border moved");
+    assert_eq!(tone.with_split(0, 70.0).splits[0], 45.0, "never past the next, less 5");
+    assert_eq!(tone.with_split(2, 99.0).splits[2], 90.0, "never past 90");
+    assert_eq!(tone.with_split(0, 0.0).splits[0], 10.0, "never under 10");
+    // A drag in the strip moves the nearest one, in the same order.
+    let state = State::new(tone);
+    let mut ui = parametric(&state);
+    // The plot runs from 7 to 207: 75% is at 157, and the strip is under the graph.
+    let y = 214.0 + 2.0 + 9.0;
+    down(&mut ui, Point::new(157.0, y));
+    drag_to(&mut ui, Point::new(40.0, y));
+    up(&mut ui, Point::new(40.0, y));
+    assert_eq!(state.get().splits, [25.0, 50.0, 55.0], "the highlights divider stops at 50 + 5");
+}
+
+#[test]
+fn a_drag_in_the_graph_raises_the_region_where_it_starts() {
+    let state = State::new(ToneRegions::default());
+    let mut ui = parametric(&state);
+    // 87% of the way is in the highlights; up by a fifth of the height is +40.
+    down(&mut ui, Point::new(181.0, 150.0));
+    drag_to(&mut ui, Point::new(181.0, 110.0));
+    up(&mut ui, Point::new(181.0, 110.0));
+    let tone = state.get();
+    assert!((tone.highlights - 40.0).abs() < 0.6, "{tone:?}");
+    assert_eq!((tone.shadows, tone.darks, tone.lights), (0.0, 0.0, 0.0), "only that region");
+    let node = ui.access_tree().nodes.iter().find(|n| n.role == Role::Slider).cloned().unwrap();
+    assert_eq!(node.value.as_deref(), Some("Highlights: +40"));
+}
+
+#[test]
+fn the_keys_change_and_choose_the_region_and_the_divider() {
+    let state = State::new(ToneRegions::default());
+    let mut ui = parametric(&state);
+    focus_named(&mut ui, "Parametric curve");
+    // Lights are chosen at first.
+    press(&mut ui, Key::ArrowUp, Modifiers { shift: true, ..Modifiers::default() });
+    assert_eq!(state.get().lights, 10.0);
+    press(&mut ui, Key::PageDown, Modifiers::default());
+    press(&mut ui, Key::ArrowDown, Modifiers::default());
+    assert_eq!(state.get().darks, -1.0, "Page Down chose the darks");
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert_eq!(state.get().darks, 0.0);
+    // The strip moves the middle divider first.
+    focus_named(&mut ui, "Region splits");
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    assert_eq!(state.get().splits, [25.0, 51.0, 75.0]);
+    press(&mut ui, Key::PageUp, Modifiers::default());
+    press(&mut ui, Key::ArrowLeft, Modifiers { shift: true, ..Modifiers::default() });
+    assert_eq!(state.get().splits, [25.0, 51.0, 70.0]);
+}
+
+#[test]
+fn a_disabled_parametric_curve_takes_nothing_and_the_point_curve_is_untouched() {
+    let state = State::new(ToneRegions::default());
+    let mut ui = ui(ParametricCurve::new(state.binding()).disabled(true).size(214.0, 214.0));
+    down(&mut ui, Point::new(181.0, 150.0));
+    drag_to(&mut ui, Point::new(181.0, 60.0));
+    up(&mut ui, Point::new(181.0, 60.0));
+    assert_eq!(state.get(), ToneRegions::default());
+    assert!(paths(&ui) >= 2, "the curve and its reach still show");
+}

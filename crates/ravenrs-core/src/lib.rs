@@ -33,7 +33,7 @@ pub use event::{CursorIcon, Event, Key, Modifiers, PointerButton};
 pub use geometry::{Insets, Point, Rect, Size, monotone_slopes};
 pub use scene::{
     Border, Brush, ColorStop, Effect, FillRule, FontRef, GlyphRun, ImageData, ImageQuad, LinearGradient,
-    PathClip, PathElement, PathFill, PathPaint, PositionedGlyph, Primitive, Quad, Scene, Shadow,
+    PathClip, PathElement, PathFill, PathPaint, PixelFormat, PositionedGlyph, Primitive, Quad, Scene, Shadow,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use storage::FileStorage;

@@ -37,6 +37,18 @@ fn the_images_fade_and_bad_bytes_are_refused() {
 }
 
 #[test]
+fn a_picture_in_bgra_shows_the_colors_of_the_rgba_one() {
+    use ravenrs::prelude::PixelFormat;
+    let mut c = Center::memory("ana");
+    c.press("Ícones e fotos");
+    assert!(c.has_name("Foto em RGBA") && c.has_name("Foto em BGRA"), "{:?}", c.texts());
+    assert!(c.says("BGRA, como o motor entrega"), "{:?}", c.texts());
+    let (rgba, bgra) = (icones::picture_in(PixelFormat::Rgba8), icones::picture_in(PixelFormat::Bgra8));
+    assert_eq!(bgra.format(), PixelFormat::Bgra8);
+    assert_eq!(rgba.rgba8(), bgra.rgba8(), "the same colors, whatever the order of the bytes");
+}
+
+#[test]
 fn the_header_acts_and_the_footer_links_answer() {
     let mut c = Center::memory("ana");
     c.press("Seções e cabeçalhos");
