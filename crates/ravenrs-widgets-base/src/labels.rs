@@ -1079,6 +1079,10 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of a `BrushOverlay`.
+    pub brush: String,
+    /// What a `BrushOverlay` says of its size, with `{size}` for the radius.
+    pub brush_size: String,
     /// A `Marquee`'s name.
     pub marquee: String,
     /// A `TransformHandles`'s name.
@@ -1959,6 +1963,8 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            brush: texts.get("widgets.brush"),
+            brush_size: texts.get("widgets.brush_size"),
             marquee: texts.get("widgets.marquee"),
             transform: texts.get("widgets.transform"),
             crop: texts.get("widgets.crop"),

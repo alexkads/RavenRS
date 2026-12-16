@@ -283,6 +283,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Image` | Shows an image, with fit modes | 5 |
 | Media | `ZoomControl` | Fit, 1:1, the percentage and buttons that zoom in and out | 4 |
 | Media | `Filmstrip` | A strip of thumbnails of any length, whose cells come from the app | 4 |
+| Media | `ImageGrid` | A grid of thumbnails of any length, built a row at a time, whose cells come from the app | 6 |
 | Media | `PagedDocumentView` | A bar with page and zoom over pages built only when they show | 1 |
 | Media | `ColorWheel` | Hue and saturation on a disc, by a drag or the arrow keys | 2 |
 | Media | `CompareView` | Two pictures side by side or across a divider you drag | 3 |
@@ -291,10 +292,12 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Eyedropper` | An armed button that takes the color of the point clicked, supplied by the caller | 5 |
 | Media | `Histogram` | Overlapping channels from ready-made bins, linear or logarithmic, with clip marks | 3 |
 | Media | `ImageLightbox` | A picture over the whole app, with zoom, arrows, Esc, caption and counter | 1 |
+| Media | `LiquifyBrush` | The brush of Liquify: each stroke told whole with its tool, size and pressure, in the dialog that applies or cancels them | 2 |
 | Media | `Lottie` | Plays a Lottie animation, as LottieFiles keeps them, drawn by RavenRS | 3 |
 | Media | `Marquee` | Marching ants around a rectangle, a path or loose segments | 2 |
 | Media | `Minimap` | Small copy of the content with a draggable rectangle around what is in view | 1 |
 | Media | `Protractor` | A band of ticks along an arc that sets an angle | 2 |
+| Media | `BrushOverlay` | The brush over a picture: the circle of its size and feather follows the pointer, a drag tells the stroke in the units of the picture, and the mask painted so far shows over it | 4 |
 | Media | `RubberBand` | A rectangle drawn with a drag, in the units of the content, selected on release | 2 |
 | Media | `RuleOfThirdsGrid` | Composition lines over a picture: thirds, divisions, squares or the golden ratio | 2 |
 | Media | `Ruler` | Horizontal or vertical ruler in your units, with a round step for any zoom | 1 |
