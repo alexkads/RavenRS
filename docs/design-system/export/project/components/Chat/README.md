@@ -12,14 +12,18 @@ A conversation: messages, a field to write, examples to start and an answer on i
 | `intro` | text | `It does not know who answers: yours adds to the messages, now or later.` |  |
 | `conversation` | on/off | `false` | Messages already there; off, the intro and the examples. |
 | `busy` | on/off | `false` | An answer on its way. |
+| `team` | on/off | `false` | Three participants: the customer, a bot and someone on the team. |
+| `viewer` | text | `ana` | Whose messages go on the right, with team on. |
 | `on_stop` | on/off | `false` | While an answer is on its way, the button that sends interrupts it. |
 
 ## Stories
 
-- **Empty**: 413 × 380 pt, settings `{"busy":false,"conversation":false,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something"}`
-- **Conversation**: 332 × 380 pt, settings `{"busy":false,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something"}`
-- **Answering**: 332 × 380 pt, settings `{"busy":true,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something"}`
-- **Answering, with a stop**: 332 × 380 pt, settings `{"busy":true,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":true,"placeholder":"Ask something"}`
+- **Empty**: 413 × 380 pt, settings `{"busy":false,"conversation":false,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something","team":false,"viewer":"ana"}`
+- **Conversation**: 332 × 380 pt, settings `{"busy":false,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something","team":false,"viewer":"ana"}`
+- **Answering**: 332 × 380 pt, settings `{"busy":true,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something","team":false,"viewer":"ana"}`
+- **Answering, with a stop**: 332 × 380 pt, settings `{"busy":true,"conversation":true,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":true,"placeholder":"Ask something","team":false,"viewer":"ana"}`
+- **Team inbox**: 306 × 460 pt, settings `{"busy":false,"conversation":false,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something","team":true,"viewer":"ana"}`
+- **Customer side**: 306 × 460 pt, settings `{"busy":false,"conversation":false,"intro":"It does not know who answers: yours adds to the messages, now or later.","on_stop":false,"placeholder":"Ask something","team":true,"viewer":"customer"}`
 
 ## Sizing
 
@@ -55,6 +59,17 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Conversation | Label "In Documents, sorted by the day you added them." | 320.0 × 44.0 | — | — | — | Inter 400 15.0px ink | — | 0.0 |
 | Answering | Button "Send" | 40.0 × 40.0 | radius-md | accent@45 | — | — | send 16.0px on-accent@45 | space-3 |
 | Answering, with a stop | Button "Stop answering" | 40.0 × 40.0 | radius-md | accent | — | — | square 16.0px on-accent | space-3 |
+| Team inbox | Status | 294.0 × 66.0 | — | — | — | Inter 600 8.0px mix(ink, warning, 50) | — | 6.0 |
+| Team inbox | Image "Maria" | 20.0 × 20.0 | radius-full | warning@28 | 1.0 warning@50 | Inter 600 8.0px mix(ink, warning, 50) | — | 6.0 |
+| Team inbox | Label "Maria" | 35.0 × 16.0 | — | — | — | Inter 600 12.0px ink-muted | — | 0.0 |
+| Team inbox | Status | 294.0 × 90.0 | — | — | — | Inter 600 8.0px mix(ink, danger, 50) | — | 5.0 |
+| Team inbox | Image "Session bot" | 20.0 × 20.0 | radius-full | danger@28 | 1.0 danger@50 | Inter 600 8.0px mix(ink, danger, 50) | — | 5.0 |
+| Team inbox | Label "Internal note" | 270.0 × 16.0 | — | — | — | Inter 600 12.0px warning | — | 0.0 |
+| Team inbox | Label "Not sent" | 53.0 × 16.0 | — | — | — | Inter 600 12.0px danger | — | 0.0 |
+| Team inbox | Button "Try again" | 74.0 × 22.0 | radius-md | transparent | — | Inter 600 12.0px ink | — | space-2 |
+| Customer side | Status | 294.0 × 112.0 | — | — | — | Inter 600 8.0px mix(ink, focus-ring, 50) | — | 7.0 |
+| Customer side | Image "Ana" | 20.0 × 20.0 | radius-full | focus-ring@28 | 1.0 focus-ring@50 | Inter 600 8.0px mix(ink, focus-ring, 50) | — | 7.0 |
+| Customer side | Status | 294.0 × 68.0 | — | — | — | Inter 400 15.0px ink | — | space-3 |
 
 ## API
 

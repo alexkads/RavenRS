@@ -170,7 +170,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `Timeline` | Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress, shaded ranges and moments marked on a track | 6 |
 | Forms | `AttachmentStrip` | Files about to go with a message, with size, how to send each one and a way to take it out | 1 |
 | Forms | `AudioPlayerButton` | Plays and stops a recording, with progress and a transcript to open | 2 |
-| Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 4 |
+| Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 6 |
 | Forms | `CodeEditor` | Edits code with colors, line numbers, completions and the problems marked where they are | 8 |
 | Forms | `FloatingPanel` | A panel that floats over the app in a corner, for an assistant or a chat | 3 |
 | Forms | `Playground` | Code beside what it makes, run as it is typed, with examples to start from | 3 |

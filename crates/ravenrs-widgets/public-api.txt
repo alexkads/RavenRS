@@ -22,6 +22,7 @@ enum ChartBarFrom
 enum ChartIndicator
 enum ChartLegend
 enum ChatAuthor
+enum ChatReceipt
 enum CodeLanguage
 enum CompareMode
 enum CompareSide
@@ -119,6 +120,9 @@ field CellEdit::column
 field CellEdit::previous
 field CellEdit::row
 field CellEdit::value
+field ChatParticipant::id
+field ChatParticipant::image
+field ChatParticipant::name
 field ChronologyItem::badge
 field ChronologyItem::detail
 field ChronologyItem::id
@@ -269,9 +273,16 @@ field Labels::cards_name
 field Labels::carousel_next
 field Labels::carousel_previous
 field Labels::carousel_slide
+field Labels::chat_delivered
+field Labels::chat_failed
+field Labels::chat_internal_note
 field Labels::chat_open
 field Labels::chat_photo
 field Labels::chat_photo_loading
+field Labels::chat_read
+field Labels::chat_retry
+field Labels::chat_sending
+field Labels::chat_sent
 field Labels::chat_stop
 field Labels::clear
 field Labels::close
@@ -1198,6 +1209,8 @@ impl Clone for ChartTooltip
 impl Clone for ChatAuthor
 impl Clone for ChatMedia
 impl Clone for ChatMessage
+impl Clone for ChatParticipant
+impl Clone for ChatReceipt
 impl Clone for ChildWindow
 impl Clone for Chronology
 impl Clone for ChronologyItem
@@ -1669,6 +1682,7 @@ impl Copy for ChartBarFrom
 impl Copy for ChartIndicator
 impl Copy for ChartLegend
 impl Copy for ChatAuthor
+impl Copy for ChatReceipt
 impl Copy for CodeLanguage
 impl Copy for CompareMode
 impl Copy for CompareSide
@@ -1813,6 +1827,8 @@ impl Debug for Chat
 impl Debug for ChatAuthor
 impl Debug for ChatMedia
 impl Debug for ChatMessage
+impl Debug for ChatParticipant
+impl Debug for ChatReceipt
 impl Debug for Checkbox
 impl Debug for ChildWindow
 impl Debug for Chronology
@@ -2425,6 +2441,7 @@ impl Eq for ChartBarFrom
 impl Eq for ChartIndicator
 impl Eq for ChartLegend
 impl Eq for ChatAuthor
+impl Eq for ChatReceipt
 impl Eq for CodeCompletion
 impl Eq for CodeDiagnostic
 impl Eq for CodeLanguage
@@ -2580,6 +2597,7 @@ impl PartialEq for ChartIndicator
 impl PartialEq for ChartLegend
 impl PartialEq for ChartReference
 impl PartialEq for ChatAuthor
+impl PartialEq for ChatReceipt
 impl PartialEq for ChronologyItem
 impl PartialEq for CodeCompletion
 impl PartialEq for CodeDiagnostic
@@ -3342,14 +3360,18 @@ method ChartTooltip::show_total
 method ChartTooltip::value_color
 method ChartTooltip::value_format
 method Chat::busy
+method Chat::controlled
 method Chat::examples
 method Chat::intro
 method Chat::new
 method Chat::on_link
 method Chat::on_listen
+method Chat::on_retry
 method Chat::on_send
 method Chat::on_stop
+method Chat::participants
 method Chat::placeholder
+method Chat::viewer
 method ChatMedia::alt
 method ChatMedia::audio
 method ChatMedia::document
@@ -3363,11 +3385,18 @@ method ChatMessage::assistant_writing
 method ChatMessage::author
 method ChatMessage::card
 method ChatMessage::formatted
+method ChatMessage::from
+method ChatMessage::internal
 method ChatMessage::is_writing
 method ChatMessage::media
 method ChatMessage::person
+method ChatMessage::receipt
+method ChatMessage::sender
+method ChatMessage::system
 method ChatMessage::text
 method ChatMessage::when_done
+method ChatParticipant::image
+method ChatParticipant::new
 method Checkbox::disabled
 method Checkbox::leading
 method Checkbox::mixed
@@ -5664,6 +5693,7 @@ struct ChartTooltip
 struct Chat
 struct ChatMedia
 struct ChatMessage
+struct ChatParticipant
 struct Checkbox
 struct ChildWindow
 struct Chronology
@@ -6148,6 +6178,11 @@ variant ChartLegend::Bottom
 variant ChartLegend::Top
 variant ChatAuthor::Assistant
 variant ChatAuthor::Person
+variant ChatReceipt::Delivered
+variant ChatReceipt::Failed
+variant ChatReceipt::Read
+variant ChatReceipt::Sending
+variant ChatReceipt::Sent
 variant CodeLanguage::Json
 variant CodeLanguage::Plain
 variant CodeLanguage::Rust
