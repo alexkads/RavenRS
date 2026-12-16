@@ -279,3 +279,35 @@ fn the_animations_are_named_and_play_pause_and_change_speed() {
     c.activate("Tocando");
     assert!(c.says("Tocando · velocidade dobro · para no último quadro"), "{:?}", c.texts());
 }
+
+#[test]
+fn the_brush_sizes_from_the_keys_and_hides_its_mask() {
+    let mut c = Center::memory("ana");
+    c.press("Seleção e medida");
+    assert!(c.has_name("Pincel na foto"), "{:?}", c.texts());
+    assert!(c.says("Raio: 24 px · traços: 0 · último ponto: nenhum"), "{:?}", c.texts());
+    assert_eq!(value_of(&mut c, Role::Group, "Pincel na foto").as_deref(), Some("raio de 24 px"));
+    // A touch on the photo is a stroke of one point, told in the units of the photo.
+    click_on(&mut c, Role::Group, "Pincel na foto");
+    assert!(c.says("Traço 1 terminado") && c.says("traços: 1"), "{:?}", c.texts());
+    assert!(!c.says("último ponto: nenhum"), "{:?}", c.texts());
+    // [ and ] change the size, a tenth at a time.
+    focus(&mut c, Role::Group, "Pincel na foto");
+    c.key(Key::Character("]".into()));
+    assert!(c.says("Raio: 26 px"), "{:?}", c.texts());
+    c.key(Key::Character("[".into()));
+    c.key(Key::Character("[".into()));
+    assert!(c.says("Raio: 21 px"), "{:?}", c.texts());
+    // O hides the mask, and the switch says so.
+    c.key(Key::Character("o".into()));
+    let shown =
+        c.ui.access_tree()
+            .nodes
+            .iter()
+            .find(|n| n.name.as_deref() == Some("Mostrar a máscara"))
+            .and_then(|n| n.toggled);
+    assert_eq!(shown, Some(ravenrs_core::Toggled::False), "{:?}", c.texts());
+    // Switched off, it takes no keys.
+    c.activate("Desligar o pincel");
+    assert!(c.says("Raio: 21 px"));
+}

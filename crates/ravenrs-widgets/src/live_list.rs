@@ -928,6 +928,10 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::TrackMap::__live_expose_fields(registry);
     #[cfg(feature = "charts")]
     crate::TrackMap::__live_expose(registry);
+    crate::BrushOverlay::__live_expose_fields(registry);
+    crate::BrushOverlay::__live_expose(registry);
+    crate::BrushOverlay::__live_expose_builders(registry);
+    crate::BrushOverlay::__live_expose_part1(registry);
     crate::ContentSpace::__live_expose_variants(registry);
     crate::ContentSpace::__live_expose(registry);
     crate::CompositionGuide::__live_expose_variants(registry);
@@ -1175,6 +1179,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     #[cfg(feature = "charts")]
     crate::live::view::<crate::Barcode>(registry);
     crate::live::view::<crate::Breadcrumb>(registry);
+    crate::live::view::<crate::BrushOverlay>(registry);
     crate::live::view::<crate::Button>(registry);
     crate::live::view::<crate::ButtonGroup>(registry);
     crate::live::view::<crate::Calendar>(registry);

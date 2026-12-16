@@ -1,7 +1,8 @@
 //! `RubberBand`, `Marquee` and `Ruler`, every feature: a selection drawn with a drag or the keys
 //! that stays or goes, the marching ants around a rectangle, a lasso and the edges of a mask,
 //! and rulers that follow a zoom and a pan, with a mark where the selection starts. Lines say the
-//! selection and the scale.
+//! selection and the scale. And `BrushOverlay`: the circle of the brush with its feather, a
+//! stroke told in the units of the photo, the mask painted so far, shown and hidden.
 
 use ravenrs::prelude::*;
 
@@ -63,6 +64,12 @@ impl View for SelectionPage {
         let keep = cx.use_state(|| true);
         let off = cx.use_state(|| false);
         let ants = cx.use_state(|| true);
+        let radius = cx.use_state(|| 24.0_f32);
+        let feathered = cx.use_state(|| true);
+        let mask_shown = cx.use_state(|| true);
+        let brush_off = cx.use_state(|| false);
+        let painted = cx.use_state(Vec::<Point>::new);
+        let strokes = cx.use_state(|| 0_u32);
 
         let chosen = said.clone();
         let band = RubberBand::new(selection.binding())
@@ -179,8 +186,66 @@ impl View for SelectionPage {
         .spacing(8.0)
         .align(Align::Start);
 
+        // The brush: the app paints its own mask from the points; here, a spot each point.
+        let (points, ended, said_stroke) = (painted.clone(), strokes.clone(), said.clone());
+        let (w, h) = (PHOTO.width as u32 / 4, PHOTO.height as u32 / 4);
+        let coverage: Vec<u8> = {
+            let spots = painted.get();
+            (0..h)
+                .flat_map(|y| (0..w).map(move |x| (x, y)))
+                .map(|(x, y)| {
+                    let at = Point::new(x as f32 * 4.0 + 2.0, y as f32 * 4.0 + 2.0);
+                    let near = spots.iter().any(|p| (p.x - at.x).hypot(p.y - at.y) < radius.get());
+                    if near { 255 } else { 0 }
+                })
+                .collect()
+        };
+        let mut brush = BrushOverlay::new(radius.binding())
+            .feather(if feathered.get() { 0.5 } else { 0.0 })
+            .disabled(brush_off.get())
+            .mask_shown(mask_shown.binding())
+            .on_stroke_point(move |at| points.update(|all| all.push(at)))
+            .on_stroke_end(move || {
+                ended.update(|n| *n += 1);
+                said_stroke.set(format!("Traço {} terminado", ended.get()));
+            })
+            .label("Pincel na foto")
+            .stage(picture(image.clone(), shown.width, shown.height, "Paisagem para pintar"))
+            .space(ContentSpace::Fit(PHOTO));
+        // ravenrs-lint: allow(raw_color) a mask is drawn red, as a rubylith
+        if let Some(mask) = BrushOverlay::mask_image(w, h, &coverage, Color::rgb(1.0, 0.15, 0.15)) {
+            brush = brush.mask(mask);
+        }
+        let last = painted.get().last().copied();
+        let painting = VStack::new((
+            heading("Pintar com o pincel"),
+            note("[ e ] mudam o tamanho, assim como Alt com a roda; O mostra e esconde a máscara."),
+            HStack::new((
+                Toggle::new(feathered.binding()).label("Pena"),
+                Toggle::new(mask_shown.binding()).label("Mostrar a máscara"),
+                Toggle::new(brush_off.binding()).label("Desligar o pincel"),
+                Button::new("Limpar a máscara").style(ButtonStyle::Secondary).on_click({
+                    let (painted, strokes) = (painted.clone(), strokes.clone());
+                    move || {
+                        painted.set(Vec::new());
+                        strokes.set(0);
+                    }
+                }),
+            ))
+            .spacing(12.0)
+            .wrap(),
+            brush,
+            Text::new(format!(
+                "Raio: {} px · traços: {} · último ponto: {}",
+                radius.get().round(),
+                strokes.get(),
+                last.map_or_else(|| "nenhum".to_owned(), |p| format!("({}, {})", p.x.round(), p.y.round()))
+            ))
+            .foreground(Semantic::InkMuted),
+        ))
+        .spacing(8.0);
         cx.child(
-            &VStack::new((selecting, outlines, rulers, Text::new(said.get())))
+            &VStack::new((selecting, painting, outlines, rulers, Text::new(said.get())))
                 .spacing(24.0)
                 .padding(if narrow { 0.0 } else { 16.0 })
                 .align(Align::Stretch),
