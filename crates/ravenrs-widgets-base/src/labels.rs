@@ -153,6 +153,20 @@ pub struct Labels {
     pub chat_open: String,
     /// The button of a `Chat` that interrupts the answer on its way.
     pub chat_stop: String,
+    /// A note of the team, which the customer does not see, over it.
+    pub chat_internal_note: String,
+    /// Under a message on its way.
+    pub chat_sending: String,
+    /// Under a message that left.
+    pub chat_sent: String,
+    /// Under a message that reached whoever it was for.
+    pub chat_delivered: String,
+    /// Under a message that was read.
+    pub chat_read: String,
+    /// Under a message that did not leave.
+    pub chat_failed: String,
+    /// The button that sends a failed message again.
+    pub chat_retry: String,
     /// The column of dates of a `FileBrowser`.
     pub file_modified: String,
     /// What a `FileBrowser` says of a folder.
@@ -1083,6 +1097,16 @@ pub struct Labels {
     pub guide_lines: String,
     /// What `GuideLines` says of how many there are, with `{count}` and `{max}`.
     pub guide_lines_count: String,
+    /// The name of `GradientHandles` over a linear gradient.
+    pub gradient_linear: String,
+    /// The name of `GradientHandles` over a radial gradient.
+    pub gradient_radial: String,
+    /// What `GradientHandles` adds to a radial gradient turned inside out.
+    pub gradient_inverted: String,
+    /// The name of a `BrushOverlay`.
+    pub brush: String,
+    /// What a `BrushOverlay` says of its size, with `{size}` for the radius.
+    pub brush_size: String,
     /// A `Marquee`'s name.
     pub marquee: String,
     /// A `TransformHandles`'s name.
@@ -1508,6 +1532,13 @@ impl Labels {
             chat_photo_loading: texts.get("widgets.chat_photo_loading"),
             chat_open: texts.get("widgets.chat_open"),
             chat_stop: texts.get("widgets.chat_stop"),
+            chat_internal_note: texts.get("widgets.chat_internal_note"),
+            chat_sending: texts.get("widgets.chat_sending"),
+            chat_sent: texts.get("widgets.chat_sent"),
+            chat_delivered: texts.get("widgets.chat_delivered"),
+            chat_read: texts.get("widgets.chat_read"),
+            chat_failed: texts.get("widgets.chat_failed"),
+            chat_retry: texts.get("widgets.chat_retry"),
             file_modified: texts.get("widgets.file_modified"),
             folder_word: texts.get("widgets.folder_word"),
             folder_empty: texts.get("widgets.folder_empty"),
@@ -1965,6 +1996,11 @@ impl Labels {
             rubber_band: texts.get("widgets.rubber_band"),
             guide_lines: texts.get("widgets.guide_lines"),
             guide_lines_count: texts.get("widgets.guide_lines_count"),
+            gradient_linear: texts.get("widgets.gradient_linear"),
+            gradient_radial: texts.get("widgets.gradient_radial"),
+            gradient_inverted: texts.get("widgets.gradient_inverted"),
+            brush: texts.get("widgets.brush"),
+            brush_size: texts.get("widgets.brush_size"),
             marquee: texts.get("widgets.marquee"),
             transform: texts.get("widgets.transform"),
             crop: texts.get("widgets.crop"),

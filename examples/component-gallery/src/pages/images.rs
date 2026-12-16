@@ -44,6 +44,7 @@ impl Gallery {
             sample_demos(&[
                 // imaging widgets
                 ("Filmstrip", "A strip of thumbnails of any length, whose cells come from the app."),
+                ("ImageGrid", "A grid of thumbnails of any length, built a row at a time, whose cells come from the app."),
                 ("PagedDocumentView", "A bar with page and zoom over pages that are built only when they show."),
                 ("ImageLightbox", "A picture over the whole app, with zoom, arrows, caption and counter."),
                 ("CompareView", "Two pictures side by side or across a divider you drag."),
