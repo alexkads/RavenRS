@@ -169,6 +169,9 @@ impl BrushOverlay {
 
 overlay_builders!(BrushOverlay, frame);
 
+/// What hears each point of a stroke.
+type PointHandler = Rc<dyn Fn(Point)>;
+
 /// What a brush keeps between frames without building again.
 #[derive(Default)]
 struct BrushMemory {
@@ -179,7 +182,7 @@ struct BrushMemory {
     frame: Cell<Rect>,
     /// The handlers, read when the gesture comes, so that a build in the middle of a stroke does
     /// not lose it.
-    on_point: RefCell<Option<Rc<dyn Fn(Point)>>>,
+    on_point: RefCell<Option<PointHandler>>,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "part1"))]
