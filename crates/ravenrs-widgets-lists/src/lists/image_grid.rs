@@ -272,7 +272,7 @@ impl View for GridRow {
         let nodes: Vec<NodeId> = self.cells.iter().map(|(key, cell)| cx.keyed_child(*key, cell)).collect();
         cx.container(
             LayoutStyle {
-                gap: self.spacing,
+                spacing: self.spacing,
                 padding: Insets::symmetric(0.0, self.spacing),
                 align: Align::Start,
                 ..LayoutStyle::stack(Axis::Horizontal)

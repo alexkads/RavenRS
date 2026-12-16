@@ -746,11 +746,13 @@ fn a_grid_zoom_keeps_the_selection() {
     size.set(200.0);
     settle(&mut ui);
     assert_eq!(selection.get(), BTreeSet::from([30]));
-    let first = named(&mut ui, "cell 0").bounds;
-    let third = named(&mut ui, "cell 3").bounds;
-    // 800 wide, cells of 200: three to a row now.
-    assert!(third.y() > first.y() + 150.0);
     assert!(has(&mut ui, "cell 30"), "the selected cell stays in view");
+    // 800 wide, cells of 200: three to a row now, so 30 starts a row and 33 is under it.
+    let row = named(&mut ui, "cell 30").bounds;
+    let next = named(&mut ui, "cell 32").bounds;
+    let under = named(&mut ui, "cell 33").bounds;
+    assert!((next.y() - row.y()).abs() < 0.5);
+    assert!(under.y() > row.y() + 150.0 && (under.x() - row.x()).abs() < 0.5);
 }
 
 #[test]
