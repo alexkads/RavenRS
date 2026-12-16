@@ -39,7 +39,7 @@ The pointer over the first control, the focus brought to it with Tab and the but
 
 ## Behavior
 
-- **Events**: `on_link`, `on_listen`, `on_send`, `on_stop`.
+- **Events**: `on_link`, `on_listen`, `on_retry`, `on_send`, `on_stop`.
 - **Keys** its first control handles once focused: `Enter`, `Space`.
 - **Accessibility**: role `Group`.
 - **Focus order** (Tab): Button "How do I start?" → Button "Where are my files?" → TextInput "Ask something" → Button "Send".
@@ -73,9 +73,11 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 ## API
 
-Builder methods: `busy`, `examples`, `intro`, `new`, `on_link`, `on_listen`, `on_send`, `on_stop`, `placeholder`.
+Builder methods: `busy`, `controlled`, `examples`, `intro`, `new`, `on_link`, `on_listen`, `on_retry`, `on_send`, `on_stop`, `participants`, `placeholder`, `viewer`.
 
 `ChatAuthor`: `Assistant`, `Person`.
+
+`ChatReceipt`: `Delivered`, `Failed`, `Read`, `Sending`, `Sent`.
 
 ## Example
 
