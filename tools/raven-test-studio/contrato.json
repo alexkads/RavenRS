@@ -1625,6 +1625,14 @@
   },
   {
    "crate": "ravenrs-widgets-imaging",
+   "tipo": "BrushOverlay",
+   "rts": {
+    "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-imaging",
    "tipo": "ColorWheel",
    "rts": {
     "ids": [],
