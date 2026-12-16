@@ -26,6 +26,7 @@ mod protractor;
 mod rubber_band;
 mod rule_of_thirds_grid;
 mod ruler;
+mod ruler_guides;
 mod transform_handles;
 mod video_preview;
 mod zoom_pan_view;
@@ -55,6 +56,7 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::RubberBand as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::RuleOfThirdsGrid as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Ruler as ravenrs_widgets_base::book::ComponentBook>::book());
+    all.push(<crate::RulerGuides as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::TransformHandles as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::VideoPreview as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::ZoomPanView as ravenrs_widgets_base::book::ComponentBook>::book());

@@ -949,6 +949,12 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::EyedropperArea::__live_expose_fields(registry);
     crate::EyedropperArea::__live_expose(registry);
     crate::EyedropperArea::__live_expose_builders(registry);
+    crate::GuideAxis::__live_expose_variants(registry);
+    crate::RulerGuide::__live_expose_fields(registry);
+    crate::RulerGuide::__live_expose(registry);
+    crate::RulerGuides::__live_expose_fields(registry);
+    crate::RulerGuides::__live_expose(registry);
+    crate::RulerGuides::__live_expose_builders(registry);
     crate::BoxTransform::__live_expose_fields(registry);
     crate::BoxTransform::__live_expose(registry);
     crate::BoxHandle::__live_expose_variants(registry);
@@ -1310,6 +1316,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::RubberBand>(registry);
     crate::live::view::<crate::RuleOfThirdsGrid>(registry);
     crate::live::view::<crate::Ruler>(registry);
+    crate::live::view::<crate::RulerGuides>(registry);
     #[cfg(feature = "charts")]
     crate::live::view::<crate::SankeyChart>(registry);
     crate::live::view::<crate::ScanField>(registry);

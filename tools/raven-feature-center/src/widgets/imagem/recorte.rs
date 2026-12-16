@@ -209,7 +209,7 @@ impl View for CropPage {
                 })
                 .disabled(frozen.get())
                 .label("Camada do logotipo")
-                .stage(picture(image, shown.width, shown.height, "Paisagem sob a camada"))
+                .stage(picture(image.clone(), shown.width, shown.height, "Paisagem sob a camada"))
                 .space(ContentSpace::Fit(PHOTO)),
             turning,
             Text::new(layer_line),
@@ -217,8 +217,47 @@ impl View for CropPage {
         .spacing(8.0)
         .align(Align::Start);
 
+        // The guides of the rulers: pulled out, moved, dropped back to go, locked.
+        let ruler_guides = cx.use_state(|| vec![RulerGuide::horizontal(PHOTO.height / 3.0)]);
+        let guides_locked = cx.use_state(|| false);
+        let pulled = said.clone();
+        let all = ruler_guides.get();
+        let where_they_are = if all.is_empty() {
+            "Nenhuma guia".to_string()
+        } else {
+            all.iter()
+                .map(|g| match g.axis {
+                    GuideAxis::Horizontal => format!("horizontal em {}", g.at.round()),
+                    _ => format!("vertical em {}", g.at.round()),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let cleared = ruler_guides.clone();
+        let rulers = VStack::new((
+            heading("Guias da régua"),
+            note("Arraste da régua de cima ou da esquerda para pôr uma guia; arraste-a de volta à régua para tirar."),
+            HStack::new((
+                Toggle::new(guides_locked.binding()).label("Travar guias"),
+                Button::new("Limpar guias").style(ButtonStyle::Secondary).on_click(move || cleared.set(Vec::new())),
+            ))
+            .spacing(12.0)
+            .wrap(),
+            RulerGuides::new(ruler_guides.binding())
+                .locked(guides_locked.get())
+                .on_change(move |all| pulled.set(format!("{} guias na régua", all.len())))
+                .label("Guias da régua")
+                .thickness(20.0)
+                .disabled(locked.get())
+                .stage(picture(image.clone(), shown.width, shown.height, "Paisagem com guias"))
+                .space(ContentSpace::Fit(PHOTO)),
+            Text::new(format!("Guias: {where_they_are}")),
+        ))
+        .spacing(8.0)
+        .align(Align::Start);
+
         cx.child(
-            &VStack::new((cropping, guides, handles, Text::new(said.get())))
+            &VStack::new((cropping, guides, rulers, handles, Text::new(said.get())))
                 .spacing(24.0)
                 .padding(if narrow { 0.0 } else { 16.0 })
                 .align(Align::Stretch),

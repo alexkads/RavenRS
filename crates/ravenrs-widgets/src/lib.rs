@@ -260,9 +260,9 @@ pub use image::{ContentMode, DecodeError, Image};
 pub use imaging::{
     BoxHandle, BoxTransform, ColorWheel, CompareMode, CompareSide, CompareView, CompositionGuide,
     ContentSpace, CropArea, CropOverlay, CurveEditor, Eyedropper, EyedropperArea, EyedropperState,
-    FrameSource, Histogram, HistogramChannel, HistogramScale, HueSaturation, ImageLightbox, LightboxItem,
-    Marquee, Minimap, Protractor, RubberBand, RuleOfThirdsGrid, Ruler, TransformHandles, VideoPreview,
-    ZoomPanPaint, ZoomPanView,
+    FrameSource, GuideAxis, Histogram, HistogramChannel, HistogramScale, HueSaturation, ImageLightbox,
+    LightboxItem, Marquee, Minimap, Protractor, RubberBand, RuleOfThirdsGrid, Ruler, RulerGuide, RulerGuides,
+    TransformHandles, VideoPreview, ZoomPanPaint, ZoomPanView,
 };
 pub use inputs::{Checkbox, RadioGroup, SegmentedControl, Slider, Stepper, ThemeSwitcher, Toggle};
 pub use inspector::{DataInspector, PathStep, SAMPLE, field_path};
