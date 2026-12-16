@@ -80,6 +80,7 @@ enum TimeUnit
 enum TimelineEdit
 enum ToastPosition
 enum Tone
+enum ToneRegion
 enum TrackCamera
 enum TrackCorner
 enum TrackView
@@ -753,6 +754,7 @@ field Labels::param_none
 field Labels::param_remove
 field Labels::param_required
 field Labels::param_retry
+field Labels::parametric_curve
 field Labels::patch_connected_to
 field Labels::patch_flip
 field Labels::patch_free
@@ -887,6 +889,11 @@ field Labels::timeline_planned
 field Labels::today
 field Labels::toggle_sidebar
 field Labels::tomorrow
+field Labels::tone_darks
+field Labels::tone_highlights
+field Labels::tone_lights
+field Labels::tone_shadows
+field Labels::tone_splits
 field Labels::track
 field Labels::track_sector
 field Labels::transform
@@ -1028,6 +1035,11 @@ field TimelineRange::from_ms
 field TimelineRange::title
 field TimelineRange::to_ms
 field TimelineRange::tone
+field ToneRegions::darks
+field ToneRegions::highlights
+field ToneRegions::lights
+field ToneRegions::shadows
+field ToneRegions::splits
 field TrackSample::curvature
 field TrackSample::direction
 field TrackSample::point
@@ -1398,6 +1410,8 @@ impl Clone for ToastExtras
 impl Clone for ToastPosition
 impl Clone for Toasts
 impl Clone for Tone
+impl Clone for ToneRegion
+impl Clone for ToneRegions
 impl Clone for ToolRailItem
 impl Clone for TrackCamera
 impl Clone for TrackCorner
@@ -1567,6 +1581,7 @@ impl ComponentBook for PageHeader
 impl ComponentBook for PagedDocumentView
 impl ComponentBook for Pagination
 impl ComponentBook for ParameterForm
+impl ComponentBook for ParametricCurve
 impl ComponentBook for ParticleField
 impl ComponentBook for PatchPanel
 impl ComponentBook for Playground
@@ -1743,6 +1758,8 @@ impl Copy for TimeUnit
 impl Copy for TimelineEdit
 impl Copy for ToastPosition
 impl Copy for Tone
+impl Copy for ToneRegion
+impl Copy for ToneRegions
 impl Copy for TrackCamera
 impl Copy for TrackCorner
 impl Copy for TrackSample
@@ -2021,6 +2038,7 @@ impl Debug for ParamKind
 impl Debug for ParamOptions
 impl Debug for ParamValues
 impl Debug for ParameterForm
+impl Debug for ParametricCurve
 impl Debug for ParticleCamera
 impl Debug for ParticleField
 impl Debug for ParticlePhysics
@@ -2166,6 +2184,8 @@ impl Debug for Toggle
 impl Debug for ToggleButton
 impl Debug for ToggleGroup
 impl Debug for Tone
+impl Debug for ToneRegion
+impl Debug for ToneRegions
 impl Debug for ToolRail
 impl Debug for ToolRailItem
 impl Debug for Toolbar
@@ -2362,6 +2382,8 @@ impl Default for ToastExtras
 impl Default for ToastPosition
 impl Default for Toasts
 impl Default for Tone
+impl Default for ToneRegion
+impl Default for ToneRegions
 impl Default for Toolbar
 impl Default for TrackCamera
 impl Default for TrackCorner
@@ -2505,6 +2527,7 @@ impl Eq for TimeUnit
 impl Eq for TimelineEdit
 impl Eq for ToastPosition
 impl Eq for Tone
+impl Eq for ToneRegion
 impl Eq for TrackCamera
 impl Eq for TrackCorner
 impl Eq for Turn
@@ -2706,6 +2729,8 @@ impl PartialEq for Toast
 impl PartialEq for ToastExtras
 impl PartialEq for ToastPosition
 impl PartialEq for Tone
+impl PartialEq for ToneRegion
+impl PartialEq for ToneRegions
 impl PartialEq for TrackCamera
 impl PartialEq for TrackCorner
 impl PartialEq for TrackGeometry
@@ -2894,6 +2919,7 @@ impl View for PageHeader
 impl View for PagedDocumentView
 impl View for Pagination
 impl View for ParameterForm
+impl View for ParametricCurve
 impl View for ParticleField
 impl View for PatchPanel
 impl View for Playground
@@ -3000,6 +3026,7 @@ item CalendarView::ALL
 item Frequency::ALL
 item IconName::ALL
 item StatusBar::HEIGHT
+item ToneRegion::ALL
 item WindowKey::MAIN
 method AccessibleControl::description
 method AccessibleControl::name
@@ -4418,6 +4445,11 @@ method ParameterForm::on_apply
 method ParameterForm::on_discard
 method ParameterForm::on_load
 method ParameterForm::options
+method ParametricCurve::disabled
+method ParametricCurve::histogram
+method ParametricCurve::label
+method ParametricCurve::new
+method ParametricCurve::size
 method ParticleCamera::distance
 method ParticleCamera::flat
 method ParticleCamera::orbit
@@ -5158,6 +5190,12 @@ method ToggleButton::new
 method ToggleButton::pill
 method ToggleGroup::multiple
 method ToggleGroup::single
+method ToneRegions::get
+method ToneRegions::region_at
+method ToneRegions::split_limits
+method ToneRegions::value_at
+method ToneRegions::with
+method ToneRegions::with_split
 method ToolRail::columns
 method ToolRail::icons_only
 method ToolRail::new
@@ -5834,6 +5872,7 @@ struct PaintCx
 struct ParamField
 struct ParamValues
 struct ParameterForm
+struct ParametricCurve
 struct ParticleCamera
 struct ParticleField
 struct ParticlePhysics
@@ -5959,6 +5998,7 @@ struct Toasts
 struct Toggle
 struct ToggleButton
 struct ToggleGroup
+struct ToneRegions
 struct ToolRail
 struct ToolRailItem
 struct Toolbar
@@ -6596,6 +6636,10 @@ variant Tone::Ink
 variant Tone::Neutral
 variant Tone::Success
 variant Tone::Warning
+variant ToneRegion::Darks
+variant ToneRegion::Highlights
+variant ToneRegion::Lights
+variant ToneRegion::Shadows
 variant TrackCamera::Chase
 variant TrackCamera::Overview
 variant TrackCorner::BottomLeft
