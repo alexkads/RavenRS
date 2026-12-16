@@ -949,6 +949,15 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::EyedropperArea::__live_expose_fields(registry);
     crate::EyedropperArea::__live_expose(registry);
     crate::EyedropperArea::__live_expose_builders(registry);
+    crate::PenPoint::__live_expose_fields(registry);
+    crate::PenPoint::__live_expose(registry);
+    crate::PenSegment::__live_expose_variants(registry);
+    crate::PenSegment::__live_expose(registry);
+    crate::PenPath::__live_expose_fields(registry);
+    crate::PenPath::__live_expose(registry);
+    crate::PathEditor::__live_expose_fields(registry);
+    crate::PathEditor::__live_expose(registry);
+    crate::PathEditor::__live_expose_builders(registry);
     crate::BoxTransform::__live_expose_fields(registry);
     crate::BoxTransform::__live_expose(registry);
     crate::BoxHandle::__live_expose_variants(registry);
@@ -1292,6 +1301,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     #[cfg(feature = "charts")]
     crate::live::view::<crate::ParticleField>(registry);
     crate::live::view::<crate::PatchPanel>(registry);
+    crate::live::view::<crate::PathEditor>(registry);
     #[cfg(feature = "code")]
     crate::live::view::<crate::Playground>(registry);
     crate::live::view::<crate::Popover<crate::AnyView, crate::AnyView>>(registry);

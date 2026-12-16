@@ -279,3 +279,43 @@ fn the_animations_are_named_and_play_pause_and_change_speed() {
     c.activate("Tocando");
     assert!(c.says("Tocando · velocidade dobro · para no último quadro"), "{:?}", c.texts());
 }
+
+#[test]
+fn the_pen_draws_a_curved_path_closes_it_and_erases_it() {
+    let mut c = Center::memory("ana");
+    c.press("Seleção e medida");
+    // The section is low on the page: a tall window shows it whole.
+    c.ui.set_viewport(Size::new(1600.0, 3200.0), 1.0);
+    c.settle();
+    assert!(c.says("Caneta: 0 pontos, 0 curvas, aberto"), "{:?}", c.texts());
+    let tree = c.ui.access_tree();
+    let b = tree
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::Group && n.name.as_deref() == Some("Traçado da caneta"))
+        .unwrap_or_else(|| panic!("no pen: {:?}", c.texts()))
+        .bounds;
+    let at = |x: f32, y: f32| Point::new(b.x() + x, b.y() + y);
+    let press = |c: &mut Center, p: Point| {
+        c.ui.handle_event(&Event::PointerMove { position: p });
+        c.ui.handle_event(&Event::PointerDown { position: p, button: PointerButton::Primary });
+        c.settle();
+    };
+    let release = |c: &mut Center, p: Point| {
+        c.ui.handle_event(&Event::PointerUp { position: p, button: PointerButton::Primary });
+        c.settle();
+    };
+    // A corner, a curve dragged out, and a click on the first point.
+    press(&mut c, at(40.0, 40.0));
+    release(&mut c, at(40.0, 40.0));
+    press(&mut c, at(200.0, 40.0));
+    c.ui.handle_event(&Event::PointerMove { position: at(200.0, 70.0) });
+    c.ui.handle_event(&Event::PointerMove { position: at(200.0, 110.0) });
+    release(&mut c, at(200.0, 110.0));
+    press(&mut c, at(40.0, 40.0));
+    release(&mut c, at(40.0, 40.0));
+    assert!(c.says("Caneta: 2 pontos, 2 curvas, fechado"), "{:?}", c.texts());
+    assert_eq!(value_of(&mut c, Role::Group, "Traçado da caneta").as_deref(), Some("2 pontos, fechado"));
+    c.press("Apagar o traçado");
+    assert!(c.says("Caneta: 0 pontos, 0 curvas, aberto"), "{:?}", c.texts());
+}

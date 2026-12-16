@@ -23,6 +23,7 @@ use crate::util::{self, stroke_outline};
 use crate::zoom::{ZoomRange, ZoomView, zoom_percent, zoom_stop};
 
 mod overlays;
+mod pen;
 mod transform;
 mod video;
 mod viewing;
@@ -31,6 +32,7 @@ pub use overlays::{
     CompositionGuide, ContentSpace, Eyedropper, EyedropperArea, EyedropperState, Marquee, RubberBand,
     RuleOfThirdsGrid,
 };
+pub use pen::{PathEditor, PenPath, PenPoint, PenSegment};
 pub use transform::{BoxHandle, BoxTransform, CropArea, CropOverlay, Protractor, TransformHandles};
 pub use video::{FrameSource, VideoPreview};
 pub use viewing::{CompareMode, CompareSide, CompareView, ImageLightbox, LightboxItem};
