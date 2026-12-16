@@ -26,6 +26,7 @@ mod overlays;
 mod transform;
 mod video;
 mod viewing;
+mod warp;
 
 pub use overlays::{
     CompositionGuide, ContentSpace, Eyedropper, EyedropperArea, EyedropperState, Marquee, RubberBand,
@@ -34,6 +35,7 @@ pub use overlays::{
 pub use transform::{BoxHandle, BoxTransform, CropArea, CropOverlay, Protractor, TransformHandles};
 pub use video::{FrameSource, VideoPreview};
 pub use viewing::{CompareMode, CompareSide, CompareView, ImageLightbox, LightboxItem};
+pub use warp::{WarpHandles, WarpMesh};
 
 // ---------------------------------------------------------------------------------------------
 // Histogram

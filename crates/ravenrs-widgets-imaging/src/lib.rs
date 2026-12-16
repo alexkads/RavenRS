@@ -29,7 +29,7 @@ pub use imaging::{
     ContentSpace, CropArea, CropOverlay, CurveEditor, Eyedropper, EyedropperArea, EyedropperState,
     FrameSource, Histogram, HistogramChannel, HistogramScale, HueSaturation, ImageLightbox, LightboxItem,
     Marquee, Minimap, Protractor, RubberBand, RuleOfThirdsGrid, Ruler, TransformHandles, VideoPreview,
-    ZoomPanPaint, ZoomPanView,
+    WarpHandles, WarpMesh, ZoomPanPaint, ZoomPanView,
 };
 #[cfg(feature = "lottie")]
 pub use lottie::Lottie;

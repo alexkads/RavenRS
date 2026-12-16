@@ -28,6 +28,7 @@ mod rule_of_thirds_grid;
 mod ruler;
 mod transform_handles;
 mod video_preview;
+mod warp_handles;
 mod zoom_pan_view;
 #[allow(unused_imports)]
 use ravenrs_widgets_base::AnyView;
@@ -58,6 +59,7 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::TransformHandles as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::VideoPreview as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::ZoomPanView as ravenrs_widgets_base::book::ComponentBook>::book());
+    all.push(<crate::WarpHandles as ravenrs_widgets_base::book::ComponentBook>::book());
     all
 }
 // rcb-scaffold: end

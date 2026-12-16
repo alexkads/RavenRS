@@ -1079,6 +1079,10 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of a `WarpHandles`.
+    pub warp_mesh: String,
+    /// The point chosen in a `WarpHandles`.
+    pub warp_mesh_point: String,
     /// A `Marquee`'s name.
     pub marquee: String,
     /// A `TransformHandles`'s name.
@@ -1959,6 +1963,8 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            warp_mesh: texts.get("widgets.warp_mesh"),
+            warp_mesh_point: texts.get("widgets.warp_mesh_point"),
             marquee: texts.get("widgets.marquee"),
             transform: texts.get("widgets.transform"),
             crop: texts.get("widgets.crop"),

@@ -727,6 +727,8 @@
  "widgets.ribbon_pin": "Fixar a faixa de opções",
  "widgets.ribbon_search": "Diga o que você deseja fazer",
  "widgets.rubber_band": "Área de seleção",
+ "widgets.warp_mesh": "Deformar",
+ "widgets.warp_mesh_point": "Coluna {column}, linha {row}",
  "widgets.ruler": "Régua",
  "widgets.sankey_cycle": "Estes fluxos andam em círculo",
  "widgets.progress_above": "acima do {marker}",

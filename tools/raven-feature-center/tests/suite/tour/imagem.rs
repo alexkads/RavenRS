@@ -279,3 +279,25 @@ fn the_animations_are_named_and_play_pause_and_change_speed() {
     c.activate("Tocando");
     assert!(c.says("Tocando · velocidade dobro · para no último quadro"), "{:?}", c.texts());
 }
+
+#[test]
+fn the_warp_mesh_bends_from_the_keys_cancels_and_commits() {
+    let mut c = Center::memory("ana");
+    c.press("Recortar e girar");
+    // The section is low on the page: a tall window shows it whole.
+    c.ui.set_viewport(Size::new(1600.0, 3200.0), 1.0);
+    c.settle();
+    assert!(c.says("Malha: 0 pontos e alças fora do lugar"), "{:?}", c.texts());
+    focus(&mut c, Role::Group, "Malha da camada");
+    c.key(Key::PageDown);
+    assert_eq!(value_of(&mut c, Role::Group, "Malha da camada").as_deref(), Some("Coluna 2, linha 1"));
+    key_with(&mut c, Key::ArrowDown, shift());
+    assert!(c.says("Malha: 2 pontos e alças fora do lugar"), "the point and its handles: {:?}", c.texts());
+    c.key(Key::Escape);
+    assert!(c.says("Deformação cancelada") && c.says("Malha: 0 pontos"), "{:?}", c.texts());
+    key_with(&mut c, Key::ArrowDown, shift());
+    c.key(Key::Enter);
+    assert!(c.says("Deformação aplicada") && c.says("Malha: 2 pontos"), "{:?}", c.texts());
+    c.press("Malha reta");
+    assert!(c.says("Malha: 0 pontos"), "{:?}", c.texts());
+}

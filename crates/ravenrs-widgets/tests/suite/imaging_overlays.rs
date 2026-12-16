@@ -1196,3 +1196,89 @@ fn a_lightbox_speaks_portuguese_with_labels() {
     assert_eq!(labels.lightbox_counter(2, 7), "2 de 7");
     assert_eq!(labels.compare_first, "Antes");
 }
+
+// -- WarpHandles -------------------------------------------------------------------------------
+
+/// The handle of a mesh point toward its right neighbour.
+const RIGHT_HANDLE: usize = 1;
+
+/// A 2 by 2 mesh over the whole box of 300 by 300 at the top left, one unit per pixel: its
+/// points every 150, the middle one at (150, 150).
+fn warp(mesh: &State<WarpMesh>) -> Ui {
+    ui(WarpHandles::new(mesh.binding()).size(300.0, 300.0))
+}
+
+#[test]
+fn dragging_a_point_moves_only_it_and_its_own_handles() {
+    let start = WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2);
+    let mesh = State::new(start.clone());
+    let mut ui = warp(&mesh);
+    drag(&mut ui, Point::new(150.0, 150.0), Point::new(170.0, 130.0));
+    let after = mesh.get();
+    assert_eq!(after.point(1, 1), Some(Point::new(170.0, 130.0)));
+    assert_eq!(after.handles[4][RIGHT_HANDLE], Point::new(220.0, 130.0), "its handle went with it");
+    for i in (0..9).filter(|i| *i != 4) {
+        assert_eq!(after.points[i], start.points[i], "point {i} stays");
+        assert_eq!(after.handles[i], start.handles[i], "the handles of point {i} stay");
+    }
+    assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("Column 2, row 2"));
+    // Its handle, now shown, moves alone.
+    drag(&mut ui, Point::new(220.0, 130.0), Point::new(230.0, 100.0));
+    assert_eq!(mesh.get().handles[4][RIGHT_HANDLE], Point::new(230.0, 100.0));
+    assert_eq!(mesh.get().points[4], Point::new(170.0, 130.0));
+}
+
+#[test]
+fn escape_puts_back_the_mesh_and_enter_commits_it() {
+    let start = WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2);
+    let mesh = State::new(start.clone());
+    let committed = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let kept = committed.clone();
+    let mut ui = ui(WarpHandles::new(mesh.binding())
+        .on_commit(move |m| *kept.borrow_mut() = Some(m))
+        .size(300.0, 300.0));
+    drag(&mut ui, Point::new(150.0, 150.0), Point::new(100.0, 100.0));
+    drag(&mut ui, Point::new(150.0, 2.0), Point::new(170.0, 20.0));
+    assert_ne!(mesh.get(), start);
+    press(&mut ui, Key::Escape, Modifiers::default());
+    assert_eq!(mesh.get(), start, "the mesh as it began");
+    assert!(committed.borrow().is_none());
+    drag(&mut ui, Point::new(150.0, 150.0), Point::new(160.0, 150.0));
+    press(&mut ui, Key::Enter, Modifiers::default());
+    let done = committed.borrow().clone().expect("committed");
+    assert_eq!(done.points[4], Point::new(160.0, 150.0));
+    // Escape after a commit goes back to the commit, not further.
+    drag(&mut ui, Point::new(160.0, 150.0), Point::new(200.0, 150.0));
+    press(&mut ui, Key::Escape, Modifiers::default());
+    assert_eq!(mesh.get(), done);
+}
+
+#[test]
+fn the_point_chosen_moves_with_the_arrows_and_page_down_chooses_the_next() {
+    let mesh = State::new(WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2));
+    let mut ui = warp(&mesh);
+    // Take the middle point without moving it.
+    down(&mut ui, Point::new(150.0, 150.0));
+    up(&mut ui, Point::new(150.0, 150.0));
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    press(&mut ui, Key::ArrowDown, shift());
+    assert_eq!(mesh.get().points[4], Point::new(151.0, 160.0));
+    press(&mut ui, Key::PageDown, Modifiers::default());
+    press(&mut ui, Key::ArrowLeft, Modifiers::default());
+    assert_eq!(mesh.get().points[5], Point::new(299.0, 150.0), "the next point");
+    assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("Column 3, row 2"));
+}
+
+#[test]
+fn a_handle_of_a_point_not_chosen_and_a_disabled_warp_take_nothing() {
+    let start = WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2);
+    let mesh = State::new(start.clone());
+    let mut shown = warp(&mesh);
+    // The first point is chosen at first: the right handle of the middle one is not shown.
+    drag(&mut shown, Point::new(200.0, 150.0), Point::new(200.0, 100.0));
+    assert_eq!(mesh.get(), start);
+    let mut off = ui(WarpHandles::new(mesh.binding()).disabled(true).size(300.0, 300.0));
+    drag(&mut off, Point::new(150.0, 150.0), Point::new(10.0, 10.0));
+    assert_eq!(mesh.get(), start);
+    assert!(paths(&off) >= 12, "the twelve sides still show");
+}
