@@ -1671,6 +1671,14 @@
   },
   {
    "crate": "ravenrs-widgets-imaging",
+   "tipo": "GradientHandles",
+   "rts": {
+    "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-imaging",
    "tipo": "Histogram",
    "rts": {
     "ids": [],

@@ -1196,3 +1196,157 @@ fn a_lightbox_speaks_portuguese_with_labels() {
     assert_eq!(labels.lightbox_counter(2, 7), "2 de 7");
     assert_eq!(labels.compare_first, "Antes");
 }
+
+// -- GradientHandles ---------------------------------------------------------------------------
+
+fn near_point(a: Point, b: Point) -> bool {
+    near(a.x, b.x) && near(a.y, b.y)
+}
+
+fn gradient_ui(value: &State<Option<Gradient>>, kind: GradientKind) -> (Ui, State<u32>) {
+    let commits = State::new(0_u32);
+    let counted = commits.clone();
+    let ui = ui(GradientHandles::new(value.binding(), kind)
+        .on_commit(move |_| counted.update(|n| *n += 1))
+        // At twice the size: a point of the picture is two on screen.
+        .space(ContentSpace::Fit(Size::new(200.0, 150.0)))
+        .size(400.0, 300.0));
+    (ui, commits)
+}
+
+#[test]
+fn a_drag_draws_a_linear_gradient_from_where_it_starts_to_where_it_ends() {
+    let value = State::new(None::<Gradient>);
+    let (mut ui, commits) = gradient_ui(&value, GradientKind::Linear);
+    drag(&mut ui, Point::new(100.0, 40.0), Point::new(100.0, 240.0));
+    let Some(Gradient::Linear { start, end }) = value.get() else { panic!("{:?}", value.get()) };
+    assert!(
+        near_point(start, Point::new(50.0, 20.0)) && near_point(end, Point::new(50.0, 120.0)),
+        "{start:?} {end:?}"
+    );
+    assert_eq!(commits.get(), 1);
+    assert!(near(value.get().unwrap().angle(), 90.0), "pointing down");
+}
+
+#[test]
+fn a_short_click_on_empty_ground_draws_nothing() {
+    let value = State::new(None::<Gradient>);
+    let (mut ui, commits) = gradient_ui(&value, GradientKind::Linear);
+    drag(&mut ui, Point::new(100.0, 40.0), Point::new(101.0, 41.0));
+    assert_eq!((value.get(), commits.get()), (None, 0));
+}
+
+#[test]
+fn the_middle_pin_turns_a_linear_gradient_and_the_ends_move_alone() {
+    let value = State::new(Some(Gradient::linear(Point::new(50.0, 20.0), Point::new(50.0, 120.0))));
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Linear);
+    // The pin is in the middle, at (100, 140) on screen: a quarter turn around it.
+    down(&mut ui, Point::new(100.0, 140.0));
+    drag_to(&mut ui, Point::new(140.0, 140.0));
+    drag_to(&mut ui, Point::new(100.0, 180.0));
+    up(&mut ui, Point::new(100.0, 180.0));
+    let turned = value.get().unwrap();
+    assert!(near_point(turned.middle(), Point::new(50.0, 70.0)), "it turns around its middle: {turned:?}");
+    assert!((turned.angle() - 90.0).abs() > 1.0, "the angle changed: {turned:?}");
+    // The end line moves the end only.
+    let before = value.get().unwrap();
+    let Gradient::Linear { start, end } = before else { panic!() };
+    let at = Point::new(end.x * 2.0, end.y * 2.0);
+    drag(&mut ui, at, Point::new(at.x + 20.0, at.y));
+    let Some(Gradient::Linear { start: s2, end: e2 }) = value.get() else { panic!() };
+    assert!(near_point(s2, start) && near(e2.x, end.x + 10.0), "{s2:?} {e2:?}");
+}
+
+#[test]
+fn a_radial_gradient_is_drawn_from_its_middle_and_its_handles_size_it() {
+    let value = State::new(None::<Gradient>);
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Radial);
+    drag(&mut ui, Point::new(200.0, 150.0), Point::new(280.0, 190.0));
+    let Some(Gradient::Radial { center, radius, feather, inverted, .. }) = value.get() else { panic!() };
+    assert!(near_point(center, Point::new(100.0, 75.0)), "{center:?}");
+    assert!(near(radius.width, 40.0) && near(radius.height, 20.0), "{radius:?}");
+    assert!(!inverted && (0.0..=1.0).contains(&feather));
+    // The side handle at (280, 150) widens it.
+    drag(&mut ui, Point::new(280.0, 150.0), Point::new(300.0, 150.0));
+    let Some(Gradient::Radial { radius, .. }) = value.get() else { panic!() };
+    assert!(near(radius.width, 50.0) && near(radius.height, 20.0), "{radius:?}");
+    // The bottom one makes it taller.
+    drag(&mut ui, Point::new(200.0, 190.0), Point::new(200.0, 210.0));
+    let Some(Gradient::Radial { radius, .. }) = value.get() else { panic!() };
+    assert!(near(radius.height, 30.0), "{radius:?}");
+}
+
+#[test]
+fn the_feather_stays_between_none_and_all() {
+    let value = State::new(Some(Gradient::radial(Point::new(100.0, 75.0), Size::new(40.0, 20.0))));
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Radial);
+    // Half feathered: the inner handle is at half the width, (240, 150) on screen.
+    drag(&mut ui, Point::new(240.0, 150.0), Point::new(500.0, 150.0));
+    let Some(Gradient::Radial { feather, .. }) = value.get() else { panic!() };
+    assert!(near(feather, 0.0), "dragged out past the edge: {feather}");
+    let value = State::new(Some(Gradient::radial(Point::new(100.0, 75.0), Size::new(40.0, 20.0))));
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Radial);
+    drag(&mut ui, Point::new(240.0, 150.0), Point::new(200.0, 150.0));
+    let Some(Gradient::Radial { feather, .. }) = value.get() else { panic!() };
+    assert!(near(feather, 1.0), "dragged to the middle: {feather}");
+}
+
+#[test]
+fn the_knob_turns_a_radial_gradient_in_steps_with_shift() {
+    let value = State::new(Some(Gradient::radial(Point::new(100.0, 75.0), Size::new(40.0, 20.0))));
+    let (mut ui, commits) = gradient_ui(&value, GradientKind::Radial);
+    // The knob is above the ellipse: 40 + 22 above the middle on screen.
+    let knob = Point::new(200.0, 150.0 - 40.0 - 22.0);
+    drag(&mut ui, knob, Point::new(262.0, 150.0));
+    let Some(Gradient::Radial { angle, .. }) = value.get() else { panic!() };
+    assert!(near(angle, 90.0), "a quarter turn clockwise: {angle}");
+    assert_eq!(commits.get(), 1);
+}
+
+#[test]
+fn the_keys_move_the_handle_last_taken() {
+    let value = State::new(Some(Gradient::linear(Point::new(50.0, 20.0), Point::new(50.0, 120.0))));
+    let (mut ui, commits) = gradient_ui(&value, GradientKind::Linear);
+    let n = node(&mut ui, Role::Group);
+    ui.perform_action(n.id, ravenrs_core::AccessAction::Focus);
+    settle(&mut ui);
+    // At first the arrows move it whole, half a point of the picture a pixel at 200%.
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    let Some(Gradient::Linear { start, end }) = value.get() else { panic!() };
+    assert!(near(start.x, 50.5) && near(end.x, 50.5), "{start:?} {end:?}");
+    // Take the start, and the arrows move the start alone.
+    drag(&mut ui, Point::new(101.0, 40.0), Point::new(101.0, 40.0));
+    press(&mut ui, Key::ArrowDown, shift());
+    let Some(Gradient::Linear { start, end }) = value.get() else { panic!() };
+    assert!(near(start.y, 25.0) && near(end.y, 120.0), "{start:?} {end:?}");
+    assert!(commits.get() >= 2);
+    // Delete takes it away.
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert_eq!(value.get(), None);
+}
+
+#[test]
+fn a_gradient_says_what_it_is_and_an_inverted_one_says_so() {
+    let value = State::new(Some(Gradient::radial(Point::new(100.0, 75.0), Size::new(40.0, 20.0)).inverted()));
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Radial);
+    let n = node(&mut ui, Role::Group);
+    assert_eq!(n.name.as_deref(), Some("Radial gradient"));
+    assert_eq!(n.value.as_deref(), Some("100, 75, 40 × 20, 0.0°, 50%, inverted"));
+}
+
+#[test]
+fn a_disabled_gradient_shows_and_takes_nothing() {
+    let line = Gradient::linear(Point::new(50.0, 20.0), Point::new(50.0, 120.0));
+    let value = State::new(Some(line));
+    let commits = State::new(0_u32);
+    let counted = commits.clone();
+    let mut ui = ui(GradientHandles::new(value.binding(), GradientKind::Linear)
+        .on_commit(move |_| counted.update(|n| *n += 1))
+        .disabled(true)
+        .space(ContentSpace::Fit(Size::new(200.0, 150.0)))
+        .size(400.0, 300.0));
+    drag(&mut ui, Point::new(100.0, 140.0), Point::new(200.0, 200.0));
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert_eq!((value.get(), commits.get()), (Some(line), 0));
+    assert!(paths(&ui) > 0, "it still shows");
+}
