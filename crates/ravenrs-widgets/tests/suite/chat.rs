@@ -476,3 +476,131 @@ fn a_message_being_written_can_be_interrupted_too() {
     ui.update();
     assert!(has_button(&mut ui, "Send"), "its writer stopped, and the chat sends again");
 }
+
+/// Whether something says exactly `wanted`.
+fn says_exactly(ui: &mut Ui, wanted: &str) -> bool {
+    ui.access_tree().nodes.iter().any(|n| n.name.as_deref() == Some(wanted))
+}
+
+/// Where the text `wanted` shows, by its left edge.
+fn left_of(ui: &mut Ui, wanted: &str) -> f32 {
+    ui.access_tree()
+        .nodes
+        .iter()
+        .find(|n| n.name.as_deref() == Some(wanted))
+        .unwrap_or_else(|| panic!("no {wanted}"))
+        .bounds
+        .x()
+}
+
+fn team_and_customer() -> State<Vec<ChatMessage>> {
+    State::new(vec![
+        ChatMessage::from("cliente", "Oi, quero ver as fotos"),
+        ChatMessage::from("bot", "Aqui está o link da galeria"),
+        ChatMessage::system("Ana assumiu · bot pausado"),
+        ChatMessage::from("ana", "Oi! Já separei as suas"),
+    ])
+}
+
+fn people() -> Vec<ChatParticipant> {
+    vec![
+        ChatParticipant::new("cliente", "Maria"),
+        ChatParticipant::new("bot", "Bot da sessão"),
+        ChatParticipant::new("ana", "Ana"),
+    ]
+}
+
+#[test]
+fn the_viewer_writes_on_the_right_whoever_it_is() {
+    let messages = team_and_customer();
+    let phone = Chat::new(messages.binding()).participants(people()).viewer("cliente");
+    let inbox = Chat::new(messages.binding()).participants(people()).viewer("ana");
+    let mut phone = running(phone);
+    let mut inbox = running(inbox);
+    let (customer, team) = ("Oi, quero ver as fotos", "Oi! Já separei as suas");
+    assert!(
+        left_of(&mut phone, customer) > left_of(&mut phone, team),
+        "on the phone the customer is on the right"
+    );
+    assert!(left_of(&mut inbox, customer) < left_of(&mut inbox, team), "in the inbox Ana is on the right");
+    // The others are named over their messages; the viewer is not.
+    assert!(says_exactly(&mut inbox, "Maria") && says_exactly(&mut inbox, "Bot da sessão"));
+    assert!(!says_exactly(&mut inbox, "Ana"), "the viewer is not named over their own messages");
+    assert!(says_exactly(&mut phone, "Ana"));
+    // A line of the conversation is said as it is, without a bubble or a name.
+    assert!(says(&mut inbox, "Ana assumiu · bot pausado"));
+}
+
+#[test]
+fn a_run_of_messages_names_its_writer_once() {
+    let messages = State::new(vec![
+        ChatMessage::from("cliente", "Primeira"),
+        ChatMessage::from("cliente", "Segunda"),
+        ChatMessage::from("ana", "Resposta"),
+        ChatMessage::from("cliente", "Terceira"),
+    ]);
+    let mut ui = running(Chat::new(messages.binding()).participants(people()).viewer("ana"));
+    let named = ui.access_tree().nodes.iter().filter(|n| n.name.as_deref() == Some("Maria")).count();
+    // The avatar and the name say it at each run: two runs of Maria's.
+    assert_eq!(named % 2, 0, "{named}");
+    assert_eq!(named / 2, 2, "once per run, not per message");
+}
+
+#[test]
+fn a_controlled_chat_leaves_the_messages_to_the_app() {
+    let messages = State::new(Vec::<ChatMessage>::new());
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let (seen, kept) = (sent.clone(), messages.clone());
+    let view = Chat::new(messages.binding()).viewer("ana").controlled(true).on_send(move |text| {
+        seen.borrow_mut().push(text.clone());
+        kept.update(|all| all.push(ChatMessage::from("ana", text)));
+    });
+    let mut ui = running(view);
+    write(&mut ui, "Bom dia");
+    press(&mut ui, Key::Enter);
+    assert_eq!(*sent.borrow(), vec!["Bom dia".to_string()]);
+    assert_eq!(messages.get().len(), 1, "only what the app added: the chat added nothing");
+    assert_eq!(messages.get()[0].sender(), "ana");
+}
+
+#[test]
+fn without_participants_the_two_authors_stay_as_they_were() {
+    let messages = State::new(vec![ChatMessage::person("Pergunta"), ChatMessage::assistant("Resposta")]);
+    let mut ui = running(Chat::new(messages.binding()));
+    assert!(left_of(&mut ui, "Pergunta") > left_of(&mut ui, "Resposta"));
+    assert_eq!(messages.get()[0].sender(), "person");
+    assert_eq!(messages.get()[1].sender(), "assistant");
+}
+
+#[test]
+fn a_note_of_the_team_says_so() {
+    let messages = State::new(vec![ChatMessage::from("ana", "Cliente pediu desconto").internal()]);
+    let mut ui = running(Chat::new(messages.binding()).participants(people()).viewer("ana"));
+    assert!(says(&mut ui, "Internal note"));
+    assert!(says(&mut ui, "Cliente pediu desconto"));
+}
+
+#[test]
+fn a_receipt_is_said_and_a_failed_message_can_go_again() {
+    let messages = State::new(vec![
+        ChatMessage::from("ana", "Chegou?").receipt(ChatReceipt::Read),
+        ChatMessage::from("ana", "E esta?").receipt(ChatReceipt::Failed),
+    ]);
+    let retried = Rc::new(RefCell::new(Vec::new()));
+    let seen = retried.clone();
+    let view =
+        Chat::new(messages.binding()).viewer("ana").on_retry(move |index| seen.borrow_mut().push(index));
+    let mut ui = running(view);
+    assert!(says(&mut ui, "Read"));
+    assert!(says(&mut ui, "Not sent"));
+    click(&mut ui, "Try again");
+    assert_eq!(*retried.borrow(), vec![1], "the place of the failed message");
+}
+
+#[test]
+fn without_on_retry_a_failed_message_offers_nothing() {
+    let messages = State::new(vec![ChatMessage::from("ana", "E esta?").receipt(ChatReceipt::Failed)]);
+    let mut ui = running(Chat::new(messages.binding()).viewer("ana"));
+    assert!(says(&mut ui, "Not sent"));
+    assert!(!says(&mut ui, "Try again"));
+}

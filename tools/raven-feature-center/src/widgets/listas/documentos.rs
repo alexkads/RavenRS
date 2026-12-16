@@ -30,8 +30,13 @@ fn first_tabs() -> Vec<Open> {
         .collect()
 }
 
-/// The colors that tell the tabs apart, by id.
-const COLORS: [u32; 4] = [0x3B82F6, 0x10B981, 0xF59E0B, 0xEF4444];
+/// The colors that tell the tabs apart, by id, with the name a screen reader says with the tab.
+const COLORS: [(u32, &str); 4] = [
+    (0x3B82F6, "etiqueta azul"),
+    (0x10B981, "etiqueta verde"),
+    (0xF59E0B, "etiqueta amarela"),
+    (0xEF4444, "etiqueta vermelha"),
+];
 
 /// The page: tabs over the document they open.
 #[derive(Debug, Default)]
@@ -76,8 +81,10 @@ impl View for DocumentTabsPage {
         let strip_tabs: Vec<DocumentTab> = open
             .iter()
             .map(|tab| {
+                let (color, name) = COLORS[(tab.id as usize - 1) % COLORS.len()];
                 DocumentTab::new(tab.id, tab.title.clone())
-                    .color(Color::hex(COLORS[(tab.id as usize - 1) % COLORS.len()]))
+                    .color(Color::hex(color))
+                    .color_name(name)
                     .unsaved(tab.unsaved)
                     .icon(IconName::FileText)
                     // The minutes are always there: they cannot be closed.

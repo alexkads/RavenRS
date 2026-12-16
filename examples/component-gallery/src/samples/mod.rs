@@ -251,6 +251,7 @@ catalog! {
     "VirtualList" => data,
     "LogView" => data,
     "Filmstrip" => media,
+    "ImageGrid" => media,
     "PagedDocumentView" => data,
     "FileBrowser" => data,
     "YearView" => pickers,

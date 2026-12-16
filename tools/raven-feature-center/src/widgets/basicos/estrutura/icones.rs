@@ -1,5 +1,7 @@
 //! `Icon`, `Image` and `AspectRatio`, every feature: icons in sizes and colors, pictures in each way
 //! of filling a frame, and boxes that keep their proportion. A line says what the buttons changed.
+//! And the order of the pixels: the same picture handed over as RGBA and as BGRA, as an engine
+//! that renders in BGRA gives it, draws the same.
 
 use ravenrs::prelude::*;
 
@@ -43,6 +45,21 @@ fn picture(hue: f32) -> ImageData {
         Color::rgb(0.2 + 0.6 * u * hue, 0.3 + 0.4 * v, 0.9 - 0.5 * u)
     })
     .unwrap_or_else(|| unreachable!("the size is not zero"))
+}
+
+/// The same picture as `picture`, its bytes in the order `format` says: BGRA is what many engines
+/// hand over, and it reaches the screen as it is.
+pub fn picture_in(format: PixelFormat) -> ImageData {
+    let rgba = picture(1.0).shared_pixels();
+    match format {
+        PixelFormat::Bgra8 => {
+            let bgra: Vec<u8> =
+                rgba.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, a]| [b, g, r, a]).collect();
+            ImageData::from_bgra8(160, 90, bgra)
+        }
+        _ => ImageData::from_rgba8(160, 90, rgba),
+    }
+    .unwrap_or_else(|| unreachable!("the size is right"))
 }
 
 /// The page: icons, images and proportions.
@@ -142,6 +159,26 @@ impl View for IconsPage {
         .spacing(8.0)
         .align(Align::Stretch);
 
+        // The order of the pixels: the same colors from bytes in either order.
+        let order = |format: PixelFormat, label: &str| {
+            let image = picture_in(format);
+            let said = match image.format() {
+                PixelFormat::Bgra8 => "BGRA, como o motor entrega",
+                _ => "RGBA",
+            };
+            VStack::new((
+                Image::new(image)
+                    .width(side)
+                    .height(side * 0.56)
+                    .corner_radius(8.0)
+                    .alt(format!("Foto em {label}")),
+                note(said),
+            ))
+            .spacing(4.0)
+        };
+        let orders =
+            HStack::new((order(PixelFormat::Rgba8, "RGBA"), order(PixelFormat::Bgra8, "BGRA"))).spacing(12.0);
+
         // Boxes that keep their proportion whatever width they get.
         let ratio_box = |ratio: f32, label: &str| {
             AspectRatio::new(
@@ -169,6 +206,12 @@ impl View for IconsPage {
                 ))
                 .spacing(8.0),
                 VStack::new((heading("Troca com dissolução"), banner)).spacing(8.0),
+                VStack::new((
+                    heading("Ordem dos pixels"),
+                    orders,
+                    note("A foto em BGRA sobe à GPU como veio, sem trocar o vermelho e o azul na CPU."),
+                ))
+                .spacing(8.0),
                 VStack::new((heading("Proporção fixa"), ratios)).spacing(8.0),
                 Text::bound(&event, |said| format!("Evento: {said}")),
             ))

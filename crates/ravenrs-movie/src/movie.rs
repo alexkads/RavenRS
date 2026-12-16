@@ -648,10 +648,12 @@ fn inflate(data: &[u8]) -> Result<Vec<u8>, MovieError> {
 
 fn shrink(image: &ImageData, rect: Rect) -> (u32, u32, Vec<u8>) {
     let (width, height) = (image.width(), image.height());
+    // The movie keeps RGBA: a BGRA picture is turned around here, once.
+    let rgba = image.rgba8();
     let wanted = |size: f32, have: u32| ((size * IMAGE_DETAIL).ceil() as u32).clamp(1, have);
     let (new_width, new_height) = (wanted(rect.width(), width), wanted(rect.height(), height));
     if (new_width, new_height) == (width, height) {
-        return (width, height, image.pixels().to_vec());
+        return (width, height, rgba.into_owned());
     }
     let mut pixels = Vec::with_capacity(new_width as usize * new_height as usize * 4);
     for y in 0..new_height {
@@ -664,7 +666,7 @@ fn shrink(image: &ImageData, rect: Rect) -> (u32, u32, Vec<u8>) {
             for sy in top..bottom {
                 for sx in left..right {
                     let at = (sy as usize * width as usize + sx as usize) * 4;
-                    for (total, value) in sum.iter_mut().zip(&image.pixels()[at..at + 4]) {
+                    for (total, value) in sum.iter_mut().zip(&rgba[at..at + 4]) {
                         *total += u32::from(*value);
                     }
                 }

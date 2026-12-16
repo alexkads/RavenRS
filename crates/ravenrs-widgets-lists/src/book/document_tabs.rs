@@ -27,14 +27,38 @@ use std::rc::Rc;
 fn render(args: &Args) -> AnyView {
     Box::new({
         let arg_label = args.text("label");
+        let arg_colored = args.bool("colored");
 
-        let tabs = State::new(vec![
-            DocumentTab::new(1, "Wedding").icon(IconName::Camera),
-            // ravenrs-lint: allow(raw_color) the tab keeps the color its owner picked for that document
-            DocumentTab::new(2, "Portraits").unsaved(true).color(Color::rgb(0.25, 0.55, 0.95)),
-            DocumentTab::new(3, "Studio with a long name that does not fit"),
-            DocumentTab::new(4, "Home").closable(false),
-        ]);
+        // The labels are the colors their owner picked for each document.
+        // ravenrs-lint: allow(raw_color) a label color picked by the app
+        let red = Color::rgb(0.9, 0.3, 0.3);
+        // ravenrs-lint: allow(raw_color) a label color picked by the app
+        let green = Color::rgb(0.3, 0.75, 0.45);
+        // ravenrs-lint: allow(raw_color) a label color picked by the app
+        let blue = Color::rgb(0.25, 0.55, 0.95);
+        let tabs = State::new(if arg_colored {
+            vec![
+                DocumentTab::new(1, "Silva family").icon(IconName::Camera).color(red).color_name("red label"),
+                DocumentTab::new(2, "Souza family")
+                    .icon(IconName::Camera)
+                    .color(green)
+                    .color_name("green label"),
+                DocumentTab::new(3, "Lima wedding")
+                    .icon(IconName::Camera)
+                    .color(blue)
+                    .color_name("blue label")
+                    .unsaved(true),
+                DocumentTab::new(4, "Costa portraits").icon(IconName::Camera),
+            ]
+        } else {
+            vec![
+                DocumentTab::new(1, "Wedding").icon(IconName::Camera),
+                // ravenrs-lint: allow(raw_color) the tab keeps the color its owner picked for that document
+                DocumentTab::new(2, "Portraits").unsaved(true).color(Color::rgb(0.25, 0.55, 0.95)),
+                DocumentTab::new(3, "Studio with a long name that does not fit"),
+                DocumentTab::new(4, "Home").closable(false),
+            ]
+        });
         let active = State::new(1_u64);
         view_fn(move || {
             let (closed, moved, renamed) = (tabs.clone(), tabs.clone(), tabs.clone());
@@ -70,6 +94,11 @@ impl ComponentBook for DocumentTabs {
         Meta::new("Navigation/DocumentTabs", render)
             .summary("Tabs for open documents that close, move, rename and say what was not saved.")
             .arg(ArgType::text("label", "").description("Empty leaves it as the component has it."))
+            .arg(
+                ArgType::bool("colored", false)
+                    .description("Tabs with a color, said by name to a screen reader."),
+            )
             .story("Example", Args::new())
+            .story("Colored", Args::new().with("colored", true))
     }
 }
