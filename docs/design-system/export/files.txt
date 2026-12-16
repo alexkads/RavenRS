@@ -570,6 +570,9 @@ project/components/Histogram/Histogram.json
 project/components/ImageLightbox/README.md
 project/components/ImageLightbox/preview.html
 project/components/ImageLightbox/ImageLightbox.json
+project/components/LiquifyBrush/README.md
+project/components/LiquifyBrush/preview.html
+project/components/LiquifyBrush/LiquifyBrush.json
 project/components/Lottie/README.md
 project/components/Lottie/preview.html
 project/components/Lottie/Lottie.json
@@ -582,6 +585,9 @@ project/components/Minimap/Minimap.json
 project/components/Protractor/README.md
 project/components/Protractor/preview.html
 project/components/Protractor/Protractor.json
+project/components/BrushOverlay/README.md
+project/components/BrushOverlay/preview.html
+project/components/BrushOverlay/BrushOverlay.json
 project/components/RubberBand/README.md
 project/components/RubberBand/preview.html
 project/components/RubberBand/RubberBand.json
