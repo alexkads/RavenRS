@@ -900,6 +900,8 @@ field Labels::video_pause
 field Labels::video_play
 field Labels::video_position
 field Labels::video_preview
+field Labels::warp_mesh
+field Labels::warp_mesh_point
 field Labels::weekday_names
 field Labels::weekdays
 field Labels::window_maximize
@@ -1038,6 +1040,10 @@ field UiStats::layouts
 field UiStats::paints
 field UiStats::placements
 field UiStats::shapes
+field WarpMesh::columns
+field WarpMesh::handles
+field WarpMesh::points
+field WarpMesh::rows
 field WindowPlace::front
 field WindowPlace::origin
 field WindowPlace::size
@@ -1412,6 +1418,7 @@ impl Clone for UiActivity
 impl Clone for UiStats
 impl Clone for UiWaker
 impl Clone for Value
+impl Clone for WarpMesh
 impl Clone for Weather
 impl Clone for WidgetId
 impl Clone for WindowCloser
@@ -1649,6 +1656,7 @@ impl ComponentBook for VStack
 impl ComponentBook for ValueSlider
 impl ComponentBook for VideoPreview
 impl ComponentBook for VirtualList
+impl ComponentBook for WarpHandles
 impl ComponentBook for Wizard
 impl ComponentBook for YearView
 impl ComponentBook for ZStack
@@ -2191,6 +2199,8 @@ impl Debug for Value
 impl Debug for ValueSlider
 impl Debug for VideoPreview
 impl Debug for VirtualList
+impl Debug for WarpHandles
+impl Debug for WarpMesh
 impl Debug for Weather
 impl Debug for WidgetId
 impl Debug for WindowCloser
@@ -2716,6 +2726,7 @@ impl PartialEq for TreeNode
 impl PartialEq for Turn
 impl PartialEq for UiStats
 impl PartialEq for Value
+impl PartialEq for WarpMesh
 impl PartialEq for Weather
 impl PartialEq for WidgetId
 impl PartialEq for WindowKey
@@ -2985,6 +2996,7 @@ impl View for VStack
 impl View for ValueSlider
 impl View for VideoPreview
 impl View for VirtualList
+impl View for WarpHandles
 impl View for Wizard
 impl View for YearView
 impl View for ZStack
@@ -5382,6 +5394,17 @@ method VirtualList::row_name
 method VirtualList::scroll_to
 method VirtualList::selection
 method VirtualList::spacing
+method WarpHandles::disabled
+method WarpHandles::grow
+method WarpHandles::label
+method WarpHandles::new
+method WarpHandles::on_cancel
+method WarpHandles::on_commit
+method WarpHandles::size
+method WarpHandles::space
+method WarpHandles::stage
+method WarpMesh::grid
+method WarpMesh::point
 method WindowCloser::close
 method WindowPin::is_pinned
 method WindowPin::pin
@@ -5978,6 +6001,8 @@ struct VStack
 struct ValueSlider
 struct VideoPreview
 struct VirtualList
+struct WarpHandles
+struct WarpMesh
 struct WidgetId
 struct WindowCloser
 struct WindowKey
