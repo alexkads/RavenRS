@@ -294,6 +294,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Lottie` | Plays a Lottie animation, as LottieFiles keeps them, drawn by RavenRS | 3 |
 | Media | `Marquee` | Marching ants around a rectangle, a path or loose segments | 2 |
 | Media | `Minimap` | Small copy of the content with a draggable rectangle around what is in view | 1 |
+| Media | `PathEditor` | The pen of an image editor: points with Bézier handles, made by clicks and drags, closed on the first point and edited afterwards | 4 |
 | Media | `Protractor` | A band of ticks along an arc that sets an angle | 2 |
 | Media | `RubberBand` | A rectangle drawn with a drag, in the units of the content, selected on release | 2 |
 | Media | `RuleOfThirdsGrid` | Composition lines over a picture: thirds, divisions, squares or the golden ratio | 2 |
