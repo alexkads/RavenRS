@@ -9,10 +9,12 @@ Tabs for open documents that close, move, rename and say what was not saved.
 | Setting | Control | Default | What it does |
 |---|---|---|---|
 | `label` | text | `` | Empty leaves it as the component has it. |
+| `colored` | on/off | `false` | Tabs with a color, said by name to a screen reader. |
 
 ## Stories
 
-- **Example**: 728 × 34 pt, settings `{"label":""}`
+- **Example**: 728 × 34 pt, settings `{"colored":false,"label":""}`
+- **Colored**: 728 × 34 pt, settings `{"colored":true,"label":""}`
 
 ## Sizing
 
@@ -46,6 +48,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Tab "Home" | 62.0 × 34.0 | radius-sm | transparent | — | Inter 400 13.0px ink-muted | — | space-3 |
 | Example | Button "New tab" | 32.0 × 32.0 | radius-md | transparent | — | — | plus 14.0px ink | 9.0 |
 | Example | Status "" | 0.0 × 0.0 | — | — | — | — | — | — |
+| Colored | Tab "Souza family" | 152.0 × 34.0 | radius-sm | transparent | — | Inter 400 13.0px ink-muted | camera 14.0px ink-muted | space-3 |
 
 ## API
 

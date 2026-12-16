@@ -1196,3 +1196,226 @@ fn a_lightbox_speaks_portuguese_with_labels() {
     assert_eq!(labels.lightbox_counter(2, 7), "2 de 7");
     assert_eq!(labels.compare_first, "Antes");
 }
+
+// -- BrushOverlay ------------------------------------------------------------------------------
+
+fn round_quads(ui: &Ui) -> Vec<Rect> {
+    ui.scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Quad(q) if q.border.is_some() && q.corner_radii[0] > 0.0 => Some(q.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+fn stroke_of(radius: &State<f32>) -> (BrushOverlay, std::rc::Rc<std::cell::RefCell<Vec<Point>>>, State<u32>) {
+    let (points, ends) = (std::rc::Rc::new(std::cell::RefCell::new(Vec::new())), State::new(0_u32));
+    let (seen, ended) = (points.clone(), ends.clone());
+    let brush = BrushOverlay::new(radius.binding())
+        .on_stroke_point(move |at| seen.borrow_mut().push(at))
+        .on_stroke_end(move || ended.update(|n| *n += 1));
+    (brush, points, ends)
+}
+
+#[test]
+fn a_stroke_is_told_in_the_units_of_the_picture_at_300_percent() {
+    let view = State::new(ZoomView::at(3.0).centered_on(Point::new(0.0, 0.0)));
+    let radius = State::new(10.0_f32);
+    let (brush, points, ends) = stroke_of(&radius);
+    let mut ui =
+        ui(brush.space(ContentSpace::View(view.binding(), Size::new(1000.0, 1000.0))).size(300.0, 300.0));
+    // At 300%, centered on the corner: the corner of the picture is at the middle of the box.
+    down(&mut ui, Point::new(150.0, 150.0));
+    drag_to(&mut ui, Point::new(180.0, 150.0));
+    drag_to(&mut ui, Point::new(180.0, 210.0));
+    up(&mut ui, Point::new(180.0, 210.0));
+    let told = points.borrow().clone();
+    assert!(told.len() >= 3, "{told:?}");
+    assert!(near(told[0].x, 0.0) && near(told[0].y, 0.0), "the press: {told:?}");
+    let last = *told.last().unwrap();
+    assert!(
+        near(last.x, 10.0) && near(last.y, 20.0),
+        "30 and 60 on screen are 10 and 20 of the picture: {told:?}"
+    );
+    assert_eq!(ends.get(), 1, "one stroke, one end");
+}
+
+#[test]
+fn the_circle_has_the_radius_of_the_picture_at_any_zoom() {
+    let view = State::new(ZoomView::at(2.0).centered_on(Point::new(0.5, 0.5)));
+    let radius = State::new(15.0_f32);
+    let mut ui = ui(BrushOverlay::new(radius.binding())
+        .space(ContentSpace::View(view.binding(), Size::new(100.0, 100.0)))
+        .size(300.0, 300.0));
+    assert!(round_quads(&ui).is_empty(), "no circle until the pointer comes");
+    hover(&mut ui, Point::new(150.0, 150.0));
+    ui.set_time(1.0);
+    ui.update();
+    assert!(
+        round_quads(&ui).iter().any(|r| near(r.width(), 60.0) && near(r.center().x, 150.0)),
+        "15 of the picture at 200% is 30 on screen: {:?}",
+        round_quads(&ui)
+    );
+    view.set(ZoomView::at(4.0).centered_on(Point::new(0.5, 0.5)));
+    hover(&mut ui, Point::new(151.0, 150.0));
+    ui.set_time(2.0);
+    ui.update();
+    assert!(round_quads(&ui).iter().any(|r| near(r.width(), 120.0)), "at 400%: {:?}", round_quads(&ui));
+}
+
+#[test]
+fn a_feather_shows_where_the_fade_starts() {
+    let radius = State::new(40.0_f32);
+    let mut ui = ui(BrushOverlay::new(radius.binding()).feather(0.5).size(300.0, 300.0));
+    hover(&mut ui, Point::new(150.0, 150.0));
+    ui.set_time(1.0);
+    ui.update();
+    let widths: Vec<f32> = round_quads(&ui).iter().map(|r| r.width()).collect();
+    assert!(widths.iter().any(|w| near(*w, 80.0)), "the size: {widths:?}");
+    assert!(widths.iter().any(|w| near(*w, 40.0)), "half of it fades: {widths:?}");
+}
+
+#[test]
+fn a_disabled_brush_paints_nothing_and_shows_no_circle() {
+    let radius = State::new(10.0_f32);
+    let (brush, points, ends) = stroke_of(&radius);
+    let mut ui = ui(brush.disabled(true).size(300.0, 300.0));
+    hover(&mut ui, Point::new(100.0, 100.0));
+    drag(&mut ui, Point::new(100.0, 100.0), Point::new(150.0, 150.0));
+    assert!(points.borrow().is_empty() && ends.get() == 0);
+    assert!(round_quads(&ui).is_empty(), "{:?}", round_quads(&ui));
+}
+
+#[test]
+fn the_brackets_and_alt_with_the_wheel_size_the_brush() {
+    let radius = State::new(100.0_f32);
+    let mut ui = ui(BrushOverlay::new(radius.binding()).min_radius(5.0).max_radius(120.0).size(300.0, 300.0));
+    let n = node(&mut ui, Role::Group);
+    ui.perform_action(n.id, ravenrs_core::AccessAction::Focus);
+    settle(&mut ui);
+    press(&mut ui, Key::Character("[".into()), Modifiers::default());
+    assert!(near(radius.get(), 90.0), "a tenth smaller: {}", radius.get());
+    press(&mut ui, Key::Character("]".into()), Modifiers::default());
+    press(&mut ui, Key::Character("]".into()), Modifiers::default());
+    press(&mut ui, Key::Character("]".into()), Modifiers::default());
+    assert!(near(radius.get(), 120.0), "never past the largest: {}", radius.get());
+    // The wheel sizes it only with Alt held.
+    hover(&mut ui, Point::new(150.0, 150.0));
+    ui.handle_event(&Event::Scroll { position: Point::new(150.0, 150.0), delta: Point::new(0.0, 10.0) });
+    settle(&mut ui);
+    assert!(near(radius.get(), 120.0), "without Alt the wheel is left alone");
+    // Alt held, as a key let go with it still down tells.
+    ui.handle_event(&Event::KeyUp { key: Key::Character("x".into()), modifiers: alt() });
+    settle(&mut ui);
+    ui.handle_event(&Event::Scroll { position: Point::new(150.0, 150.0), delta: Point::new(0.0, 10.0) });
+    settle(&mut ui);
+    assert!(radius.get() < 120.0, "with Alt: {}", radius.get());
+    assert_eq!(
+        node(&mut ui, Role::Group).value.as_deref(),
+        Some(format!("{:.0} px radius", radius.get()).as_str())
+    );
+}
+
+#[test]
+fn the_mask_shows_over_the_picture_and_o_hides_it() {
+    let radius = State::new(10.0_f32);
+    let shown = State::new(true);
+    let mask = BrushOverlay::mask_image(2, 1, &[255, 0], Color::rgb(1.0, 0.0, 0.0)).expect("a mask");
+    assert_eq!(&mask.pixels()[..8], &[255, 0, 0, 255, 255, 0, 0, 0], "red where painted, clear elsewhere");
+    assert!(BrushOverlay::mask_image(2, 2, &[0; 3], Color::WHITE).is_none(), "the wrong size is refused");
+    let mut ui = ui(BrushOverlay::new(radius.binding())
+        .mask(mask)
+        .mask_shown(shown.binding())
+        .mask_opacity(0.4)
+        .space(ContentSpace::Fit(Size::new(200.0, 100.0)))
+        .size(200.0, 100.0));
+    let images = |ui: &Ui| {
+        ui.scene()
+            .primitives()
+            .iter()
+            .filter_map(|p| match p {
+                Primitive::Image(q) => Some((q.rect, q.opacity)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(images(&ui), vec![(Rect::new(0.0, 0.0, 200.0, 100.0), 0.4)], "over the whole picture");
+    let n = node(&mut ui, Role::Group);
+    ui.perform_action(n.id, ravenrs_core::AccessAction::Focus);
+    settle(&mut ui);
+    press(&mut ui, Key::Character("o".into()), Modifiers::default());
+    assert!(!shown.get());
+    assert!(images(&ui).is_empty(), "hidden");
+}
+
+#[test]
+fn the_circle_follows_the_pointer_without_building_again() {
+    let radius = State::new(10.0_f32);
+    let mut ui = ui(BrushOverlay::new(radius.binding()).size(300.0, 300.0));
+    hover(&mut ui, Point::new(50.0, 50.0));
+    let before = ui.stats().builds;
+    for i in 0..5 {
+        ui.set_time(f64::from(i + 1));
+        drag_to(&mut ui, Point::new(60.0 + i as f32 * 20.0, 80.0));
+    }
+    assert_eq!(ui.stats().builds, before, "a move only repaints");
+    assert!(
+        round_quads(&ui).iter().any(|r| near(r.center().x, 140.0)),
+        "and the circle moved: {:?}",
+        round_quads(&ui)
+    );
+}
+
+// -- LiquifyBrush ------------------------------------------------------------------------------
+
+fn liquify(
+    tool: &State<LiquifyTool>,
+    strokes: &std::rc::Rc<std::cell::RefCell<Vec<LiquifyStroke>>>,
+    off: bool,
+) -> Ui {
+    let radius = State::new(30.0_f32);
+    let kept = strokes.clone();
+    ui(LiquifyBrush::new(tool.binding(), radius.binding())
+        .pressure(0.7)
+        .on_stroke(move |stroke| kept.borrow_mut().push(stroke))
+        .disabled(off)
+        .stage(Canvas::new(|_, _| {}).size(400.0, 300.0)))
+}
+
+#[test]
+fn a_drag_tells_one_stroke_with_the_tool_the_radius_the_pressure_and_its_points() {
+    let tool = State::new(LiquifyTool::Push);
+    let strokes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut ui = liquify(&tool, &strokes, false);
+    down(&mut ui, Point::new(100.0, 100.0));
+    drag_to(&mut ui, Point::new(150.0, 120.0));
+    drag_to(&mut ui, Point::new(200.0, 140.0));
+    assert!(strokes.borrow().is_empty(), "told whole, when it ends");
+    up(&mut ui, Point::new(200.0, 140.0));
+    let told = strokes.borrow().clone();
+    assert_eq!(told.len(), 1);
+    let stroke = &told[0];
+    assert_eq!((stroke.tool, stroke.radius, stroke.pressure), (LiquifyTool::Push, 30.0, 0.7));
+    assert_eq!(stroke.points.first(), Some(&Point::new(100.0, 100.0)));
+    assert_eq!(stroke.points.last(), Some(&Point::new(200.0, 140.0)));
+    assert!(stroke.points.len() >= 3, "{:?}", stroke.points);
+    // The next stroke takes the tool chosen meanwhile, and starts from nothing.
+    tool.set(LiquifyTool::Bloat);
+    settle(&mut ui);
+    drag(&mut ui, Point::new(300.0, 200.0), Point::new(310.0, 210.0));
+    let told = strokes.borrow().clone();
+    assert_eq!(told.len(), 2);
+    assert_eq!(told[1].tool, LiquifyTool::Bloat);
+    assert_eq!(told[1].points.first(), Some(&Point::new(300.0, 200.0)));
+}
+
+#[test]
+fn a_disabled_liquify_brush_tells_no_stroke() {
+    let tool = State::new(LiquifyTool::Pucker);
+    let strokes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut off = liquify(&tool, &strokes, true);
+    drag(&mut off, Point::new(100.0, 100.0), Point::new(200.0, 140.0));
+    assert!(strokes.borrow().is_empty());
+}

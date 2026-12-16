@@ -279,3 +279,87 @@ fn the_animations_are_named_and_play_pause_and_change_speed() {
     c.activate("Tocando");
     assert!(c.says("Tocando · velocidade dobro · para no último quadro"), "{:?}", c.texts());
 }
+
+#[test]
+fn the_brush_sizes_from_the_keys_and_hides_its_mask() {
+    let mut c = Center::memory("ana");
+    c.press("Seleção e medida");
+    assert!(c.has_name("Pincel na foto"), "{:?}", c.texts());
+    assert!(c.says("Raio: 24 px · traços: 0 · último ponto: nenhum"), "{:?}", c.texts());
+    assert_eq!(value_of(&mut c, Role::Group, "Pincel na foto").as_deref(), Some("raio de 24 px"));
+    // A touch on the photo is a stroke of one point, told in the units of the photo.
+    click_on(&mut c, Role::Group, "Pincel na foto");
+    assert!(c.says("Traço 1 terminado") && c.says("traços: 1"), "{:?}", c.texts());
+    assert!(!c.says("último ponto: nenhum"), "{:?}", c.texts());
+    // [ and ] change the size, a tenth at a time.
+    focus(&mut c, Role::Group, "Pincel na foto");
+    c.key(Key::Character("]".into()));
+    assert!(c.says("Raio: 26 px"), "{:?}", c.texts());
+    c.key(Key::Character("[".into()));
+    c.key(Key::Character("[".into()));
+    assert!(c.says("Raio: 21 px"), "{:?}", c.texts());
+    // Never smaller than 4: min_radius.
+    for _ in 0..30 {
+        c.key(Key::Character("[".into()));
+    }
+    assert!(c.says("Raio: 4 px"), "{:?}", c.texts());
+    c.key(Key::Character("]".into()));
+    c.key(Key::Character("]".into()));
+    c.key(Key::Character("[".into()));
+    // O hides the mask, and the switch says so.
+    c.key(Key::Character("o".into()));
+    let shown =
+        c.ui.access_tree()
+            .nodes
+            .iter()
+            .find(|n| n.name.as_deref() == Some("Mostrar a máscara"))
+            .and_then(|n| n.toggled);
+    assert_eq!(shown, Some(ravenrs_core::Toggled::False), "{:?}", c.texts());
+    // Switched off, it takes no keys.
+    let before = c.texts().into_iter().find(|t| t.starts_with("Raio: ")).expect("the line");
+    c.activate("Desligar o pincel");
+    assert!(c.says(&before), "{:?}", c.texts());
+}
+
+#[test]
+fn liquify_tells_its_strokes_changes_the_preview_cancels_and_applies() {
+    let mut c = Center::memory("ana");
+    c.press("Seleção e medida");
+    // The section is low on the page: a tall window shows it whole.
+    c.ui.set_viewport(Size::new(1600.0, 3200.0), 1.0);
+    c.settle();
+    assert!(c.says("Liquidificar: nenhum traço por aplicar"), "{:?}", c.texts());
+    let stroke = |c: &mut Center| {
+        let tree = c.ui.access_tree();
+        let b = tree
+            .nodes
+            .iter()
+            .find(|n| n.name.as_deref() == Some("Pincel de liquidificar"))
+            .unwrap_or_else(|| panic!("no brush: {:?}", c.texts()))
+            .bounds;
+        let (from, to) = (Point::new(b.x() + 60.0, b.y() + 60.0), Point::new(b.x() + 160.0, b.y() + 90.0));
+        c.ui.handle_event(&Event::PointerMove { position: from });
+        c.ui.handle_event(&Event::PointerDown { position: from, button: PointerButton::Primary });
+        c.settle();
+        c.ui.handle_event(&Event::PointerMove { position: Point::new(b.x() + 110.0, b.y() + 75.0) });
+        c.ui.handle_event(&Event::PointerMove { position: to });
+        c.settle();
+        c.ui.handle_event(&Event::PointerUp { position: to, button: PointerButton::Primary });
+        c.settle();
+    };
+    stroke(&mut c);
+    assert!(
+        c.says("Liquidificar: 1 traços por aplicar, último: Empurrar, raio 40, pressão 50%"),
+        "{:?}",
+        c.texts()
+    );
+    c.press("Cancelar");
+    assert!(c.says("Liquidificar: nenhum traço por aplicar"), "{:?}", c.texts());
+    assert!(c.says("Liquidificar cancelado: nenhum traço aplicado") && c.says("Aplicados até agora: 0"));
+    c.activate("Inflar");
+    stroke(&mut c);
+    stroke(&mut c);
+    assert!(c.says("2 traços por aplicar, último: Inflar"), "{:?}", c.texts());
+    c.press("Aplicar traços");
+    assert!(c.says("2 traços aplicados") && c.says("Aplicados até agora: 2"), "{:?}", c.texts());
+}
