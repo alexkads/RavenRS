@@ -5,7 +5,7 @@ use ravenrs_reactive::State;
 use ravenrs_widgets_base::book::{ArgType, Args, ComponentBook, Meta};
 use ravenrs_widgets_base::{AnyView, VStack};
 
-use crate::{Chat, ChatMessage};
+use crate::{Chat, ChatMessage, ChatParticipant, ChatReceipt};
 
 fn render(args: &Args) -> AnyView {
     if args.bool("team") {
