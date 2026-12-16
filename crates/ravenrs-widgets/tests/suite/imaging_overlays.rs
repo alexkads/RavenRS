@@ -1197,7 +1197,600 @@ fn a_lightbox_speaks_portuguese_with_labels() {
     assert_eq!(labels.compare_first, "Antes");
 }
 
-// -- PathEditor --------------------------------------------------------------------------------
+// -- RulerGuides -------------------------------------------------------------------------------
+
+/// A picture of 600 by 400 in a box of 300 by 200, half a pixel per unit, under a ruler of 18 at
+/// the top and one at the left: the box starts at (18, 18).
+fn rulers(guides: &State<Vec<RulerGuide>>, locked: bool) -> Ui {
+    ui(RulerGuides::new(guides.binding())
+        .locked(locked)
+        .space(ContentSpace::Fit(Size::new(600.0, 400.0)))
+        .size(300.0, 200.0))
+}
+
+#[test]
+fn a_drag_from_the_top_ruler_makes_a_level_guide_where_it_is_let_go() {
+    let guides = State::new(Vec::<RulerGuide>::new());
+    let changes = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = changes.clone();
+    let mut ui = ui(RulerGuides::new(guides.binding())
+        .on_change(move |_| counted.set(counted.get() + 1))
+        .space(ContentSpace::Fit(Size::new(600.0, 400.0)))
+        .size(300.0, 200.0));
+    settle(&mut ui);
+    down(&mut ui, Point::new(100.0, 9.0));
+    drag_to(&mut ui, Point::new(100.0, 60.0));
+    drag_to(&mut ui, Point::new(100.0, 118.0));
+    up(&mut ui, Point::new(100.0, 118.0));
+    settle(&mut ui);
+    assert_eq!(guides.get(), vec![RulerGuide::horizontal(200.0)], "100 pixels down is 200 units");
+    assert_eq!(changes.get(), 1, "one step of history");
+    // And one from the left ruler is upright.
+    drag(&mut ui, Point::new(9.0, 100.0), Point::new(168.0, 100.0));
+    settle(&mut ui);
+    assert_eq!(guides.get()[1], RulerGuide::vertical(300.0));
+    assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("2 guides"));
+}
+
+#[test]
+fn a_guide_moves_and_is_removed_when_let_go_over_the_ruler() {
+    let guides = State::new(vec![RulerGuide::horizontal(200.0), RulerGuide::vertical(100.0)]);
+    let mut ui = rulers(&guides, false);
+    settle(&mut ui);
+    drag(&mut ui, Point::new(200.0, 118.0), Point::new(200.0, 68.0));
+    settle(&mut ui);
+    assert_eq!(guides.get()[0], RulerGuide::horizontal(100.0), "moved up 50 pixels");
+    // Back over the top ruler: it goes, and the other stays.
+    drag(&mut ui, Point::new(200.0, 68.0), Point::new(200.0, 8.0));
+    settle(&mut ui);
+    assert_eq!(guides.get(), vec![RulerGuide::vertical(100.0)]);
+    // A drag where there is no guide makes none.
+    drag(&mut ui, Point::new(250.0, 150.0), Point::new(250.0, 190.0));
+    settle(&mut ui);
+    assert_eq!(guides.get().len(), 1);
+}
+
+#[test]
+fn locked_guides_show_and_nothing_moves_makes_or_removes_them() {
+    let guides = State::new(vec![RulerGuide::horizontal(200.0)]);
+    let mut ui = rulers(&guides, true);
+    settle(&mut ui);
+    drag(&mut ui, Point::new(200.0, 118.0), Point::new(200.0, 8.0));
+    drag(&mut ui, Point::new(100.0, 9.0), Point::new(100.0, 150.0));
+    settle(&mut ui);
+    assert_eq!(guides.get(), vec![RulerGuide::horizontal(200.0)]);
+    assert!(
+        quads(&ui).iter().any(|r| r.height() <= 2.0 && r.width() >= 299.0 && near(r.y(), 118.0)),
+        "it shows"
+    );
+    assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("1 guides, locked"));
+}
+
+#[test]
+fn the_keys_move_and_remove_the_guide_last_taken_and_escape_puts_one_back() {
+    let guides = State::new(vec![RulerGuide::vertical(100.0)]);
+    let mut ui = rulers(&guides, false);
+    settle(&mut ui);
+    // Take it without moving it.
+    down(&mut ui, Point::new(68.0, 100.0));
+    up(&mut ui, Point::new(68.0, 100.0));
+    settle(&mut ui);
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    assert_eq!(guides.get()[0].at, 102.0, "a pixel is two units");
+    press(&mut ui, Key::ArrowLeft, shift());
+    assert_eq!(guides.get()[0].at, 82.0);
+    // Escape during a drag puts it back.
+    down(&mut ui, Point::new(59.0, 100.0));
+    drag_to(&mut ui, Point::new(150.0, 100.0));
+    press(&mut ui, Key::Escape, Modifiers::default());
+    up(&mut ui, Point::new(150.0, 100.0));
+    settle(&mut ui);
+    assert_eq!(guides.get()[0].at, 82.0);
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert!(guides.get().is_empty());
+}
+
+#[test]
+fn a_disabled_ruler_guides_moves_nothing_and_still_shows() {
+    let guides = State::new(vec![RulerGuide::horizontal(200.0)]);
+    let mut off = ui(RulerGuides::new(guides.binding())
+        .disabled(true)
+        .space(ContentSpace::Fit(Size::new(600.0, 400.0)))
+        .size(300.0, 200.0));
+    settle(&mut off);
+    drag(&mut off, Point::new(100.0, 9.0), Point::new(100.0, 150.0));
+    drag(&mut off, Point::new(200.0, 118.0), Point::new(200.0, 8.0));
+    settle(&mut off);
+    assert_eq!(guides.get(), vec![RulerGuide::horizontal(200.0)]);
+    assert!(quads(&off).iter().any(|r| r.height() <= 2.0 && r.width() >= 299.0 && near(r.y(), 118.0)));
+}
+
+// -- GuideLines --------------------------------------------------------------------------------
+
+fn guides_ui(lines: &State<Vec<GuideLine>>, max: usize) -> (Ui, State<u32>) {
+    let changes = State::new(0_u32);
+    let counted = changes.clone();
+    let ui = ui(GuideLines::new(lines.binding())
+        .max(max)
+        .on_change(move |_| counted.update(|n| *n += 1))
+        // At twice the size: a point of the picture is two on screen.
+        .space(ContentSpace::Fit(Size::new(200.0, 150.0)))
+        .size(400.0, 300.0));
+    (ui, changes)
+}
+
+#[test]
+fn a_drag_draws_a_guide_and_its_end_moves_it() {
+    let lines = State::new(Vec::<GuideLine>::new());
+    let (mut ui, changes) = guides_ui(&lines, 4);
+    drag(&mut ui, Point::new(40.0, 20.0), Point::new(60.0, 260.0));
+    assert_eq!(lines.get(), vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(30.0, 130.0))]);
+    assert_eq!(changes.get(), 1);
+    // The end at (60, 260) on screen moves alone.
+    drag(&mut ui, Point::new(60.0, 260.0), Point::new(40.0, 260.0));
+    assert_eq!(lines.get(), vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0))]);
+    assert!(near(lines.get()[0].lean(), 0.0), "upright now: {}", lines.get()[0].lean());
+    // The line between moves whole.
+    drag(&mut ui, Point::new(40.0, 140.0), Point::new(80.0, 140.0));
+    assert_eq!(lines.get(), vec![GuideLine::new(Point::new(40.0, 10.0), Point::new(40.0, 130.0))]);
+    assert_eq!(changes.get(), 3);
+}
+
+#[test]
+fn past_the_most_a_drag_draws_no_guide() {
+    let lines = State::new(Vec::<GuideLine>::new());
+    let (mut ui, changes) = guides_ui(&lines, 2);
+    drag(&mut ui, Point::new(40.0, 20.0), Point::new(40.0, 260.0));
+    drag(&mut ui, Point::new(20.0, 280.0), Point::new(380.0, 280.0));
+    assert_eq!(lines.get().len(), 2);
+    drag(&mut ui, Point::new(200.0, 20.0), Point::new(300.0, 200.0));
+    assert_eq!((lines.get().len(), changes.get()), (2, 2), "the third is not drawn");
+    assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("2 of 2"));
+}
+
+#[test]
+fn delete_removes_the_guide_chosen_and_nothing_without_one() {
+    let lines = State::new(vec![
+        GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0)),
+        GuideLine::new(Point::new(10.0, 140.0), Point::new(190.0, 140.0)),
+    ]);
+    let (mut ui, changes) = guides_ui(&lines, 4);
+    let n = node(&mut ui, Role::Group);
+    ui.perform_action(n.id, ravenrs_core::AccessAction::Focus);
+    settle(&mut ui);
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert_eq!((lines.get().len(), changes.get()), (2, 0), "none chosen: nothing goes");
+    // A click on the second one chooses it, and Delete removes that one only.
+    drag(&mut ui, Point::new(200.0, 280.0), Point::new(200.0, 280.0));
+    assert!(node(&mut ui, Role::Group).value.unwrap().contains("0.0°"), "the chosen one says its lean");
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert_eq!(lines.get(), vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0))]);
+    assert_eq!(changes.get(), 1);
+}
+
+#[test]
+fn the_arrows_move_the_guide_chosen_and_escape_lets_it_go() {
+    let lines = State::new(vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0))]);
+    let (mut ui, _) = guides_ui(&lines, 4);
+    drag(&mut ui, Point::new(40.0, 140.0), Point::new(40.0, 140.0));
+    press(&mut ui, Key::ArrowRight, shift());
+    assert_eq!(
+        lines.get()[0],
+        GuideLine::new(Point::new(25.0, 10.0), Point::new(25.0, 130.0)),
+        "ten pixels are five points"
+    );
+    press(&mut ui, Key::Escape, Modifiers::default());
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    assert_eq!(lines.get()[0].start.x, 25.0, "let go, the arrows do nothing to it");
+}
+
+#[test]
+fn a_loupe_shows_the_picture_beside_the_end_being_dragged() {
+    let lines = State::new(Vec::<GuideLine>::new());
+    let mut ui = ui(GuideLines::new(lines.binding())
+        .loupe(picture())
+        .space(ContentSpace::Fit(Size::new(100.0, 50.0)))
+        .size(400.0, 200.0));
+    let images =
+        |ui: &Ui| ui.scene().primitives().iter().filter(|p| matches!(p, Primitive::Image(_))).count();
+    down(&mut ui, Point::new(200.0, 20.0));
+    drag_to(&mut ui, Point::new(250.0, 150.0));
+    ui.set_time(1.0);
+    ui.update();
+    assert_eq!(images(&ui), 1, "the loupe, while the end moves");
+    up(&mut ui, Point::new(250.0, 150.0));
+    assert_eq!(images(&ui), 0, "and gone after");
+}
+
+#[test]
+fn disabled_guides_show_and_take_nothing() {
+    let first = vec![GuideLine::new(Point::new(20.0, 10.0), Point::new(20.0, 130.0))];
+    let lines = State::new(first.clone());
+    let mut ui = ui(GuideLines::new(lines.binding())
+        .disabled(true)
+        .space(ContentSpace::Fit(Size::new(200.0, 150.0)))
+        .size(400.0, 300.0));
+    drag(&mut ui, Point::new(200.0, 20.0), Point::new(300.0, 200.0));
+    drag(&mut ui, Point::new(40.0, 20.0), Point::new(90.0, 20.0));
+    assert_eq!(lines.get(), first);
+    assert!(paths(&ui) > 0, "it still shows");
+}
+// -- GradientHandles ---------------------------------------------------------------------------
+
+fn near_point(a: Point, b: Point) -> bool {
+    near(a.x, b.x) && near(a.y, b.y)
+}
+
+fn gradient_ui(value: &State<Option<Gradient>>, kind: GradientKind) -> (Ui, State<u32>) {
+    let commits = State::new(0_u32);
+    let counted = commits.clone();
+    let ui = ui(GradientHandles::new(value.binding(), kind)
+        .on_commit(move |_| counted.update(|n| *n += 1))
+        // At twice the size: a point of the picture is two on screen.
+        .space(ContentSpace::Fit(Size::new(200.0, 150.0)))
+        .size(400.0, 300.0));
+    (ui, commits)
+}
+
+#[test]
+fn a_drag_draws_a_linear_gradient_from_where_it_starts_to_where_it_ends() {
+    let value = State::new(None::<Gradient>);
+    let (mut ui, commits) = gradient_ui(&value, GradientKind::Linear);
+    drag(&mut ui, Point::new(100.0, 40.0), Point::new(100.0, 240.0));
+    let Some(Gradient::Linear { start, end }) = value.get() else { panic!("{:?}", value.get()) };
+    assert!(
+        near_point(start, Point::new(50.0, 20.0)) && near_point(end, Point::new(50.0, 120.0)),
+        "{start:?} {end:?}"
+    );
+    assert_eq!(commits.get(), 1);
+    assert!(near(value.get().unwrap().angle(), 90.0), "pointing down");
+}
+
+#[test]
+fn a_short_click_on_empty_ground_draws_nothing() {
+    let value = State::new(None::<Gradient>);
+    let (mut ui, commits) = gradient_ui(&value, GradientKind::Linear);
+    drag(&mut ui, Point::new(100.0, 40.0), Point::new(101.0, 41.0));
+    assert_eq!((value.get(), commits.get()), (None, 0));
+}
+
+#[test]
+fn the_middle_pin_turns_a_linear_gradient_and_the_ends_move_alone() {
+    let value = State::new(Some(Gradient::linear(Point::new(50.0, 20.0), Point::new(50.0, 120.0))));
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Linear);
+    // The pin is in the middle, at (100, 140) on screen: a quarter turn around it.
+    down(&mut ui, Point::new(100.0, 140.0));
+    drag_to(&mut ui, Point::new(140.0, 140.0));
+    drag_to(&mut ui, Point::new(100.0, 180.0));
+    up(&mut ui, Point::new(100.0, 180.0));
+    let turned = value.get().unwrap();
+    assert!(near_point(turned.middle(), Point::new(50.0, 70.0)), "it turns around its middle: {turned:?}");
+    assert!((turned.angle() - 90.0).abs() > 1.0, "the angle changed: {turned:?}");
+    // The end line moves the end only.
+    let before = value.get().unwrap();
+    let Gradient::Linear { start, end } = before else { panic!() };
+    let at = Point::new(end.x * 2.0, end.y * 2.0);
+    drag(&mut ui, at, Point::new(at.x + 20.0, at.y));
+    let Some(Gradient::Linear { start: s2, end: e2 }) = value.get() else { panic!() };
+    assert!(near_point(s2, start) && near(e2.x, end.x + 10.0), "{s2:?} {e2:?}");
+}
+
+#[test]
+fn a_radial_gradient_is_drawn_from_its_middle_and_its_handles_size_it() {
+    let value = State::new(None::<Gradient>);
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Radial);
+    drag(&mut ui, Point::new(200.0, 150.0), Point::new(280.0, 190.0));
+    let Some(Gradient::Radial { center, radius, feather, inverted, .. }) = value.get() else { panic!() };
+    assert!(near_point(center, Point::new(100.0, 75.0)), "{center:?}");
+    assert!(near(radius.width, 40.0) && near(radius.height, 20.0), "{radius:?}");
+    assert!(!inverted && (0.0..=1.0).contains(&feather));
+    // The side handle at (280, 150) widens it.
+    drag(&mut ui, Point::new(280.0, 150.0), Point::new(300.0, 150.0));
+    let Some(Gradient::Radial { radius, .. }) = value.get() else { panic!() };
+    assert!(near(radius.width, 50.0) && near(radius.height, 20.0), "{radius:?}");
+    // The bottom one makes it taller.
+    drag(&mut ui, Point::new(200.0, 190.0), Point::new(200.0, 210.0));
+    let Some(Gradient::Radial { radius, .. }) = value.get() else { panic!() };
+    assert!(near(radius.height, 30.0), "{radius:?}");
+}
+
+#[test]
+fn the_feather_stays_between_none_and_all() {
+    let value = State::new(Some(Gradient::radial(Point::new(100.0, 75.0), Size::new(40.0, 20.0))));
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Radial);
+    // Half feathered: the inner handle is at half the width, (240, 150) on screen.
+    drag(&mut ui, Point::new(240.0, 150.0), Point::new(500.0, 150.0));
+    let Some(Gradient::Radial { feather, .. }) = value.get() else { panic!() };
+    assert!(near(feather, 0.0), "dragged out past the edge: {feather}");
+    let value = State::new(Some(Gradient::radial(Point::new(100.0, 75.0), Size::new(40.0, 20.0))));
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Radial);
+    drag(&mut ui, Point::new(240.0, 150.0), Point::new(200.0, 150.0));
+    let Some(Gradient::Radial { feather, .. }) = value.get() else { panic!() };
+    assert!(near(feather, 1.0), "dragged to the middle: {feather}");
+}
+
+#[test]
+fn the_knob_turns_a_radial_gradient_in_steps_with_shift() {
+    let value = State::new(Some(Gradient::radial(Point::new(100.0, 75.0), Size::new(40.0, 20.0))));
+    let (mut ui, commits) = gradient_ui(&value, GradientKind::Radial);
+    // The knob is above the ellipse: 40 + 22 above the middle on screen.
+    let knob = Point::new(200.0, 150.0 - 40.0 - 22.0);
+    drag(&mut ui, knob, Point::new(262.0, 150.0));
+    let Some(Gradient::Radial { angle, .. }) = value.get() else { panic!() };
+    assert!(near(angle, 90.0), "a quarter turn clockwise: {angle}");
+    assert_eq!(commits.get(), 1);
+}
+
+#[test]
+fn the_keys_move_the_handle_last_taken() {
+    let value = State::new(Some(Gradient::linear(Point::new(50.0, 20.0), Point::new(50.0, 120.0))));
+    let (mut ui, commits) = gradient_ui(&value, GradientKind::Linear);
+    let n = node(&mut ui, Role::Group);
+    ui.perform_action(n.id, ravenrs_core::AccessAction::Focus);
+    settle(&mut ui);
+    // At first the arrows move it whole, half a point of the picture a pixel at 200%.
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    let Some(Gradient::Linear { start, end }) = value.get() else { panic!() };
+    assert!(near(start.x, 50.5) && near(end.x, 50.5), "{start:?} {end:?}");
+    // Take the start, and the arrows move the start alone.
+    drag(&mut ui, Point::new(101.0, 40.0), Point::new(101.0, 40.0));
+    press(&mut ui, Key::ArrowDown, shift());
+    let Some(Gradient::Linear { start, end }) = value.get() else { panic!() };
+    assert!(near(start.y, 25.0) && near(end.y, 120.0), "{start:?} {end:?}");
+    assert!(commits.get() >= 2);
+    // Delete takes it away.
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert_eq!(value.get(), None);
+}
+
+#[test]
+fn a_gradient_says_what_it_is_and_an_inverted_one_says_so() {
+    let value = State::new(Some(Gradient::radial(Point::new(100.0, 75.0), Size::new(40.0, 20.0)).inverted()));
+    let (mut ui, _) = gradient_ui(&value, GradientKind::Radial);
+    let n = node(&mut ui, Role::Group);
+    assert_eq!(n.name.as_deref(), Some("Radial gradient"));
+    assert_eq!(n.value.as_deref(), Some("100, 75, 40 × 20, 0.0°, 50%, inverted"));
+}
+
+#[test]
+fn a_disabled_gradient_shows_and_takes_nothing() {
+    let line = Gradient::linear(Point::new(50.0, 20.0), Point::new(50.0, 120.0));
+    let value = State::new(Some(line));
+    let commits = State::new(0_u32);
+    let counted = commits.clone();
+    let mut ui = ui(GradientHandles::new(value.binding(), GradientKind::Linear)
+        .on_commit(move |_| counted.update(|n| *n += 1))
+        .disabled(true)
+        .space(ContentSpace::Fit(Size::new(200.0, 150.0)))
+        .size(400.0, 300.0));
+    drag(&mut ui, Point::new(100.0, 140.0), Point::new(200.0, 200.0));
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert_eq!((value.get(), commits.get()), (Some(line), 0));
+    assert!(paths(&ui) > 0, "it still shows");
+}
+
+// -- BrushOverlay ------------------------------------------------------------------------------
+
+fn round_quads(ui: &Ui) -> Vec<Rect> {
+    ui.scene()
+        .primitives()
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Quad(q) if q.border.is_some() && q.corner_radii[0] > 0.0 => Some(q.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+fn stroke_of(radius: &State<f32>) -> (BrushOverlay, std::rc::Rc<std::cell::RefCell<Vec<Point>>>, State<u32>) {
+    let (points, ends) = (std::rc::Rc::new(std::cell::RefCell::new(Vec::new())), State::new(0_u32));
+    let (seen, ended) = (points.clone(), ends.clone());
+    let brush = BrushOverlay::new(radius.binding())
+        .on_stroke_point(move |at| seen.borrow_mut().push(at))
+        .on_stroke_end(move || ended.update(|n| *n += 1));
+    (brush, points, ends)
+}
+
+#[test]
+fn a_stroke_is_told_in_the_units_of_the_picture_at_300_percent() {
+    let view = State::new(ZoomView::at(3.0).centered_on(Point::new(0.0, 0.0)));
+    let radius = State::new(10.0_f32);
+    let (brush, points, ends) = stroke_of(&radius);
+    let mut ui =
+        ui(brush.space(ContentSpace::View(view.binding(), Size::new(1000.0, 1000.0))).size(300.0, 300.0));
+    // At 300%, centered on the corner: the corner of the picture is at the middle of the box.
+    down(&mut ui, Point::new(150.0, 150.0));
+    drag_to(&mut ui, Point::new(180.0, 150.0));
+    drag_to(&mut ui, Point::new(180.0, 210.0));
+    up(&mut ui, Point::new(180.0, 210.0));
+    let told = points.borrow().clone();
+    assert!(told.len() >= 3, "{told:?}");
+    assert!(near(told[0].x, 0.0) && near(told[0].y, 0.0), "the press: {told:?}");
+    let last = *told.last().unwrap();
+    assert!(
+        near(last.x, 10.0) && near(last.y, 20.0),
+        "30 and 60 on screen are 10 and 20 of the picture: {told:?}"
+    );
+    assert_eq!(ends.get(), 1, "one stroke, one end");
+}
+
+#[test]
+fn the_circle_has_the_radius_of_the_picture_at_any_zoom() {
+    let view = State::new(ZoomView::at(2.0).centered_on(Point::new(0.5, 0.5)));
+    let radius = State::new(15.0_f32);
+    let mut ui = ui(BrushOverlay::new(radius.binding())
+        .space(ContentSpace::View(view.binding(), Size::new(100.0, 100.0)))
+        .size(300.0, 300.0));
+    assert!(round_quads(&ui).is_empty(), "no circle until the pointer comes");
+    hover(&mut ui, Point::new(150.0, 150.0));
+    ui.set_time(1.0);
+    ui.update();
+    assert!(
+        round_quads(&ui).iter().any(|r| near(r.width(), 60.0) && near(r.center().x, 150.0)),
+        "15 of the picture at 200% is 30 on screen: {:?}",
+        round_quads(&ui)
+    );
+    view.set(ZoomView::at(4.0).centered_on(Point::new(0.5, 0.5)));
+    hover(&mut ui, Point::new(151.0, 150.0));
+    ui.set_time(2.0);
+    ui.update();
+    assert!(round_quads(&ui).iter().any(|r| near(r.width(), 120.0)), "at 400%: {:?}", round_quads(&ui));
+}
+
+#[test]
+fn a_feather_shows_where_the_fade_starts() {
+    let radius = State::new(40.0_f32);
+    let mut ui = ui(BrushOverlay::new(radius.binding()).feather(0.5).size(300.0, 300.0));
+    hover(&mut ui, Point::new(150.0, 150.0));
+    ui.set_time(1.0);
+    ui.update();
+    let widths: Vec<f32> = round_quads(&ui).iter().map(|r| r.width()).collect();
+    assert!(widths.iter().any(|w| near(*w, 80.0)), "the size: {widths:?}");
+    assert!(widths.iter().any(|w| near(*w, 40.0)), "half of it fades: {widths:?}");
+}
+
+#[test]
+fn a_disabled_brush_paints_nothing_and_shows_no_circle() {
+    let radius = State::new(10.0_f32);
+    let (brush, points, ends) = stroke_of(&radius);
+    let mut ui = ui(brush.disabled(true).size(300.0, 300.0));
+    hover(&mut ui, Point::new(100.0, 100.0));
+    drag(&mut ui, Point::new(100.0, 100.0), Point::new(150.0, 150.0));
+    assert!(points.borrow().is_empty() && ends.get() == 0);
+    assert!(round_quads(&ui).is_empty(), "{:?}", round_quads(&ui));
+}
+
+#[test]
+fn the_brackets_and_alt_with_the_wheel_size_the_brush() {
+    let radius = State::new(100.0_f32);
+    let mut ui = ui(BrushOverlay::new(radius.binding()).min_radius(5.0).max_radius(120.0).size(300.0, 300.0));
+    let n = node(&mut ui, Role::Group);
+    ui.perform_action(n.id, ravenrs_core::AccessAction::Focus);
+    settle(&mut ui);
+    press(&mut ui, Key::Character("[".into()), Modifiers::default());
+    assert!(near(radius.get(), 90.0), "a tenth smaller: {}", radius.get());
+    press(&mut ui, Key::Character("]".into()), Modifiers::default());
+    press(&mut ui, Key::Character("]".into()), Modifiers::default());
+    press(&mut ui, Key::Character("]".into()), Modifiers::default());
+    assert!(near(radius.get(), 120.0), "never past the largest: {}", radius.get());
+    // The wheel sizes it only with Alt held.
+    hover(&mut ui, Point::new(150.0, 150.0));
+    ui.handle_event(&Event::Scroll { position: Point::new(150.0, 150.0), delta: Point::new(0.0, 10.0) });
+    settle(&mut ui);
+    assert!(near(radius.get(), 120.0), "without Alt the wheel is left alone");
+    // Alt held, as a key let go with it still down tells.
+    ui.handle_event(&Event::KeyUp { key: Key::Character("x".into()), modifiers: alt() });
+    settle(&mut ui);
+    ui.handle_event(&Event::Scroll { position: Point::new(150.0, 150.0), delta: Point::new(0.0, 10.0) });
+    settle(&mut ui);
+    assert!(radius.get() < 120.0, "with Alt: {}", radius.get());
+    assert_eq!(
+        node(&mut ui, Role::Group).value.as_deref(),
+        Some(format!("{:.0} px radius", radius.get()).as_str())
+    );
+}
+
+#[test]
+fn the_mask_shows_over_the_picture_and_o_hides_it() {
+    let radius = State::new(10.0_f32);
+    let shown = State::new(true);
+    let mask = BrushOverlay::mask_image(2, 1, &[255, 0], Color::rgb(1.0, 0.0, 0.0)).expect("a mask");
+    assert_eq!(&mask.pixels()[..8], &[255, 0, 0, 255, 255, 0, 0, 0], "red where painted, clear elsewhere");
+    assert!(BrushOverlay::mask_image(2, 2, &[0; 3], Color::WHITE).is_none(), "the wrong size is refused");
+    let mut ui = ui(BrushOverlay::new(radius.binding())
+        .mask(mask)
+        .mask_shown(shown.binding())
+        .mask_opacity(0.4)
+        .space(ContentSpace::Fit(Size::new(200.0, 100.0)))
+        .size(200.0, 100.0));
+    let images = |ui: &Ui| {
+        ui.scene()
+            .primitives()
+            .iter()
+            .filter_map(|p| match p {
+                Primitive::Image(q) => Some((q.rect, q.opacity)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(images(&ui), vec![(Rect::new(0.0, 0.0, 200.0, 100.0), 0.4)], "over the whole picture");
+    let n = node(&mut ui, Role::Group);
+    ui.perform_action(n.id, ravenrs_core::AccessAction::Focus);
+    settle(&mut ui);
+    press(&mut ui, Key::Character("o".into()), Modifiers::default());
+    assert!(!shown.get());
+    assert!(images(&ui).is_empty(), "hidden");
+}
+
+#[test]
+fn the_circle_follows_the_pointer_without_building_again() {
+    let radius = State::new(10.0_f32);
+    let mut ui = ui(BrushOverlay::new(radius.binding()).size(300.0, 300.0));
+    hover(&mut ui, Point::new(50.0, 50.0));
+    let before = ui.stats().builds;
+    for i in 0..5 {
+        ui.set_time(f64::from(i + 1));
+        drag_to(&mut ui, Point::new(60.0 + i as f32 * 20.0, 80.0));
+    }
+    assert_eq!(ui.stats().builds, before, "a move only repaints");
+    assert!(
+        round_quads(&ui).iter().any(|r| near(r.center().x, 140.0)),
+        "and the circle moved: {:?}",
+        round_quads(&ui)
+    );
+}
+
+// -- LiquifyBrush ------------------------------------------------------------------------------
+
+fn liquify(
+    tool: &State<LiquifyTool>,
+    strokes: &std::rc::Rc<std::cell::RefCell<Vec<LiquifyStroke>>>,
+    off: bool,
+) -> Ui {
+    let radius = State::new(30.0_f32);
+    let kept = strokes.clone();
+    ui(LiquifyBrush::new(tool.binding(), radius.binding())
+        .pressure(0.7)
+        .on_stroke(move |stroke| kept.borrow_mut().push(stroke))
+        .disabled(off)
+        .stage(Canvas::new(|_, _| {}).size(400.0, 300.0)))
+}
+
+#[test]
+fn a_drag_tells_one_stroke_with_the_tool_the_radius_the_pressure_and_its_points() {
+    let tool = State::new(LiquifyTool::Push);
+    let strokes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut ui = liquify(&tool, &strokes, false);
+    down(&mut ui, Point::new(100.0, 100.0));
+    drag_to(&mut ui, Point::new(150.0, 120.0));
+    drag_to(&mut ui, Point::new(200.0, 140.0));
+    assert!(strokes.borrow().is_empty(), "told whole, when it ends");
+    up(&mut ui, Point::new(200.0, 140.0));
+    let told = strokes.borrow().clone();
+    assert_eq!(told.len(), 1);
+    let stroke = &told[0];
+    assert_eq!((stroke.tool, stroke.radius, stroke.pressure), (LiquifyTool::Push, 30.0, 0.7));
+    assert_eq!(stroke.points.first(), Some(&Point::new(100.0, 100.0)));
+    assert_eq!(stroke.points.last(), Some(&Point::new(200.0, 140.0)));
+    assert!(stroke.points.len() >= 3, "{:?}", stroke.points);
+    // The next stroke takes the tool chosen meanwhile, and starts from nothing.
+    tool.set(LiquifyTool::Bloat);
+    settle(&mut ui);
+    drag(&mut ui, Point::new(300.0, 200.0), Point::new(310.0, 210.0));
+    let told = strokes.borrow().clone();
+    assert_eq!(told.len(), 2);
+    assert_eq!(told[1].tool, LiquifyTool::Bloat);
+    assert_eq!(told[1].points.first(), Some(&Point::new(300.0, 200.0)));
+}
+
+#[test]
+fn a_disabled_liquify_brush_tells_no_stroke() {
+    let tool = State::new(LiquifyTool::Pucker);
+    let strokes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut off = liquify(&tool, &strokes, true);
+    drag(&mut off, Point::new(100.0, 100.0), Point::new(200.0, 140.0));
+    assert!(strokes.borrow().is_empty());
+}
 
 /// A pen over a box of 400 by 300 at the top left, one unit per pixel.
 fn pen(path: &State<PenPath>) -> Ui {
@@ -1368,12 +1961,16 @@ fn escape_puts_back_a_point_being_dragged_and_a_disabled_pen_takes_nothing() {
     assert!(quads(&off).iter().any(|r| near(r.x(), 96.0) && near(r.y(), 96.0)), "the point still shows");
 }
 
+/// The handle of a mesh point toward its right neighbour.
 const RIGHT_HANDLE: usize = 1;
 
+/// A 2 by 2 mesh over the whole box of 300 by 300 at the top left, one unit per pixel: its
+/// points every 150, the middle one at (150, 150).
 fn warp(mesh: &State<WarpMesh>) -> Ui {
     ui(WarpHandles::new(mesh.binding()).size(300.0, 300.0))
 }
 
+#[test]
 fn dragging_a_point_moves_only_it_and_its_own_handles() {
     let start = WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2);
     let mesh = State::new(start.clone());
@@ -1393,6 +1990,7 @@ fn dragging_a_point_moves_only_it_and_its_own_handles() {
     assert_eq!(mesh.get().points[4], Point::new(170.0, 130.0));
 }
 
+#[test]
 fn escape_puts_back_the_mesh_and_enter_commits_it() {
     let start = WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2);
     let mesh = State::new(start.clone());
@@ -1417,6 +2015,7 @@ fn escape_puts_back_the_mesh_and_enter_commits_it() {
     assert_eq!(mesh.get(), done);
 }
 
+#[test]
 fn the_point_chosen_moves_with_the_arrows_and_page_down_chooses_the_next() {
     let mesh = State::new(WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2));
     let mut ui = warp(&mesh);
@@ -1432,6 +2031,7 @@ fn the_point_chosen_moves_with_the_arrows_and_page_down_chooses_the_next() {
     assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("Column 3, row 2"));
 }
 
+#[test]
 fn a_handle_of_a_point_not_chosen_and_a_disabled_warp_take_nothing() {
     let start = WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2);
     let mesh = State::new(start.clone());

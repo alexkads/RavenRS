@@ -531,6 +531,7 @@ fn the_pen_draws_a_curved_path_closes_it_and_erases_it() {
     assert!(c.says("Caneta: 0 pontos, 0 curvas, aberto"), "{:?}", c.texts());
 }
 
+#[test]
 fn the_warp_mesh_bends_from_the_keys_cancels_and_commits() {
     let mut c = Center::memory("ana");
     c.press("Recortar e girar");
