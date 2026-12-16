@@ -68,6 +68,7 @@ impl View for SelectionPage {
         let feathered = cx.use_state(|| true);
         let mask_shown = cx.use_state(|| true);
         let brush_off = cx.use_state(|| false);
+        let soft_mask = cx.use_state(|| false);
         let painted = cx.use_state(Vec::<Point>::new);
         let strokes = cx.use_state(|| 0_u32);
 
@@ -201,6 +202,9 @@ impl View for SelectionPage {
                 .collect()
         };
         let mut brush = BrushOverlay::new(radius.binding())
+            .min_radius(4.0)
+            .max_radius(80.0)
+            .mask_opacity(if soft_mask.get() { 0.35 } else { 0.6 })
             .feather(if feathered.get() { 0.5 } else { 0.0 })
             .disabled(brush_off.get())
             .mask_shown(mask_shown.binding())
@@ -219,10 +223,11 @@ impl View for SelectionPage {
         let last = painted.get().last().copied();
         let painting = VStack::new((
             heading("Pintar com o pincel"),
-            note("[ e ] mudam o tamanho, assim como Alt com a roda; O mostra e esconde a máscara."),
+            note("[ e ] mudam o tamanho de 4 a 80 px, assim como Alt com a roda; O mostra e esconde a máscara."),
             HStack::new((
                 Toggle::new(feathered.binding()).label("Pena"),
                 Toggle::new(mask_shown.binding()).label("Mostrar a máscara"),
+                Toggle::new(soft_mask.binding()).label("Máscara mais clara"),
                 Toggle::new(brush_off.binding()).label("Desligar o pincel"),
                 Button::new("Limpar a máscara").style(ButtonStyle::Secondary).on_click({
                     let (painted, strokes) = (painted.clone(), strokes.clone());

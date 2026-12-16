@@ -298,6 +298,14 @@ fn the_brush_sizes_from_the_keys_and_hides_its_mask() {
     c.key(Key::Character("[".into()));
     c.key(Key::Character("[".into()));
     assert!(c.says("Raio: 21 px"), "{:?}", c.texts());
+    // Never smaller than 4: min_radius.
+    for _ in 0..30 {
+        c.key(Key::Character("[".into()));
+    }
+    assert!(c.says("Raio: 4 px"), "{:?}", c.texts());
+    c.key(Key::Character("]".into()));
+    c.key(Key::Character("]".into()));
+    c.key(Key::Character("[".into()));
     // O hides the mask, and the switch says so.
     c.key(Key::Character("o".into()));
     let shown =
@@ -308,6 +316,7 @@ fn the_brush_sizes_from_the_keys_and_hides_its_mask() {
             .and_then(|n| n.toggled);
     assert_eq!(shown, Some(ravenrs_core::Toggled::False), "{:?}", c.texts());
     // Switched off, it takes no keys.
+    let before = c.texts().into_iter().find(|t| t.starts_with("Raio: ")).expect("the line");
     c.activate("Desligar o pincel");
-    assert!(c.says("Raio: 21 px"));
+    assert!(c.says(&before), "{:?}", c.texts());
 }
