@@ -460,3 +460,33 @@ fn liquify_tells_its_strokes_changes_the_preview_cancels_and_applies() {
     c.press("Aplicar traços");
     assert!(c.says("2 traços aplicados") && c.says("Aplicados até agora: 2"), "{:?}", c.texts());
 }
+
+#[test]
+fn a_guide_is_pulled_from_the_ruler_locked_and_cleared() {
+    let mut c = Center::memory("ana");
+    c.press("Recortar e girar");
+    // The section is low on the page: a tall window shows it whole.
+    c.ui.set_viewport(Size::new(1600.0, 3200.0), 1.0);
+    c.settle();
+    assert!(c.says("Guias: horizontal em"), "{:?}", c.texts());
+    let tree = c.ui.access_tree();
+    let b = tree
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::Group && n.name.as_deref() == Some("Guias da régua"))
+        .unwrap_or_else(|| panic!("no guides: {:?}", c.texts()))
+        .bounds;
+    // From the ruler at the left, 9 pixels outside the picture, into it.
+    let (from, to) = (Point::new(b.x() - 9.0, b.y() + 40.0), Point::new(b.x() + 120.0, b.y() + 40.0));
+    c.ui.handle_event(&Event::PointerMove { position: from });
+    c.ui.handle_event(&Event::PointerDown { position: from, button: PointerButton::Primary });
+    c.ui.handle_event(&Event::PointerMove { position: Point::new(b.x() + 60.0, b.y() + 40.0) });
+    c.ui.handle_event(&Event::PointerMove { position: to });
+    c.ui.handle_event(&Event::PointerUp { position: to, button: PointerButton::Primary });
+    c.settle();
+    assert!(c.says("2 guias na régua") && c.says("vertical em"), "{:?}", c.texts());
+    c.activate("Travar guias");
+    assert_eq!(value_of(&mut c, Role::Group, "Guias da régua").as_deref(), Some("2 guias, travadas"));
+    c.press("Limpar guias");
+    assert!(c.says("Guias: Nenhuma guia"), "{:?}", c.texts());
+}

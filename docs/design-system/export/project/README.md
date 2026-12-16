@@ -304,6 +304,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `RubberBand` | A rectangle drawn with a drag, in the units of the content, selected on release | 2 |
 | Media | `RuleOfThirdsGrid` | Composition lines over a picture: thirds, divisions, squares or the golden ratio | 2 |
 | Media | `Ruler` | Horizontal or vertical ruler in your units, with a round step for any zoom | 1 |
+| Media | `RulerGuides` | Rulers along a picture and the guides pulled out of them: a drag from a ruler makes one, a drag back onto it removes it, and they can be locked | 3 |
 | Media | `TransformHandles` | Eight handles, a turn and a pivot over a box, returning its geometry | 2 |
 | Media | `VideoPreview` | Plays the frames the app makes, fitted to a dark stage, with play and pause, the position and the time; Space, the arrows, Home and End from the keyboard. Every frame goes to one texture, written over: measured on an Apple M2 Pro, about 3,000 frames of 640x360 a second (2,800 to 3,700 in two runs of `visual::video_preview_plays_on_one_texture`, frames already made), so the frame rate is set by whoever makes the frames | 3 |
 | Media | `ZoomPanView` | Zoom and pan with pinch, wheel, drag, keys and inertia, within limits | 2 |

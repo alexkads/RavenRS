@@ -1197,6 +1197,114 @@ fn a_lightbox_speaks_portuguese_with_labels() {
     assert_eq!(labels.compare_first, "Antes");
 }
 
+// -- RulerGuides -------------------------------------------------------------------------------
+
+/// A picture of 600 by 400 in a box of 300 by 200, half a pixel per unit, under a ruler of 18 at
+/// the top and one at the left: the box starts at (18, 18).
+fn rulers(guides: &State<Vec<RulerGuide>>, locked: bool) -> Ui {
+    ui(RulerGuides::new(guides.binding())
+        .locked(locked)
+        .space(ContentSpace::Fit(Size::new(600.0, 400.0)))
+        .size(300.0, 200.0))
+}
+
+#[test]
+fn a_drag_from_the_top_ruler_makes_a_level_guide_where_it_is_let_go() {
+    let guides = State::new(Vec::<RulerGuide>::new());
+    let changes = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = changes.clone();
+    let mut ui = ui(RulerGuides::new(guides.binding())
+        .on_change(move |_| counted.set(counted.get() + 1))
+        .space(ContentSpace::Fit(Size::new(600.0, 400.0)))
+        .size(300.0, 200.0));
+    settle(&mut ui);
+    down(&mut ui, Point::new(100.0, 9.0));
+    drag_to(&mut ui, Point::new(100.0, 60.0));
+    drag_to(&mut ui, Point::new(100.0, 118.0));
+    up(&mut ui, Point::new(100.0, 118.0));
+    settle(&mut ui);
+    assert_eq!(guides.get(), vec![RulerGuide::horizontal(200.0)], "100 pixels down is 200 units");
+    assert_eq!(changes.get(), 1, "one step of history");
+    // And one from the left ruler is upright.
+    drag(&mut ui, Point::new(9.0, 100.0), Point::new(168.0, 100.0));
+    settle(&mut ui);
+    assert_eq!(guides.get()[1], RulerGuide::vertical(300.0));
+    assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("2 guides"));
+}
+
+#[test]
+fn a_guide_moves_and_is_removed_when_let_go_over_the_ruler() {
+    let guides = State::new(vec![RulerGuide::horizontal(200.0), RulerGuide::vertical(100.0)]);
+    let mut ui = rulers(&guides, false);
+    settle(&mut ui);
+    drag(&mut ui, Point::new(200.0, 118.0), Point::new(200.0, 68.0));
+    settle(&mut ui);
+    assert_eq!(guides.get()[0], RulerGuide::horizontal(100.0), "moved up 50 pixels");
+    // Back over the top ruler: it goes, and the other stays.
+    drag(&mut ui, Point::new(200.0, 68.0), Point::new(200.0, 8.0));
+    settle(&mut ui);
+    assert_eq!(guides.get(), vec![RulerGuide::vertical(100.0)]);
+    // A drag where there is no guide makes none.
+    drag(&mut ui, Point::new(250.0, 150.0), Point::new(250.0, 190.0));
+    settle(&mut ui);
+    assert_eq!(guides.get().len(), 1);
+}
+
+#[test]
+fn locked_guides_show_and_nothing_moves_makes_or_removes_them() {
+    let guides = State::new(vec![RulerGuide::horizontal(200.0)]);
+    let mut ui = rulers(&guides, true);
+    settle(&mut ui);
+    drag(&mut ui, Point::new(200.0, 118.0), Point::new(200.0, 8.0));
+    drag(&mut ui, Point::new(100.0, 9.0), Point::new(100.0, 150.0));
+    settle(&mut ui);
+    assert_eq!(guides.get(), vec![RulerGuide::horizontal(200.0)]);
+    assert!(
+        quads(&ui).iter().any(|r| r.height() <= 2.0 && r.width() >= 299.0 && near(r.y(), 118.0)),
+        "it shows"
+    );
+    assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("1 guides, locked"));
+}
+
+#[test]
+fn the_keys_move_and_remove_the_guide_last_taken_and_escape_puts_one_back() {
+    let guides = State::new(vec![RulerGuide::vertical(100.0)]);
+    let mut ui = rulers(&guides, false);
+    settle(&mut ui);
+    // Take it without moving it.
+    down(&mut ui, Point::new(68.0, 100.0));
+    up(&mut ui, Point::new(68.0, 100.0));
+    settle(&mut ui);
+    press(&mut ui, Key::ArrowRight, Modifiers::default());
+    assert_eq!(guides.get()[0].at, 102.0, "a pixel is two units");
+    press(&mut ui, Key::ArrowLeft, shift());
+    assert_eq!(guides.get()[0].at, 82.0);
+    // Escape during a drag puts it back.
+    down(&mut ui, Point::new(59.0, 100.0));
+    drag_to(&mut ui, Point::new(150.0, 100.0));
+    press(&mut ui, Key::Escape, Modifiers::default());
+    up(&mut ui, Point::new(150.0, 100.0));
+    settle(&mut ui);
+    assert_eq!(guides.get()[0].at, 82.0);
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert!(guides.get().is_empty());
+}
+
+#[test]
+fn a_disabled_ruler_guides_moves_nothing_and_still_shows() {
+    let guides = State::new(vec![RulerGuide::horizontal(200.0)]);
+    let mut off = ui(RulerGuides::new(guides.binding())
+        .disabled(true)
+        .space(ContentSpace::Fit(Size::new(600.0, 400.0)))
+        .size(300.0, 200.0));
+    settle(&mut off);
+    drag(&mut off, Point::new(100.0, 9.0), Point::new(100.0, 150.0));
+    drag(&mut off, Point::new(200.0, 118.0), Point::new(200.0, 8.0));
+    settle(&mut off);
+    assert_eq!(guides.get(), vec![RulerGuide::horizontal(200.0)]);
+    assert!(quads(&off).iter().any(|r| r.height() <= 2.0 && r.width() >= 299.0 && near(r.y(), 118.0)));
+}
+
 // -- GuideLines --------------------------------------------------------------------------------
 
 fn guides_ui(lines: &State<Vec<GuideLine>>, max: usize) -> (Ui, State<u32>) {

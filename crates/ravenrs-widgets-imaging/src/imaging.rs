@@ -28,6 +28,7 @@ mod guides;
 mod liquify;
 mod overlays;
 mod parametric;
+mod ruler_guides;
 mod transform;
 mod video;
 mod viewing;
@@ -41,6 +42,7 @@ pub use overlays::{
     RuleOfThirdsGrid,
 };
 pub use parametric::{ParametricCurve, ToneRegion, ToneRegions};
+pub use ruler_guides::{GuideAxis, RulerGuide, RulerGuides};
 pub use transform::{BoxHandle, BoxTransform, CropArea, CropOverlay, Protractor, TransformHandles};
 pub use video::{FrameSource, VideoPreview};
 pub use viewing::{CompareMode, CompareSide, CompareView, ImageLightbox, LightboxItem};

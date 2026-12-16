@@ -53,6 +53,7 @@ enum GradientAxis
 enum GradientKind
 enum GridExportFormat
 enum GridTableKind
+enum GuideAxis
 enum Hemisphere
 enum HistogramScale
 enum IconName
@@ -860,6 +861,9 @@ field Labels::ribbon_pin
 field Labels::ribbon_search
 field Labels::rubber_band
 field Labels::ruler
+field Labels::ruler_guides
+field Labels::ruler_guides_count
+field Labels::ruler_guides_locked
 field Labels::sankey_cycle
 field Labels::scheduler_resources
 field Labels::scroll_back
@@ -1031,6 +1035,8 @@ field Resource::id
 field Resource::name
 field Resource::subtitle
 field Resource::unavailable
+field RulerGuide::at
+field RulerGuide::axis
 field RunOutput::lines
 field RunOutput::problems
 field Scan::from_reader
@@ -1328,6 +1334,7 @@ impl Clone for GridScenario
 impl Clone for GridTable
 impl Clone for GridTableColumn
 impl Clone for GridTableKind
+impl Clone for GuideAxis
 impl Clone for GuideLine
 impl Clone for HelpTip
 impl Clone for Hemisphere
@@ -1394,6 +1401,7 @@ impl Clone for Resource
 impl Clone for RibbonSize
 impl Clone for RichText
 impl Clone for Ruler
+impl Clone for RulerGuide
 impl Clone for RunOutput
 impl Clone for SankeyChart
 impl Clone for Scan
@@ -1645,6 +1653,7 @@ impl ComponentBook for RichText
 impl ComponentBook for RubberBand
 impl ComponentBook for RuleOfThirdsGrid
 impl ComponentBook for Ruler
+impl ComponentBook for RulerGuides
 impl ComponentBook for SankeyChart
 impl ComponentBook for ScanField
 impl ComponentBook for Scheduler
@@ -1762,6 +1771,7 @@ impl Copy for GradientAxis
 impl Copy for GradientKind
 impl Copy for GridCellStyle
 impl Copy for GridExportFormat
+impl Copy for GuideAxis
 impl Copy for GuideLine
 impl Copy for Hemisphere
 impl Copy for HistogramScale
@@ -1783,6 +1793,7 @@ impl Copy for QuadPaint
 impl Copy for RecurrenceEnd
 impl Copy for RecurrenceRule
 impl Copy for RibbonSize
+impl Copy for RulerGuide
 impl Copy for SchedulerChange
 impl Copy for ScrollRange
 impl Copy for SegmentState
@@ -2021,6 +2032,7 @@ impl Debug for GridScenario
 impl Debug for GridTable
 impl Debug for GridTableColumn
 impl Debug for GridTableKind
+impl Debug for GuideAxis
 impl Debug for GuideLine
 impl Debug for GuideLines
 impl Debug for HStack
@@ -2141,6 +2153,8 @@ impl Debug for RichText
 impl Debug for RubberBand
 impl Debug for RuleOfThirdsGrid
 impl Debug for Ruler
+impl Debug for RulerGuide
+impl Debug for RulerGuides
 impl Debug for RunOutput
 impl Debug for SankeyChart
 impl Debug for Scan
@@ -2386,6 +2400,7 @@ impl Default for GridCellStyle
 impl Default for GridCurrent
 impl Default for GridLayout
 impl Default for GridPage
+impl Default for GuideAxis
 impl Default for Hemisphere
 impl Default for HistogramScale
 impl Default for HueSaturation
@@ -2551,6 +2566,7 @@ impl Eq for GradientAxis
 impl Eq for GradientKind
 impl Eq for GridCellStyle
 impl Eq for GridExportFormat
+impl Eq for GuideAxis
 impl Eq for Hemisphere
 impl Eq for HistogramScale
 impl Eq for Hotkey
@@ -2734,6 +2750,7 @@ impl PartialEq for GridScenario
 impl PartialEq for GridTable
 impl PartialEq for GridTableColumn
 impl PartialEq for GridTableKind
+impl PartialEq for GuideAxis
 impl PartialEq for GuideLine
 impl PartialEq for Hemisphere
 impl PartialEq for HistogramChannel
@@ -2772,6 +2789,7 @@ impl PartialEq for RecurrenceRule
 impl PartialEq for RecurrenceSet
 impl PartialEq for Resource
 impl PartialEq for RibbonSize
+impl PartialEq for RulerGuide
 impl PartialEq for RunOutput
 impl PartialEq for Scan
 impl PartialEq for SchedulerChange
@@ -3021,6 +3039,7 @@ impl View for RichText
 impl View for RubberBand
 impl View for RuleOfThirdsGrid
 impl View for Ruler
+impl View for RulerGuides
 impl View for SankeyChart
 impl View for ScanField
 impl View for Scheduler
@@ -4838,6 +4857,18 @@ method Ruler::scale
 method Ruler::thickness
 method Ruler::vertical
 method Ruler::whole_units
+method RulerGuide::horizontal
+method RulerGuide::vertical
+method RulerGuides::disabled
+method RulerGuides::grow
+method RulerGuides::label
+method RulerGuides::locked
+method RulerGuides::new
+method RulerGuides::on_change
+method RulerGuides::size
+method RulerGuides::space
+method RulerGuides::stage
+method RulerGuides::thickness
 method RunOutput::is_empty
 method RunOutput::new
 method SankeyChart::align
@@ -6076,6 +6107,8 @@ struct RichText
 struct RubberBand
 struct RuleOfThirdsGrid
 struct Ruler
+struct RulerGuide
+struct RulerGuides
 struct RunOutput
 struct SankeyChart
 struct Scan
@@ -6487,6 +6520,8 @@ variant GridTableKind::Boolean
 variant GridTableKind::Date
 variant GridTableKind::Number
 variant GridTableKind::Text
+variant GuideAxis::Horizontal
+variant GuideAxis::Vertical
 variant Hemisphere::Northern
 variant Hemisphere::Southern
 variant HistogramScale::Linear

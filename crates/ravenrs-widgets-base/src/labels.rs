@@ -1093,6 +1093,12 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of a `RulerGuides`.
+    pub ruler_guides: String,
+    /// How many guides a `RulerGuides` has.
+    pub ruler_guides_count: String,
+    /// Said of the guides of a `RulerGuides` when they are locked.
+    pub ruler_guides_locked: String,
     /// The name of a `ParametricCurve`.
     pub parametric_curve: String,
     /// The darkest region of a `ParametricCurve`.
@@ -2006,6 +2012,9 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            ruler_guides: texts.get("widgets.ruler_guides"),
+            ruler_guides_count: texts.get("widgets.ruler_guides_count"),
+            ruler_guides_locked: texts.get("widgets.ruler_guides_locked"),
             parametric_curve: texts.get("widgets.parametric_curve"),
             tone_shadows: texts.get("widgets.tone_shadows"),
             tone_darks: texts.get("widgets.tone_darks"),
