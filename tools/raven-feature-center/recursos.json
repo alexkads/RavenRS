@@ -150,7 +150,7 @@
 {"crate": "ravenrs-widgets-base", "tipo": "Toggle", "pagina": "Chaves", "recursos": ["accessible_name", "disabled", "label", "new", "read_only", "small"]},
 {"crate": "ravenrs-widgets-base", "tipo": "ToggleButton", "pagina": "Ícones e grupos", "recursos": ["count", "icon", "new", "pill"]},
 {"crate": "ravenrs-widgets-base", "tipo": "ToggleGroup", "pagina": "Ícones e grupos", "recursos": ["multiple", "single"]},
-{"crate": "ravenrs-widgets-base", "tipo": "ToolRail", "pagina": "Barras da janela", "recursos": ["columns", "icons_only", "new", "on_drag_tool", "separator", "tool", "width"]},
+{"crate": "ravenrs-widgets-base", "tipo": "ToolRail", "pagina": "Barras da janela", "recursos": ["columns", "icons_only", "new", "on_drag_tool", "separator", "shortcut_keys", "tool", "width"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Tooltip", "pagina": "Dicas", "recursos": ["close_delay", "fill", "new", "open_delay", "shortcut"]},
 {"crate": "ravenrs-widgets-base", "tipo": "ZStack", "pagina": "Grade e camadas", "recursos": ["align", "new"]},
 {"crate": "ravenrs-widgets-base", "tipo": "ZoomControl", "pagina": "Números e páginas", "recursos": ["label", "new", "range", "size"]},
