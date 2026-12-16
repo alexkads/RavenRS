@@ -29,7 +29,7 @@ pub mod playground;
 #[doc(hidden)]
 pub mod rich_text;
 
-pub use chat::{Chat, ChatAuthor, ChatMedia, ChatMessage, FloatingPanel};
+pub use chat::{Chat, ChatAuthor, ChatMedia, ChatMessage, ChatParticipant, ChatReceipt, FloatingPanel};
 #[cfg(feature = "code")]
 pub use code_editor::{
     CodeCompletion, CodeDiagnostic, CodeEditor, CodeLanguage, CompletionMatch, find_all, highlight_rust,

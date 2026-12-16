@@ -3705,3 +3705,21 @@ fn the_video_preview_plays_pauses_and_goes_to_a_frame() {
             .is_some();
     assert!(position, "{:?}", c.texts());
 }
+
+#[test]
+fn the_same_conversation_reads_from_the_phone_and_from_the_inbox() {
+    let mut c = Center::memory("ana");
+    c.press("Conversa");
+    c.settle();
+    // participants, viewer: the two sides of one list, with names and the line of the conversation.
+    assert!(c.says("Celular da Maria") && c.says("Caixa de entrada da Ana"), "{:?}", c.texts());
+    assert!(c.says("Ana assumiu · bot pausado"));
+    assert!(c.says("Bot da sessão"));
+    // internal, receipt: the note of the team and where the messages stand.
+    assert!(c.says("Nota interna"), "{:?}", c.texts());
+    assert!(c.says("Lida") && c.says("Não enviada"));
+    // on_retry: the failed message goes again, once, for both sides.
+    c.press("Tentar de novo");
+    assert!(c.says("De novo: a mensagem 5"), "{:?}", c.texts());
+    assert!(!c.says("Não enviada") && c.says("Entregue"));
+}

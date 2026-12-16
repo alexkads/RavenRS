@@ -153,6 +153,20 @@ pub struct Labels {
     pub chat_open: String,
     /// The button of a `Chat` that interrupts the answer on its way.
     pub chat_stop: String,
+    /// A note of the team, which the customer does not see, over it.
+    pub chat_internal_note: String,
+    /// Under a message on its way.
+    pub chat_sending: String,
+    /// Under a message that left.
+    pub chat_sent: String,
+    /// Under a message that reached whoever it was for.
+    pub chat_delivered: String,
+    /// Under a message that was read.
+    pub chat_read: String,
+    /// Under a message that did not leave.
+    pub chat_failed: String,
+    /// The button that sends a failed message again.
+    pub chat_retry: String,
     /// The column of dates of a `FileBrowser`.
     pub file_modified: String,
     /// What a `FileBrowser` says of a folder.
@@ -1504,6 +1518,13 @@ impl Labels {
             chat_photo_loading: texts.get("widgets.chat_photo_loading"),
             chat_open: texts.get("widgets.chat_open"),
             chat_stop: texts.get("widgets.chat_stop"),
+            chat_internal_note: texts.get("widgets.chat_internal_note"),
+            chat_sending: texts.get("widgets.chat_sending"),
+            chat_sent: texts.get("widgets.chat_sent"),
+            chat_delivered: texts.get("widgets.chat_delivered"),
+            chat_read: texts.get("widgets.chat_read"),
+            chat_failed: texts.get("widgets.chat_failed"),
+            chat_retry: texts.get("widgets.chat_retry"),
             file_modified: texts.get("widgets.file_modified"),
             folder_word: texts.get("widgets.folder_word"),
             folder_empty: texts.get("widgets.folder_empty"),
