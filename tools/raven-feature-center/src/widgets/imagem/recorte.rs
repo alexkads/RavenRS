@@ -257,7 +257,7 @@ impl View for CropPage {
         .align(Align::Start);
 
         cx.child(
-            &VStack::new((cropping, guides, rulers, handles, Text::new(said.get())))
+            &VStack::new((cropping, guides, handles, rulers, Text::new(said.get())))
                 .spacing(24.0)
                 .padding(if narrow { 0.0 } else { 16.0 })
                 .align(Align::Stretch),
