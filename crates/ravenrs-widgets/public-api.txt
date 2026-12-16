@@ -160,6 +160,7 @@ field DockPanel::title
 field DockPanel::unsaved
 field DocumentTab::closable
 field DocumentTab::color
+field DocumentTab::color_name
 field DocumentTab::icon
 field DocumentTab::id
 field DocumentTab::title
@@ -3766,6 +3767,7 @@ method DockPanel::new
 method DockPanel::unsaved
 method DocumentTab::closable
 method DocumentTab::color
+method DocumentTab::color_name
 method DocumentTab::icon
 method DocumentTab::new
 method DocumentTab::unsaved

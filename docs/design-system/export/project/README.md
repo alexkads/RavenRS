@@ -184,7 +184,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Navigation | `Disclosure` | Header that shows or hides its content | 2 |
 | Navigation | `Sidebar` | Navigation column with sections, items and counts | 9 |
 | Navigation | `SidebarBrand` | The name of an app at the top of a sidebar | 1 |
-| Navigation | `DocumentTabs` | Tabs for open documents that close, move, rename and say what was not saved | 1 |
+| Navigation | `DocumentTabs` | Tabs for open documents that close, move, rename and say what was not saved | 2 |
 | Navigation | `FileBrowser` | Folders and files from the app, with a breadcrumb, sorting and selection | 3 |
 | Navigation | `YearView` | The twelve months of a year, with marks on the days | 2 |
 | Navigation | `Ribbon` | Office-style command bar with tabs, groups and quick access | 1 |

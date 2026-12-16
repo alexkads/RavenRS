@@ -3706,6 +3706,21 @@ fn the_video_preview_plays_pauses_and_goes_to_a_frame() {
     assert!(position, "{:?}", c.texts());
 }
 
+#[test]
+fn the_document_tabs_say_their_color_with_the_tab() {
+    let mut c = Center::memory("ana");
+    c.press("Documentos abertos");
+    c.settle();
+    // color_name: the color that tells the tabs apart is said with each one, not only shown.
+    let tree = c.ui.access_tree();
+    let tabs: Vec<_> = tree.nodes.iter().filter(|n| n.role == Role::Tab).collect();
+    assert!(!tabs.is_empty(), "{:?}", c.texts());
+    for tab in tabs {
+        let said = tab.description.as_deref().unwrap_or_default();
+        assert!(said.starts_with("etiqueta "), "{:?} says {said:?}", tab.name);
+    }
+}
+
 /// ImageGrid (#1340): the contact sheet of 5 000 photos that builds only the rows in view, the zoom
 /// that lays out the columns again, the choice of several, of one and of none, and the opening,
 /// the right click and the cells in view, each written on a line.
