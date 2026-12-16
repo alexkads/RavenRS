@@ -34,6 +34,7 @@ The pointer over the first control, the focus brought to it with Tab and the but
 
 ## Behavior
 
+- **Events**: `on_stroke_end`, `on_stroke_point`.
 - **Accessibility**: role `Label` "Strokes: 0".
 - **Focus order** (Tab): Group "Brush".
 
@@ -44,5 +45,9 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Story | Part | Size | Radius | Fill | Border | Text | Icon | Left padding |
 |---|---|---|---|---|---|---|---|---|
 | Brush | Label "Strokes: 0" | 72.0 × 22.0 | — | — | — | Inter 400 15.0px ink | — | 0.0 |
+
+## API
+
+Builder methods: `disabled`, `feather`, `grow`, `label`, `mask`, `mask_image`, `mask_opacity`, `mask_shown`, `max_radius`, `min_radius`, `new`, `on_stroke_end`, `on_stroke_point`, `size`, `space`, `stage`.
 
 Every number above is in `BrushOverlay.json` beside this card.
