@@ -2357,18 +2357,6 @@
   },
   {
    "crate": "ravenrs-widgets-lists",
-   "tipo": "ImageGrid",
-   "rts": {
-    "ids": [
-     "cell:<chave>"
-    ],
-    "acoes": [
-     "Click"
-    ]
-   }
-  },
-  {
-   "crate": "ravenrs-widgets-lists",
    "tipo": "PagedDocumentView",
    "rts": {
     "ids": [],
