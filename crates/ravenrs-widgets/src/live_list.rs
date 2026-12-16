@@ -932,6 +932,11 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::BrushOverlay::__live_expose(registry);
     crate::BrushOverlay::__live_expose_builders(registry);
     crate::BrushOverlay::__live_expose_part1(registry);
+    crate::LiquifyTool::__live_expose_variants(registry);
+    crate::LiquifyTool::__live_expose(registry);
+    crate::LiquifyStroke::__live_expose_fields(registry);
+    crate::LiquifyBrush::__live_expose_fields(registry);
+    crate::LiquifyBrush::__live_expose(registry);
     crate::ContentSpace::__live_expose_variants(registry);
     crate::ContentSpace::__live_expose(registry);
     crate::CompositionGuide::__live_expose_variants(registry);
@@ -1274,6 +1279,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::Label>(registry);
     crate::live::view::<crate::LedBar>(registry);
     crate::live::view::<crate::Link>(registry);
+    crate::live::view::<crate::LiquifyBrush>(registry);
     crate::live::view::<crate::List<Vec<crate::AnyView>>>(registry);
     crate::live::view::<crate::ListItem>(registry);
     crate::live::view::<crate::Localized<crate::AnyView>>(registry);

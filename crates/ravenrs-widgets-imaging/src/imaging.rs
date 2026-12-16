@@ -23,12 +23,14 @@ use crate::util::{self, stroke_outline};
 use crate::zoom::{ZoomRange, ZoomView, zoom_percent, zoom_stop};
 
 mod brush;
+mod liquify;
 mod overlays;
 mod transform;
 mod video;
 mod viewing;
 
 pub use brush::BrushOverlay;
+pub use liquify::{LiquifyBrush, LiquifyStroke, LiquifyTool};
 pub use overlays::{
     CompositionGuide, ContentSpace, Eyedropper, EyedropperArea, EyedropperState, Marquee, RubberBand,
     RuleOfThirdsGrid,

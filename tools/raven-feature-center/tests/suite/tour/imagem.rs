@@ -320,3 +320,46 @@ fn the_brush_sizes_from_the_keys_and_hides_its_mask() {
     c.activate("Desligar o pincel");
     assert!(c.says(&before), "{:?}", c.texts());
 }
+
+#[test]
+fn liquify_tells_its_strokes_changes_the_preview_cancels_and_applies() {
+    let mut c = Center::memory("ana");
+    c.press("Seleção e medida");
+    // The section is low on the page: a tall window shows it whole.
+    c.ui.set_viewport(Size::new(1600.0, 3200.0), 1.0);
+    c.settle();
+    assert!(c.says("Liquidificar: nenhum traço por aplicar"), "{:?}", c.texts());
+    let stroke = |c: &mut Center| {
+        let tree = c.ui.access_tree();
+        let b = tree
+            .nodes
+            .iter()
+            .find(|n| n.name.as_deref() == Some("Pincel de liquidificar"))
+            .unwrap_or_else(|| panic!("no brush: {:?}", c.texts()))
+            .bounds;
+        let (from, to) = (Point::new(b.x() + 60.0, b.y() + 60.0), Point::new(b.x() + 160.0, b.y() + 90.0));
+        c.ui.handle_event(&Event::PointerMove { position: from });
+        c.ui.handle_event(&Event::PointerDown { position: from, button: PointerButton::Primary });
+        c.settle();
+        c.ui.handle_event(&Event::PointerMove { position: Point::new(b.x() + 110.0, b.y() + 75.0) });
+        c.ui.handle_event(&Event::PointerMove { position: to });
+        c.settle();
+        c.ui.handle_event(&Event::PointerUp { position: to, button: PointerButton::Primary });
+        c.settle();
+    };
+    stroke(&mut c);
+    assert!(
+        c.says("Liquidificar: 1 traços por aplicar, último: Empurrar, raio 40, pressão 50%"),
+        "{:?}",
+        c.texts()
+    );
+    c.press("Cancelar");
+    assert!(c.says("Liquidificar: nenhum traço por aplicar"), "{:?}", c.texts());
+    assert!(c.says("Liquidificar cancelado: nenhum traço aplicado") && c.says("Aplicados até agora: 0"));
+    c.activate("Inflar");
+    stroke(&mut c);
+    stroke(&mut c);
+    assert!(c.says("2 traços por aplicar, último: Inflar"), "{:?}", c.texts());
+    c.press("Aplicar traços");
+    assert!(c.says("2 traços aplicados") && c.says("Aplicados até agora: 2"), "{:?}", c.texts());
+}

@@ -1367,3 +1367,55 @@ fn the_circle_follows_the_pointer_without_building_again() {
         round_quads(&ui)
     );
 }
+
+// -- LiquifyBrush ------------------------------------------------------------------------------
+
+fn liquify(
+    tool: &State<LiquifyTool>,
+    strokes: &std::rc::Rc<std::cell::RefCell<Vec<LiquifyStroke>>>,
+    off: bool,
+) -> Ui {
+    let radius = State::new(30.0_f32);
+    let kept = strokes.clone();
+    ui(LiquifyBrush::new(tool.binding(), radius.binding())
+        .pressure(0.7)
+        .on_stroke(move |stroke| kept.borrow_mut().push(stroke))
+        .disabled(off)
+        .stage(Canvas::new(|_, _| {}).size(400.0, 300.0)))
+}
+
+#[test]
+fn a_drag_tells_one_stroke_with_the_tool_the_radius_the_pressure_and_its_points() {
+    let tool = State::new(LiquifyTool::Push);
+    let strokes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut ui = liquify(&tool, &strokes, false);
+    down(&mut ui, Point::new(100.0, 100.0));
+    drag_to(&mut ui, Point::new(150.0, 120.0));
+    drag_to(&mut ui, Point::new(200.0, 140.0));
+    assert!(strokes.borrow().is_empty(), "told whole, when it ends");
+    up(&mut ui, Point::new(200.0, 140.0));
+    let told = strokes.borrow().clone();
+    assert_eq!(told.len(), 1);
+    let stroke = &told[0];
+    assert_eq!((stroke.tool, stroke.radius, stroke.pressure), (LiquifyTool::Push, 30.0, 0.7));
+    assert_eq!(stroke.points.first(), Some(&Point::new(100.0, 100.0)));
+    assert_eq!(stroke.points.last(), Some(&Point::new(200.0, 140.0)));
+    assert!(stroke.points.len() >= 3, "{:?}", stroke.points);
+    // The next stroke takes the tool chosen meanwhile, and starts from nothing.
+    tool.set(LiquifyTool::Bloat);
+    settle(&mut ui);
+    drag(&mut ui, Point::new(300.0, 200.0), Point::new(310.0, 210.0));
+    let told = strokes.borrow().clone();
+    assert_eq!(told.len(), 2);
+    assert_eq!(told[1].tool, LiquifyTool::Bloat);
+    assert_eq!(told[1].points.first(), Some(&Point::new(300.0, 200.0)));
+}
+
+#[test]
+fn a_disabled_liquify_brush_tells_no_stroke() {
+    let tool = State::new(LiquifyTool::Pucker);
+    let strokes = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut off = liquify(&tool, &strokes, true);
+    drag(&mut off, Point::new(100.0, 100.0), Point::new(200.0, 140.0));
+    assert!(strokes.borrow().is_empty());
+}

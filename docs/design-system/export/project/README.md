@@ -291,6 +291,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Eyedropper` | An armed button that takes the color of the point clicked, supplied by the caller | 5 |
 | Media | `Histogram` | Overlapping channels from ready-made bins, linear or logarithmic, with clip marks | 3 |
 | Media | `ImageLightbox` | A picture over the whole app, with zoom, arrows, Esc, caption and counter | 1 |
+| Media | `LiquifyBrush` | The brush of Liquify: each stroke told whole with its tool, size and pressure, in the dialog that applies or cancels them | 2 |
 | Media | `Lottie` | Plays a Lottie animation, as LottieFiles keeps them, drawn by RavenRS | 3 |
 | Media | `Marquee` | Marching ants around a rectangle, a path or loose segments | 2 |
 | Media | `Minimap` | Small copy of the content with a draggable rectangle around what is in view | 1 |
