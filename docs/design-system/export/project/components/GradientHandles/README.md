@@ -33,6 +33,7 @@ The pointer over the first control, the focus brought to it with Tab and the but
 
 ## Behavior
 
+- **Events**: `on_commit`.
 - **Keys** its first control handles once focused: `ArrowDown`, `ArrowUp`, `ArrowLeft`, `ArrowRight`, `Escape`.
 - **Accessibility**: role `Label` "Drag a handle, or on empty ground for a new one".
 - **Focus order** (Tab): Group "Linear gradient".
@@ -44,5 +45,9 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Story | Part | Size | Radius | Fill | Border | Text | Icon | Left padding |
 |---|---|---|---|---|---|---|---|---|
 | Linear | Label "Drag a handle, or on empty ground for a new one" | 349.0 × 22.0 | — | — | — | Inter 400 15.0px ink | — | 0.0 |
+
+## API
+
+Builder methods: `disabled`, `grow`, `label`, `new`, `on_commit`, `size`, `space`, `stage`.
 
 Every number above is in `GradientHandles.json` beside this card.
