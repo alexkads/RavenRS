@@ -279,3 +279,27 @@ fn the_animations_are_named_and_play_pause_and_change_speed() {
     c.activate("Tocando");
     assert!(c.says("Tocando · velocidade dobro · para no último quadro"), "{:?}", c.texts());
 }
+
+#[test]
+fn the_parametric_curve_softens_the_highlights_and_moves_a_divider() {
+    let mut c = Center::memory("ana");
+    c.press("Cor e tons");
+    assert!(c.says("Realces +0 · Claros +0"), "{:?}", c.texts());
+    c.press("Suavizar os realces");
+    assert!(c.says("Realces -30") && c.says("Sombras +20"), "{:?}", c.texts());
+    // The keys raise the region chosen, the lights at first.
+    focus(&mut c, Role::Slider, "Curva paramétrica da foto");
+    key_with(&mut c, Key::ArrowUp, shift());
+    assert!(c.says("Claros +10"), "{:?}", c.texts());
+    assert_eq!(value_of(&mut c, Role::Slider, "Curva paramétrica da foto").as_deref(), Some("Claros: +10"));
+    // The strip moves the middle divider.
+    focus(&mut c, Role::Slider, "Divisões das regiões");
+    c.key(Key::ArrowRight);
+    assert!(c.says("divisões 25/51/75"), "{:?}", c.texts());
+    c.press("Zerar as regiões");
+    assert!(
+        c.says("Realces +0 · Claros +0 · Escuros +0 · Sombras +0 · divisões 25/50/75"),
+        "{:?}",
+        c.texts()
+    );
+}

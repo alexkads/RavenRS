@@ -1079,6 +1079,18 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of a `ParametricCurve`.
+    pub parametric_curve: String,
+    /// The darkest region of a `ParametricCurve`.
+    pub tone_shadows: String,
+    /// The dark middle of a `ParametricCurve`.
+    pub tone_darks: String,
+    /// The light middle of a `ParametricCurve`.
+    pub tone_lights: String,
+    /// The lightest region of a `ParametricCurve`.
+    pub tone_highlights: String,
+    /// The strip of dividers of a `ParametricCurve`.
+    pub tone_splits: String,
     /// A `Marquee`'s name.
     pub marquee: String,
     /// A `TransformHandles`'s name.
@@ -1959,6 +1971,12 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            parametric_curve: texts.get("widgets.parametric_curve"),
+            tone_shadows: texts.get("widgets.tone_shadows"),
+            tone_darks: texts.get("widgets.tone_darks"),
+            tone_lights: texts.get("widgets.tone_lights"),
+            tone_highlights: texts.get("widgets.tone_highlights"),
+            tone_splits: texts.get("widgets.tone_splits"),
             marquee: texts.get("widgets.marquee"),
             transform: texts.get("widgets.transform"),
             crop: texts.get("widgets.crop"),

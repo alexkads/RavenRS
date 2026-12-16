@@ -1695,6 +1695,14 @@
   },
   {
    "crate": "ravenrs-widgets-imaging",
+   "tipo": "ParametricCurve",
+   "rts": {
+    "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-imaging",
    "tipo": "VideoPreview",
    "rts": {
     "ids": [

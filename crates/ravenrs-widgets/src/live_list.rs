@@ -949,6 +949,12 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::EyedropperArea::__live_expose_fields(registry);
     crate::EyedropperArea::__live_expose(registry);
     crate::EyedropperArea::__live_expose_builders(registry);
+    crate::ToneRegion::__live_expose_variants(registry);
+    crate::ToneRegion::__live_expose(registry);
+    crate::ToneRegions::__live_expose_fields(registry);
+    crate::ToneRegions::__live_expose(registry);
+    crate::ParametricCurve::__live_expose_fields(registry);
+    crate::ParametricCurve::__live_expose(registry);
     crate::BoxTransform::__live_expose_fields(registry);
     crate::BoxTransform::__live_expose(registry);
     crate::BoxHandle::__live_expose_variants(registry);
@@ -1289,6 +1295,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::PagedDocumentView>(registry);
     crate::live::view::<crate::Pagination>(registry);
     crate::live::view::<crate::ParameterForm>(registry);
+    crate::live::view::<crate::ParametricCurve>(registry);
     #[cfg(feature = "charts")]
     crate::live::view::<crate::ParticleField>(registry);
     crate::live::view::<crate::PatchPanel>(registry);
