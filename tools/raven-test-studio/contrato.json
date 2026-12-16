@@ -1625,6 +1625,14 @@
   },
   {
    "crate": "ravenrs-widgets-imaging",
+   "tipo": "BrushOverlay",
+   "rts": {
+    "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-imaging",
    "tipo": "ColorWheel",
    "rts": {
     "ids": [],
@@ -1688,6 +1696,14 @@
   {
    "crate": "ravenrs-widgets-imaging",
    "tipo": "ImageLightbox",
+   "rts": {
+    "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-imaging",
+   "tipo": "LiquifyBrush",
    "rts": {
     "ids": [],
     "acoes": []
@@ -2357,6 +2373,18 @@
    "rts": {
     "ids": [
      "row:<chave>"
+    ],
+    "acoes": [
+     "Click"
+    ]
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-lists",
+   "tipo": "ImageGrid",
+   "rts": {
+    "ids": [
+     "cell:<chave>"
     ],
     "acoes": [
      "Click"

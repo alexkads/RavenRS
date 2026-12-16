@@ -400,7 +400,7 @@ mod system {
     }
 
     fn picture(look: &Look) -> Result<tray_icon::Icon, String> {
-        tray_icon::Icon::from_rgba(look.image.pixels().to_vec(), look.image.width(), look.image.height())
+        tray_icon::Icon::from_rgba(look.image.rgba8().into_owned(), look.image.width(), look.image.height())
             .map_err(|e| e.to_string())
     }
 

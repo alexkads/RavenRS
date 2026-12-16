@@ -182,7 +182,7 @@ pub use chart::{
     ChartKind, ChartLabelAt, ChartLegend, ChartPolarGrid, ChartReference, ChartStack, ChartTooltip,
     Symbology,
 };
-pub use chat::{Chat, ChatAuthor, ChatMedia, ChatMessage, FloatingPanel};
+pub use chat::{Chat, ChatAuthor, ChatMedia, ChatMessage, ChatParticipant, ChatReceipt, FloatingPanel};
 pub use choice::{
     AnchorPoint, AspectRatio, ColorPair, ColorSwatch, FavoriteToggle, Label, NinePointAnchor, Pagination,
     SwatchGrid, ToggleButton, ToggleGroup,
@@ -258,11 +258,12 @@ pub use icon_set::IconName;
 pub use image::decode_image;
 pub use image::{ContentMode, DecodeError, Image};
 pub use imaging::{
-    BoxHandle, BoxTransform, ColorWheel, CompareMode, CompareSide, CompareView, CompositionGuide,
-    ContentSpace, CropArea, CropOverlay, CurveEditor, Eyedropper, EyedropperArea, EyedropperState,
-    FrameSource, Gradient, GradientHandles, GradientKind, Histogram, HistogramChannel, HistogramScale,
-    HueSaturation, ImageLightbox, LightboxItem, Marquee, Minimap, Protractor, RubberBand, RuleOfThirdsGrid,
-    Ruler, TransformHandles, VideoPreview, ZoomPanPaint, ZoomPanView,
+    BoxHandle, BoxTransform, BrushOverlay, ColorWheel, CompareMode, CompareSide, CompareView,
+    CompositionGuide, ContentSpace, CropArea, CropOverlay, CurveEditor, Eyedropper, EyedropperArea,
+    EyedropperState, FrameSource, Gradient, GradientHandles, GradientKind, Histogram, HistogramChannel,
+    HistogramScale, HueSaturation, ImageLightbox, LightboxItem, LiquifyBrush, LiquifyStroke, LiquifyTool,
+    Marquee, Minimap, Protractor, RubberBand, RuleOfThirdsGrid, Ruler, TransformHandles, VideoPreview,
+    ZoomPanPaint, ZoomPanView,
 };
 pub use inputs::{Checkbox, RadioGroup, SegmentedControl, Slider, Stepper, ThemeSwitcher, Toggle};
 pub use inspector::{DataInspector, PathStep, SAMPLE, field_path};
@@ -272,7 +273,8 @@ pub use link_service::{LinkOpener, Links};
 pub use links::Link;
 pub use lists::{
     Chronology, ChronologyItem, DocumentTab, DocumentTabs, FileBrowser, FileEntry, FileSort, FileSortColumn,
-    Filmstrip, FilmstripCell, LogBuffer, LogView, PagedDocumentView, SortableList, VirtualList,
+    Filmstrip, FilmstripCell, ImageGrid, ImageGridCell, LogBuffer, LogView, PagedDocumentView, SortableList,
+    VirtualList,
 };
 #[cfg(feature = "live")]
 #[doc(hidden)]
