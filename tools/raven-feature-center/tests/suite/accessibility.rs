@@ -116,6 +116,7 @@ demonstrations! {
     editor_de_expressoes => "Editor de expressões",
     cronologia => "Cronologia",
     tira_de_filme => "Tira de filme",
+    grade_de_miniaturas => "Grade de miniaturas",
     previa_de_video => "Prévia de vídeo",
     inspetor_de_dados => "Inspetor de dados",
     log_de_build => "Log de build",

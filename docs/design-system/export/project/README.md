@@ -170,7 +170,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `Timeline` | Blocks along time on named tracks: a video in seconds, or a session or a day in minutes, fitted to the width, with planned blocks, progress, shaded ranges and moments marked on a track | 6 |
 | Forms | `AttachmentStrip` | Files about to go with a message, with size, how to send each one and a way to take it out | 1 |
 | Forms | `AudioPlayerButton` | Plays and stops a recording, with progress and a transcript to open | 2 |
-| Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 4 |
+| Forms | `Chat` | A conversation: messages, a field to write, examples to start and an answer on its way | 6 |
 | Forms | `CodeEditor` | Edits code with colors, line numbers, completions and the problems marked where they are | 8 |
 | Forms | `FloatingPanel` | A panel that floats over the app in a corner, for an assistant or a chat | 3 |
 | Forms | `Playground` | Code beside what it makes, run as it is typed, with examples to start from | 3 |
@@ -184,7 +184,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Navigation | `Disclosure` | Header that shows or hides its content | 2 |
 | Navigation | `Sidebar` | Navigation column with sections, items and counts | 9 |
 | Navigation | `SidebarBrand` | The name of an app at the top of a sidebar | 1 |
-| Navigation | `DocumentTabs` | Tabs for open documents that close, move, rename and say what was not saved | 1 |
+| Navigation | `DocumentTabs` | Tabs for open documents that close, move, rename and say what was not saved | 2 |
 | Navigation | `FileBrowser` | Folders and files from the app, with a breadcrumb, sorting and selection | 3 |
 | Navigation | `YearView` | The twelve months of a year, with marks on the days | 2 |
 | Navigation | `Ribbon` | Office-style command bar with tabs, groups and quick access | 1 |
@@ -283,6 +283,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Image` | Shows an image, with fit modes | 5 |
 | Media | `ZoomControl` | Fit, 1:1, the percentage and buttons that zoom in and out | 4 |
 | Media | `Filmstrip` | A strip of thumbnails of any length, whose cells come from the app | 4 |
+| Media | `ImageGrid` | A grid of thumbnails of any length, built a row at a time, whose cells come from the app | 6 |
 | Media | `PagedDocumentView` | A bar with page and zoom over pages built only when they show | 1 |
 | Media | `ColorWheel` | Hue and saturation on a disc, by a drag or the arrow keys | 2 |
 | Media | `CompareView` | Two pictures side by side or across a divider you drag | 3 |
@@ -291,10 +292,12 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Eyedropper` | An armed button that takes the color of the point clicked, supplied by the caller | 5 |
 | Media | `Histogram` | Overlapping channels from ready-made bins, linear or logarithmic, with clip marks | 3 |
 | Media | `ImageLightbox` | A picture over the whole app, with zoom, arrows, Esc, caption and counter | 1 |
+| Media | `LiquifyBrush` | The brush of Liquify: each stroke told whole with its tool, size and pressure, in the dialog that applies or cancels them | 2 |
 | Media | `Lottie` | Plays a Lottie animation, as LottieFiles keeps them, drawn by RavenRS | 3 |
 | Media | `Marquee` | Marching ants around a rectangle, a path or loose segments | 2 |
 | Media | `Minimap` | Small copy of the content with a draggable rectangle around what is in view | 1 |
 | Media | `Protractor` | A band of ticks along an arc that sets an angle | 2 |
+| Media | `BrushOverlay` | The brush over a picture: the circle of its size and feather follows the pointer, a drag tells the stroke in the units of the picture, and the mask painted so far shows over it | 4 |
 | Media | `RubberBand` | A rectangle drawn with a drag, in the units of the content, selected on release | 2 |
 | Media | `RuleOfThirdsGrid` | Composition lines over a picture: thirds, divisions, squares or the golden ratio | 2 |
 | Media | `Ruler` | Horizontal or vertical ruler in your units, with a round step for any zoom | 1 |

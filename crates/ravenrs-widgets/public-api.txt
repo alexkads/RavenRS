@@ -22,6 +22,7 @@ enum ChartBarFrom
 enum ChartIndicator
 enum ChartLegend
 enum ChatAuthor
+enum ChatReceipt
 enum CodeLanguage
 enum CompareMode
 enum CompareSide
@@ -55,6 +56,7 @@ enum HistogramScale
 enum IconName
 enum JackFlow
 enum LedShape
+enum LiquifyTool
 enum MarkerShape
 enum ModelStatus
 enum Paint
@@ -119,6 +121,9 @@ field CellEdit::column
 field CellEdit::previous
 field CellEdit::row
 field CellEdit::value
+field ChatParticipant::id
+field ChatParticipant::image
+field ChatParticipant::name
 field ChronologyItem::badge
 field ChronologyItem::detail
 field ChronologyItem::id
@@ -159,6 +164,7 @@ field DockPanel::title
 field DockPanel::unsaved
 field DocumentTab::closable
 field DocumentTab::color
+field DocumentTab::color_name
 field DocumentTab::icon
 field DocumentTab::id
 field DocumentTab::title
@@ -231,6 +237,9 @@ field GridTableColumn::title
 field GridTableColumn::total
 field HueSaturation::hue
 field HueSaturation::saturation
+field ImageGridCell::active
+field ImageGridCell::index
+field ImageGridCell::selected
 field Jack::at
 field Jack::flow
 field Jack::id
@@ -250,6 +259,8 @@ field Labels::audio_transcribe
 field Labels::audio_transcribing
 field Labels::audio_transcript
 field Labels::breadcrumb
+field Labels::brush
+field Labels::brush_size
 field Labels::calendar_agenda_empty
 field Labels::calendar_all_day
 field Labels::calendar_events
@@ -269,9 +280,16 @@ field Labels::cards_name
 field Labels::carousel_next
 field Labels::carousel_previous
 field Labels::carousel_slide
+field Labels::chat_delivered
+field Labels::chat_failed
+field Labels::chat_internal_note
 field Labels::chat_open
 field Labels::chat_photo
 field Labels::chat_photo_loading
+field Labels::chat_read
+field Labels::chat_retry
+field Labels::chat_sending
+field Labels::chat_sent
 field Labels::chat_stop
 field Labels::clear
 field Labels::close
@@ -920,6 +938,10 @@ field Labels::zoom_fit
 field Labels::zoom_in
 field Labels::zoom_out
 field Labels::zoom_view
+field LiquifyStroke::points
+field LiquifyStroke::pressure
+field LiquifyStroke::radius
+field LiquifyStroke::tool
 field LookupItem::key
 field LookupItem::label
 field LookupRequest::limit
@@ -1198,6 +1220,8 @@ impl Clone for ChartTooltip
 impl Clone for ChatAuthor
 impl Clone for ChatMedia
 impl Clone for ChatMessage
+impl Clone for ChatParticipant
+impl Clone for ChatReceipt
 impl Clone for ChildWindow
 impl Clone for Chronology
 impl Clone for ChronologyItem
@@ -1292,6 +1316,7 @@ impl Clone for Icon
 impl Clone for IconName
 impl Clone for IconTile
 impl Clone for Image
+impl Clone for ImageGridCell
 impl Clone for IndicatorStep
 impl Clone for Jack
 impl Clone for JackFlow
@@ -1302,6 +1327,8 @@ impl Clone for LedBar
 impl Clone for LedShape
 impl Clone for LightboxItem
 impl Clone for Links
+impl Clone for LiquifyStroke
+impl Clone for LiquifyTool
 impl Clone for LiveRunner
 impl Clone for LogBuffer
 impl Clone for LookupItem
@@ -1469,6 +1496,7 @@ impl ComponentBook for Badge
 impl ComponentBook for BarChart
 impl ComponentBook for Barcode
 impl ComponentBook for Breadcrumb
+impl ComponentBook for BrushOverlay
 impl ComponentBook for Button
 impl ComponentBook for ButtonGroup
 impl ComponentBook for Calendar
@@ -1542,6 +1570,7 @@ impl ComponentBook for IconButton
 impl ComponentBook for IconTile
 impl ComponentBook for Image
 impl ComponentBook for ImageField
+impl ComponentBook for ImageGrid
 impl ComponentBook for ImageLightbox
 impl ComponentBook for InlineRename
 impl ComponentBook for InputOtp
@@ -1550,6 +1579,7 @@ impl ComponentBook for KeyBar
 impl ComponentBook for Label
 impl ComponentBook for LedBar
 impl ComponentBook for Link
+impl ComponentBook for LiquifyBrush
 impl ComponentBook for List
 impl ComponentBook for LogView
 impl ComponentBook for LookupField
@@ -1669,6 +1699,7 @@ impl Copy for ChartBarFrom
 impl Copy for ChartIndicator
 impl Copy for ChartLegend
 impl Copy for ChatAuthor
+impl Copy for ChatReceipt
 impl Copy for CodeLanguage
 impl Copy for CompareMode
 impl Copy for CompareSide
@@ -1705,8 +1736,10 @@ impl Copy for HistogramScale
 impl Copy for HueSaturation
 impl Copy for Icon
 impl Copy for IconName
+impl Copy for ImageGridCell
 impl Copy for JackFlow
 impl Copy for LedShape
+impl Copy for LiquifyTool
 impl Copy for ModelStatus
 impl Copy for Motion
 impl Copy for NoFilePicker
@@ -1782,6 +1815,7 @@ impl Debug for Barcode
 impl Debug for BoxHandle
 impl Debug for BoxTransform
 impl Debug for Breadcrumb
+impl Debug for BrushOverlay
 impl Debug for BuildCx
 impl Debug for BusySignal
 impl Debug for Button
@@ -1813,6 +1847,8 @@ impl Debug for Chat
 impl Debug for ChatAuthor
 impl Debug for ChatMedia
 impl Debug for ChatMessage
+impl Debug for ChatParticipant
+impl Debug for ChatReceipt
 impl Debug for Checkbox
 impl Debug for ChildWindow
 impl Debug for Chronology
@@ -1964,6 +2000,8 @@ impl Debug for IconName
 impl Debug for IconTile
 impl Debug for Image
 impl Debug for ImageField
+impl Debug for ImageGrid
+impl Debug for ImageGridCell
 impl Debug for ImageLightbox
 impl Debug for IndicatorStep
 impl Debug for InlineRename
@@ -1981,6 +2019,9 @@ impl Debug for LedShape
 impl Debug for LightboxItem
 impl Debug for Link
 impl Debug for Links
+impl Debug for LiquifyBrush
+impl Debug for LiquifyStroke
+impl Debug for LiquifyTool
 impl Debug for List
 impl Debug for ListItem
 impl Debug for LiveRunner
@@ -2309,6 +2350,7 @@ impl Default for KeyBar
 impl Default for Labels
 impl Default for LedShape
 impl Default for Links
+impl Default for LiquifyTool
 impl Default for LiveRunner
 impl Default for LogBuffer
 impl Default for MarkerShape
@@ -2425,6 +2467,7 @@ impl Eq for ChartBarFrom
 impl Eq for ChartIndicator
 impl Eq for ChartLegend
 impl Eq for ChatAuthor
+impl Eq for ChatReceipt
 impl Eq for CodeCompletion
 impl Eq for CodeDiagnostic
 impl Eq for CodeLanguage
@@ -2466,8 +2509,10 @@ impl Eq for Hemisphere
 impl Eq for HistogramScale
 impl Eq for Hotkey
 impl Eq for IconName
+impl Eq for ImageGridCell
 impl Eq for JackFlow
 impl Eq for LedShape
+impl Eq for LiquifyTool
 impl Eq for LookupItem
 impl Eq for LookupRequest
 impl Eq for NodeId
@@ -2580,6 +2625,7 @@ impl PartialEq for ChartIndicator
 impl PartialEq for ChartLegend
 impl PartialEq for ChartReference
 impl PartialEq for ChatAuthor
+impl PartialEq for ChatReceipt
 impl PartialEq for ChronologyItem
 impl PartialEq for CodeCompletion
 impl PartialEq for CodeDiagnostic
@@ -2645,9 +2691,12 @@ impl PartialEq for HistogramScale
 impl PartialEq for Hotkey
 impl PartialEq for HueSaturation
 impl PartialEq for IconName
+impl PartialEq for ImageGridCell
 impl PartialEq for Jack
 impl PartialEq for JackFlow
 impl PartialEq for LedShape
+impl PartialEq for LiquifyStroke
+impl PartialEq for LiquifyTool
 impl PartialEq for LookupItem
 impl PartialEq for LookupRequest
 impl PartialEq for MarkerShape
@@ -2788,6 +2837,7 @@ impl View for Badge
 impl View for BarChart
 impl View for Barcode
 impl View for Breadcrumb
+impl View for BrushOverlay
 impl View for Button
 impl View for ButtonGroup
 impl View for Calendar
@@ -2866,6 +2916,7 @@ impl View for IconButton
 impl View for IconTile
 impl View for Image
 impl View for ImageField
+impl View for ImageGrid
 impl View for ImageLightbox
 impl View for InlineRename
 impl View for InputOtp
@@ -2875,6 +2926,7 @@ impl View for Keyed
 impl View for Label
 impl View for LedBar
 impl View for Link
+impl View for LiquifyBrush
 impl View for List
 impl View for ListItem
 impl View for Localized
@@ -2999,6 +3051,7 @@ item BoxHandle::ALL
 item CalendarView::ALL
 item Frequency::ALL
 item IconName::ALL
+item LiquifyTool::ALL
 item StatusBar::HEIGHT
 item WindowKey::MAIN
 method AccessibleControl::description
@@ -3063,6 +3116,22 @@ method BoxTransform::to_world
 method Breadcrumb::new
 method Breadcrumb::on_navigate
 method Breadcrumb::root_icon
+method BrushOverlay::disabled
+method BrushOverlay::feather
+method BrushOverlay::grow
+method BrushOverlay::label
+method BrushOverlay::mask
+method BrushOverlay::mask_image
+method BrushOverlay::mask_opacity
+method BrushOverlay::mask_shown
+method BrushOverlay::max_radius
+method BrushOverlay::min_radius
+method BrushOverlay::new
+method BrushOverlay::on_stroke_end
+method BrushOverlay::on_stroke_point
+method BrushOverlay::size
+method BrushOverlay::space
+method BrushOverlay::stage
 method BuildCx::anchor
 method BuildCx::animated
 method BuildCx::animated_numbers
@@ -3342,14 +3411,18 @@ method ChartTooltip::show_total
 method ChartTooltip::value_color
 method ChartTooltip::value_format
 method Chat::busy
+method Chat::controlled
 method Chat::examples
 method Chat::intro
 method Chat::new
 method Chat::on_link
 method Chat::on_listen
+method Chat::on_retry
 method Chat::on_send
 method Chat::on_stop
+method Chat::participants
 method Chat::placeholder
+method Chat::viewer
 method ChatMedia::alt
 method ChatMedia::audio
 method ChatMedia::document
@@ -3363,11 +3436,18 @@ method ChatMessage::assistant_writing
 method ChatMessage::author
 method ChatMessage::card
 method ChatMessage::formatted
+method ChatMessage::from
+method ChatMessage::internal
 method ChatMessage::is_writing
 method ChatMessage::media
 method ChatMessage::person
+method ChatMessage::receipt
+method ChatMessage::sender
+method ChatMessage::system
 method ChatMessage::text
 method ChatMessage::when_done
+method ChatParticipant::image
+method ChatParticipant::new
 method Checkbox::disabled
 method Checkbox::leading
 method Checkbox::mixed
@@ -3716,6 +3796,7 @@ method DockPanel::new
 method DockPanel::unsaved
 method DocumentTab::closable
 method DocumentTab::color
+method DocumentTab::color_name
 method DocumentTab::icon
 method DocumentTab::new
 method DocumentTab::unsaved
@@ -4136,6 +4217,19 @@ method ImageField::most_bytes
 method ImageField::new
 method ImageField::read_only
 method ImageField::size
+method ImageGrid::cell_height
+method ImageGrid::cell_name
+method ImageGrid::cell_size
+method ImageGrid::height
+method ImageGrid::key
+method ImageGrid::label
+method ImageGrid::mode
+method ImageGrid::new
+method ImageGrid::on_activate
+method ImageGrid::on_context_menu
+method ImageGrid::on_visible
+method ImageGrid::selection
+method ImageGrid::spacing
 method ImageLightbox::label
 method ImageLightbox::new
 method ImageLightbox::wrap
@@ -4243,6 +4337,14 @@ method Link::new
 method Link::style
 method Links::open
 method Links::opened
+method LiquifyBrush::disabled
+method LiquifyBrush::label
+method LiquifyBrush::new
+method LiquifyBrush::on_stroke
+method LiquifyBrush::pressure
+method LiquifyBrush::radius_range
+method LiquifyBrush::space
+method LiquifyBrush::stage
 method List::compact
 method List::dense
 method List::new
@@ -5643,6 +5745,7 @@ struct BarChart
 struct Barcode
 struct BoxTransform
 struct Breadcrumb
+struct BrushOverlay
 struct BuildCx
 struct BusySignal
 struct Button
@@ -5664,6 +5767,7 @@ struct ChartTooltip
 struct Chat
 struct ChatMedia
 struct ChatMessage
+struct ChatParticipant
 struct Checkbox
 struct ChildWindow
 struct Chronology
@@ -5784,6 +5888,8 @@ struct IconButton
 struct IconTile
 struct Image
 struct ImageField
+struct ImageGrid
+struct ImageGridCell
 struct ImageLightbox
 struct IndicatorStep
 struct InlineRename
@@ -5799,6 +5905,8 @@ struct LedBar
 struct LightboxItem
 struct Link
 struct Links
+struct LiquifyBrush
+struct LiquifyStroke
 struct List
 struct ListItem
 struct LiveRunner
@@ -6148,6 +6256,11 @@ variant ChartLegend::Bottom
 variant ChartLegend::Top
 variant ChatAuthor::Assistant
 variant ChatAuthor::Person
+variant ChatReceipt::Delivered
+variant ChatReceipt::Failed
+variant ChatReceipt::Read
+variant ChatReceipt::Sending
+variant ChatReceipt::Sent
 variant CodeLanguage::Json
 variant CodeLanguage::Plain
 variant CodeLanguage::Rust
@@ -6488,6 +6601,10 @@ variant JackFlow::Output
 variant LedShape::Bar
 variant LedShape::Round
 variant LedShape::Square
+variant LiquifyTool::Bloat
+variant LiquifyTool::Pucker
+variant LiquifyTool::Push
+variant LiquifyTool::Reconstruct
 variant MarkerShape::Car
 variant MarkerShape::Dot
 variant MarkerShape::Path

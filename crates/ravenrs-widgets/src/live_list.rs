@@ -749,6 +749,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::ChatMedia::__live_expose_fields(registry);
     crate::ChatMedia::__live_expose(registry);
     crate::ChatAuthor::__live_expose_variants(registry);
+    crate::ChatParticipant::__live_expose_fields(registry);
+    crate::ChatParticipant::__live_expose(registry);
+    crate::ChatReceipt::__live_expose_variants(registry);
     crate::ChatMessage::__live_expose_fields(registry);
     crate::ChatMessage::__live_expose(registry);
     crate::ChatMessage::__live_expose_part1(registry);
@@ -929,6 +932,15 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::TrackMap::__live_expose_fields(registry);
     #[cfg(feature = "charts")]
     crate::TrackMap::__live_expose(registry);
+    crate::BrushOverlay::__live_expose_fields(registry);
+    crate::BrushOverlay::__live_expose(registry);
+    crate::BrushOverlay::__live_expose_builders(registry);
+    crate::BrushOverlay::__live_expose_part1(registry);
+    crate::LiquifyTool::__live_expose_variants(registry);
+    crate::LiquifyTool::__live_expose(registry);
+    crate::LiquifyStroke::__live_expose_fields(registry);
+    crate::LiquifyBrush::__live_expose_fields(registry);
+    crate::LiquifyBrush::__live_expose(registry);
     crate::ContentSpace::__live_expose_variants(registry);
     crate::ContentSpace::__live_expose(registry);
     crate::CompositionGuide::__live_expose_variants(registry);
@@ -1083,6 +1095,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::FilmstripCell::__live_expose_fields(registry);
     crate::Filmstrip::__live_expose_fields(registry);
     crate::Filmstrip::__live_expose(registry);
+    crate::ImageGridCell::__live_expose_fields(registry);
+    crate::ImageGrid::__live_expose_fields(registry);
+    crate::ImageGrid::__live_expose(registry);
     crate::LogBuffer::__live_expose_fields(registry);
     crate::LogBuffer::__live_expose(registry);
     crate::LogView::__live_expose_fields(registry);
@@ -1176,6 +1191,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     #[cfg(feature = "charts")]
     crate::live::view::<crate::Barcode>(registry);
     crate::live::view::<crate::Breadcrumb>(registry);
+    crate::live::view::<crate::BrushOverlay>(registry);
     crate::live::view::<crate::Button>(registry);
     crate::live::view::<crate::ButtonGroup>(registry);
     crate::live::view::<crate::Calendar>(registry);
@@ -1261,6 +1277,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::Image>(registry);
     #[cfg(feature = "decode")]
     crate::live::view::<crate::ImageField>(registry);
+    crate::live::view::<crate::ImageGrid>(registry);
     crate::live::view::<crate::ImageLightbox>(registry);
     crate::live::view::<crate::InlineRename>(registry);
     crate::live::view::<crate::InputOtp>(registry);
@@ -1270,6 +1287,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::Label>(registry);
     crate::live::view::<crate::LedBar>(registry);
     crate::live::view::<crate::Link>(registry);
+    crate::live::view::<crate::LiquifyBrush>(registry);
     crate::live::view::<crate::List<Vec<crate::AnyView>>>(registry);
     crate::live::view::<crate::ListItem>(registry);
     crate::live::view::<crate::Localized<crate::AnyView>>(registry);

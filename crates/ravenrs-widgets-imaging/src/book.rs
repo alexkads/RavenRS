@@ -11,6 +11,7 @@ pub fn stories() -> Vec<Meta> {
 }
 
 // rcb-scaffold: begin
+mod brush_overlay;
 mod color_wheel;
 mod compare_view;
 mod crop_overlay;
@@ -18,6 +19,7 @@ mod curve_editor;
 mod eyedropper;
 mod histogram;
 mod image_lightbox;
+mod liquify_brush;
 #[cfg(feature = "lottie")]
 mod lottie;
 mod marquee;
@@ -47,11 +49,13 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::Eyedropper as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Histogram as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::ImageLightbox as ravenrs_widgets_base::book::ComponentBook>::book());
+    all.push(<crate::LiquifyBrush as ravenrs_widgets_base::book::ComponentBook>::book());
     #[cfg(feature = "lottie")]
     all.push(<crate::Lottie as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Marquee as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Minimap as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Protractor as ravenrs_widgets_base::book::ComponentBook>::book());
+    all.push(<crate::BrushOverlay as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::RubberBand as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::RuleOfThirdsGrid as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Ruler as ravenrs_widgets_base::book::ComponentBook>::book());
