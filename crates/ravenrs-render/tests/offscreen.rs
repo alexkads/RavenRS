@@ -708,3 +708,110 @@ mod cables {
         );
     }
 }
+
+/// The same colors, as RGBA and as BGRA bytes.
+fn both_orders(width: u32, height: u32, color: impl Fn(u32, u32) -> [u8; 4]) -> (ImageData, ImageData) {
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    let mut bgra = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let [r, g, b, a] = color(x, y);
+            rgba.extend([r, g, b, a]);
+            bgra.extend([b, g, r, a]);
+        }
+    }
+    (
+        ImageData::from_rgba8(width, height, rgba).expect("rgba"),
+        ImageData::from_bgra8(width, height, bgra).expect("bgra"),
+    )
+}
+
+#[test]
+fn a_bgra_picture_draws_the_colors_of_the_rgba_one() {
+    use ravenrs_core::ImageQuad;
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, FORMAT);
+    // Red, green and blue bands, and a half-transparent orange one.
+    let band = |x: u32, _| match x * 4 / 64 {
+        0 => [255, 0, 0, 255],
+        1 => [0, 255, 0, 255],
+        2 => [0, 0, 255, 255],
+        _ => [255, 128, 0, 128],
+    };
+    let (rgba, bgra) = both_orders(64, 16, band);
+    let streaming_bgra = ImageData::streaming_bgra(64, 16, bgra.shared_pixels()).expect("frame");
+    let mut scene = Scene::new();
+    scene.set_clear_color(Color::BLACK);
+    scene.push_image(ImageQuad::new(Rect::new(0.0, 0.0, 64.0, 16.0), rgba));
+    scene.push_image(ImageQuad::new(Rect::new(0.0, 30.0, 64.0, 16.0), bgra.clone()));
+    scene.push_image(ImageQuad::new(Rect::new(0.0, 60.0, 64.0, 16.0), streaming_bgra.clone()));
+    let img = render(&gpu, &mut renderer, &scene, 1.0);
+    for x in [8, 24, 40, 56] {
+        let want = pixel(&img, x, 8);
+        assert!(close(pixel(&img, x, 38), want, 2), "at {x}: {:?} against {want:?}", pixel(&img, x, 38));
+        assert!(close(pixel(&img, x, 68), want, 2), "streamed, at {x}");
+    }
+    assert!(close(pixel(&img, 8, 38), [255, 0, 0, 255], 2), "red stays red, not blue");
+
+    // The next frame keeps the order: blue where red was.
+    let (_, next) = both_orders(64, 16, |_, _| [0, 0, 255, 255]);
+    let next = streaming_bgra.next_frame(next.shared_pixels()).expect("next frame");
+    let mut scene = Scene::new();
+    scene.set_clear_color(Color::BLACK);
+    scene.push_image(ImageQuad::new(Rect::new(0.0, 60.0, 64.0, 16.0), next));
+    let img = render(&gpu, &mut renderer, &scene, 1.0);
+    assert!(close(pixel(&img, 8, 68), [0, 0, 255, 255], 2), "{:?}", pixel(&img, 8, 68));
+}
+
+#[test]
+fn a_bgra_picture_seen_through_a_path_keeps_its_colors() {
+    let (_, bgra) = both_orders(4, 1, |x, _| if x < 2 { [255, 0, 0, 255] } else { [0, 0, 255, 255] });
+    let path = PathFill {
+        elements: box_path(20.0, 0.0, 60.0, 40.0).into(),
+        rule: FillRule::NonZero,
+        paint: PathPaint::Image { image: bgra, placement: [40.0, 0.0, 0.0, 40.0, 20.0, 0.0] },
+        transform: PathFill::IDENTITY,
+        opacity: 1.0,
+        clip: None,
+    };
+    let Some(drawn) = draw_paths(vec![path]) else { return };
+    assert!(close(pixel(&drawn, 25, 20), [255, 0, 0, 255], 2), "{:?}", pixel(&drawn, 25, 20));
+    assert!(close(pixel(&drawn, 55, 20), [0, 0, 255, 255], 2), "{:?}", pixel(&drawn, 55, 20));
+}
+
+/// What a frame of a 24 MP preview costs to reach the GPU, in RGBA and in BGRA: the BGRA one
+/// is written as it comes, with no pass over it on the CPU. `cargo test --release -p
+/// ravenrs-render --test offscreen -- --ignored --nocapture a_24_mp`.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn a_24_mp_frame_reaches_the_gpu_in_either_order() {
+    use ravenrs_core::ImageQuad;
+    use std::time::Instant;
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, FORMAT);
+    let (w, h) = (6000, 4000);
+    let bytes = vec![128_u8; (w * h * 4) as usize];
+    for (name, first) in [
+        ("RGBA", ImageData::streaming(w, h, bytes.clone()).expect("frame")),
+        ("BGRA", ImageData::streaming_bgra(w, h, bytes.clone()).expect("frame")),
+    ] {
+        let mut frame = first;
+        let mut total = std::time::Duration::ZERO;
+        for i in 0..11 {
+            let mut scene = Scene::new();
+            scene.push_image(ImageQuad::new(Rect::new(0.0, 0.0, W as f32, H as f32), frame.clone()));
+            let start = Instant::now();
+            let _ = render(&gpu, &mut renderer, &scene, 1.0);
+            if i > 0 {
+                total += start.elapsed();
+            }
+            frame = frame.next_frame(frame.shared_pixels()).expect("next");
+        }
+        // And what turning it around on the CPU would have cost, each frame.
+        let start = Instant::now();
+        let turned: Vec<u8> = bytes.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+        let swap = start.elapsed();
+        std::hint::black_box(turned);
+        eprintln!("{name}: {:?} a frame; turning it around on the CPU: {swap:?}", total / 10);
+    }
+}

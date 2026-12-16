@@ -565,8 +565,9 @@ impl PathEngine {
         for image in self.image_uploads.drain(..) {
             let Some(at) = self.image_places.get(&image.id()) else { continue };
             // Premultiplied, so that blending neighbors does not bring in the color
-            // of what is fully transparent.
-            let mut pixels = image.pixels().to_vec();
+            // of what is fully transparent. The atlas is RGBA: a BGRA picture is turned around in
+            // the same pass, which copies the pixels anyway.
+            let mut pixels = image.rgba8().into_owned();
             for pixel in pixels.as_chunks_mut::<4>().0 {
                 let alpha = u32::from(pixel[3]);
                 for channel in &mut pixel[..3] {

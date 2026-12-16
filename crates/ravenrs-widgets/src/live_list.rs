@@ -69,6 +69,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     ravenrs_core::FontRef::__live_expose(registry);
     ravenrs_core::PositionedGlyph::__live_expose_fields(registry);
     ravenrs_core::GlyphRun::__live_expose_fields(registry);
+    ravenrs_core::PixelFormat::__live_expose_variants(registry);
     ravenrs_core::ImageData::__live_expose_fields(registry);
     ravenrs_core::ImageData::__live_expose(registry);
     ravenrs_core::ImageQuad::__live_expose_fields(registry);
