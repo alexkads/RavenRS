@@ -2,6 +2,7 @@
 
 use super::*;
 use raven_feature_center::widgets::basicos::estrutura::{icones, janela, rolagem};
+use ravenrs_core::{Key, Modifiers};
 
 #[test]
 fn the_strip_picks_a_category_and_the_carousel_turns() {
@@ -108,6 +109,16 @@ fn the_menus_run_the_rail_picks_and_the_status_bar_saves() {
     assert!(c.says("Ferramenta: Selecionar"), "{:?}", c.texts());
     c.activate(janela::TOOLS[4]);
     assert!(c.says("Ferramenta: Régua"), "the rail picks a tool: {:?}", c.texts());
+    // The letter of a place opens its tool, and Shift with it goes through the group.
+    c.ui.handle_event(&Event::KeyDown { key: Key::Character("r".into()), modifiers: Modifiers::default() });
+    c.settle();
+    assert!(c.says("Ferramenta: Retângulo"), "{:?}", c.texts());
+    c.ui.handle_event(&Event::KeyDown {
+        key: Key::Character("R".into()),
+        modifiers: Modifiers { shift: true, ..Modifiers::default() },
+    });
+    c.settle();
+    assert!(c.says("Ferramenta: Elipse"), "Shift+R goes to the next of the group: {:?}", c.texts());
     assert!(c.says("Tudo salvo"), "{:?}", c.texts());
     c.press("Marcar como alterado");
     assert!(c.says("Há mudanças não salvas") && c.says("Arquivo alterado"), "{:?}", c.texts());

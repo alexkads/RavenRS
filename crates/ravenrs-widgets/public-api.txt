@@ -5359,6 +5359,7 @@ method ToolRail::icons_only
 method ToolRail::new
 method ToolRail::on_drag_tool
 method ToolRail::separator
+method ToolRail::shortcut_keys
 method ToolRail::tool
 method ToolRail::width
 method ToolRailItem::new
