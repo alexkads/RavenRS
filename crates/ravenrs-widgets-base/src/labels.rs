@@ -1093,6 +1093,10 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of `GuideLines`.
+    pub guide_lines: String,
+    /// What `GuideLines` says of how many there are, with `{count}` and `{max}`.
+    pub guide_lines_count: String,
     /// The name of `GradientHandles` over a linear gradient.
     pub gradient_linear: String,
     /// The name of `GradientHandles` over a radial gradient.
@@ -1990,6 +1994,8 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            guide_lines: texts.get("widgets.guide_lines"),
+            guide_lines_count: texts.get("widgets.guide_lines_count"),
             gradient_linear: texts.get("widgets.gradient_linear"),
             gradient_radial: texts.get("widgets.gradient_radial"),
             gradient_inverted: texts.get("widgets.gradient_inverted"),

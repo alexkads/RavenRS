@@ -237,6 +237,8 @@ field GridTable::title
 field GridTableColumn::kind
 field GridTableColumn::title
 field GridTableColumn::total
+field GuideLine::end
+field GuideLine::start
 field HueSaturation::hue
 field HueSaturation::saturation
 field ImageGridCell::active
@@ -687,6 +689,8 @@ field Labels::grid_try_again
 field Labels::grid_ungroup_column
 field Labels::grid_unpin_column
 field Labels::group_separator
+field Labels::guide_lines
+field Labels::guide_lines_count
 field Labels::help
 field Labels::histogram
 field Labels::histogram_clipped_high
@@ -1312,6 +1316,7 @@ impl Clone for GridScenario
 impl Clone for GridTable
 impl Clone for GridTableColumn
 impl Clone for GridTableKind
+impl Clone for GuideLine
 impl Clone for HelpTip
 impl Clone for Hemisphere
 impl Clone for Histogram
@@ -1568,6 +1573,7 @@ impl ComponentBook for FormLayout
 impl ComponentBook for GlassCard
 impl ComponentBook for GradientHandles
 impl ComponentBook for Grid
+impl ComponentBook for GuideLines
 impl ComponentBook for HStack
 impl ComponentBook for HelpTip
 impl ComponentBook for HeroBanner
@@ -1741,6 +1747,7 @@ impl Copy for GradientAxis
 impl Copy for GradientKind
 impl Copy for GridCellStyle
 impl Copy for GridExportFormat
+impl Copy for GuideLine
 impl Copy for Hemisphere
 impl Copy for HistogramScale
 impl Copy for HueSaturation
@@ -1997,6 +2004,8 @@ impl Debug for GridScenario
 impl Debug for GridTable
 impl Debug for GridTableColumn
 impl Debug for GridTableKind
+impl Debug for GuideLine
+impl Debug for GuideLines
 impl Debug for HStack
 impl Debug for HelpTip
 impl Debug for Hemisphere
@@ -2702,6 +2711,7 @@ impl PartialEq for GridScenario
 impl PartialEq for GridTable
 impl PartialEq for GridTableColumn
 impl PartialEq for GridTableKind
+impl PartialEq for GuideLine
 impl PartialEq for Hemisphere
 impl PartialEq for HistogramChannel
 impl PartialEq for HistogramScale
@@ -2924,6 +2934,7 @@ impl View for FormLayout
 impl View for GlassCard
 impl View for GradientHandles
 impl View for Grid
+impl View for GuideLines
 impl View for HStack
 impl View for HelpTip
 impl View for HeroBanner
@@ -4180,6 +4191,18 @@ method GridRowAction::visible
 method GridScenario::list_from_json
 method GridScenario::list_to_json
 method GridScenario::new
+method GuideLine::lean
+method GuideLine::new
+method GuideLines::disabled
+method GuideLines::grow
+method GuideLines::label
+method GuideLines::loupe
+method GuideLines::max
+method GuideLines::new
+method GuideLines::on_change
+method GuideLines::size
+method GuideLines::space
+method GuideLines::stage
 method HStack::align
 method HStack::grow
 method HStack::height
@@ -5909,6 +5932,8 @@ struct GridRowAction
 struct GridScenario
 struct GridTable
 struct GridTableColumn
+struct GuideLine
+struct GuideLines
 struct HStack
 struct HelpTip
 struct HeroBanner

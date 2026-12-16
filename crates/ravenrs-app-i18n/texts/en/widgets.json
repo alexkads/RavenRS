@@ -734,6 +734,8 @@
  "widgets.ribbon_pin": "Pin the ribbon",
  "widgets.ribbon_search": "Tell me what you want to do",
  "widgets.rubber_band": "Selection area",
+ "widgets.guide_lines": "Guide lines",
+ "widgets.guide_lines_count": "{count} of {max}",
  "widgets.gradient_linear": "Linear gradient",
  "widgets.gradient_radial": "Radial gradient",
  "widgets.gradient_inverted": "inverted",

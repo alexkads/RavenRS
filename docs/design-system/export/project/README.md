@@ -297,6 +297,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Marquee` | Marching ants around a rectangle, a path or loose segments | 2 |
 | Media | `Minimap` | Small copy of the content with a draggable rectangle around what is in view | 1 |
 | Media | `Protractor` | A band of ticks along an arc that sets an angle | 2 |
+| Media | `GuideLines` | Straight guides over a picture, as for a perspective correction: drawn with a drag, moved by their ends and removed with Delete, told in the units of the picture | 3 |
 | Media | `GradientHandles` | The handles of a linear or radial gradient over a picture: they tell its geometry in the units of the picture, and the app draws the mask | 4 |
 | Media | `BrushOverlay` | The brush over a picture: the circle of its size and feather follows the pointer, a drag tells the stroke in the units of the picture, and the mask painted so far shows over it | 4 |
 | Media | `RubberBand` | A rectangle drawn with a drag, in the units of the content, selected on release | 2 |
