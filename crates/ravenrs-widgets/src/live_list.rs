@@ -936,6 +936,13 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::BrushOverlay::__live_expose(registry);
     crate::BrushOverlay::__live_expose_builders(registry);
     crate::BrushOverlay::__live_expose_part1(registry);
+    crate::Gradient::__live_expose_variants(registry);
+    crate::Gradient::__live_expose(registry);
+    crate::GradientKind::__live_expose_variants(registry);
+    crate::GradientHandles::__live_expose_fields(registry);
+    crate::GradientHandles::__live_expose(registry);
+    crate::GradientHandles::__live_expose_builders(registry);
+    crate::GradientHandles::__live_expose_part1(registry);
     crate::LiquifyTool::__live_expose_variants(registry);
     crate::LiquifyTool::__live_expose(registry);
     crate::LiquifyStroke::__live_expose_fields(registry);
@@ -1266,6 +1273,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::FormField<crate::AnyView>>(registry);
     crate::live::view::<crate::FormLayout>(registry);
     crate::live::view::<crate::GlassCard<crate::AnyView>>(registry);
+    crate::live::view::<crate::GradientHandles>(registry);
     crate::live::view::<crate::Grid<Vec<crate::AnyView>>>(registry);
     crate::live::view::<crate::HelpTip>(registry);
     crate::live::view::<crate::HeroBanner>(registry);

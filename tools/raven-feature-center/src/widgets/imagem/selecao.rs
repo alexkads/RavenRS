@@ -3,6 +3,8 @@
 //! and rulers that follow a zoom and a pan, with a mark where the selection starts. Lines say the
 //! selection and the scale. And `BrushOverlay`: the circle of the brush with its feather, a
 //! stroke told in the units of the photo, the mask painted so far, shown and hidden.
+//! And `GradientHandles`: a linear or radial gradient drawn with a drag, turned, sized and
+//! feathered, told in the units of the photo.
 
 use ravenrs::prelude::*;
 
@@ -64,6 +66,10 @@ impl View for SelectionPage {
         let keep = cx.use_state(|| true);
         let off = cx.use_state(|| false);
         let ants = cx.use_state(|| true);
+        let gradient = cx.use_state(|| None::<Gradient>);
+        let radial = cx.use_state(|| false);
+        let gradient_off = cx.use_state(|| false);
+        let committed = cx.use_state(|| 0_u32);
         let radius = cx.use_state(|| 24.0_f32);
         let feathered = cx.use_state(|| true);
         let mask_shown = cx.use_state(|| true);
@@ -324,11 +330,84 @@ impl View for SelectionPage {
         .spacing(8.0)
         .align(Align::Start);
 
+        // Gradients: the app keeps the geometry and would draw the mask from it.
+        let kind = if radial.get() { GradientKind::Radial } else { GradientKind::Linear };
+        let (counted, said_gradient) = (committed.clone(), said.clone());
+        let handles = GradientHandles::new(gradient.binding(), kind)
+            .disabled(gradient_off.get())
+            .on_commit(move |g| {
+                counted.update(|n| *n += 1);
+                said_gradient.set(match g {
+                    Some(g) => format!("Gradiente guardado: {:.0}°", g.angle()),
+                    None => "Gradiente apagado".to_owned(),
+                });
+            })
+            .label("Gradiente na foto")
+            .stage(picture(image.clone(), shown.width, shown.height, "Paisagem para o gradiente"))
+            .space(ContentSpace::Fit(PHOTO));
+        let told_gradient = match gradient.get() {
+            Some(g @ Gradient::Linear { start, end }) => format!(
+                "Linear de ({}, {}) a ({}, {}), {:.0}°",
+                start.x.round(),
+                start.y.round(),
+                end.x.round(),
+                end.y.round(),
+                g.angle()
+            ),
+            Some(Gradient::Radial { center, radius, angle, feather, inverted }) => format!(
+                "Radial em ({}, {}), {} × {}, {:.0}°, pena {:.0}%{}",
+                center.x.round(),
+                center.y.round(),
+                radius.width.round(),
+                radius.height.round(),
+                angle,
+                feather * 100.0,
+                if inverted { ", invertido" } else { "" }
+            ),
+            Some(_) => "Outro gradiente".to_owned(),
+            None => "Nenhum gradiente: arraste sobre a foto".to_owned(),
+        };
+        let (flip, middle_of, wants_radial) = (gradient.clone(), gradient.clone(), radial.clone());
+        let gradients = VStack::new((
+            heading("Gradientes"),
+            note("Arrastar desenha; as alças movem, giram e mudam a pena. As setas movem a última alça; Delete apaga."),
+            HStack::new((
+                Toggle::new(radial.binding()).label("Radial"),
+                Toggle::new(gradient_off.binding()).label("Desligar o gradiente"),
+                Button::new("Inverter").style(ButtonStyle::Secondary).on_click(move || {
+                    flip.update(|g| *g = g.map(Gradient::inverted));
+                }),
+                Button::new("Novo no centro").style(ButtonStyle::Secondary).on_click(move || {
+                    let (w, h) = (PHOTO.width, PHOTO.height);
+                    let g = if wants_radial.get() {
+                        Gradient::radial(Point::new(w / 2.0, h / 2.0), Size::new(w / 5.0, h / 6.0))
+                    } else {
+                        Gradient::linear(Point::new(w / 2.0, h * 0.2), Point::new(w / 2.0, h * 0.5))
+                            .turned(10.0)
+                            .moved(0.0, 4.0)
+                    };
+                    middle_of.set(Some(g));
+                }),
+            ))
+            .spacing(12.0)
+            .wrap(),
+            handles,
+            Text::new(format!("{told_gradient} · guardado {} vez(es)", committed.get())).foreground(Semantic::InkMuted),
+        ))
+        .spacing(8.0);
         cx.child(
-            &VStack::new((selecting, painting, outlines, rulers, liquifying, Text::new(said.get())))
-                .spacing(24.0)
-                .padding(if narrow { 0.0 } else { 16.0 })
-                .align(Align::Stretch),
+            &VStack::new((
+                selecting,
+                painting,
+                outlines,
+                rulers,
+                liquifying,
+                gradients,
+                Text::new(said.get()),
+            ))
+            .spacing(24.0)
+            .padding(if narrow { 0.0 } else { 16.0 })
+            .align(Align::Stretch),
         )
     }
 }

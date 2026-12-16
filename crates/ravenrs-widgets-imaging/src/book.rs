@@ -17,6 +17,7 @@ mod compare_view;
 mod crop_overlay;
 mod curve_editor;
 mod eyedropper;
+mod gradient_handles;
 mod histogram;
 mod image_lightbox;
 mod liquify_brush;
@@ -55,6 +56,7 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::Marquee as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Minimap as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::Protractor as ravenrs_widgets_base::book::ComponentBook>::book());
+    all.push(<crate::GradientHandles as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::BrushOverlay as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::RubberBand as ravenrs_widgets_base::book::ComponentBook>::book());
     all.push(<crate::RuleOfThirdsGrid as ravenrs_widgets_base::book::ComponentBook>::book());

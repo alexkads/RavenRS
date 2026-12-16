@@ -281,6 +281,40 @@ fn the_animations_are_named_and_play_pause_and_change_speed() {
 }
 
 #[test]
+fn a_gradient_is_drawn_turned_inverted_and_deleted() {
+    let mut c = Center::memory("ana");
+    c.press("Seleção e medida");
+    // The section is low on the page: a tall window shows it whole.
+    c.ui.set_viewport(Size::new(1600.0, 3200.0), 1.0);
+    c.settle();
+    assert!(c.says("Nenhum gradiente: arraste sobre a foto"), "{:?}", c.texts());
+    c.press("Novo no centro");
+    assert!(c.says("Linear de "), "{:?}", c.texts());
+    assert_eq!(
+        c.ui.access_tree()
+            .nodes
+            .iter()
+            .find(|n| n.name.as_deref() == Some("Gradiente na foto"))
+            .map(|n| n.role),
+        Some(Role::Group)
+    );
+    // The arrows move it whole and each move is kept.
+    focus(&mut c, Role::Group, "Gradiente na foto");
+    c.key(Key::ArrowRight);
+    assert!(c.says("guardado 1 vez(es)") && c.says("Gradiente guardado: "), "{:?}", c.texts());
+    // A radial one, inverted.
+    c.activate("Radial");
+    c.press("Novo no centro");
+    assert!(c.says("Radial em "), "{:?}", c.texts());
+    c.press("Inverter");
+    assert!(c.says(", invertido"), "{:?}", c.texts());
+    // Delete takes it away.
+    focus(&mut c, Role::Group, "Gradiente na foto");
+    c.key(Key::Delete);
+    assert!(c.says("Gradiente apagado") && c.says("Nenhum gradiente"), "{:?}", c.texts());
+}
+
+#[test]
 fn the_brush_sizes_from_the_keys_and_hides_its_mask() {
     let mut c = Center::memory("ana");
     c.press("Seleção e medida");

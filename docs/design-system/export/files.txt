@@ -585,6 +585,9 @@ project/components/Minimap/Minimap.json
 project/components/Protractor/README.md
 project/components/Protractor/preview.html
 project/components/Protractor/Protractor.json
+project/components/GradientHandles/README.md
+project/components/GradientHandles/preview.html
+project/components/GradientHandles/GradientHandles.json
 project/components/BrushOverlay/README.md
 project/components/BrushOverlay/preview.html
 project/components/BrushOverlay/BrushOverlay.json

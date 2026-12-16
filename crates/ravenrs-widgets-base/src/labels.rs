@@ -1093,6 +1093,12 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of `GradientHandles` over a linear gradient.
+    pub gradient_linear: String,
+    /// The name of `GradientHandles` over a radial gradient.
+    pub gradient_radial: String,
+    /// What `GradientHandles` adds to a radial gradient turned inside out.
+    pub gradient_inverted: String,
     /// The name of a `BrushOverlay`.
     pub brush: String,
     /// What a `BrushOverlay` says of its size, with `{size}` for the radius.
@@ -1984,6 +1990,9 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            gradient_linear: texts.get("widgets.gradient_linear"),
+            gradient_radial: texts.get("widgets.gradient_radial"),
+            gradient_inverted: texts.get("widgets.gradient_inverted"),
             brush: texts.get("widgets.brush"),
             brush_size: texts.get("widgets.brush_size"),
             marquee: texts.get("widgets.marquee"),
