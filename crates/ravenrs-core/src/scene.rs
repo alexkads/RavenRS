@@ -356,7 +356,7 @@ impl ImageData {
         match self.format {
             PixelFormat::Rgba8 => std::borrow::Cow::Borrowed(&self.pixels),
             PixelFormat::Bgra8 => std::borrow::Cow::Owned(
-                self.pixels.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect(),
+                self.pixels.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, a]| [b, g, r, a]).collect(),
             ),
         }
     }

@@ -53,7 +53,8 @@ pub fn picture_in(format: PixelFormat) -> ImageData {
     let rgba = picture(1.0).shared_pixels();
     match format {
         PixelFormat::Bgra8 => {
-            let bgra: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+            let bgra: Vec<u8> =
+                rgba.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, a]| [b, g, r, a]).collect();
             ImageData::from_bgra8(160, 90, bgra)
         }
         _ => ImageData::from_rgba8(160, 90, rgba),

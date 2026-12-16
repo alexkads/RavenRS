@@ -809,7 +809,8 @@ fn a_24_mp_frame_reaches_the_gpu_in_either_order() {
         }
         // And what turning it around on the CPU would have cost, each frame.
         let start = Instant::now();
-        let turned: Vec<u8> = bytes.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+        let turned: Vec<u8> =
+            bytes.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, a]| [b, g, r, a]).collect();
         let swap = start.elapsed();
         std::hint::black_box(turned);
         eprintln!("{name}: {:?} a frame; turning it around on the CPU: {swap:?}", total / 10);
