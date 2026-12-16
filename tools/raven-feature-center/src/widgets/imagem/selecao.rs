@@ -249,8 +249,83 @@ impl View for SelectionPage {
             .foreground(Semantic::InkMuted),
         ))
         .spacing(8.0);
+        // Liquify: the tools, the size and the pressure, the brush over a preview that changes at
+        // each stroke, and the buttons that apply or forget the strokes.
+        const LIQUIFY_TOOLS: [&str; 4] = ["Empurrar", "Inflar", "Contrair", "Restaurar"];
+        let liquify_tool = cx.use_state(|| LiquifyTool::Push);
+        let liquify_radius = cx.use_state(|| 40.0_f32);
+        let liquify_pressure = cx.use_state(|| 0.5_f32);
+        let pending = cx.use_state(Vec::<LiquifyStroke>::new);
+        let applied = cx.use_state(|| 0_usize);
+        let preview = cx.use_state(|| image.clone());
+        let (kept, previewed) = (pending.clone(), preview.clone());
+        let liquify_locked = cx.use_state(|| false);
+        let liquify_brush = LiquifyBrush::new(liquify_tool.binding(), liquify_radius.binding())
+            .pressure(liquify_pressure.get())
+            .disabled(liquify_locked.get())
+            .radius_range(8.0, 160.0)
+            .on_stroke(move |stroke| {
+                kept.update(|all| all.push(stroke));
+                // The preview of the strokes so far: a new picture at each one, made once.
+                let warmth = 0.3 + 0.08 * (kept.get().len() % 6) as f32;
+                previewed.set(photo(PHOTO.width as u32, PHOTO.height as u32, warmth));
+            })
+            .label("Pincel de liquidificar")
+            .stage(picture(preview.get(), shown.width, shown.height, "Prévia do liquidificar"))
+            .space(ContentSpace::Fit(PHOTO));
+        let chosen_tool = liquify_tool.binding().map(
+            |t| LiquifyTool::ALL.iter().position(|x| x == t).unwrap_or(0),
+            |t, i| *t = LiquifyTool::ALL[i.min(3)],
+        );
+        let (cancel, cancelled, unpreview, original) =
+            (pending.clone(), said.clone(), preview.clone(), image.clone());
+        let (apply, done, applied_said) = (pending.clone(), applied.clone(), said.clone());
+        let last = pending.get().last().map(|s| {
+            format!(
+                "último: {}, raio {:.0}, pressão {:.0}%, {} pontos",
+                LIQUIFY_TOOLS[LiquifyTool::ALL.iter().position(|x| *x == s.tool).unwrap_or(0)],
+                s.radius,
+                s.pressure * 100.0,
+                s.points.len()
+            )
+        });
+        let liquifying = VStack::new((
+            heading("Liquidificar"),
+            note("Escolha a ferramenta, o tamanho e a pressão e arraste sobre a foto. Cada traço muda a prévia; Cancelar esquece os traços."),
+            SegmentedControl::new(chosen_tool, LIQUIFY_TOOLS),
+            HStack::new((
+                Slider::new(liquify_radius.binding()).range(8.0, 160.0).width(200.0).label("Tamanho do pincel"),
+                Slider::new(liquify_pressure.binding()).range(0.0, 1.0).width(200.0).label("Pressão"),
+                Toggle::new(liquify_locked.binding()).label("Travar o pincel"),
+            ))
+            .spacing(16.0)
+            .wrap(),
+            liquify_brush,
+            Text::new(match last {
+                Some(last) => format!("Liquidificar: {} traços por aplicar, {last}", pending.get().len()),
+                None => "Liquidificar: nenhum traço por aplicar".to_string(),
+            }),
+            HStack::new((
+                Button::new("Cancelar").style(ButtonStyle::Secondary).on_click(move || {
+                    cancel.set(Vec::new());
+                    unpreview.set(original.clone());
+                    cancelled.set("Liquidificar cancelado: nenhum traço aplicado".to_string());
+                }),
+                Button::new("Aplicar traços").on_click(move || {
+                    let count = apply.get().len();
+                    done.update(|n| *n += count);
+                    apply.set(Vec::new());
+                    applied_said.set(format!("{count} traços aplicados"));
+                }),
+            ))
+            .spacing(8.0),
+            Text::new(format!("Aplicados até agora: {}", applied.get())).foreground(Semantic::InkMuted),
+        ))
+        .spacing(8.0)
+        .align(Align::Start);
+
         cx.child(
-            &VStack::new((selecting, painting, outlines, rulers, Text::new(said.get())))
+            &VStack::new((selecting, painting, outlines, rulers, liquifying, Text::new(said.get())))
                 .spacing(24.0)
                 .padding(if narrow { 0.0 } else { 16.0 })
                 .align(Align::Stretch),

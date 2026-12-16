@@ -186,6 +186,7 @@
 {"crate": "ravenrs-widgets-imaging", "tipo": "Histogram", "pagina": "Cor e tons", "recursos": ["clip_share", "height", "label", "new", "scale", "size", "zones"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "ImageLightbox", "pagina": "Ver imagens", "recursos": ["label", "new", "wrap"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "Lottie", "pagina": "Animação", "recursos": ["alt", "looping", "new", "playing", "size", "speed"]},
+{"crate": "ravenrs-widgets-imaging", "tipo": "LiquifyBrush", "pagina": "Seleção e medida", "recursos": ["disabled", "label", "new", "on_stroke", "pressure", "radius_range", "space", "stage"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "Marquee", "pagina": "Seleção e medida", "recursos": ["animated", "label", "path", "rect", "segments"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "Minimap", "pagina": "Ver imagens", "recursos": ["content_size", "custom", "image", "label", "max_size", "press_zoom"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "Protractor", "pagina": "Recortar e girar", "recursos": ["disabled", "label", "new", "on_commit", "range", "step", "width"]},
