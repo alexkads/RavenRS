@@ -742,7 +742,7 @@ impl App {
     /// The app's picture for the title bar and the task bar.
     fn window_icon(&self) -> Option<Icon> {
         let image = self.icon.as_ref()?;
-        Icon::from_rgba(image.pixels().to_vec(), image.width(), image.height())
+        Icon::from_rgba(image.rgba8().into_owned(), image.width(), image.height())
             .inspect_err(|e| tracing::warn!(error = %e, "could not use the window icon"))
             .ok()
     }

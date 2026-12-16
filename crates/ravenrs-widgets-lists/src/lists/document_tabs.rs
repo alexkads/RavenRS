@@ -34,6 +34,8 @@ pub struct DocumentTab {
     pub title: String,
     /// A color for telling it apart.
     pub color: Option<Color>,
+    /// What the color is called, for whoever does not see it: read with the tab ("red label").
+    pub color_name: Option<String>,
     /// It has changes that were not saved.
     pub unsaved: bool,
     /// An icon before its title.
@@ -46,12 +48,27 @@ pub struct DocumentTab {
 impl DocumentTab {
     /// A tab called `title`.
     pub fn new(id: u64, title: impl Into<String>) -> Self {
-        Self { id, title: title.into(), color: None, unsaved: false, icon: None, closable: true }
+        Self {
+            id,
+            title: title.into(),
+            color: None,
+            color_name: None,
+            unsaved: false,
+            icon: None,
+            closable: true,
+        }
     }
 
     /// A color for telling it apart.
     pub fn color(mut self, color: Color) -> Self {
         self.color = Some(color);
+        self
+    }
+
+    /// What the color is called ("red label"), said with the tab: the color alone is not seen by a
+    /// screen reader, and a tab told apart only by color would be the same as the others to it.
+    pub fn color_name(mut self, name: impl Into<String>) -> Self {
+        self.color_name = Some(name.into());
         self
     }
 
@@ -311,7 +328,14 @@ impl View for TabView<'_> {
         cx.focusable(node, radius);
         cx.semantics(node, {
             let semantics = Semantics::new(Role::Tab).name(tab.title.clone()).selected(on);
-            if tab.unsaved { semantics.description(labels.unsaved.clone()) } else { semantics }
+            // The color is said only when it shows: a name without a color would describe nothing.
+            let color = tab.color.and(tab.color_name.clone());
+            match (color, tab.unsaved) {
+                (Some(color), true) => semantics.description(format!("{color}, {}", labels.unsaved)),
+                (Some(color), false) => semantics.description(color),
+                (None, true) => semantics.description(labels.unsaved.clone()),
+                (None, false) => semantics,
+            }
         });
         let count = strip.tabs.len();
         let apply: Rc<dyn Fn(usize, usize)> = {

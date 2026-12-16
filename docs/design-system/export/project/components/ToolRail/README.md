@@ -10,10 +10,14 @@ A narrow bar of tools with their names under their icons.
 |---|---|---|---|
 | `separator` | on/off | `false` |  |
 | `open` | number 0–5 by 1 | `0` | How the example starts. |
+| `groups` | on/off | `false` | A photo editor's rail, its groups and keys. |
+| `columns` | number 1–2 by 1 | `1` |  |
 
 ## Stories
 
-- **Example**: 72 × 237 pt, settings `{"open":0.0,"separator":false}`
+- **Example**: 72 × 237 pt, settings `{"columns":1.0,"groups":false,"open":0.0,"separator":false}`
+- **Groups**: 72 × 414 pt, settings `{"columns":1.0,"groups":true,"open":0.0,"separator":false}`
+- **Two columns**: 78 × 160 pt, settings `{"columns":2.0,"groups":true,"open":0.0,"separator":false}`
 
 ## Sizing
 
@@ -44,10 +48,23 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Example | Button "Zoom" | 68.0 × 56.0 | radius-md | transparent | — | Inter 600 12.0px ink-muted | zoom-in 18.0px ink-muted | 17.0 |
 | Example | Button "Fades" | 68.0 × 56.0 | radius-md | transparent | — | Inter 600 12.0px ink-muted | layers 18.0px ink-muted | space-4 |
 | Example | Button "Shape" | 68.0 × 56.0 | radius-md | transparent | — | Inter 600 12.0px ink-muted | square 18.0px ink-muted | 15.0 |
+| Groups | Button "Move" | 68.0 × 56.0 | radius-md | accent@20 | — | Inter 600 12.0px ink | mouse-pointer 18.0px ink | 17.0 |
+| Groups | Button "Crop" | 68.0 × 56.0 | radius-md | transparent | — | Inter 600 12.0px ink-muted | scissors 18.0px ink-muted | 19.0 |
+| Groups | Button "Lasso" | 68.0 × 56.0 | radius-md | transparent | — | Inter 600 12.0px ink-muted | circle 18.0px ink-muted | space-4 |
+| Groups | Button "Brush" | 68.0 × 56.0 | radius-md | transparent | — | Inter 600 12.0px ink-muted | paintbrush 18.0px ink-muted | space-4 |
+| Groups | Button "Pen" | 68.0 × 56.0 | radius-md | transparent | — | Inter 600 12.0px ink-muted | route 18.0px ink-muted | 22.0 |
+| Groups | Button "Text" | 68.0 × 56.0 | radius-md | transparent | — | Inter 600 12.0px ink-muted | type 18.0px ink-muted | 21.0 |
+| Two columns | Button "Move" | 36.0 × 36.0 | radius-md | accent@20 | — | — | mouse-pointer 18.0px ink | 9.0 |
+| Two columns | Button "Crop" | 36.0 × 36.0 | radius-md | transparent | — | — | scissors 18.0px ink-muted | 9.0 |
+| Two columns | Button "Lasso" | 36.0 × 36.0 | radius-md | transparent | — | — | circle 18.0px ink-muted | 9.0 |
+| Two columns | Button "Brush" | 36.0 × 36.0 | radius-md | transparent | — | — | paintbrush 18.0px ink-muted | 9.0 |
+| Two columns | Button "Pen" | 36.0 × 36.0 | radius-md | transparent | — | — | route 18.0px ink-muted | 9.0 |
+| Two columns | Button "Text" | 36.0 × 36.0 | radius-md | transparent | — | — | type 18.0px ink-muted | 9.0 |
+| Two columns | Button "Zoom" | 36.0 × 36.0 | radius-md | transparent | — | — | zoom-in 18.0px ink-muted | 9.0 |
 
 ## API
 
-Builder methods: `columns`, `icons_only`, `new`, `on_drag_tool`, `separator`, `tool`, `width`.
+Builder methods: `columns`, `icons_only`, `new`, `on_drag_tool`, `separator`, `shortcut_keys`, `tool`, `width`.
 
 ## Example
 

@@ -22,6 +22,7 @@ enum ChartBarFrom
 enum ChartIndicator
 enum ChartLegend
 enum ChatAuthor
+enum ChatReceipt
 enum CodeLanguage
 enum CompareMode
 enum CompareSide
@@ -47,20 +48,25 @@ enum Flag
 enum FloatingCorner
 enum FlowChange
 enum Frequency
+enum Gradient
 enum GradientAxis
+enum GradientKind
 enum GridExportFormat
 enum GridTableKind
+enum GuideAxis
 enum Hemisphere
 enum HistogramScale
 enum IconName
 enum JackFlow
 enum LedShape
+enum LiquifyTool
 enum MarkerShape
 enum ModelStatus
 enum Paint
 enum ParamKind
 enum ParamOptions
 enum PathStep
+enum PenSegment
 enum Placement
 enum RecurrenceEnd
 enum RibbonSize
@@ -80,6 +86,7 @@ enum TimeUnit
 enum TimelineEdit
 enum ToastPosition
 enum Tone
+enum ToneRegion
 enum TrackCamera
 enum TrackCorner
 enum TrackView
@@ -119,6 +126,9 @@ field CellEdit::column
 field CellEdit::previous
 field CellEdit::row
 field CellEdit::value
+field ChatParticipant::id
+field ChatParticipant::image
+field ChatParticipant::name
 field ChronologyItem::badge
 field ChronologyItem::detail
 field ChronologyItem::id
@@ -159,6 +169,7 @@ field DockPanel::title
 field DockPanel::unsaved
 field DocumentTab::closable
 field DocumentTab::color
+field DocumentTab::color_name
 field DocumentTab::icon
 field DocumentTab::id
 field DocumentTab::title
@@ -229,8 +240,13 @@ field GridTable::title
 field GridTableColumn::kind
 field GridTableColumn::title
 field GridTableColumn::total
+field GuideLine::end
+field GuideLine::start
 field HueSaturation::hue
 field HueSaturation::saturation
+field ImageGridCell::active
+field ImageGridCell::index
+field ImageGridCell::selected
 field Jack::at
 field Jack::flow
 field Jack::id
@@ -250,6 +266,8 @@ field Labels::audio_transcribe
 field Labels::audio_transcribing
 field Labels::audio_transcript
 field Labels::breadcrumb
+field Labels::brush
+field Labels::brush_size
 field Labels::calendar_agenda_empty
 field Labels::calendar_all_day
 field Labels::calendar_events
@@ -269,9 +287,16 @@ field Labels::cards_name
 field Labels::carousel_next
 field Labels::carousel_previous
 field Labels::carousel_slide
+field Labels::chat_delivered
+field Labels::chat_failed
+field Labels::chat_internal_note
 field Labels::chat_open
 field Labels::chat_photo
 field Labels::chat_photo_loading
+field Labels::chat_read
+field Labels::chat_retry
+field Labels::chat_sending
+field Labels::chat_sent
 field Labels::chat_stop
 field Labels::clear
 field Labels::close
@@ -589,6 +614,9 @@ field Labels::folder_empty
 field Labels::folder_word
 field Labels::form_errors
 field Labels::full_date
+field Labels::gradient_inverted
+field Labels::gradient_linear
+field Labels::gradient_radial
 field Labels::grid_add_row
 field Labels::grid_all_values
 field Labels::grid_apply
@@ -664,6 +692,8 @@ field Labels::grid_try_again
 field Labels::grid_ungroup_column
 field Labels::grid_unpin_column
 field Labels::group_separator
+field Labels::guide_lines
+field Labels::guide_lines_count
 field Labels::help
 field Labels::histogram
 field Labels::histogram_clipped_high
@@ -753,6 +783,7 @@ field Labels::param_none
 field Labels::param_remove
 field Labels::param_required
 field Labels::param_retry
+field Labels::parametric_curve
 field Labels::patch_connected_to
 field Labels::patch_flip
 field Labels::patch_free
@@ -766,6 +797,10 @@ field Labels::patch_show_back
 field Labels::patch_taken
 field Labels::patch_two_inputs
 field Labels::patch_two_outputs
+field Labels::pen_path
+field Labels::pen_path_closed
+field Labels::pen_path_open
+field Labels::pen_path_points
 field Labels::pick_color
 field Labels::pick_date
 field Labels::pick_date_range
@@ -831,6 +866,9 @@ field Labels::ribbon_pin
 field Labels::ribbon_search
 field Labels::rubber_band
 field Labels::ruler
+field Labels::ruler_guides
+field Labels::ruler_guides_count
+field Labels::ruler_guides_locked
 field Labels::sankey_cycle
 field Labels::scheduler_resources
 field Labels::scroll_back
@@ -887,6 +925,11 @@ field Labels::timeline_planned
 field Labels::today
 field Labels::toggle_sidebar
 field Labels::tomorrow
+field Labels::tone_darks
+field Labels::tone_highlights
+field Labels::tone_lights
+field Labels::tone_shadows
+field Labels::tone_splits
 field Labels::track
 field Labels::track_sector
 field Labels::transform
@@ -922,6 +965,10 @@ field Labels::zoom_fit
 field Labels::zoom_in
 field Labels::zoom_out
 field Labels::zoom_view
+field LiquifyStroke::points
+field LiquifyStroke::pressure
+field LiquifyStroke::radius
+field LiquifyStroke::tool
 field LookupItem::key
 field LookupItem::label
 field LookupRequest::limit
@@ -977,6 +1024,11 @@ field ParticlePhysics::wake
 field ParticlePhysics::wake_fade
 field PatchLink::from
 field PatchLink::to
+field PenPath::closed
+field PenPath::points
+field PenPoint::at
+field PenPoint::handle_in
+field PenPoint::handle_out
 field PickedFile::bytes
 field PickedFile::name
 field PickedFile::size
@@ -995,6 +1047,8 @@ field Resource::id
 field Resource::name
 field Resource::subtitle
 field Resource::unavailable
+field RulerGuide::at
+field RulerGuide::axis
 field RunOutput::lines
 field RunOutput::problems
 field Scan::from_reader
@@ -1030,6 +1084,11 @@ field TimelineRange::from_ms
 field TimelineRange::title
 field TimelineRange::to_ms
 field TimelineRange::tone
+field ToneRegions::darks
+field ToneRegions::highlights
+field ToneRegions::lights
+field ToneRegions::shadows
+field ToneRegions::splits
 field TrackSample::curvature
 field TrackSample::direction
 field TrackSample::point
@@ -1204,6 +1263,8 @@ impl Clone for ChartTooltip
 impl Clone for ChatAuthor
 impl Clone for ChatMedia
 impl Clone for ChatMessage
+impl Clone for ChatParticipant
+impl Clone for ChatReceipt
 impl Clone for ChildWindow
 impl Clone for Chronology
 impl Clone for ChronologyItem
@@ -1272,7 +1333,9 @@ impl Clone for FlowSelection
 impl Clone for FlowViewport
 impl Clone for Frequency
 impl Clone for FullScreen
+impl Clone for Gradient
 impl Clone for GradientAxis
+impl Clone for GradientKind
 impl Clone for GridCellStyle
 impl Clone for GridColumn
 impl Clone for GridCurrent
@@ -1287,6 +1350,8 @@ impl Clone for GridScenario
 impl Clone for GridTable
 impl Clone for GridTableColumn
 impl Clone for GridTableKind
+impl Clone for GuideAxis
+impl Clone for GuideLine
 impl Clone for HelpTip
 impl Clone for Hemisphere
 impl Clone for Histogram
@@ -1298,6 +1363,7 @@ impl Clone for Icon
 impl Clone for IconName
 impl Clone for IconTile
 impl Clone for Image
+impl Clone for ImageGridCell
 impl Clone for IndicatorStep
 impl Clone for Jack
 impl Clone for JackFlow
@@ -1308,6 +1374,8 @@ impl Clone for LedBar
 impl Clone for LedShape
 impl Clone for LightboxItem
 impl Clone for Links
+impl Clone for LiquifyStroke
+impl Clone for LiquifyTool
 impl Clone for LiveRunner
 impl Clone for LogBuffer
 impl Clone for LookupItem
@@ -1334,6 +1402,9 @@ impl Clone for ParticleShape
 impl Clone for PatchLink
 impl Clone for PatchPanel
 impl Clone for PathStep
+impl Clone for PenPath
+impl Clone for PenPoint
+impl Clone for PenSegment
 impl Clone for PickedFile
 impl Clone for Placement
 impl Clone for ProgressBar
@@ -1349,6 +1420,7 @@ impl Clone for Resource
 impl Clone for RibbonSize
 impl Clone for RichText
 impl Clone for Ruler
+impl Clone for RulerGuide
 impl Clone for RunOutput
 impl Clone for SankeyChart
 impl Clone for Scan
@@ -1404,6 +1476,8 @@ impl Clone for ToastExtras
 impl Clone for ToastPosition
 impl Clone for Toasts
 impl Clone for Tone
+impl Clone for ToneRegion
+impl Clone for ToneRegions
 impl Clone for ToolRailItem
 impl Clone for TrackCamera
 impl Clone for TrackCorner
@@ -1476,6 +1550,7 @@ impl ComponentBook for Badge
 impl ComponentBook for BarChart
 impl ComponentBook for Barcode
 impl ComponentBook for Breadcrumb
+impl ComponentBook for BrushOverlay
 impl ComponentBook for Button
 impl ComponentBook for ButtonGroup
 impl ComponentBook for Calendar
@@ -1538,7 +1613,9 @@ impl ComponentBook for Footer
 impl ComponentBook for FormField
 impl ComponentBook for FormLayout
 impl ComponentBook for GlassCard
+impl ComponentBook for GradientHandles
 impl ComponentBook for Grid
+impl ComponentBook for GuideLines
 impl ComponentBook for HStack
 impl ComponentBook for HelpTip
 impl ComponentBook for HeroBanner
@@ -1549,6 +1626,7 @@ impl ComponentBook for IconButton
 impl ComponentBook for IconTile
 impl ComponentBook for Image
 impl ComponentBook for ImageField
+impl ComponentBook for ImageGrid
 impl ComponentBook for ImageLightbox
 impl ComponentBook for InlineRename
 impl ComponentBook for InputOtp
@@ -1557,6 +1635,7 @@ impl ComponentBook for KeyBar
 impl ComponentBook for Label
 impl ComponentBook for LedBar
 impl ComponentBook for Link
+impl ComponentBook for LiquifyBrush
 impl ComponentBook for List
 impl ComponentBook for LogView
 impl ComponentBook for LookupField
@@ -1574,8 +1653,10 @@ impl ComponentBook for PageHeader
 impl ComponentBook for PagedDocumentView
 impl ComponentBook for Pagination
 impl ComponentBook for ParameterForm
+impl ComponentBook for ParametricCurve
 impl ComponentBook for ParticleField
 impl ComponentBook for PatchPanel
+impl ComponentBook for PathEditor
 impl ComponentBook for Playground
 impl ComponentBook for Popover
 impl ComponentBook for ProgressBar
@@ -1593,6 +1674,7 @@ impl ComponentBook for RichText
 impl ComponentBook for RubberBand
 impl ComponentBook for RuleOfThirdsGrid
 impl ComponentBook for Ruler
+impl ComponentBook for RulerGuides
 impl ComponentBook for SankeyChart
 impl ComponentBook for ScanField
 impl ComponentBook for Scheduler
@@ -1677,6 +1759,7 @@ impl Copy for ChartBarFrom
 impl Copy for ChartIndicator
 impl Copy for ChartLegend
 impl Copy for ChatAuthor
+impl Copy for ChatReceipt
 impl Copy for CodeLanguage
 impl Copy for CompareMode
 impl Copy for CompareSide
@@ -1705,27 +1788,36 @@ impl Copy for Flag
 impl Copy for FloatingCorner
 impl Copy for FlowViewport
 impl Copy for Frequency
+impl Copy for Gradient
 impl Copy for GradientAxis
+impl Copy for GradientKind
 impl Copy for GridCellStyle
 impl Copy for GridExportFormat
+impl Copy for GuideAxis
+impl Copy for GuideLine
 impl Copy for Hemisphere
 impl Copy for HistogramScale
 impl Copy for HueSaturation
 impl Copy for Icon
 impl Copy for IconName
+impl Copy for ImageGridCell
 impl Copy for JackFlow
 impl Copy for LedShape
+impl Copy for LiquifyTool
 impl Copy for ModelStatus
 impl Copy for Motion
 impl Copy for NoFilePicker
 impl Copy for NodeId
 impl Copy for ParticleCamera
 impl Copy for ParticlePhysics
+impl Copy for PenPoint
+impl Copy for PenSegment
 impl Copy for Placement
 impl Copy for QuadPaint
 impl Copy for RecurrenceEnd
 impl Copy for RecurrenceRule
 impl Copy for RibbonSize
+impl Copy for RulerGuide
 impl Copy for SchedulerChange
 impl Copy for ScrollRange
 impl Copy for SegmentState
@@ -1751,6 +1843,8 @@ impl Copy for TimeUnit
 impl Copy for TimelineEdit
 impl Copy for ToastPosition
 impl Copy for Tone
+impl Copy for ToneRegion
+impl Copy for ToneRegions
 impl Copy for TrackCamera
 impl Copy for TrackCorner
 impl Copy for TrackSample
@@ -1790,6 +1884,7 @@ impl Debug for Barcode
 impl Debug for BoxHandle
 impl Debug for BoxTransform
 impl Debug for Breadcrumb
+impl Debug for BrushOverlay
 impl Debug for BuildCx
 impl Debug for BusySignal
 impl Debug for Button
@@ -1821,6 +1916,8 @@ impl Debug for Chat
 impl Debug for ChatAuthor
 impl Debug for ChatMedia
 impl Debug for ChatMessage
+impl Debug for ChatParticipant
+impl Debug for ChatReceipt
 impl Debug for Checkbox
 impl Debug for ChildWindow
 impl Debug for Chronology
@@ -1940,7 +2037,10 @@ impl Debug for FormLayout
 impl Debug for Frequency
 impl Debug for FullScreen
 impl Debug for GlassCard
+impl Debug for Gradient
 impl Debug for GradientAxis
+impl Debug for GradientHandles
+impl Debug for GradientKind
 impl Debug for Grid
 impl Debug for GridCellStyle
 impl Debug for GridColumn
@@ -1956,6 +2056,9 @@ impl Debug for GridScenario
 impl Debug for GridTable
 impl Debug for GridTableColumn
 impl Debug for GridTableKind
+impl Debug for GuideAxis
+impl Debug for GuideLine
+impl Debug for GuideLines
 impl Debug for HStack
 impl Debug for HelpTip
 impl Debug for Hemisphere
@@ -1972,6 +2075,8 @@ impl Debug for IconName
 impl Debug for IconTile
 impl Debug for Image
 impl Debug for ImageField
+impl Debug for ImageGrid
+impl Debug for ImageGridCell
 impl Debug for ImageLightbox
 impl Debug for IndicatorStep
 impl Debug for InlineRename
@@ -1989,6 +2094,9 @@ impl Debug for LedShape
 impl Debug for LightboxItem
 impl Debug for Link
 impl Debug for Links
+impl Debug for LiquifyBrush
+impl Debug for LiquifyStroke
+impl Debug for LiquifyTool
 impl Debug for List
 impl Debug for ListItem
 impl Debug for LiveRunner
@@ -2029,13 +2137,18 @@ impl Debug for ParamKind
 impl Debug for ParamOptions
 impl Debug for ParamValues
 impl Debug for ParameterForm
+impl Debug for ParametricCurve
 impl Debug for ParticleCamera
 impl Debug for ParticleField
 impl Debug for ParticlePhysics
 impl Debug for ParticleShape
 impl Debug for PatchLink
 impl Debug for PatchPanel
+impl Debug for PathEditor
 impl Debug for PathStep
+impl Debug for PenPath
+impl Debug for PenPoint
+impl Debug for PenSegment
 impl Debug for PickedFile
 impl Debug for Placement
 impl Debug for Playground
@@ -2068,6 +2181,8 @@ impl Debug for RichText
 impl Debug for RubberBand
 impl Debug for RuleOfThirdsGrid
 impl Debug for Ruler
+impl Debug for RulerGuide
+impl Debug for RulerGuides
 impl Debug for RunOutput
 impl Debug for SankeyChart
 impl Debug for Scan
@@ -2174,6 +2289,8 @@ impl Debug for Toggle
 impl Debug for ToggleButton
 impl Debug for ToggleGroup
 impl Debug for Tone
+impl Debug for ToneRegion
+impl Debug for ToneRegions
 impl Debug for ToolRail
 impl Debug for ToolRailItem
 impl Debug for Toolbar
@@ -2308,10 +2425,12 @@ impl Default for FormLayout
 impl Default for Frequency
 impl Default for FullScreen
 impl Default for GradientAxis
+impl Default for GradientKind
 impl Default for GridCellStyle
 impl Default for GridCurrent
 impl Default for GridLayout
 impl Default for GridPage
+impl Default for GuideAxis
 impl Default for Hemisphere
 impl Default for HistogramScale
 impl Default for HueSaturation
@@ -2319,6 +2438,7 @@ impl Default for KeyBar
 impl Default for Labels
 impl Default for LedShape
 impl Default for Links
+impl Default for LiquifyTool
 impl Default for LiveRunner
 impl Default for LogBuffer
 impl Default for MarkerShape
@@ -2333,6 +2453,7 @@ impl Default for Paint
 impl Default for ParamValues
 impl Default for ParticleCamera
 impl Default for ParticlePhysics
+impl Default for PenPath
 impl Default for Receipt
 impl Default for RecurrenceEnd
 impl Default for RecurrenceRule
@@ -2372,6 +2493,8 @@ impl Default for ToastExtras
 impl Default for ToastPosition
 impl Default for Toasts
 impl Default for Tone
+impl Default for ToneRegion
+impl Default for ToneRegions
 impl Default for Toolbar
 impl Default for TrackCamera
 impl Default for TrackCorner
@@ -2435,6 +2558,7 @@ impl Eq for ChartBarFrom
 impl Eq for ChartIndicator
 impl Eq for ChartLegend
 impl Eq for ChatAuthor
+impl Eq for ChatReceipt
 impl Eq for CodeCompletion
 impl Eq for CodeDiagnostic
 impl Eq for CodeLanguage
@@ -2470,14 +2594,18 @@ impl Eq for FlowIssue
 impl Eq for FlowSelection
 impl Eq for Frequency
 impl Eq for GradientAxis
+impl Eq for GradientKind
 impl Eq for GridCellStyle
 impl Eq for GridExportFormat
+impl Eq for GuideAxis
 impl Eq for Hemisphere
 impl Eq for HistogramScale
 impl Eq for Hotkey
 impl Eq for IconName
+impl Eq for ImageGridCell
 impl Eq for JackFlow
 impl Eq for LedShape
+impl Eq for LiquifyTool
 impl Eq for LookupItem
 impl Eq for LookupRequest
 impl Eq for NodeId
@@ -2515,6 +2643,7 @@ impl Eq for TimeUnit
 impl Eq for TimelineEdit
 impl Eq for ToastPosition
 impl Eq for Tone
+impl Eq for ToneRegion
 impl Eq for TrackCamera
 impl Eq for TrackCorner
 impl Eq for Turn
@@ -2590,6 +2719,7 @@ impl PartialEq for ChartIndicator
 impl PartialEq for ChartLegend
 impl PartialEq for ChartReference
 impl PartialEq for ChatAuthor
+impl PartialEq for ChatReceipt
 impl PartialEq for ChronologyItem
 impl PartialEq for CodeCompletion
 impl PartialEq for CodeDiagnostic
@@ -2639,7 +2769,9 @@ impl PartialEq for FlowKind
 impl PartialEq for FlowSelection
 impl PartialEq for FlowViewport
 impl PartialEq for Frequency
+impl PartialEq for Gradient
 impl PartialEq for GradientAxis
+impl PartialEq for GradientKind
 impl PartialEq for GridCellStyle
 impl PartialEq for GridExportFormat
 impl PartialEq for GridLayout
@@ -2649,15 +2781,20 @@ impl PartialEq for GridScenario
 impl PartialEq for GridTable
 impl PartialEq for GridTableColumn
 impl PartialEq for GridTableKind
+impl PartialEq for GuideAxis
+impl PartialEq for GuideLine
 impl PartialEq for Hemisphere
 impl PartialEq for HistogramChannel
 impl PartialEq for HistogramScale
 impl PartialEq for Hotkey
 impl PartialEq for HueSaturation
 impl PartialEq for IconName
+impl PartialEq for ImageGridCell
 impl PartialEq for Jack
 impl PartialEq for JackFlow
 impl PartialEq for LedShape
+impl PartialEq for LiquifyStroke
+impl PartialEq for LiquifyTool
 impl PartialEq for LookupItem
 impl PartialEq for LookupRequest
 impl PartialEq for MarkerShape
@@ -2674,6 +2811,9 @@ impl PartialEq for ParticlePhysics
 impl PartialEq for ParticleShape
 impl PartialEq for PatchLink
 impl PartialEq for PathStep
+impl PartialEq for PenPath
+impl PartialEq for PenPoint
+impl PartialEq for PenSegment
 impl PartialEq for PickedFile
 impl PartialEq for Placement
 impl PartialEq for QuadPaint
@@ -2683,6 +2823,7 @@ impl PartialEq for RecurrenceRule
 impl PartialEq for RecurrenceSet
 impl PartialEq for Resource
 impl PartialEq for RibbonSize
+impl PartialEq for RulerGuide
 impl PartialEq for RunOutput
 impl PartialEq for Scan
 impl PartialEq for SchedulerChange
@@ -2716,6 +2857,8 @@ impl PartialEq for Toast
 impl PartialEq for ToastExtras
 impl PartialEq for ToastPosition
 impl PartialEq for Tone
+impl PartialEq for ToneRegion
+impl PartialEq for ToneRegions
 impl PartialEq for TrackCamera
 impl PartialEq for TrackCorner
 impl PartialEq for TrackGeometry
@@ -2799,6 +2942,7 @@ impl View for Badge
 impl View for BarChart
 impl View for Barcode
 impl View for Breadcrumb
+impl View for BrushOverlay
 impl View for Button
 impl View for ButtonGroup
 impl View for Calendar
@@ -2866,7 +3010,9 @@ impl View for Footer
 impl View for FormField
 impl View for FormLayout
 impl View for GlassCard
+impl View for GradientHandles
 impl View for Grid
+impl View for GuideLines
 impl View for HStack
 impl View for HelpTip
 impl View for HeroBanner
@@ -2877,6 +3023,7 @@ impl View for IconButton
 impl View for IconTile
 impl View for Image
 impl View for ImageField
+impl View for ImageGrid
 impl View for ImageLightbox
 impl View for InlineRename
 impl View for InputOtp
@@ -2886,6 +3033,7 @@ impl View for Keyed
 impl View for Label
 impl View for LedBar
 impl View for Link
+impl View for LiquifyBrush
 impl View for List
 impl View for ListItem
 impl View for Localized
@@ -2905,8 +3053,10 @@ impl View for PageHeader
 impl View for PagedDocumentView
 impl View for Pagination
 impl View for ParameterForm
+impl View for ParametricCurve
 impl View for ParticleField
 impl View for PatchPanel
+impl View for PathEditor
 impl View for Playground
 impl View for Popover
 impl View for ProgressBar
@@ -2925,6 +3075,7 @@ impl View for RichText
 impl View for RubberBand
 impl View for RuleOfThirdsGrid
 impl View for Ruler
+impl View for RulerGuides
 impl View for SankeyChart
 impl View for ScanField
 impl View for Scheduler
@@ -3011,7 +3162,9 @@ item BoxHandle::ALL
 item CalendarView::ALL
 item Frequency::ALL
 item IconName::ALL
+item LiquifyTool::ALL
 item StatusBar::HEIGHT
+item ToneRegion::ALL
 item WindowKey::MAIN
 method AccessibleControl::description
 method AccessibleControl::name
@@ -3075,6 +3228,22 @@ method BoxTransform::to_world
 method Breadcrumb::new
 method Breadcrumb::on_navigate
 method Breadcrumb::root_icon
+method BrushOverlay::disabled
+method BrushOverlay::feather
+method BrushOverlay::grow
+method BrushOverlay::label
+method BrushOverlay::mask
+method BrushOverlay::mask_image
+method BrushOverlay::mask_opacity
+method BrushOverlay::mask_shown
+method BrushOverlay::max_radius
+method BrushOverlay::min_radius
+method BrushOverlay::new
+method BrushOverlay::on_stroke_end
+method BrushOverlay::on_stroke_point
+method BrushOverlay::size
+method BrushOverlay::space
+method BrushOverlay::stage
 method BuildCx::anchor
 method BuildCx::animated
 method BuildCx::animated_numbers
@@ -3354,14 +3523,18 @@ method ChartTooltip::show_total
 method ChartTooltip::value_color
 method ChartTooltip::value_format
 method Chat::busy
+method Chat::controlled
 method Chat::examples
 method Chat::intro
 method Chat::new
 method Chat::on_link
 method Chat::on_listen
+method Chat::on_retry
 method Chat::on_send
 method Chat::on_stop
+method Chat::participants
 method Chat::placeholder
+method Chat::viewer
 method ChatMedia::alt
 method ChatMedia::audio
 method ChatMedia::document
@@ -3375,11 +3548,18 @@ method ChatMessage::assistant_writing
 method ChatMessage::author
 method ChatMessage::card
 method ChatMessage::formatted
+method ChatMessage::from
+method ChatMessage::internal
 method ChatMessage::is_writing
 method ChatMessage::media
 method ChatMessage::person
+method ChatMessage::receipt
+method ChatMessage::sender
+method ChatMessage::system
 method ChatMessage::text
 method ChatMessage::when_done
+method ChatParticipant::image
+method ChatParticipant::new
 method Checkbox::disabled
 method Checkbox::leading
 method Checkbox::mixed
@@ -3728,6 +3908,7 @@ method DockPanel::new
 method DockPanel::unsaved
 method DocumentTab::closable
 method DocumentTab::color
+method DocumentTab::color_name
 method DocumentTab::icon
 method DocumentTab::new
 method DocumentTab::unsaved
@@ -4020,6 +4201,21 @@ method GlassCard::corner_radius
 method GlassCard::new
 method GlassCard::padding
 method GlassCard::shadow
+method Gradient::angle
+method Gradient::inverted
+method Gradient::linear
+method Gradient::middle
+method Gradient::moved
+method Gradient::radial
+method Gradient::turned
+method GradientHandles::disabled
+method GradientHandles::grow
+method GradientHandles::label
+method GradientHandles::new
+method GradientHandles::on_commit
+method GradientHandles::size
+method GradientHandles::space
+method GradientHandles::stage
 method Grid::new
 method Grid::spacing
 method GridCellStyle::new
@@ -4078,6 +4274,18 @@ method GridRowAction::visible
 method GridScenario::list_from_json
 method GridScenario::list_to_json
 method GridScenario::new
+method GuideLine::lean
+method GuideLine::new
+method GuideLines::disabled
+method GuideLines::grow
+method GuideLines::label
+method GuideLines::loupe
+method GuideLines::max
+method GuideLines::new
+method GuideLines::on_change
+method GuideLines::size
+method GuideLines::space
+method GuideLines::stage
 method HStack::align
 method HStack::grow
 method HStack::height
@@ -4148,6 +4356,19 @@ method ImageField::most_bytes
 method ImageField::new
 method ImageField::read_only
 method ImageField::size
+method ImageGrid::cell_height
+method ImageGrid::cell_name
+method ImageGrid::cell_size
+method ImageGrid::height
+method ImageGrid::key
+method ImageGrid::label
+method ImageGrid::mode
+method ImageGrid::new
+method ImageGrid::on_activate
+method ImageGrid::on_context_menu
+method ImageGrid::on_visible
+method ImageGrid::selection
+method ImageGrid::spacing
 method ImageLightbox::label
 method ImageLightbox::new
 method ImageLightbox::wrap
@@ -4255,6 +4476,14 @@ method Link::new
 method Link::style
 method Links::open
 method Links::opened
+method LiquifyBrush::disabled
+method LiquifyBrush::label
+method LiquifyBrush::new
+method LiquifyBrush::on_stroke
+method LiquifyBrush::pressure
+method LiquifyBrush::radius_range
+method LiquifyBrush::space
+method LiquifyBrush::stage
 method List::compact
 method List::dense
 method List::new
@@ -4430,6 +4659,11 @@ method ParameterForm::on_apply
 method ParameterForm::on_discard
 method ParameterForm::on_load
 method ParameterForm::options
+method ParametricCurve::disabled
+method ParametricCurve::histogram
+method ParametricCurve::label
+method ParametricCurve::new
+method ParametricCurve::size
 method ParticleCamera::distance
 method ParticleCamera::flat
 method ParticleCamera::orbit
@@ -4505,6 +4739,22 @@ method PatchPanel::retract
 method PatchPanel::size
 method PatchPanel::texture_of
 method PatchPanel::thickness
+method PathEditor::disabled
+method PathEditor::grow
+method PathEditor::label
+method PathEditor::new
+method PathEditor::on_change
+method PathEditor::size
+method PathEditor::space
+method PathEditor::stage
+method PenPath::elements
+method PenPath::is_empty
+method PenPath::new
+method PenPath::segments
+method PenPoint::corner
+method PenPoint::is_corner
+method PenPoint::smooth
+method PenSegment::at
 method PickedFile::extension
 method PickedFile::new
 method Playground::action
@@ -4660,6 +4910,18 @@ method Ruler::scale
 method Ruler::thickness
 method Ruler::vertical
 method Ruler::whole_units
+method RulerGuide::horizontal
+method RulerGuide::vertical
+method RulerGuides::disabled
+method RulerGuides::grow
+method RulerGuides::label
+method RulerGuides::locked
+method RulerGuides::new
+method RulerGuides::on_change
+method RulerGuides::size
+method RulerGuides::space
+method RulerGuides::stage
+method RulerGuides::thickness
 method RunOutput::is_empty
 method RunOutput::new
 method SankeyChart::align
@@ -5170,11 +5432,18 @@ method ToggleButton::new
 method ToggleButton::pill
 method ToggleGroup::multiple
 method ToggleGroup::single
+method ToneRegions::get
+method ToneRegions::region_at
+method ToneRegions::split_limits
+method ToneRegions::value_at
+method ToneRegions::with
+method ToneRegions::with_split
 method ToolRail::columns
 method ToolRail::icons_only
 method ToolRail::new
 method ToolRail::on_drag_tool
 method ToolRail::separator
+method ToolRail::shortcut_keys
 method ToolRail::tool
 method ToolRail::width
 method ToolRailItem::new
@@ -5666,6 +5935,7 @@ struct BarChart
 struct Barcode
 struct BoxTransform
 struct Breadcrumb
+struct BrushOverlay
 struct BuildCx
 struct BusySignal
 struct Button
@@ -5687,6 +5957,7 @@ struct ChartTooltip
 struct Chat
 struct ChatMedia
 struct ChatMessage
+struct ChatParticipant
 struct Checkbox
 struct ChildWindow
 struct Chronology
@@ -5781,6 +6052,7 @@ struct FormGroup
 struct FormLayout
 struct FullScreen
 struct GlassCard
+struct GradientHandles
 struct Grid
 struct GridCellStyle
 struct GridColumn
@@ -5794,6 +6066,8 @@ struct GridRowAction
 struct GridScenario
 struct GridTable
 struct GridTableColumn
+struct GuideLine
+struct GuideLines
 struct HStack
 struct HelpTip
 struct HeroBanner
@@ -5807,6 +6081,8 @@ struct IconButton
 struct IconTile
 struct Image
 struct ImageField
+struct ImageGrid
+struct ImageGridCell
 struct ImageLightbox
 struct IndicatorStep
 struct InlineRename
@@ -5822,6 +6098,8 @@ struct LedBar
 struct LightboxItem
 struct Link
 struct Links
+struct LiquifyBrush
+struct LiquifyStroke
 struct List
 struct ListItem
 struct LiveRunner
@@ -5857,12 +6135,16 @@ struct PaintCx
 struct ParamField
 struct ParamValues
 struct ParameterForm
+struct ParametricCurve
 struct ParticleCamera
 struct ParticleField
 struct ParticlePhysics
 struct ParticleShape
 struct PatchLink
 struct PatchPanel
+struct PathEditor
+struct PenPath
+struct PenPoint
 struct PickedFile
 struct Playground
 struct Popover
@@ -5892,6 +6174,8 @@ struct RichText
 struct RubberBand
 struct RuleOfThirdsGrid
 struct Ruler
+struct RulerGuide
+struct RulerGuides
 struct RunOutput
 struct SankeyChart
 struct Scan
@@ -5982,6 +6266,7 @@ struct Toasts
 struct Toggle
 struct ToggleButton
 struct ToggleGroup
+struct ToneRegions
 struct ToolRail
 struct ToolRailItem
 struct Toolbar
@@ -6173,6 +6458,11 @@ variant ChartLegend::Bottom
 variant ChartLegend::Top
 variant ChatAuthor::Assistant
 variant ChatAuthor::Person
+variant ChatReceipt::Delivered
+variant ChatReceipt::Failed
+variant ChatReceipt::Read
+variant ChatReceipt::Sending
+variant ChatReceipt::Sent
 variant CodeLanguage::Json
 variant CodeLanguage::Plain
 variant CodeLanguage::Rust
@@ -6283,11 +6573,15 @@ variant Frequency::Monthly
 variant Frequency::Once
 variant Frequency::Weekly
 variant Frequency::Yearly
+variant Gradient::Linear
+variant Gradient::Radial
 variant GradientAxis::Along
 variant GradientAxis::Depth
 variant GradientAxis::Height
 variant GradientAxis::Horizontal
 variant GradientAxis::Vertical
+variant GradientKind::Linear
+variant GradientKind::Radial
 variant GridExportFormat::Csv
 variant GridExportFormat::Pdf
 variant GridExportFormat::Xlsx
@@ -6295,6 +6589,8 @@ variant GridTableKind::Boolean
 variant GridTableKind::Date
 variant GridTableKind::Number
 variant GridTableKind::Text
+variant GuideAxis::Horizontal
+variant GuideAxis::Vertical
 variant Hemisphere::Northern
 variant Hemisphere::Southern
 variant HistogramScale::Linear
@@ -6513,6 +6809,10 @@ variant JackFlow::Output
 variant LedShape::Bar
 variant LedShape::Round
 variant LedShape::Square
+variant LiquifyTool::Bloat
+variant LiquifyTool::Pucker
+variant LiquifyTool::Push
+variant LiquifyTool::Reconstruct
 variant MarkerShape::Car
 variant MarkerShape::Dot
 variant MarkerShape::Path
@@ -6539,6 +6839,8 @@ variant ParamOptions::Loading
 variant ParamOptions::Ready
 variant PathStep::Key
 variant PathStep::Row
+variant PenSegment::Cubic
+variant PenSegment::Line
 variant Placement::Above
 variant Placement::AboveCenter
 variant Placement::At
@@ -6621,6 +6923,10 @@ variant Tone::Ink
 variant Tone::Neutral
 variant Tone::Success
 variant Tone::Warning
+variant ToneRegion::Darks
+variant ToneRegion::Highlights
+variant ToneRegion::Lights
+variant ToneRegion::Shadows
 variant TrackCamera::Chase
 variant TrackCamera::Overview
 variant TrackCorner::BottomLeft

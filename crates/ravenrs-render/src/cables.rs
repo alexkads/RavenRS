@@ -563,7 +563,8 @@ impl CablePictures {
             return None;
         }
         let at = u32::try_from(self.pixels.len()).ok()?;
-        self.pixels.extend(image.pixels().as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)));
+        // The shader reads RGBA: a BGRA picture is turned around once, when it joins the buffer.
+        self.pixels.extend(image.rgba8().as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)));
         self.placed.insert(image.id(), at);
         Some(at)
     }

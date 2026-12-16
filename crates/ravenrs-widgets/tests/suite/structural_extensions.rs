@@ -1401,3 +1401,45 @@ fn a_tool_dragged_out_of_a_rail_says_which_and_where() {
     assert!(heard.iter().any(|(i, phase)| *i == 1 && *phase == DragPhase::End), "{heard:?}");
     assert_eq!(tool.get(), 0, "a drag does not open the tool");
 }
+
+fn shift_key(ui: &mut Ui, key: Key) {
+    ui.handle_event(&Event::KeyDown { key, modifiers: Modifiers { shift: true, ..Modifiers::default() } });
+    ui.update();
+    ui.update();
+}
+
+#[test]
+fn shift_and_the_letter_go_through_the_tools_of_a_group() {
+    let tool = State::new(0);
+    let mut ui = ui(rail(&tool).shortcut_keys(true));
+    key(&mut ui, Key::Character("m".into()));
+    assert_eq!(tool.get(), 1, "the letter opens the tool the place shows");
+    shift_key(&mut ui, Key::Character("M".into()));
+    assert_eq!(tool.get(), 2, "Shift goes to the next of the group");
+    let tree = ui.access_tree();
+    assert_eq!(named(&tree, Role::Button, "Ellipse").selected, Some(true), "and the button shows it");
+    shift_key(&mut ui, Key::Character("M".into()));
+    shift_key(&mut ui, Key::Character("M".into()));
+    assert_eq!(tool.get(), 1, "and comes back round");
+    // The place remembers the last one: away and back by the letter.
+    shift_key(&mut ui, Key::Character("M".into()));
+    click_node(&mut ui, Role::Button, "Brush");
+    key(&mut ui, Key::Character("m".into()));
+    assert_eq!(tool.get(), 2);
+}
+
+#[test]
+fn the_shortcuts_are_only_shown_unless_asked_and_a_lone_tool_has_no_triangle() {
+    let tool = State::new(0);
+    let mut shown = ui(rail(&tool));
+    key(&mut shown, Key::Character("m".into()));
+    assert_eq!(tool.get(), 0, "shown only, by default");
+    // The same rail with and without a variant: only the group draws the triangle.
+    let lone = ui(ToolRail::new(tool.binding(), [(IconName::Pencil, "Brush")])
+        .tool(ToolRailItem::new(IconName::Square, "Rectangle")));
+    let grouped = ui(ToolRail::new(tool.binding(), [(IconName::Pencil, "Brush")])
+        .tool(ToolRailItem::new(IconName::Square, "Rectangle").variant(IconName::Circle, "Ellipse")));
+    let triangles =
+        |ui: &Ui| ui.scene().primitives().iter().filter(|p| matches!(p, Primitive::Path(_))).count();
+    assert_eq!(triangles(&grouped) - triangles(&lone), 1, "only the group shows the triangle");
+}

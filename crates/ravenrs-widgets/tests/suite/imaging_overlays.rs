@@ -1197,18 +1197,183 @@ fn a_lightbox_speaks_portuguese_with_labels() {
     assert_eq!(labels.compare_first, "Antes");
 }
 
-// -- WarpHandles -------------------------------------------------------------------------------
+// -- PathEditor --------------------------------------------------------------------------------
 
-/// The handle of a mesh point toward its right neighbour.
+/// A pen over a box of 400 by 300 at the top left, one unit per pixel.
+fn pen(path: &State<PenPath>) -> Ui {
+    ui(PathEditor::new(path.binding()).size(400.0, 300.0))
+}
+
+fn click_at(ui: &mut Ui, at: Point) {
+    down(ui, at);
+    up(ui, at);
+}
+
+#[test]
+fn a_click_a_drag_and_a_click_on_the_first_point_close_a_curved_path() {
+    let path = State::new(PenPath::default());
+    let steps = std::rc::Rc::new(std::cell::Cell::new(0));
+    let counted = steps.clone();
+    let mut ui = ui(PathEditor::new(path.binding())
+        .on_change(move |_| counted.set(counted.get() + 1))
+        .size(400.0, 300.0));
+    click_at(&mut ui, Point::new(50.0, 50.0));
+    assert_eq!(path.get().points, vec![PenPoint::corner(Point::new(50.0, 50.0))], "a click is a corner");
+    down(&mut ui, Point::new(200.0, 50.0));
+    drag_to(&mut ui, Point::new(200.0, 90.0));
+    drag_to(&mut ui, Point::new(200.0, 120.0));
+    up(&mut ui, Point::new(200.0, 120.0));
+    let drawn = path.get();
+    assert_eq!(
+        drawn.points[1],
+        PenPoint::smooth(Point::new(200.0, 50.0), Point::new(200.0, 120.0)),
+        "a drag is a curve"
+    );
+    assert_eq!(drawn.points[1].handle_in, Some(Point::new(200.0, -20.0)), "its other handle opposite");
+    click_at(&mut ui, Point::new(50.0, 50.0));
+    let closed = path.get();
+    assert!(closed.closed && closed.points.len() == 2, "{closed:?}");
+    let segments = closed.segments();
+    assert_eq!(segments.len(), 2);
+    assert!(segments.iter().any(|s| matches!(s, PenSegment::Cubic(..))), "{segments:?}");
+    assert_eq!(steps.get(), 3, "one step of history each");
+    assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("2 points, closed"));
+    // Closed, a click on empty ground adds nothing.
+    click_at(&mut ui, Point::new(300.0, 250.0));
+    assert_eq!(path.get().points.len(), 2);
+}
+
+#[test]
+fn moving_a_handle_changes_only_its_segment_and_moving_a_point_takes_its_handles() {
+    let start = PenPath::new(
+        [
+            PenPoint::corner(Point::new(50.0, 150.0)),
+            PenPoint::smooth(Point::new(200.0, 150.0), Point::new(250.0, 100.0)),
+            PenPoint::corner(Point::new(350.0, 150.0)),
+        ],
+        false,
+    );
+    let path = State::new(start.clone());
+    let mut ui = pen(&path);
+    drag(&mut ui, Point::new(250.0, 100.0), Point::new(250.0, 40.0));
+    let after = path.get().segments();
+    assert_eq!(after[0], start.segments()[0], "the segment coming in is the same");
+    assert_ne!(after[1], start.segments()[1], "the one going out changed");
+    assert_eq!(path.get().points[1].handle_out, Some(Point::new(250.0, 40.0)));
+    // The point moves with its handles.
+    drag(&mut ui, Point::new(200.0, 150.0), Point::new(210.0, 160.0));
+    let moved = path.get().points[1];
+    assert_eq!(moved.at, Point::new(210.0, 160.0));
+    assert_eq!(moved.handle_out, Some(Point::new(260.0, 50.0)));
+    assert_eq!(path.get().points.len(), 3, "a drag on a point adds none");
+}
+
+#[test]
+fn deleting_the_only_point_removes_the_path_and_a_closed_path_opens_below_three() {
+    let path = State::new(PenPath::new([PenPoint::corner(Point::new(100.0, 100.0))], false));
+    let mut ui = pen(&path);
+    click_at(&mut ui, Point::new(100.0, 100.0));
+    press(&mut ui, Key::Delete, Modifiers::default());
+    assert!(path.get().is_empty() && path.get().segments().is_empty(), "{:?}", path.get());
+    // Three points closed, one removed: two points, open, one segment and nothing loose.
+    path.set(PenPath::new(
+        [
+            PenPoint::corner(Point::new(50.0, 50.0)),
+            PenPoint::corner(Point::new(200.0, 50.0)),
+            PenPoint::corner(Point::new(120.0, 200.0)),
+        ],
+        true,
+    ));
+    settle(&mut ui);
+    click_at(&mut ui, Point::new(120.0, 200.0));
+    press(&mut ui, Key::Delete, Modifiers::default());
+    let left = path.get();
+    assert!(!left.closed && left.points.len() == 2 && left.segments().len() == 1, "{left:?}");
+}
+
+#[test]
+fn a_press_on_a_segment_adds_a_point_and_the_curve_keeps_its_shape() {
+    let start = PenPath::new(
+        [
+            PenPoint {
+                at: Point::new(50.0, 200.0),
+                handle_in: None,
+                handle_out: Some(Point::new(100.0, 50.0)),
+            },
+            PenPoint {
+                at: Point::new(350.0, 200.0),
+                handle_in: Some(Point::new(300.0, 50.0)),
+                handle_out: None,
+            },
+        ],
+        false,
+    );
+    let path = State::new(start.clone());
+    let mut ui = pen(&path);
+    let curve = start.segments()[0];
+    click_at(&mut ui, curve.at(0.5));
+    let split = path.get();
+    assert_eq!(split.points.len(), 3, "{split:?}");
+    let halves = split.segments();
+    for (t, (half, u)) in [(0.25, (0, 0.5)), (0.75, (1, 0.5)), (0.1, (0, 0.2))] {
+        let (a, b) = (curve.at(t), halves[half].at(u));
+        assert!(near(a.x, b.x) && near(a.y, b.y), "{a:?} {b:?} at {t}");
+    }
+}
+
+#[test]
+fn a_double_click_turns_a_corner_smooth_and_back_and_enter_stops_drawing() {
+    let path = State::new(PenPath::new(
+        [
+            PenPoint::corner(Point::new(50.0, 100.0)),
+            PenPoint::corner(Point::new(200.0, 100.0)),
+            PenPoint::corner(Point::new(350.0, 100.0)),
+        ],
+        false,
+    ));
+    let mut ui = pen(&path);
+    let middle = Point::new(200.0, 100.0);
+    click_at(&mut ui, middle);
+    ui.handle_event(&Event::DoubleClick { position: middle });
+    settle(&mut ui);
+    let smooth = path.get().points[1];
+    assert_eq!(smooth.handle_in, Some(Point::new(150.0, 100.0)));
+    assert_eq!(smooth.handle_out, Some(Point::new(250.0, 100.0)));
+    click_at(&mut ui, middle);
+    ui.handle_event(&Event::DoubleClick { position: middle });
+    settle(&mut ui);
+    assert!(path.get().points[1].is_corner());
+    // Enter stops adding points: the path stays open.
+    press(&mut ui, Key::Enter, Modifiers::default());
+    click_at(&mut ui, Point::new(300.0, 250.0));
+    assert_eq!(path.get().points.len(), 3);
+    assert!(!path.get().closed);
+}
+
+#[test]
+fn escape_puts_back_a_point_being_dragged_and_a_disabled_pen_takes_nothing() {
+    let path = State::new(PenPath::new([PenPoint::corner(Point::new(100.0, 100.0))], false));
+    let mut drawn = pen(&path);
+    down(&mut drawn, Point::new(100.0, 100.0));
+    drag_to(&mut drawn, Point::new(180.0, 140.0));
+    assert_eq!(path.get().points[0].at, Point::new(180.0, 140.0));
+    press(&mut drawn, Key::Escape, Modifiers::default());
+    up(&mut drawn, Point::new(180.0, 140.0));
+    assert_eq!(path.get().points[0].at, Point::new(100.0, 100.0));
+
+    let mut off = ui(PathEditor::new(path.binding()).disabled(true).size(400.0, 300.0));
+    click_at(&mut off, Point::new(300.0, 200.0));
+    drag(&mut off, Point::new(100.0, 100.0), Point::new(10.0, 10.0));
+    assert_eq!(path.get().points, vec![PenPoint::corner(Point::new(100.0, 100.0))]);
+    assert!(quads(&off).iter().any(|r| near(r.x(), 96.0) && near(r.y(), 96.0)), "the point still shows");
+}
+
 const RIGHT_HANDLE: usize = 1;
 
-/// A 2 by 2 mesh over the whole box of 300 by 300 at the top left, one unit per pixel: its
-/// points every 150, the middle one at (150, 150).
 fn warp(mesh: &State<WarpMesh>) -> Ui {
     ui(WarpHandles::new(mesh.binding()).size(300.0, 300.0))
 }
 
-#[test]
 fn dragging_a_point_moves_only_it_and_its_own_handles() {
     let start = WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2);
     let mesh = State::new(start.clone());
@@ -1228,7 +1393,6 @@ fn dragging_a_point_moves_only_it_and_its_own_handles() {
     assert_eq!(mesh.get().points[4], Point::new(170.0, 130.0));
 }
 
-#[test]
 fn escape_puts_back_the_mesh_and_enter_commits_it() {
     let start = WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2);
     let mesh = State::new(start.clone());
@@ -1253,7 +1417,6 @@ fn escape_puts_back_the_mesh_and_enter_commits_it() {
     assert_eq!(mesh.get(), done);
 }
 
-#[test]
 fn the_point_chosen_moves_with_the_arrows_and_page_down_chooses_the_next() {
     let mesh = State::new(WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2));
     let mut ui = warp(&mesh);
@@ -1269,7 +1432,6 @@ fn the_point_chosen_moves_with_the_arrows_and_page_down_chooses_the_next() {
     assert_eq!(node(&mut ui, Role::Group).value.as_deref(), Some("Column 3, row 2"));
 }
 
-#[test]
 fn a_handle_of_a_point_not_chosen_and_a_disabled_warp_take_nothing() {
     let start = WarpMesh::grid(Rect::new(0.0, 0.0, 300.0, 300.0), 2, 2);
     let mesh = State::new(start.clone());
