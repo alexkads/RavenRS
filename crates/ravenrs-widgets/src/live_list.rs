@@ -748,6 +748,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::ChatMedia::__live_expose_fields(registry);
     crate::ChatMedia::__live_expose(registry);
     crate::ChatAuthor::__live_expose_variants(registry);
+    crate::ChatParticipant::__live_expose_fields(registry);
+    crate::ChatParticipant::__live_expose(registry);
+    crate::ChatReceipt::__live_expose_variants(registry);
     crate::ChatMessage::__live_expose_fields(registry);
     crate::ChatMessage::__live_expose(registry);
     crate::ChatMessage::__live_expose_part1(registry);

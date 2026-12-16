@@ -2234,10 +2234,12 @@ fn the_chat_sends_interrupts_an_answer_and_shows_one_with_a_link_and_a_document(
     // An example is sent, and the button that sends becomes the one that interrupts.
     c.press("Como eu começo?");
     assert!(c.says("Enviado: Como eu começo?"), "{:?}", c.texts());
-    assert!(c.has_name("Interromper a resposta") && !c.has_name("Enviar"), "{:?}", c.texts());
+    // The two chats of the same conversation, further down, keep their own buttons.
+    let sends = |c: &mut Center| c.texts().iter().filter(|t| t.as_str() == "Enviar").count();
+    assert!(c.has_name("Interromper a resposta") && sends(&mut c) == 2, "{:?}", c.texts());
     c.press("Interromper a resposta");
     assert!(c.says("Respostas interrompidas: 1"), "{:?}", c.texts());
-    assert!(c.has_name("Enviar") && !c.has_name("Interromper a resposta"), "{:?}", c.texts());
+    assert!(sends(&mut c) == 3 && !c.has_name("Interromper a resposta"), "{:?}", c.texts());
 
     // Written and sent with Enter, and interrupted with Escape.
     c.type_into("Pergunte algo", "oi");
@@ -3704,6 +3706,24 @@ fn the_video_preview_plays_pauses_and_goes_to_a_frame() {
             .find(|n| n.role == Role::Slider && n.value.as_deref() == Some("0:01.04 / 0:02.00"))
             .is_some();
     assert!(position, "{:?}", c.texts());
+}
+
+#[test]
+fn the_same_conversation_reads_from_the_phone_and_from_the_inbox() {
+    let mut c = Center::memory("ana");
+    c.press("Conversa");
+    c.settle();
+    // participants, viewer: the two sides of one list, with names and the line of the conversation.
+    assert!(c.says("Celular da Maria") && c.says("Caixa de entrada da Ana"), "{:?}", c.texts());
+    assert!(c.says("Ana assumiu · bot pausado"));
+    assert!(c.says("Bot da sessão"));
+    // internal, receipt: the note of the team and where the messages stand.
+    assert!(c.says("Nota interna"), "{:?}", c.texts());
+    assert!(c.says("Lida") && c.says("Não enviada"));
+    // on_retry: the failed message goes again, once, for both sides.
+    c.press("Tentar de novo");
+    assert!(c.says("De novo: a mensagem 5"), "{:?}", c.texts());
+    assert!(!c.says("Não enviada") && c.says("Entregue"));
 }
 
 #[test]

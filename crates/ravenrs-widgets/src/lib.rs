@@ -182,7 +182,7 @@ pub use chart::{
     ChartKind, ChartLabelAt, ChartLegend, ChartPolarGrid, ChartReference, ChartStack, ChartTooltip,
     Symbology,
 };
-pub use chat::{Chat, ChatAuthor, ChatMedia, ChatMessage, FloatingPanel};
+pub use chat::{Chat, ChatAuthor, ChatMedia, ChatMessage, ChatParticipant, ChatReceipt, FloatingPanel};
 pub use choice::{
     AnchorPoint, AspectRatio, ColorPair, ColorSwatch, FavoriteToggle, Label, NinePointAnchor, Pagination,
     SwatchGrid, ToggleButton, ToggleGroup,
