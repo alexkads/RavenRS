@@ -72,6 +72,13 @@ fn spec(data: &Path, args: &[&str]) -> Result<ServiceSpec, String> {
             words.extend([name.to_owned(), path.display().to_string()]);
         }
     }
+    // The second port, for the local network (#1380).
+    if let Some(network) = flag(args, "--endereco-rede")? {
+        if network.parse::<std::net::SocketAddr>().is_err() {
+            return Err(format!("--endereco-rede {network}: use IP:PORTA, como 0.0.0.0:8091"));
+        }
+        words.extend(["--endereco-rede".to_owned(), network.to_owned()]);
+    }
     if let Some(days) = flag(args, "--manter-dias")? {
         crate::server::keep_days(days).map_err(|why| why.to_string())?;
         words.extend(["--manter-dias".to_owned(), days.to_owned()]);
@@ -124,8 +131,8 @@ fn first_access_json(waiting: Option<&Waiting>) -> serde_json::Value {
     waiting.map_or(serde_json::Value::Null, |first| json!({ "code": first.code, "panel": first.panel }))
 }
 
-/// `rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N]
-/// [--sistema] [--nome NOME] [--painel PASTA] [--config ARQUIVO] [--manter-dias N]`. Installing and asking how it
+/// `rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--endereco-rede IP:PORTA]
+/// [--executores N] [--sistema] [--nome NOME] [--painel PASTA] [--config ARQUIVO] [--manter-dias N]`. Installing and asking how it
 /// is also say the address and the code of the first access, while nobody did it (#1173).
 pub fn run(data: &Path, words: &[&str], json: bool, out: &mut dyn Write) -> Result<i32, CiError> {
     let Some(manager) = ServiceManager::current() else {
@@ -251,6 +258,12 @@ mod tests {
         assert_eq!((made.name.as_str(), made.label.as_str()), ("ci-teste", "dev.ravenrs.rpw.ci-teste"));
         assert!(made.systemd_unit().contains("MemoryMax=1G"));
         assert!(spec(Path::new("/d"), &["--executores", "muitos"]).is_err());
+        // The port for the local network goes to the server as it is (#1380).
+        let both =
+            spec(Path::new("/d"), &["--endereco", "127.0.0.1:8090", "--endereco-rede", "0.0.0.0:8091"])
+                .expect("a spec");
+        assert!(both.args.windows(2).any(|w| w == ["--endereco-rede", "0.0.0.0:8091"]), "{:?}", both.args);
+        assert!(spec(Path::new("/d"), &["--endereco-rede", "a-rede"]).is_err());
         assert!(spec(Path::new("/d"), &["--memoria", "um-tanto"]).is_err());
     }
 

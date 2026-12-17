@@ -465,3 +465,23 @@ pub async fn serve_with(
     axum::serve(listener, router_with(options, make)?.into_make_service_with_connect_info::<SocketAddr>())
         .await
 }
+
+/// The same service on each of these listeners, until one of them fails: one set of workers and
+/// one memory of who signed in, so a sign-in on one port counts on the others. For a server that
+/// listens on its loopback for a proxy and on another port for the local network (#1380).
+pub async fn serve_many(
+    listeners: Vec<TcpListener>,
+    options: ApiOptions,
+    make: impl Fn() -> Result<ApiService, String> + Send + Sync + 'static,
+) -> io::Result<()> {
+    if listeners.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "nenhum endereço para escutar"));
+    }
+    let router = router_with(options, make)?;
+    let serving = listeners.into_iter().map(|listener| {
+        let made = router.clone().into_make_service_with_connect_info::<SocketAddr>();
+        Box::pin(async move { axum::serve(listener, made).await })
+    });
+    let (ended, _, _) = futures_util::future::select_all(serving).await;
+    ended
+}
