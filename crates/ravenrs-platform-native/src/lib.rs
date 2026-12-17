@@ -563,6 +563,7 @@ fn run_window(
         proxy: event_loop.create_proxy(),
         main: Pane::new(WindowKey::MAIN, ui),
         children: Vec::new(),
+        monitors: Vec::new(),
         focus_moved: false,
         options,
         icon,
@@ -599,6 +600,8 @@ struct App {
     main: Pane,
     /// The ones its views opened since.
     children: Vec<Child>,
+    /// The screens the views were told of, with the monitor of each.
+    monitors: children::Monitors,
     /// A window lost the keyboard during a pointer drag, and where it went is still to be seen.
     focus_moved: bool,
     proxy: EventLoopProxy<UserEvent>,

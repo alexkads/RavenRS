@@ -559,6 +559,10 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::WindowKey::__live_expose(registry);
     crate::WindowPlace::__live_expose_fields(registry);
     crate::WindowPlace::__live_expose(registry);
+    crate::ScreenId::__live_expose_fields(registry);
+    crate::ScreenId::__live_expose(registry);
+    crate::ScreenInfo::__live_expose_fields(registry);
+    crate::ScreenInfo::__live_expose(registry);
     crate::Windows::__live_expose_fields(registry);
     crate::Windows::__live_expose(registry);
     crate::ZoomView::__live_expose_fields(registry);
