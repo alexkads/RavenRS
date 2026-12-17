@@ -31,7 +31,7 @@ pub use hooks::{
     ORGANIZATION_HEADER, SIGNATURE_HEADER, WEBHOOK_EVENT, Webhook, WebhookContext, WebhookHandler, sign,
     verify, webhook_event_entity,
 };
-pub use http::{ApiOptions, router, router_with, serve, serve_with};
+pub use http::{ApiOptions, router, router_with, serve, serve_many, serve_with};
 pub use keys::{IssuedKey, issue_key, revoke_key};
 pub use live::{LiveChannels, LiveEvent};
 use ravenrs_app::{

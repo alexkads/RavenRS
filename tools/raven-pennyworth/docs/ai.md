@@ -71,7 +71,11 @@ server down, or no key, makes the hook say nothing and end with 0: it never hold
 
 `rpw servir` listening where the network reaches it (`--endereco 0.0.0.0:8090`, or an address of
 the network) says itself by mDNS, as a printer does: the service `_rpw._tcp`, with the name of the
-machine, the port and its version. It goes through the responder of the system (`dns-sd` on
+machine, the port and its version.
+A server that keeps its loopback for a proxy, as the Mac does for the `tailscale serve` that holds
+the 8090 of its address on the tailnet, opens a second port for the network beside it:
+`--endereco 127.0.0.1:8090 --endereco-rede 0.0.0.0:8091` (#1380). Both are one server, with one
+memory of who signed in, and the one said by mDNS is the port for the network. It goes through the responder of the system (`dns-sd` on
 macOS, `avahi-publish-service` on Linux), which owns the names of the machine; with none, through
 one of its own whose address records are `rpw-<máquina>.local`, never the machine's name, which
 the system would defend by renaming itself. A server on `127.0.0.1` is of its computer alone and

@@ -249,3 +249,29 @@ fn an_open_path_comes_with_no_token_its_headers_and_a_raw_answer_keeps_its_type(
     assert_eq!(closed.status().as_u16(), 401, "a path that is not open still needs a token");
     drop(server);
 }
+
+/// One service on two listeners (#1380): a sign-in on one port counts on the other, because both
+/// share the same workers and the same memory of who signed in.
+#[test]
+fn one_service_on_two_listeners_shares_who_signed_in() {
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let first = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+    let second = runtime.block_on(tokio::net::TcpListener::bind("127.0.0.1:0")).unwrap();
+    let (a, b) = (first.local_addr().unwrap(), second.local_addr().unwrap());
+    runtime.spawn(ravenrs_app_server::serve_many(vec![first, second], ApiOptions::new().workers(2), || {
+        service(100)
+    }));
+    let one = Server { address: a, runtime };
+    let other =
+        Server { address: b, runtime: tokio::runtime::Builder::new_current_thread().build().unwrap() };
+    let token = one.token("ana");
+    assert_eq!(other.send("POST", "/api/run/slow", None, None).0, 401, "the other port asks who it is");
+    let (status, body) = other.send("POST", "/api/run/slow", Some(&token), None);
+    assert_eq!(status, 200, "the sign-in on one port counts on the other: {body}");
+    // Nothing to listen on is refused.
+    let none = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    assert!(
+        none.block_on(ravenrs_app_server::serve_many(Vec::new(), ApiOptions::new(), || service(100)))
+            .is_err()
+    );
+}

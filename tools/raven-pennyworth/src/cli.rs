@@ -42,6 +42,9 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
                           [--debug] no perfil dev, mais rápido de compilar
   servir [--endereco HOST:PORTA] [--executores N]
                           o servidor: HTTP com login, executores e gatilhos
+  servir ... --endereco-rede IP:PORTA
+                          uma segunda porta, para a rede local, anunciada por mDNS (0.0.0.0:8091
+                          ao lado do 127.0.0.1:8090 que o tailscale serve usa)
   servir ... --painel PASTA   serve o painel do navegador em /painel/
   servir ... --redistribute off|suggest|act
                           a máquina de cada build da fila: não olha, diz onde terminaria antes
@@ -116,7 +119,8 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   aplicar ARQUIVO [--remover] [--servidor URL]
                           a configuração como código: jobs, pastas e plugins do arquivo
   servir --config ARQUIVO aplica o arquivo ao subir
-  servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N] [--sistema]
+  servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--endereco-rede IP:PORTA]
+          [--executores N] [--sistema]
           [--painel PASTA] [--config ARQUIVO] [--manter-dias N]
                           o servidor como serviço do sistema (systemd, launchd ou Windows)
   agentes listar|token|remover|modelos|modelo

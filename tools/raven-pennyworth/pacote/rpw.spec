@@ -145,6 +145,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Thu Dec 17 2026 Alex <alexkads@users.noreply.github.com> - 0.1.31-1
+- A second port for the local network, beside the one a proxy uses
+
 * Thu Dec 17 2026 Alex <alexkads@users.noreply.github.com> - 0.1.30-1
 - The memory of a control group leaves out the cache of files the kernel gives back
 

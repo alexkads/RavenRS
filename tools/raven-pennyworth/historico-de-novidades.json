@@ -1,5 +1,21 @@
 [
   {
+    "versao": "0.1.31",
+    "data": "2026-12-17",
+    "titulo": "O servidor é achado na rede local sem perder o acesso pela tailnet.",
+    "importante": false,
+    "novidades": [
+      "servir --endereco-rede IP:PORTA abre uma segunda porta, para a rede local, ao lado do --endereco: o Mac fica em 127.0.0.1:8090 (onde o tailscale serve repassa) e é achado na rede em 0.0.0.0:8091. As duas portas são o mesmo servidor, e um login numa vale na outra. O mDNS anuncia a porta da rede. Antes, ouvir em 0.0.0.0:8090 brigava com o tailscale serve, e o servidor não subia."
+    ],
+    "por_que_atualizar": "Para o Mac aparecer no rpw descobrir das máquinas da casa, ele precisava ouvir fora do 127.0.0.1, e a porta 8090 já é do tailscale serve.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1380
+    ]
+  },
+  {
     "versao": "0.1.30",
     "data": "2026-12-17",
     "titulo": "Um build leve não espera mais por memória que o kernel devolve na hora.",
