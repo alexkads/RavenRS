@@ -158,6 +158,16 @@ impl Invocation {
             match arg.as_str() {
                 "--dados" => data = Some(rest.next().ok_or("--dados precisa de uma pasta")?.into()),
                 "--plugins" => plugin_dirs.push(rest.next().ok_or("--plugins precisa de uma pasta")?.into()),
+                // The commands that speak to a server read their own --format, which also takes
+                // md (#1237): after one of them, it stays with its words.
+                "--format"
+                    if words
+                        .first()
+                        .is_some_and(|w: &String| crate::remote::COMMANDS.contains(&w.as_str())) =>
+                {
+                    words.push(arg.clone());
+                    words.extend(rest.next().cloned());
+                }
                 "--format" => match rest.next().map(String::as_str) {
                     Some("json") => json = true,
                     Some("text") => json = false,
@@ -561,6 +571,16 @@ mod tests {
             Invocation::parse(&args(&["--dados", "/d", "converter", "--saida", "x"])).expect("reads");
         assert_eq!(command.words, ["converter", "--saida", "x"], "a plugin's command keeps its own flags");
         assert!(Invocation::parse(&args(&["--inventado"])).is_err());
+        // A command of the server keeps a --format that comes after it (#1237).
+        let summary = Invocation::parse(&args(&["resumo", "loja", "1", "--format", "md"])).expect("reads");
+        assert_eq!(summary.words, ["resumo", "loja", "1", "--format", "md"]);
+        assert!(!summary.json);
+        let before = Invocation::parse(&args(&["--format", "json", "resumo", "loja"])).expect("reads");
+        assert_eq!(before.words, ["resumo", "loja"]);
+        assert!(before.json, "before the command, it is for every command");
+        let validar = Invocation::parse(&args(&["validar", "a.toml", "--format", "json"])).expect("reads");
+        assert_eq!(validar.words, ["validar", "a.toml"]);
+        assert!(validar.json, "the other commands still read it here");
         assert!(Invocation::parse(&args(&["--dados"])).is_err());
         assert!(Invocation::parse(&[]).is_err());
     }
