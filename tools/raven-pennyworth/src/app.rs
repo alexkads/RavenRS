@@ -16,6 +16,7 @@
 //!   installed here (`rpw servico instalar --endereco`), read back from its file
 //!   ([`installed_server`]); else the default, `http://127.0.0.1:8080`. An address that listens
 //!   on every interface (`0.0.0.0`) is reached at `127.0.0.1`.
+//!   Neither, the first server that answers on the local network by mDNS ([`crate::rede`]).
 //! - **Signed in already:** the key this computer keeps (`RPW_TOKEN`, or the one
 //!   `rpw ia instalar` saved in `~/.rpw/chave-do-servidor`) goes to the panel as `RPW_TOKEN`, in
 //!   its environment and never in its words, and the panel opens with no sign-in screen.
@@ -62,12 +63,15 @@ fn url_of(address: &str) -> String {
     format!("http://{host}:{port}")
 }
 
-/// The server of this computer: `RPW_SERVIDOR`, the installed service, or the default.
+/// The server of this computer: `RPW_SERVIDOR`, the installed service, a server on the local
+/// network ([`crate::rede`], #1370), or the default. The network is asked once in a process.
 pub fn local_server() -> String {
+    static ON_NETWORK: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     rpw_plugin_api::legado::var("RPW_SERVIDOR")
         .ok()
         .filter(|s| !s.trim().is_empty())
         .or_else(|| ServiceManager::current().as_ref().and_then(installed_server))
+        .or_else(|| ON_NETWORK.get_or_init(crate::rede::first_on_network).clone())
         .unwrap_or_else(|| DEFAULT_SERVER.to_owned())
 }
 

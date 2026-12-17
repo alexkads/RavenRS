@@ -83,7 +83,9 @@ fn stopping() -> Result<impl std::future::Future<Output = ()>, CiError> {
 /// `rpw servir [--endereco HOST:PORTA] [--executores N] [--config ARQUIVO] [--painel PASTA]
 /// [--tolerancia-agente SEGUNDOS] [--url-agentes URL] [--prazo-parada 15s]
 /// [--redistribute off|suggest|act] [--sem-atualizacao] [--prazo-atualizacao 1h] [--manter-dias 30]
-/// [--capacidade cpu=8,memoria=12G] [--pressao-maxima 85%] [--espera-maxima 10m]`. With `--executores 0` the server runs no build itself: agents
+/// [--capacidade cpu=8,memoria=12G] [--pressao-maxima 85%] [--espera-maxima 10m] [--sem-anuncio]`.
+/// Listening where the network reaches it, it says itself on the local network by mDNS
+/// ([`crate::rede`], #1370) unless `--sem-anuncio`. With `--executores 0` the server runs no build itself: agents
 /// do. With `--painel`, the panel for the browser (`cargo xtask web rpw`) is served at `/painel/`.
 /// `--redistribute` says what is done with the machine a waiting build would end soonest on
 /// (#1216): nothing, only saying it, which is what is done unless said, or taking the build there. The
@@ -169,6 +171,23 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
     let bound = std::net::TcpListener::bind(&address).map_err(|e| failed(format!("{address}: {e}")))?;
     bound.set_nonblocking(true).map_err(failed)?;
     let at = bound.local_addr().map_err(failed)?;
+    // Said on the local network by mDNS while it serves, when the network reaches it (#1370).
+    let _announced = if args.contains(&"--sem-anuncio") {
+        None
+    } else {
+        match crate::rede::announce(&at.to_string(), crate::versao::VERSION) {
+            Ok(said) => {
+                if said.is_some() {
+                    ci.log().write(&format!("anunciado na rede local como {}", crate::rede::SERVICE));
+                }
+                said
+            }
+            Err(why) => {
+                ci.log().write(&format!("não deu para anunciar na rede local: {why}"));
+                None
+            }
+        }
+    };
     // Agents brought up on this machine reach it at its own address.
     let reach = if at.ip().is_unspecified() {
         format!("http://127.0.0.1:{}", at.port())
@@ -365,6 +384,31 @@ pub fn create_user(
 }
 
 /// `rpw usuario senha NOME`: a provisional password for who forgot theirs.
+/// `rpw usuario chave NOME [--nome TEXTO] [--dias N]`: a key of a program for NOME, made on the
+/// folder of data (#1370). It shows only here.
+pub fn user_key(data: &Path, name: &str, args: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
+    let file = api::users_file(data);
+    if !file.is_file() {
+        writeln!(out, "não há usuários em {}", data.display()).map_err(failed)?;
+        return Ok(2);
+    }
+    let label = flag(args, "--nome")?.unwrap_or("programa");
+    let days = match flag(args, "--dias")? {
+        Some(days) => Some(days.parse().map_err(|_| CiError::settings("--dias", "tem que ser um número"))?),
+        None => None,
+    };
+    match api::issue_user_key(&file, name, label, days) {
+        Ok(key) => {
+            writeln!(out, "{key}").map_err(failed)?;
+            Ok(0)
+        }
+        Err(why) => {
+            writeln!(out, "{why}").map_err(failed)?;
+            Ok(2)
+        }
+    }
+}
+
 pub fn reset_password(data: &Path, name: &str, out: &mut dyn Write) -> Result<i32, CiError> {
     let file = api::users_file(data);
     let made = if file.is_file() {

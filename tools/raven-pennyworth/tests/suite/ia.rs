@@ -334,6 +334,45 @@ fn a_build_that_broke_is_told_to_each_session_once_by_the_hook_of_the_plugin() {
     assert!(hook("sessao-2", &here).contains("quebra #1"), "another session is told too");
     assert_eq!(hook("sessao-3", "http://127.0.0.1:9"), "", "a server down says nothing");
 
+    // The summary goes to the pull request with the gh of this machine (#1370).
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = running.dir.join("bin-falso");
+        std::fs::create_dir_all(&bin).expect("a folder");
+        let asked = running.dir.join("gh-pedido.txt");
+        let gh = bin.join("gh");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\necho https://github.com/x/y/pull/7#issuecomment-1\n",
+            asked.display()
+        );
+        std::fs::write(&gh, script).expect("written");
+        std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).expect("runnable");
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        let folder = running.dir.join("evidencia-pr");
+        let out = raven(&running.dir)
+            .args([
+                "evidencia",
+                "quebra",
+                "1",
+                &folder.display().to_string(),
+                "--pr",
+                "7",
+                "--format",
+                "json",
+            ])
+            .env("RPW_SERVIDOR", &here)
+            .env("RPW_TOKEN", &key)
+            .env("PATH", path)
+            .output()
+            .expect("runs");
+        let said: Value = serde_json::from_slice(&out.stdout).expect("json");
+        assert_eq!(said["comentario"], "https://github.com/x/y/pull/7#issuecomment-1", "{said}");
+        let words = std::fs::read_to_string(&asked).expect("gh was asked");
+        assert!(words.starts_with("pr\ncomment\n7\n--body-file\n"), "{words}");
+        assert!(words.contains("resumo.md"), "{words}");
+    }
+
     // Mended: once a newer build of the job passes, it is no warning to a new session.
     let fixed = "[[stages]]\nname = \"Testa\"\nsteps = [\"echo ok\"]\n";
     Ci::open(&running.dir)

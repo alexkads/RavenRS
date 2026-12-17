@@ -201,6 +201,9 @@ struct EvidenceOf {
     numero: u64,
     /// A pasta onde gravar: os artefatos, log.txt e resumo.md.
     pasta: String,
+    /// O PR (URL, ou número no repositório da pasta atual) que recebe o resumo.md como comentário,
+    /// pelo gh deste computador. Só quando a pessoa pediu: o comentário é público no PR.
+    pr: Option<String>,
 }
 
 /// The MCP server of Raven Pennyworth. See the [module](self).
@@ -583,12 +586,18 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Baixa para uma pasta os artefatos de um build, o log inteiro (log.txt) e o resumo (resumo.md), para anexar a um PR; responde os caminhos.",
+        description = "Baixa para uma pasta os artefatos de um build, o log inteiro (log.txt) e o resumo (resumo.md), para anexar a um PR; responde os caminhos. Com pr, também comenta o resumo.md nesse PR pelo gh deste computador (só quando a pessoa pediu).",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
     async fn evidencia(&self, Parameters(input): Parameters<EvidenceOf>) -> CallToolResult {
         blocking(move |server| {
-            crate::remote::evidencia_json(server, &input.job, input.numero, &PathBuf::from(&input.pasta))
+            crate::remote::evidencia_json(
+                server,
+                &input.job,
+                input.numero,
+                &PathBuf::from(&input.pasta),
+                input.pr,
+            )
         })
         .await
     }

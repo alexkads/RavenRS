@@ -55,6 +55,10 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
                           --senha-definitiva, para automação
   usuario senha NOME      uma senha provisória nova, para quem esqueceu a sua
                           (os dois vão ao servidor com --servidor URL ou RPW_SERVIDOR)
+  usuario chave NOME [--nome TEXTO] [--dias N]
+                          uma chave de programa para NOME, feita na pasta de dados, na máquina do
+                          servidor: a de um Leitores é a que outro servidor guarda em
+                          remote_servers; aparece só aqui
   credencial criar NOME --tipo token|user-password|ssh-key|arquivo [--descricao TEXTO]
                           guarda no cofre (ou gira); os campos vêm em JSON na entrada
   credencial listar       as credenciais, sem os valores, e quem as usa
@@ -77,14 +81,18 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   resumo JOB [NUMERO] [--format json|md]
                           o resumo de um build para ler pouco: o que falhou, as últimas
                           linhas, os testes e os diagnósticos (feito para sessões de IA)
+  descobrir [--segundos 3] [--format json]
+                          os servidores da rede local, pelo mDNS (Bonjour): os que escutam fora
+                          do 127.0.0.1 se anunciam sozinhos (servir --sem-anuncio não)
   avisos [--sessao ID] [--horas 12] [--hook] [--format json]
                           os builds que quebraram (o último de cada job, neste servidor e nos que
                           ele lê) desde a última vez que a sessão soube; --hook é o do plugin do
                           Claude Code: lê o evento na entrada e nunca para a mensagem
   explicar JOB [NUMERO] [--format json]
                           por que o build falhou, escrito por uma IA local (plugin explain)
-  evidencia JOB NUMERO PASTA
-                          baixa os artefatos e o log do build para PASTA
+  evidencia JOB NUMERO PASTA [--pr URL|NUMERO]
+                          baixa os artefatos, o log e o resumo.md do build para PASTA; --pr
+                          comenta o resumo.md no PR, pelo gh deste computador
                           (estes falam com --servidor URL ou RPW_SERVIDOR,
                           com a chave em RPW_TOKEN; saída 0 ok, 1 o build falhou,
                           2 uso errado, 3 sem servidor, 4 sem permissão, 5 recusado,
@@ -201,6 +209,10 @@ impl Invocation {
         if let Some(said) = crate::ia::run(&self.words, self.json, out) {
             return said;
         }
+        // The servers on the local network, by mDNS (#1370).
+        if let Some(said) = crate::rede::run(&self.words, self.json, out) {
+            return said;
+        }
         // What broke since a session was last told (#1370), for the hook of the plugin.
         if let Some(said) = crate::avisos::run(&self.words, self.json, out) {
             return said;
@@ -309,6 +321,7 @@ impl Invocation {
                 crate::server::create_user(&self.data, name, args, input, out)
             }
             ["usuario", "senha", name] => crate::server::reset_password(&self.data, name, out),
+            ["usuario", "chave", name, args @ ..] => crate::server::user_key(&self.data, name, args, out),
             ["credencial", "criar", name, args @ ..] => {
                 let flag = |name: &str| args.iter().position(|a| *a == name).and_then(|at| args.get(at + 1));
                 let Some(kind) = flag("--tipo") else {
