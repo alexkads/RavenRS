@@ -37,10 +37,12 @@ tracing.workspace = true
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 tray-icon = { version = "0.24", default-features = false, optional = true }
 
-# To see the Dock bring the app back: winit does not tell.
+# To see the Dock bring the app back, and the name of each screen: winit tells neither (its
+# name of a screen on macOS is "Monitor #<number>", #1371).
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = { version = "0.6", optional = true }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSResponder"], optional = true }
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSResponder", "NSScreen", "NSGraphics"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSDictionary", "NSString", "NSValue"] }
 # The system's notifications with buttons and the choice that comes back (#1163): the crate
 # notify-rust 4.17 uses on macOS, which says what was chosen where notify-rust 4.17 does not.
 mac-notification-sys = { version = "0.6.15", optional = true }
@@ -51,7 +53,7 @@ ksni = { version = "0.3", default-features = false, features = ["async-io", "blo
 
 [features]
 # `AppIdentity::close_to_tray` actually showing an icon.
-tray = ["dep:tray-icon", "dep:ksni", "dep:objc2", "dep:objc2-app-kit"]
+tray = ["dep:tray-icon", "dep:ksni"]
 # `SystemNotifier` actually showing something.
 notifications = ["dep:notify-rust", "dep:mac-notification-sys"]
 
