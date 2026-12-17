@@ -9,7 +9,7 @@ use ravenrs_app::{ActionInput, Object, ObjectSpace, Query, SpaceError, Value};
 use ravenrs_app_ui::Session;
 use ravenrs_core::{AccessAction, Event, Point, PointerButton, Primitive, Quad, Rect, Role, Size, Toggled};
 use ravenrs_style::{Semantic, Theme};
-use ravenrs_widgets::{Ui, WindowKey};
+use ravenrs_widgets::{ScreenId, ScreenInfo, Ui, WindowKey};
 
 use raven_feature_center::seed::PASSWORD;
 use raven_feature_center::{memory_database, watched};
@@ -3803,4 +3803,50 @@ fn the_image_grid_builds_the_rows_in_view_and_selects_by_click_and_keyboard() {
     c.ui.handle_event(&Event::PointerUp { position: cover, button: PointerButton::Primary });
     c.settle();
     assert!(c.says("Capa: 4"), "{:?}", c.texts());
+}
+
+#[test]
+fn the_screens_are_listed_by_name_and_a_window_fills_the_one_picked() {
+    let mut c = Center::memory("ana");
+    c.press("Telas e janelas");
+    assert!(c.says("Sem outras janelas"), "no platform, no screens: {:?}", c.texts());
+    let windows = c.ui.windows();
+    windows.set_supported(true);
+    windows.set_screen_info(vec![
+        ScreenInfo::new(
+            "Built-in Retina Display",
+            Rect::new(0.0, 0.0, 1512.0, 982.0),
+            (3024, 1964),
+            2.0,
+            true,
+        ),
+        ScreenInfo::new("EPSON PJ", Rect::new(1512.0, 0.0, 1920.0, 1080.0), (1920, 1080), 1.0, false),
+    ]);
+    windows.set_place(WindowKey::MAIN, Point::new(100.0, 100.0), Size::new(1200.0, 800.0), 1.0);
+    c.settle();
+    assert!(c.says("Built-in Retina Display · 1512 × 982"), "{:?}", c.texts());
+    assert!(c.says("Onde está o app") && c.says("Principal"), "{:?}", c.texts());
+    assert!(c.says("Nenhuma janela aberta"));
+    c.press("Abrir em EPSON PJ · 1920 × 1080");
+    assert!(c.says("Tela cheia em EPSON PJ · 1920 × 1080"), "{:?}", c.texts());
+    assert!(c.says("Id guardado: EPSON PJ · 1920 × 1080"));
+    let request = c.ui.child_windows()[0].clone();
+    assert_eq!(request.full_screen().map(ScreenId::as_str), Some("EPSON PJ · 1920 × 1080"));
+    c.press("Janela");
+    assert!(c.says("Janela no retângulo"), "{:?}", c.texts());
+    assert_eq!(c.ui.child_windows()[0].full_screen(), None);
+    // The projector is unplugged: the id stays, and the window waits in its rectangle.
+    c.press("Tela cheia");
+    windows.set_screen_info(vec![ScreenInfo::new(
+        "Built-in Retina Display",
+        Rect::new(0.0, 0.0, 1512.0, 982.0),
+        (3024, 1964),
+        2.0,
+        true,
+    )]);
+    c.press("Tela cheia");
+    assert!(c.says("A tela guardada não está ligada"), "{:?}", c.texts());
+    c.press("Fechar a janela");
+    assert!(c.says("Nenhuma janela aberta"));
+    assert!(c.ui.child_windows().is_empty());
 }

@@ -69,6 +69,13 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(basicos::cartoes::CardsPage),
     },
     Page {
+        id: basicos::telas_e_janelas::ID,
+        caption: basicos::telas_e_janelas::PAGE,
+        group: "Básicos",
+        icon: IconName::Monitor,
+        make: || Box::new(basicos::telas_e_janelas::ScreensPage),
+    },
+    Page {
         id: basicos::chaves::ID,
         caption: basicos::chaves::PAGE,
         group: "Básicos",
