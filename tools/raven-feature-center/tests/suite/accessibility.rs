@@ -187,6 +187,7 @@ demonstrations! {
     caixas_de_selecao => "Caixas de seleção",
     avatares => "Avatar",
     cartoes => "Cartões",
+    telas_e_janelas => "Telas e janelas",
     tela_de_desenho => "Tela de desenho",
     listas_de_escolha => "Listas de escolha",
     menus => "Menus",
