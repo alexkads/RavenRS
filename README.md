@@ -264,7 +264,7 @@ See [the CLI guide](https://github.com/alexkads/RavenRS/blob/master/crates/cargo
 Requirements: Rust stable 1.88+. For the browser: the `wasm32-unknown-unknown` target and `wasm-bindgen-cli` **0.2.130** (it must match the crate version).
 
 ```bash
-cargo run --manifest-path examples/component-gallery/Cargo.toml --release
+cargo run --manifest-path examples/component-gallery/Cargo.toml
 ```
 
 ```bash
