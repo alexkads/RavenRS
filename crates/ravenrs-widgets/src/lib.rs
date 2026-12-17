@@ -264,7 +264,7 @@ pub use imaging::{
     Histogram, HistogramChannel, HistogramScale, HueSaturation, ImageLightbox, LightboxItem, LiquifyBrush,
     LiquifyStroke, LiquifyTool, Marquee, Minimap, ParametricCurve, PathEditor, PenPath, PenPoint, PenSegment,
     Protractor, RubberBand, RuleOfThirdsGrid, Ruler, RulerGuide, RulerGuides, ToneRegion, ToneRegions,
-    TransformHandles, VideoPreview, ZoomPanPaint, ZoomPanView,
+    TransformHandles, VideoPreview, WarpHandles, WarpMesh, ZoomPanPaint, ZoomPanView,
 };
 pub use inputs::{Checkbox, RadioGroup, SegmentedControl, Slider, Stepper, ThemeSwitcher, Toggle};
 pub use inspector::{DataInspector, PathStep, SAMPLE, field_path};

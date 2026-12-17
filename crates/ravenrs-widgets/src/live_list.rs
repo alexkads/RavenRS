@@ -1019,6 +1019,11 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::LightboxItem::__live_expose(registry);
     crate::ImageLightbox::__live_expose_fields(registry);
     crate::ImageLightbox::__live_expose(registry);
+    crate::WarpMesh::__live_expose_fields(registry);
+    crate::WarpMesh::__live_expose(registry);
+    crate::WarpHandles::__live_expose_fields(registry);
+    crate::WarpHandles::__live_expose(registry);
+    crate::WarpHandles::__live_expose_builders(registry);
     crate::HistogramScale::__live_expose_variants(registry);
     crate::HistogramChannel::__live_expose_fields(registry);
     crate::HistogramChannel::__live_expose(registry);
@@ -1440,6 +1445,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::ValueSlider>(registry);
     crate::live::view::<crate::VideoPreview>(registry);
     crate::live::view::<crate::VirtualList>(registry);
+    crate::live::view::<crate::WarpHandles>(registry);
     crate::live::view::<crate::Wizard>(registry);
     crate::live::view::<crate::YearView>(registry);
     crate::live::view::<crate::ZStack<Vec<crate::AnyView>>>(registry);

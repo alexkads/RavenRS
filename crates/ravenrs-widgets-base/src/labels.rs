@@ -1093,6 +1093,10 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of a `WarpHandles`.
+    pub warp_mesh: String,
+    /// The point chosen in a `WarpHandles`.
+    pub warp_mesh_point: String,
     /// The name of a `PathEditor`.
     pub pen_path: String,
     /// How many points a `PathEditor` has and whether it is closed.
@@ -2020,6 +2024,8 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            warp_mesh: texts.get("widgets.warp_mesh"),
+            warp_mesh_point: texts.get("widgets.warp_mesh_point"),
             pen_path: texts.get("widgets.pen_path"),
             pen_path_points: texts.get("widgets.pen_path_points"),
             pen_path_open: texts.get("widgets.pen_path_open"),

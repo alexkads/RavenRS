@@ -200,6 +200,7 @@
 {"crate": "ravenrs-widgets-imaging", "tipo": "RuleOfThirdsGrid", "pagina": "Recortar e girar", "recursos": ["area", "color", "guide", "new"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "Ruler", "pagina": "Seleção e medida", "recursos": ["horizontal", "label", "marker", "min_spacing", "origin", "scale", "thickness", "vertical", "whole_units"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "TransformHandles", "pagina": "Recortar e girar", "recursos": ["aspect", "confined", "disabled", "keep_proportions", "label", "min_size", "new", "on_commit", "pivot_handle", "rotatable", "rotate_outside"]},
+{"crate": "ravenrs-widgets-imaging", "tipo": "WarpHandles", "pagina": "Recortar e girar", "recursos": ["disabled", "label", "new", "on_cancel", "on_commit"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "ZoomPanView", "pagina": "Zoom e panorâmica", "recursos": ["animated", "custom", "grow", "image", "inertia", "label", "range", "size"]},
 {"crate": "ravenrs-widgets-imaging", "tipo": "VideoPreview", "pagina": "Prévia de vídeo", "recursos": ["empty", "frame_rate", "height", "label", "looping", "new", "on_seek", "playing", "position_ms"]},
 {"crate": "ravenrs-widgets-kit", "tipo": "Accordion", "pagina": "Menu lateral e caminho", "recursos": ["new"]},

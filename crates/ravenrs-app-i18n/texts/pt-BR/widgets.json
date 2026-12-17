@@ -734,6 +734,8 @@
  "widgets.ribbon_pin": "Fixar a faixa de opções",
  "widgets.ribbon_search": "Diga o que você deseja fazer",
  "widgets.rubber_band": "Área de seleção",
+ "widgets.warp_mesh": "Deformar",
+ "widgets.warp_mesh_point": "Coluna {column}, linha {row}",
  "widgets.pen_path": "Traçado da caneta",
  "widgets.pen_path_points": "{count} pontos, {state}",
  "widgets.pen_path_open": "aberto",

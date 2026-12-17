@@ -299,8 +299,41 @@ impl View for CropPage {
         .spacing(8.0)
         .align(Align::Start);
 
+        // The warp of a layer: a mesh to bend, Enter commits and Escape puts it back.
+        let warp_mesh = cx.use_state(|| WarpMesh::grid(Rect::new(0.0, 0.0, PHOTO.width, PHOTO.height), 3, 3));
+        let warp_locked = cx.use_state(|| false);
+        let (warped, cancelled, flattened) = (said.clone(), said.clone(), warp_mesh.clone());
+        let bent = {
+            let flat = WarpMesh::grid(Rect::new(0.0, 0.0, PHOTO.width, PHOTO.height), 3, 3);
+            let now = warp_mesh.get();
+            now.points.iter().zip(&flat.points).filter(|(a, b)| a != b).count()
+                + now.handles.iter().zip(&flat.handles).filter(|(a, b)| a != b).count()
+        };
+        let warping = VStack::new((
+            heading("Deformar a camada"),
+            note("Arraste os pontos e as alças da malha. Enter aplica, Esc volta ao que estava; as setas movem o ponto escolhido."),
+            HStack::new((
+                Toggle::new(warp_locked.binding()).label("Travar a malha"),
+                Button::new("Malha reta").style(ButtonStyle::Secondary).on_click(move || {
+                    flattened.set(WarpMesh::grid(Rect::new(0.0, 0.0, PHOTO.width, PHOTO.height), 3, 3))
+                }),
+            ))
+            .spacing(12.0)
+            .wrap(),
+            WarpHandles::new(warp_mesh.binding())
+                .disabled(warp_locked.get())
+                .on_commit(move |_| warped.set("Deformação aplicada".to_string()))
+                .on_cancel(move || cancelled.set("Deformação cancelada".to_string()))
+                .label("Malha da camada")
+                .stage(picture(image.clone(), shown.width, shown.height, "Paisagem para deformar"))
+                .space(ContentSpace::Fit(PHOTO)),
+            Text::new(format!("Malha: {bent} pontos e alças fora do lugar")),
+        ))
+        .spacing(8.0)
+        .align(Align::Start);
+
         cx.child(
-            &VStack::new((cropping, guides, handles, perspective, rulers, Text::new(said.get())))
+            &VStack::new((cropping, guides, handles, perspective, rulers, warping, Text::new(said.get())))
                 .spacing(24.0)
                 .padding(if narrow { 0.0 } else { 16.0 })
                 .align(Align::Stretch),

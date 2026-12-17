@@ -621,6 +621,9 @@ project/components/VideoPreview/VideoPreview.json
 project/components/ZoomPanView/README.md
 project/components/ZoomPanView/preview.html
 project/components/ZoomPanView/ZoomPanView.json
+project/components/WarpHandles/README.md
+project/components/WarpHandles/preview.html
+project/components/WarpHandles/WarpHandles.json
 project/components/AppShell/README.md
 project/components/AppShell/preview.html
 project/components/AppShell/AppShell.json

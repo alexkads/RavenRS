@@ -34,6 +34,7 @@ mod ruler_guides;
 mod transform;
 mod video;
 mod viewing;
+mod warp;
 
 pub use brush::BrushOverlay;
 pub use gradient::{Gradient, GradientHandles, GradientKind};
@@ -48,6 +49,7 @@ pub use ruler_guides::{GuideAxis, RulerGuide, RulerGuides};
 pub use transform::{BoxHandle, BoxTransform, CropArea, CropOverlay, Protractor, TransformHandles};
 pub use video::{FrameSource, VideoPreview};
 pub use viewing::{CompareMode, CompareSide, CompareView, ImageLightbox, LightboxItem};
+pub use warp::{WarpHandles, WarpMesh};
 
 // ---------------------------------------------------------------------------------------------
 // Histogram

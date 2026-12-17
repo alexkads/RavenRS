@@ -1820,6 +1820,14 @@
   },
   {
    "crate": "ravenrs-widgets-imaging",
+   "tipo": "WarpHandles",
+   "rts": {
+    "ids": [],
+    "acoes": []
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-imaging",
    "tipo": "ZoomPanView",
    "rts": {
     "ids": [],
