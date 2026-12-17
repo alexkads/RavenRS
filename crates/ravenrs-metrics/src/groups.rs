@@ -4,6 +4,10 @@
 //! the kernel slows every process of the group down, and at `memory.max` it stops one. The limit
 //! may be in any group from the program's own to the root, put there by whoever keeps the machine.
 //! What a program can still take is the least of them all.
+//!
+//! What a group holds is its `memory.current` less the cache of files nobody read lately
+//! (`inactive_file` of `memory.stat`): the kernel gives that back before slowing anyone down, so it
+//! is room, not use. It is the "working set" containers are measured by (#1378).
 
 use std::path::{Path, PathBuf};
 
@@ -17,8 +21,11 @@ pub struct GroupMemory {
     pub name: String,
     /// Its folder.
     pub folder: PathBuf,
-    /// The memory its processes hold now, in bytes.
+    /// The memory its processes hold now, in bytes: `memory.current` less [`Self::cache_bytes`].
     pub used_bytes: u64,
+    /// The cache of files in it that the kernel takes back when memory is short (`inactive_file`),
+    /// in bytes: left out of [`Self::used_bytes`]. 0 where the group does not say (#1378).
+    pub cache_bytes: u64,
     /// The least of its `memory.high` and `memory.max`, in bytes.
     pub limit_bytes: u64,
     /// How many times its processes were slowed down for being over `memory.high`, since it was
@@ -61,10 +68,18 @@ fn read(folder: &Path) -> Option<GroupMemory> {
     let bytes = |file: &str| text(file)?.trim().parse::<u64>().ok();
     let limit_bytes = bytes("memory.high").into_iter().chain(bytes("memory.max")).min()?;
     let events = text("memory.events").unwrap_or_default();
+    let current = bytes("memory.current")?;
+    let cache_bytes = text("memory.stat")
+        .and_then(|stat| {
+            stat.lines().find_map(|line| line.strip_prefix("inactive_file ")?.trim().parse().ok())
+        })
+        .unwrap_or(0_u64)
+        .min(current);
     Some(GroupMemory {
         name: folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned(),
         folder: folder.to_path_buf(),
-        used_bytes: bytes("memory.current")?,
+        used_bytes: current - cache_bytes,
+        cache_bytes,
         limit_bytes,
         slowed: events.lines().find_map(|line| line.strip_prefix("high ")?.trim().parse().ok()),
         pressure_pct: text("memory.pressure").as_deref().and_then(parse_pressure),
@@ -123,6 +138,33 @@ mod tests {
             ("user-1000.slice", 9200, 9000)
         );
         assert_eq!((tight.free_bytes(), tight.slowed, tight.pressure_pct), (0, Some(8_900_000), Some(41.5)));
+        assert_eq!(tight.cache_bytes, 0, "no memory.stat, no cache left out");
+
+        // The cache of files the kernel takes back is room, not use (#1378): the slice of the
+        // macpro-i7 on 17/12/2026 was "full" with 5.7 GB of it.
+        std::fs::write(
+            slice.join("memory.stat"),
+            "anon 1500
+file 6600
+active_file 130
+inactive_file 6000
+shmem 800
+",
+        )
+        .unwrap();
+        let roomy =
+            group_memory_in(&root, "/user.slice/user-1000.slice/app.slice/rpw-agent.service").unwrap();
+        assert_eq!(
+            (roomy.name.as_str(), roomy.used_bytes, roomy.cache_bytes, roomy.free_bytes()),
+            ("rpw-agent.service", 100, 0, 4900),
+            "the slice has 5800 now, more than the service's own 4900"
+        );
+        let slice_alone = group_memory_in(&root, "/user.slice/user-1000.slice").unwrap();
+        assert_eq!(
+            (slice_alone.used_bytes, slice_alone.cache_bytes, slice_alone.free_bytes()),
+            (3200, 6000, 5800)
+        );
+        std::fs::remove_file(slice.join("memory.stat")).unwrap();
 
         // The group of the program itself, when it has the least.
         std::fs::write(slice.join("memory.current"), "1000\n").unwrap();

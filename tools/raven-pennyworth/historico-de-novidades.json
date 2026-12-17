@@ -1,5 +1,21 @@
 [
   {
+    "versao": "0.1.30",
+    "data": "2026-12-17",
+    "titulo": "Um build leve não espera mais por memória que o kernel devolve na hora.",
+    "importante": false,
+    "novidades": [
+      "A memória de um grupo (cgroup) desconta o cache de arquivos inativo (inactive_file), que o kernel devolve antes de apertar alguém: é a conta que os contêineres usam. Na macpro-i7, com a bateria do Android rodando, a fatia do usuário parecia cheia (9,0 de 9,0 GB) com 5,7 GB disso, e a Play, que pede 512 MB, ficava na fila."
+    ],
+    "por_que_atualizar": "Na fedora, a Play ficava na fila enquanto a bateria rodava, achando cheia uma fatia de memória com 5,7 GB livres de verdade.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1378
+    ]
+  },
+  {
     "versao": "0.1.29",
     "data": "2026-12-17",
     "titulo": "Toda sessão de IA enxerga todos os servidores e fica sabendo quando um build quebra.",
