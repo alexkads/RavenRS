@@ -1,6 +1,10 @@
 //! The client of the HTTP API of a server of Raven Pennyworth that the remote commands ([`crate::remote`])
 //! and the MCP server ([`crate::mcp`]) speak through: where the server is, the key, and what a
 //! failure of HTTP means as a [`Refused`].
+//!
+//! The server is `--servidor`, else `RPW_SERVIDOR`, else the one of the service installed on this
+//! computer ([`crate::app::local_server`]): the MCP of the plugin `raven-pennyworth` says no
+//! address, and the service of the Mac listens on 8090, not on the default (#1370).
 
 use std::time::Duration;
 
@@ -8,7 +12,7 @@ use serde_json::Value;
 
 use crate::saida::{Exit, Refused};
 
-/// Where the server is unless told.
+/// Where the server is when nothing says, not even an installed service.
 pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8080";
 
 /// A server of Raven Pennyworth, and how to reach it.
@@ -16,6 +20,9 @@ pub(crate) struct Server {
     pub(crate) base: String,
     token: Option<String>,
     agent: ureq::Agent,
+    /// Another server that this one reads (`remote_servers`), whose readings go through this one
+    /// (#1370); only reading.
+    via: Option<String>,
 }
 
 /// `text` as a value of a query: what is not a letter, a digit or `-._~` goes as `%XX`.
@@ -34,8 +41,8 @@ pub(crate) fn encode(text: &str) -> String {
 impl Server {
     pub(crate) fn new(server: Option<String>) -> Self {
         let base = server
-            .or_else(|| rpw_plugin_api::legado::var("RPW_SERVIDOR").ok().filter(|s| !s.trim().is_empty()))
-            .unwrap_or_else(|| DEFAULT_SERVER.to_owned())
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(crate::app::local_server)
             .trim_end_matches('/')
             .to_owned();
         // The key: RPW_TOKEN, else the one `ia instalar` saved (#941).
@@ -48,7 +55,25 @@ impl Server {
             .timeout_global(Some(Duration::from_secs(60)))
             .build()
             .new_agent();
-        Self { base, token, agent }
+        Self { base, token, agent, via: None }
+    }
+
+    /// The same server, reading the other server `name` through it (#1370): `GET` goes to
+    /// `/api/ci/remote`, and what would act is refused here.
+    pub(crate) fn through(mut self, name: Option<String>) -> Self {
+        self.via = name.filter(|name| !name.trim().is_empty());
+        self
+    }
+
+    /// Refuses acting on another server: through this one it is only read.
+    fn only_reading(&self) -> Result<(), Refused> {
+        match &self.via {
+            Some(name) => Err(Refused::with(
+                Exit::Refused,
+                format!("o servidor {name} só se lê por aqui; para agir nele, fale com ele mesmo"),
+            )),
+            None => Ok(()),
+        }
     }
 
     /// `GET` of `path` with `query`: the status, the type and the bytes of the answer.
@@ -57,6 +82,12 @@ impl Server {
         path: &str,
         query: &[(&str, String)],
     ) -> Result<(u16, String, Vec<u8>), Refused> {
+        if let Some(server) = &self.via {
+            let mut through = vec![("server", server.clone()), ("path", path.to_owned())];
+            through.extend(query.iter().filter(|(name, _)| !matches!(*name, "server" | "path")).cloned());
+            let direct = self.clone_reaching();
+            return direct.fetch(rpw_core::fleet::REMOTE_PATH, &through);
+        }
         let mut url = format!("{}{path}", self.base);
         for (i, (name, value)) in query.iter().enumerate() {
             url.push(if i == 0 { '?' } else { '&' });
@@ -119,7 +150,13 @@ impl Server {
             .map_err(|e| Refused::new(format!("a resposta de {path} não é JSON: {e}")))
     }
 
+    /// The same server and key, with no other server to read through.
+    fn clone_reaching(&self) -> Self {
+        Self { base: self.base.clone(), token: self.token.clone(), agent: self.agent.clone(), via: None }
+    }
+
     pub(crate) fn post(&self, path: &str, body: &Value) -> Result<Value, Refused> {
+        self.only_reading()?;
         let mut request =
             self.agent.post(&format!("{}{path}", self.base)).header("Content-Type", "application/json");
         if let Some(token) = &self.token {
@@ -132,6 +169,7 @@ impl Server {
     }
 
     pub(crate) fn delete(&self, path: &str, query: &[(&str, String)]) -> Result<Value, Refused> {
+        self.only_reading()?;
         let mut url = format!("{}{path}", self.base);
         for (i, (name, value)) in query.iter().enumerate() {
             url.push(if i == 0 { '?' } else { '&' });

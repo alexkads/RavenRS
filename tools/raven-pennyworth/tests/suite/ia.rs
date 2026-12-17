@@ -226,6 +226,166 @@ fn a_key_of_a_reader_sees_no_tool_that_acts_and_cannot_run_one() {
 }
 
 #[test]
+fn a_session_reads_the_jobs_of_another_server_through_this_one_and_acts_on_none() {
+    // The other server, as the fedora is to the Mac (#1370): a failed build, and a key of a reader.
+    let fedora = start_with("mcp-lido", jobs);
+    let mut there = Session::start(&fedora, &token(&fedora, "ana"));
+    let (_, failed) = there.call("rodar", json!({ "job": "quebra", "esperar": true }));
+    assert_eq!(failed["status"], "failed", "{failed}");
+    create_user(&fedora.dir, "leo", "Leitores");
+    let reader = token(&fedora, "leo");
+
+    // This server reads it with that key, kept in its vault.
+    let mac = start_with("mcp-leitor-de-outro", |_| {});
+    let mut child = raven(&mac.dir)
+        .args(["credencial", "criar", "fedora-leitor", "--tipo", "token"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("runs");
+    let given = json!({ "token": reader }).to_string();
+    child.stdin.take().expect("stdin").write_all(given.as_bytes()).expect("written");
+    assert!(child.wait_with_output().expect("ends").status.success());
+    let file = mac.dir.join("servidores.toml");
+    let config = format!(
+        "[[remote_servers]]\nname = \"fedora\"\nurl = \"http://{}\"\nkey = \"fedora-leitor\"\n",
+        fedora.address
+    );
+    std::fs::write(&file, config).expect("written");
+    let admin = token(&mac, "ana");
+    let applied = raven(&mac.dir)
+        .arg("aplicar")
+        .arg(&file)
+        .args(["--servidor", &format!("http://{}", mac.address)])
+        .env("RPW_TOKEN", &admin)
+        .output()
+        .expect("runs");
+    assert!(applied.status.success(), "{}", String::from_utf8_lossy(&applied.stdout));
+
+    let mut session = Session::start(&mac, &admin);
+    let (error, overview) = session.call("resumo_geral", json!({}));
+    assert!(!error, "{overview}");
+    assert_eq!(overview["jobs"].as_array().map(Vec::len), Some(0), "its own: {overview}");
+    let other = &overview["outros_servidores"][0];
+    assert_eq!(other["servidor"], "fedora", "{overview}");
+    let names = other["jobs"].to_string();
+    assert!(names.contains("quebra") && names.contains("passa"), "{overview}");
+    let (_, only) = session.call("resumo_geral", json!({ "servidor": "fedora" }));
+    assert_eq!(only["jobs"].as_array().map(Vec::len), Some(2), "{only}");
+
+    let (error, summary) = session.call("build", json!({ "job": "quebra", "servidor": "fedora" }));
+    assert!(!error, "{summary}");
+    assert_eq!((summary["number"].as_u64(), &summary["status"]), (Some(1), &json!("failed")), "{summary}");
+    assert!(summary["failed"]["tail"].to_string().contains("o-erro-que-importa"), "{summary}");
+    let step = summary["failed"]["step"].as_str().expect("the step").to_owned();
+    let (error, lines) =
+        session.call("log", json!({ "job": "quebra", "numero": 1, "passo": step, "servidor": "fedora" }));
+    assert!(!error && lines["lines"].to_string().contains("o-erro-que-importa"), "{lines}");
+    let (error, history) = session.call("historico", json!({ "servidor": "fedora" }));
+    assert!(!error && history.to_string().contains("quebra"), "{history}");
+
+    // Nothing acts on the other server through this one, and a server it does not read is said.
+    let (error, refused) = session.call("explicar", json!({ "job": "quebra", "servidor": "fedora" }));
+    assert!(error && refused["mensagem"].as_str().unwrap_or_default().contains("só se lê"), "{refused}");
+    let (error, unknown) = session.call("build", json!({ "job": "quebra", "servidor": "nao-ha" }));
+    let said = unknown["mensagem"].as_str().unwrap_or_default();
+    assert!(error && said.contains("nao-ha") && said.contains("fedora"), "{unknown}");
+}
+
+#[test]
+fn a_build_that_broke_is_told_to_each_session_once_by_the_hook_of_the_plugin() {
+    let running = start_with("avisos", jobs);
+    let key = token(&running, "ana");
+    let mut session = Session::start(&running, &key);
+    let (_, failed) = session.call("rodar", json!({ "job": "quebra", "esperar": true }));
+    assert_eq!(failed["status"], "failed", "{failed}");
+    let (_, passed) = session.call("rodar", json!({ "job": "passa", "esperar": true }));
+    assert_eq!(passed["status"], "succeeded", "{passed}");
+
+    let home = running.dir.join("casa");
+    std::fs::create_dir_all(&home).expect("a home");
+    let hook = |id: &str, server: &str| {
+        let mut child = raven(&running.dir)
+            .args(["avisos", "--hook"])
+            .env("HOME", &home)
+            .env("RPW_SERVIDOR", server)
+            .env("RPW_TOKEN", &key)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("runs");
+        let event = json!({ "session_id": id, "hook_event_name": "UserPromptSubmit", "prompt": "oi" });
+        child.stdin.take().expect("stdin").write_all(event.to_string().as_bytes()).expect("written");
+        let out = child.wait_with_output().expect("ends");
+        assert_eq!(out.status.code(), Some(0), "a hook never stops the message");
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+    let here = format!("http://{}", running.address);
+
+    let said = hook("sessao-1", &here);
+    let answer: Value = serde_json::from_str(said.trim()).expect("json");
+    assert_eq!(answer["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit", "{answer}");
+    let text = answer["hookSpecificOutput"]["additionalContext"].as_str().expect("the context");
+    assert!(text.contains("- quebra #1 falhou: estágio Testa"), "{text}");
+    assert!(text.contains("o-erro-que-importa"), "the last lines come with it: {text}");
+    assert!(!text.contains("passa"), "what passed is no warning: {text}");
+
+    assert_eq!(hook("sessao-1", &here), "", "told once");
+    assert!(hook("sessao-2", &here).contains("quebra #1"), "another session is told too");
+    assert_eq!(hook("sessao-3", "http://127.0.0.1:9"), "", "a server down says nothing");
+
+    // Mended: once a newer build of the job passes, it is no warning to a new session.
+    let fixed = "[[stages]]\nname = \"Testa\"\nsteps = [\"echo ok\"]\n";
+    Ci::open(&running.dir)
+        .expect("a core")
+        .save_job(JobSpec::new("quebra", "toml", fixed).settings(json!({ "triggers": [{ "id": "api" }] })))
+        .expect("saved");
+    let (_, again) = session.call("rodar", json!({ "job": "quebra", "esperar": true }));
+    assert_eq!(again["status"], "succeeded", "{again}");
+    assert_eq!(hook("sessao-4", &here), "", "mended");
+}
+
+#[test]
+fn installing_with_the_plugin_of_claude_code_registers_no_second_mcp() {
+    let dir = std::env::temp_dir().join(format!("rpw-ia-plugin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let claude = dir.join("claude");
+    std::fs::create_dir_all(claude.join("plugins")).expect("a folder");
+    let install = |more: &[&str]| {
+        let out = raven(&dir)
+            .args(["ia", "instalar", "--so-mostrar"])
+            .args(more)
+            .env("CLAUDE_CONFIG_DIR", &claude)
+            .env("RPW_SERVIDOR", "http://127.0.0.1:8090")
+            .env_remove("RPW_TOKEN")
+            .output()
+            .expect("runs");
+        assert_eq!(out.status.code(), Some(0));
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    };
+
+    // No plugin: the MCP is registered, and the plugin is offered by its real name.
+    let text = install(&[]);
+    assert!(text.contains("claude mcp add rpw --scope user"), "{text}");
+    assert!(text.contains("claude plugin install raven-pennyworth@ravenrs"), "{text}");
+
+    std::fs::write(
+        claude.join("plugins").join("installed_plugins.json"),
+        r#"{"version": 2, "plugins": {"raven-pennyworth@ravenrs": [{"scope": "user", "version": "0.1.12"}]}}"#,
+    )
+    .expect("written");
+    let text = install(&[]);
+    assert!(!text.contains("claude mcp add"), "the plugin brings it: {text}");
+    assert!(text.contains("já traz o MCP rpw") && text.contains("claude mcp remove rpw"), "{text}");
+    // The same server said aloud is still the plugin's.
+    assert!(!install(&["--servidor", "http://127.0.0.1:8090/"]).contains("claude mcp add"));
+    // Another server, or when asked, needs its own registration.
+    assert!(install(&["--servidor", "http://ci:8090"]).contains("claude mcp add rpw"));
+    assert!(install(&["--forcar-mcp"]).contains("claude mcp add rpw"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_schema_the_check_and_the_installation_need_no_server() {
     let dir = std::env::temp_dir().join(format!("rpw-ia-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -320,6 +480,7 @@ fn the_schema_the_check_and_the_installation_need_no_server() {
 
     let install = raven(&dir)
         .args(["ia", "instalar", "--servidor", "http://ci:8090", "--so-mostrar"])
+        .env("CLAUDE_CONFIG_DIR", dir.join("sem-claude"))
         .env_remove("RPW_TOKEN")
         .output()
         .expect("runs");

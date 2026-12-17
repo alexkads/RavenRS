@@ -11,12 +11,15 @@ whole log (thousands), unless the summary is not enough.
 
 ## The tools
 
-With the MCP server `rpw` connected (`rpw ia instalar`), use its tools. Without it, the
+With the MCP server `rpw` connected (the plugin `raven-pennyworth` brings it; `rpw ia instalar`
+keeps the key), use its tools. Without it, the
 command line does the same, with `--format json`.
 
 | To | MCP tool | Command line |
 |---|---|---|
-| see every job and the queue | `resumo_geral` | `rpw resumo` |
+| see every job and the queue, of every server | `resumo_geral` (the other servers in `outros_servidores`) | `rpw resumo` |
+| read a build of another server | `build`, `log`, `historico` with `servidor` | the panel of that server |
+| know what broke since the last message | the hook of the plugin tells it; `rpw avisos` | `rpw avisos --format json` |
 | run a job and wait for it | `rodar` with `esperar: true` | `rpw rodar JOB --esperar > /dev/null; rpw resumo JOB --format json` |
 | know why a build failed | `build` | `rpw resumo JOB [NUMERO] --format json` |
 | read one step only | `log` with `passo` (the `failed.step` of the summary) | `rpw log JOB NUMERO` |
@@ -39,7 +42,13 @@ command line does the same, with `--format json`.
    `limite`. Never ask for the whole log of a long build.
 4. **Before applying a pipeline**, check it with `validar_pipeline`: each error comes with its
    line. `esquema_pipeline` says every field.
-5. **Evidence**: `evidencia` downloads the artifacts, `log.txt` and `resumo.md` to a folder; attach
+5. **Another server**: a job that is not in `jobs` of `resumo_geral` may be in
+   `outros_servidores`. Read it with the same tools and `servidor` (its name there); nothing acts
+   on it from here, so to run it, speak to that server. Never read a key over `ssh` for this.
+6. **A warning of the hook** ("Raven Pennyworth: N build(s) quebrado(s)") names the job, the
+   number, the server and the last lines: if it has to do with the work, tell the person before
+   going on, and read the whole summary with `build`.
+7. **Evidence**: `evidencia` downloads the artifacts, `log.txt` and `resumo.md` to a folder; attach
    `resumo.md` and what matters to the pull request.
 
 ## The exit codes of the command line

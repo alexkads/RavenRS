@@ -77,6 +77,10 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   resumo JOB [NUMERO] [--format json|md]
                           o resumo de um build para ler pouco: o que falhou, as últimas
                           linhas, os testes e os diagnósticos (feito para sessões de IA)
+  avisos [--sessao ID] [--horas 12] [--hook] [--format json]
+                          os builds que quebraram (o último de cada job, neste servidor e nos que
+                          ele lê) desde a última vez que a sessão soube; --hook é o do plugin do
+                          Claude Code: lê o evento na entrada e nunca para a mensagem
   explicar JOB [NUMERO] [--format json]
                           por que o build falhou, escrito por uma IA local (plugin explain)
   evidencia JOB NUMERO PASTA
@@ -195,6 +199,10 @@ impl Invocation {
             return said;
         }
         if let Some(said) = crate::ia::run(&self.words, self.json, out) {
+            return said;
+        }
+        // What broke since a session was last told (#1370), for the hook of the plugin.
+        if let Some(said) = crate::avisos::run(&self.words, self.json, out) {
             return said;
         }
         // A backup opens no core: a restore needs the folder with nothing open on it (#917).

@@ -5,7 +5,7 @@
 ## For sessions of AI
 
 - [Raven Pennyworth for sessions of AI](docs/ai.md): the MCP server `rpw mcp`, the summary of a build, the schema, the exit codes and how to work.
-- [The skill](../../plugins/raven-pennyworth/skills/rpw/SKILL.md): the plugin `rpw` of the repository's marketplace.
+- [The skill](../../plugins/raven-pennyworth/skills/rpw/SKILL.md): the plugin `raven-pennyworth` of the repository's marketplace, with the MCP and the hook that tells a session when a build breaks (`rpw avisos`).
 
 ## Guides
 

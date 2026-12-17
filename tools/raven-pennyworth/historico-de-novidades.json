@@ -1,5 +1,26 @@
 [
   {
+    "versao": "0.1.29",
+    "data": "2026-12-17",
+    "titulo": "Toda sessão de IA enxerga todos os servidores e fica sabendo quando um build quebra.",
+    "importante": true,
+    "novidades": [
+      "O servidor repassa leituras a cada servidor que ele lê em remote_servers, com a chave de leitor que guarda: GET /api/ci/remote. Só leitura: nada age no outro servidor por ali.",
+      "No MCP, o resumo_geral traz os jobs dos outros servidores em outros_servidores, e resumo_geral, build, log, historico e placement aceitam servidor para ler um deles. Acabou o ssh com chave de administrador para ver um build da fedora.",
+      "rpw avisos diz os builds que quebraram (o último de cada job, neste servidor e nos que ele lê) desde a última vez que a sessão soube, com o estágio, o passo e as últimas linhas. Um job cujo build mais novo passou não avisa mais.",
+      "O plugin raven-pennyworth do Claude Code roda rpw avisos --hook antes de cada mensagem: a falha de um cron ou de um build que a sessão pediu e não esperou chega à sessão sozinha. O hook nunca segura a mensagem: com o servidor fora do ar, fica calado.",
+      "rpw ia instalar não registra um segundo MCP quando o plugin raven-pennyworth já está instalado (ele já traz o rpw mcp): as ferramentas apareciam duas vezes. Com --servidor de outro servidor, ou --forcar-mcp, registra como antes.",
+      "O comando que rpw ia instalar sugeria para a skill tinha o nome errado do plugin: agora é claude plugin install raven-pennyworth@ravenrs."
+    ],
+    "por_que_atualizar": "As falhas da fedora ficavam fora do MCP, e quem descobria um build quebrado era uma pessoa, no painel.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1370
+    ]
+  },
+  {
     "versao": "0.1.28",
     "data": "2026-12-13",
     "titulo": "Nada de um build fica vivo depois dele, nem o que se soltou do passo.",

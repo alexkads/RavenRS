@@ -28,6 +28,7 @@
 mod agentes;
 mod app;
 mod apply;
+mod avisos;
 mod backup;
 mod chave;
 mod cli;

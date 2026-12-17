@@ -32,8 +32,7 @@ use ravenrs_app_update::{ServiceManager, ServiceSpec};
 
 use crate::versao::APP;
 
-/// Where `rpw servir` listens unless told, as a URL.
-const DEFAULT_SERVER: &str = "http://127.0.0.1:8080";
+use crate::cliente::DEFAULT_SERVER;
 /// The program of the desktop panel.
 const PANEL: &str = "rpw-painel";
 

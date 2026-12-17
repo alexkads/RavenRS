@@ -17,34 +17,64 @@ session should use it (#941).
 | Checking a file | the errors of a `.rpw.toml`, a `Jenkinsfile` or an `azure-pipelines.yml` with their lines, and the steps no plugin of Raven Pennyworth offers, with no server | `rpw validar ARQUIVO [--format json]`, the tool `validar_pipeline` |
 | Evidence | the artifacts, `log.txt` and `resumo.md` of a build, in a folder, for a pull request | `rpw evidencia JOB NUMERO PASTA`, the tool `evidencia` |
 | Exit codes and errors in JSON | a script tells a failed build from a server that did not answer | every remote command |
-| The skill | how a session should work, in the plugin `rpw` of the repository's marketplace | `plugins/raven-pennyworth` |
+| Other servers | the jobs, builds, logs and history of each server this one reads (`remote_servers`), passed on with the key of a reader it keeps; only reading (#1370) | `GET /api/ci/remote?server=&path=`, `servidor` in the tools |
+| Warnings | the builds that broke since a session was last told, with the stage, the step and the last lines; the hook of the plugin tells them before each message (#1370) | `rpw avisos [--hook]` |
+| The skill, the MCP and the hook | how a session should work, `rpw mcp` and the hook of warnings, in the plugin `raven-pennyworth` of the repository's marketplace | `plugins/raven-pennyworth` |
 
 ## Installing
 
 ```bash
-echo "$CHAVE" | rpw ia instalar --servidor http://macpro-i7-alex:8090 --chave -
 claude plugin marketplace add alexkads/RavenRS
-claude plugin install rpw@ravenrs
+claude plugin install raven-pennyworth@ravenrs
+echo "$CHAVE" | rpw ia instalar --chave -
 ```
 
-- `ia instalar` saves the key in `~/.rpw/chave-do-servidor` (only its owner reads it) and
-  registers `rpw mcp` in Claude Code with `RPW_SERVIDOR`; the key never goes to the
-  configuration of Claude Code. With `--so-mostrar` it only prints the command and the JSON for
-  another client.
+- **The plugin** (scope of the user, so every project sees it) brings the skill, `rpw mcp` and
+  the hook of warnings. Its MCP has no `RPW_SERVIDOR`: it finds the server of this computer, the
+  one the installed service listens on (`src/app.rs`). It calls `rpw` by the `PATH`; the
+  installer puts it in `~/.local/bin` (Windows: `%LOCALAPPDATA%\Programs\rpw`). A desktop app
+  of Claude that does not see that folder in its `PATH` shows the server `rpw` as failed in
+  `/mcp`: open the app from a terminal once, or put the folder in the `PATH` of the session
+  (`launchctl config user path` on macOS).
+- `ia instalar` saves the key in `~/.rpw/chave-do-servidor` (only its owner reads it); the key
+  never goes to the configuration of Claude Code. With the plugin installed it registers no MCP of
+  its own, so the tools are not listed twice, and says how to take an older registration out
+  (`claude mcp remove rpw --scope user`, or `--scope local` in the folder of a project). With no
+  plugin, or with `--servidor` of another server, or with `--forcar-mcp`, it registers `rpw mcp`
+  with `RPW_SERVIDOR` (`claude mcp add --scope user`). With `--so-mostrar` it only prints what it
+  would do and the JSON for another client.
 - The key is one of a program: `POST /api/auth/keys`. A key of the role **Leitores** reads
   everything and acts on nothing: `rodar`, `cancelar` and `repetir` are not listed for it, and
   the server refuses them anyway. A key of **Executores** runs builds.
 - `rpw ia` prints the whole of this in one page, for a session that has only the command line.
 
+## Other servers and warnings (#1370)
+
+A house with two servers (the Mac and the fedora) is seen from one. The server of this computer
+lists the other in `[[remote_servers]]` with a credential that holds the key of a **reader**
+there; it passes readings on to it (`GET /api/ci/remote?server=NOME&path=/api/ci/...`, only the
+paths of jobs, queue, builds, a build, its summary and log, history, occupancy, placement and a
+machine). The MCP reads through it: `resumo_geral` brings `outros_servidores`, and `build`, `log`,
+`historico` and `placement` take `servidor`. Nothing acts on the other server this way: `explicar`
+with `servidor` is refused, and `rodar` has no `servidor`.
+
+`rpw avisos` says the builds that broke (`failed`, `timed_out`, `interrupted`), the last of each
+job, on this server and on each it reads, since the session was last told. The plugin runs
+`rpw avisos --hook` on `UserPromptSubmit`: it reads the `session_id` of the event, keeps the
+moment in `~/.rpw/avisos/<sessão>` and answers `additionalContext` with the job, the number, the
+server, the stage, the step and the last six lines of the first three failures. A session told for
+the first time sees the last 12 hours (`--horas`). A job whose newer build passed warns no more. A
+server down, or no key, makes the hook say nothing and end with 0: it never holds a message.
+
 ## The tools of `rpw mcp`
 
 | Tool | Takes | Gives |
 |---|---|---|
-| `resumo_geral` | | every job with what it is for (`description`) and its last build with its `objective`, and the queue |
-| `build` | `job`, `numero` (the last when not said) | the summary, with the machine it runs or ran on and its load (`machine`), or why it still waits (`waiting`) |
-| `log` | `job`, `numero`, `passo`, `depois`, `limite` (100, at most 400) | the last lines of one step, or those after a line, `next_after`, and the machine |
+| `resumo_geral` | `servidor` | every job with what it is for (`description`) and its last build with its `objective`, and the queue; in `outros_servidores`, the same of each server this one reads. With `servidor`, only that one's |
+| `build` | `job`, `numero` (the last when not said), `servidor` | the summary, with the machine it runs or ran on and its load (`machine`), or why it still waits (`waiting`) |
+| `log` | `job`, `numero`, `passo`, `depois`, `limite` (100, at most 400), `servidor` | the last lines of one step, or those after a line, `next_after`, and the machine |
 | `fila_e_agentes` | | the queue with why each build waits, and the agents |
-| `historico` | `limite` | the last builds of every job |
+| `historico` | `limite`, `servidor` | the last builds of every job |
 | `overview` | | the fleet: the builds of each machine with their objective, stage and what they do now, the queue with the reasons, and the other servers. It answers with one of them down, saying which |
 | `machines` | | each machine: idle or not and why, its load, memory, executors and version |
 | `machine` | `name` | one of them, with its last hour in parts of five minutes |
