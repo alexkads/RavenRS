@@ -895,10 +895,22 @@ pub(crate) fn stages_of(
     }
     for stage in &mut stages {
         let statuses: Vec<&str> = stage.steps.iter().map(|s| s.status.as_str()).collect();
+        // The node that decides a `when` (an `if`, or the gate `when`) runs whatever it decides:
+        // the stage is skipped when every step after it was (#1370).
+        let real: Vec<&str> = stage
+            .steps
+            .iter()
+            .filter(|s| !matches!(s.kind.as_str(), "if" | rpw_plugin_api::WHEN))
+            .map(|s| s.status.as_str())
+            .collect();
         let passed = |s: &&str| matches!(*s, "done" | "skipped" | "disabled" | "pinned" | "reused");
         stage.status =
             if statuses.iter().any(|s| matches!(*s, "failed" | "timed_out" | "cancelled" | "uncertain")) {
                 "failed"
+            } else if !real.is_empty() && real.iter().all(|s| matches!(*s, "skipped" | "disabled")) {
+                // A stage whose `when` did not hold ran nothing: "done" would read as if it ran,
+                // as a release with PUBLICAR=false showing "✅ Publicar" (#1370).
+                "skipped"
             } else if statuses.iter().all(passed) {
                 "done"
             } else if statuses.iter().any(|s| *s != "pending") {

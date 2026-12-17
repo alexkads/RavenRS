@@ -531,3 +531,36 @@ fn the_schema_the_check_and_the_installation_need_no_server() {
     assert!(String::from_utf8_lossy(&guide.stdout).contains("3 sem_servidor"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_stage_whose_when_did_not_hold_is_skipped_and_not_done() {
+    // A release with PUBLICAR=false showed "✅ Publicar (done)", as if it had published (#1370).
+    let running = start_with("estagio-pulado", |dir| {
+        let ci = Ci::open(dir).expect("a core");
+        let pipeline = "[[parameters]]\nname = \"PUBLICAR\"\ntype = \"bool\"\ndefault = false\n\n\
+            [[stages]]\nname = \"Pacote\"\nsteps = [\"echo pacote\"]\n\n\
+            [[stages]]\nname = \"Publicar\"\nwhen = { parameter = \"PUBLICAR\" }\nsteps = [\"echo publicou\"]\n";
+        ci.save_job(
+            JobSpec::new("release", "toml", pipeline).settings(json!({ "triggers": [{ "id": "api" }] })),
+        )
+        .expect("saved");
+    });
+    let mut session = Session::start(&running, &token(&running, "ana"));
+    let (_, built) = session.call("rodar", json!({ "job": "release", "esperar": true }));
+    assert_eq!(built["status"], "succeeded", "{built}");
+    let stages: Vec<(String, String)> = built["stages"]
+        .as_array()
+        .expect("the stages")
+        .iter()
+        .map(|s| {
+            (
+                s["name"].as_str().unwrap_or_default().to_owned(),
+                s["status"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        stages,
+        [("Pacote".to_owned(), "done".to_owned()), ("Publicar".to_owned(), "skipped".to_owned())]
+    );
+}

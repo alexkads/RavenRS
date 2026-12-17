@@ -1308,7 +1308,11 @@ pub fn mean_error(pairs: &[(u64, u64)]) -> Option<f64> {
     }
     errors.sort_by(f64::total_cmp);
     let middle = errors.len() / 2;
-    Some(if errors.len().is_multiple_of(2) { (errors[middle - 1] + errors[middle]) / 2.0 } else { errors[middle] })
+    Some(if errors.len().is_multiple_of(2) {
+        (errors[middle - 1] + errors[middle]) / 2.0
+    } else {
+        errors[middle]
+    })
 }
 
 /// Over how much error a machine is only suggested.
