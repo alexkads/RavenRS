@@ -1,22 +1,25 @@
 {
-  "versao": "0.1.28",
-  "titulo": "Nada de um build fica vivo depois dele, nem o que se soltou do passo.",
+  "versao": "0.1.29",
+  "titulo": "Toda sessão de IA enxerga todos os servidores e fica sabendo quando um build quebra.",
   "importante": true,
   "novidades": [
-    "No fim de todo build, com sucesso, falha, prazo estourado ou cancelamento, o RPW encerra os processos que o build deixou, inclusive os que se soltaram do passo, como os daemons do Gradle e do Kotlin.",
-    "O log diz cada um: nome, pid, memória e há quanto tempo estava vivo. O resumo, o resumo.md, o MCP e a página do build mostram a lista.",
-    "No Linux, cada build roda num cgroup próprio, e nada escapa dele. No macOS, os processos são achados pela marca do build no ambiente e pelos descendentes vistos enquanto os passos rodam; docs/agents.md diz o que não é alcançado.",
-    "keep_daemons = true no [pipeline] deixa esses processos vivos e só lista. No passo, continua como era: o que ele deixa fica vivo, também depois do build.",
-    "O passo cargo e os passos do docker também param o que deixaram no próprio grupo, como o sh já fazia.",
-    "Métricas novas: rpw_build_leftover_processes_total e rpw_build_leftover_bytes_total, por job.",
-    "O serviço instalado por rpw-agent servico instalar e o do RPM ganham Delegate=yes. Para um agente já instalado, rode o instalar de novo.",
-    "Um agente com mais de um executor podia receber o mesmo build duas vezes, se dois pedissem no mesmo instante, e rodar o passo em dobro. Não acontece mais."
+    "O servidor repassa leituras a cada servidor que ele lê em remote_servers, com a chave de leitor que guarda: GET /api/ci/remote. Só leitura: nada age no outro servidor por ali.",
+    "No MCP, o resumo_geral traz os jobs dos outros servidores em outros_servidores, e resumo_geral, build, log, historico e placement aceitam servidor para ler um deles. Acabou o ssh com chave de administrador para ver um build da fedora.",
+    "rpw avisos diz os builds que quebraram (o último de cada job, neste servidor e nos que ele lê) desde a última vez que a sessão soube, com o estágio, o passo e as últimas linhas. Um job cujo build mais novo passou não avisa mais.",
+    "O plugin raven-pennyworth do Claude Code roda rpw avisos --hook antes de cada mensagem: a falha de um cron ou de um build que a sessão pediu e não esperou chega à sessão sozinha. O hook nunca segura a mensagem: com o servidor fora do ar, fica calado.",
+    "rpw ia instalar não registra um segundo MCP quando o plugin raven-pennyworth já está instalado (ele já traz o rpw mcp): as ferramentas apareciam duas vezes. Com --servidor de outro servidor, ou --forcar-mcp, registra como antes.",
+    "O comando que rpw ia instalar sugeria para a skill tinha o nome errado do plugin: agora é claude plugin install raven-pennyworth@ravenrs.",
+    "O servidor se anuncia na rede local por mDNS (Bonjour, _rpw._tcp) quando escuta fora do 127.0.0.1, pelo serviço do próprio sistema (dns-sd no macOS, avahi no Linux), sem disputar o nome da máquina. rpw descobrir lista os servidores da rede, e o MCP e os comandos acham sozinhos o servidor quando nada diz o endereço. servir --sem-anuncio desliga.",
+    "rpw usuario chave NOME faz uma chave de programa na pasta de dados, na máquina do servidor: é a chave de Leitores que outro servidor guarda em remote_servers. A rota da API só aceita uma sessão de administrador com senha.",
+    "evidencia --pr (e pr no MCP) comenta o resumo.md no PR pelo gh deste computador.",
+    "O erro da previsão de cada máquina passou a ser a mediana, sem os builds de menos de 10 segundos: um único build previsto em 7 minutos que acabou em 0,3 segundo fazia o erro do Mac aparecer como 6402%, e o placement decidia em cima disso.",
+    "O explain funciona num servidor ocupado: o POST espera até 45 s (espera_s), abaixo do minuto em que o servidor desiste de um pedido, e depois responde 202 \"explicando\", com o modelo seguindo em segundo plano. Antes, no Mac carregado, o modelo passava do minuto e a explicação se perdia. O rpw explicar e o MCP esperam até ela ficar pronta."
   ],
-  "por_que_atualizar": "Um daemon esquecido chegou a prender 6 GB na máquina dos builds e a atrasar uma subida para produção.",
+  "por_que_atualizar": "As falhas da fedora ficavam fora do MCP, e quem descobria um build quebrado era uma pessoa, no painel.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    964
+    1370
   ]
 }

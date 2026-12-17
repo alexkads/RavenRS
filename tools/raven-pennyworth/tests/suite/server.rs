@@ -27,7 +27,8 @@ impl Drop for Running {
 
 pub(crate) fn raven(dir: &PathBuf) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rpw"));
-    command.arg("--dados").arg(dir);
+    // A test speaks to the servers it starts, never to one of the house found on the network.
+    command.env("RPW_SEM_DESCOBERTA", "1").arg("--dados").arg(dir);
     command
 }
 
@@ -643,4 +644,23 @@ fn a_server_told_not_to_look_asks_nobody() {
     let (status, view) = get(&running, "/api/ci/update", Some(&ana));
     assert_eq!((status, &view["status"]), (200, &json!("off")), "{view}");
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_key_of_a_program_is_made_on_the_folder_of_the_server_and_reads_only_as_its_user() {
+    // What a server that reads another keeps in remote_servers (#1370): no password, no session.
+    let running = start("chave-de-programa");
+    create_user(&running.dir, "leitor-mac", "Leitores");
+    let made = raven(&running.dir)
+        .args(["usuario", "chave", "leitor-mac", "--nome", "o Mac lê este"])
+        .env("RPW_SERVIDOR", "http://nao-vai-ao-servidor:1")
+        .output()
+        .expect("runs");
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stdout));
+    let key = String::from_utf8_lossy(&made.stdout).trim().to_owned();
+    assert!(key.starts_with("rvk_"), "{key}");
+    let (status, me) = get(&running, "/api/me", Some(&key));
+    assert_eq!((status, &me["roles"]), (200, &json!(["Leitores"])), "{me}");
+    let missing = raven(&running.dir).args(["usuario", "chave", "nao-ha"]).output().expect("runs");
+    assert_eq!(missing.status.code(), Some(2));
 }

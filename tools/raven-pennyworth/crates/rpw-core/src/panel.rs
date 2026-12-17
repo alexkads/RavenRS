@@ -20,6 +20,7 @@
 //! | `GET /api/ci/update`, `POST /api/ci/update` | signed in; Administradores | whether there is a newer version and where the update of this server is ([`crate::update`], #1168); asking for it |
 //! | `POST /api/ci/update/postpone` `{minutes?}`, `POST /api/ci/update/restart` | Administradores | with the new version in place: the queue goes on and the server restarts later, or when nothing runs; restarting now |
 //! | `GET /api/ci/fleet` | signed in | the machines, the queue with why each build waits, and the other servers of `remote_servers` |
+//! | `GET /api/ci/remote?server=&path=&...` | signed in | a reading of another server of `remote_servers` (jobs, queue, builds, a build, its summary and log, history), passed on with the key of a reader ([`crate::Ci::read_remote`], #1370) |
 //! | `GET /api/ci/history?limit=&before_ms=` | signed in | every build, the newest first, `limit` of them (50 unless said) asked before `before_ms` |
 //! | `GET /api/ci/attachment?id=` | signed in | the bytes of what a build left |
 //! | `POST /api/ci/pipeline/check` | signed in | the errors of a pipeline, with their lines |
@@ -179,7 +180,7 @@ pub fn answer(
                 "api",
                 "ci",
                 what @ ("screens" | "server" | "overview" | "occupancy" | "attachment" | "history"
-                | "machines" | "machine" | "fleet" | "placement" | "update"),
+                | "machines" | "machine" | "fleet" | "placement" | "update" | "remote"),
             ],
         ) => (Need::SignedIn, *what),
         ("POST", ["api", "ci", "pipeline", "check"]) => (Need::SignedIn, "check"),
@@ -246,6 +247,17 @@ fn act(
         "machines" => to_json(&ci.machines(options.executors, &options.version)?),
         "machine" => to_json(&ci.machine(asked_name(query)?, options.executors, &options.version)?),
         "fleet" => to_json(&ci.fleet(options.executors, &options.version)?),
+        "remote" => {
+            let of = |name: &str| query.get(name).map(String::as_str).filter(|v| !v.is_empty());
+            let server = of("server").ok_or_else(|| CiError::settings("server", "falta na consulta"))?;
+            let path = of("path").ok_or_else(|| CiError::settings("path", "falta na consulta"))?;
+            let rest: Vec<(&str, &str)> = query
+                .iter()
+                .filter(|(field, _)| !matches!(field.as_str(), "server" | "path"))
+                .map(|(field, value)| (field.as_str(), value.as_str()))
+                .collect();
+            ci.read_remote(server, path, &rest)?
+        }
         "placement" => {
             let of = |name: &str| query.get(name).map(String::as_str).filter(|v| !v.is_empty());
             let job = of("job").ok_or_else(|| CiError::settings("job", "falta na consulta"))?;

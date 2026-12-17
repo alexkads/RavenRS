@@ -63,6 +63,8 @@ pub(crate) struct Args {
     objective: Option<String>,
     on: Option<String>,
     placement: Option<String>,
+    /// `evidencia --pr`: the pull request that gets the `resumo.md` as a comment (#1370).
+    pr: Option<String>,
 }
 
 impl Args {
@@ -96,6 +98,7 @@ impl Args {
                 "--tipo" => args.kind = Some(value("--tipo")?),
                 "--descricao" => args.description = Some(value("--descricao")?),
                 "--objetivo" => args.objective = Some(value("--objetivo")?),
+                "--pr" => args.pr = Some(value("--pr")?),
                 "--on" => args.on = Some(value("--on")?),
                 "--placement" => args.placement = Some(value("--placement")?),
                 flag if flag.starts_with("--") => return Err(format!("opção desconhecida: {flag}")),
@@ -491,8 +494,9 @@ pub(crate) fn evidencia_json(
     job: &str,
     number: u64,
     folder: &Path,
+    pr: Option<String>,
 ) -> Result<Value, Refused> {
-    let args = Args { json: true, ..Args::default() };
+    let args = Args { json: true, pr, ..Args::default() };
     let mut said = Vec::new();
     evidencia(server, job, &number.to_string(), folder, &args, &mut said)?;
     serde_json::from_slice(&said).map_err(|e| Refused::local(e.to_string()))
@@ -567,6 +571,25 @@ pub(crate) fn capacity(server: &Server) -> Value {
     occupancy.get("capacity").cloned().unwrap_or(Value::Null)
 }
 
+/// Asks the explanation of `job` #`number` and waits for it: the server answers `explicando`
+/// while the local AI runs past its minute (#1370), and it is asked again until it is kept.
+pub(crate) fn explain_and_wait(server: &Server, job: &str, number: u64) -> Result<Value, Refused> {
+    let path = format!("/api/ci/build/explain?job={}&number={number}", crate::cliente::encode(job));
+    let mut answer = server.post(&path, &json!({}))?;
+    let until = std::time::Instant::now() + crate::cliente::EXPLAIN_WAIT;
+    while answer.get("estado").and_then(Value::as_str) == Some("explicando") {
+        if std::time::Instant::now() > until {
+            return Err(Refused::new(format!(
+                "a IA local ainda explica {job} #{number}: peça de novo depois (rpw explicar {job} {number})"
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        answer = server
+            .get("/api/ci/build/explain", &[("job", job.to_owned()), ("number", number.to_string())])?;
+    }
+    Ok(answer)
+}
+
 /// `explicar JOB [NUMERO]`: why the build failed, written by the local AI of the plugin `explain`
 /// (#942), kept with the build so it is written once.
 fn explicar(server: &Server, job: &str, number: Option<&str>, args: &Args, out: &mut dyn Write) -> Said {
@@ -574,8 +597,7 @@ fn explicar(server: &Server, job: &str, number: Option<&str>, args: &Args, out: 
         Some(number) => number_of(number)?,
         None => last(server, job)?,
     };
-    let path = format!("/api/ci/build/explain?job={}&number={number}", crate::cliente::encode(job));
-    let answer = server.post(&path, &json!({}))?;
+    let answer = explain_and_wait(server, job, number)?;
     if args.json {
         write_json(out, &answer)?;
     } else {
@@ -732,7 +754,29 @@ fn inside(folder: &Path, name: &str) -> Option<PathBuf> {
     (safe && !name.is_empty()).then(|| folder.join(relative))
 }
 
-/// `evidencia JOB NUMERO PASTA`.
+/// Puts `summary` on the pull request `pr` (its URL, or its number in the repository of this
+/// folder) as a comment, with the `gh` signed in on this machine (#1370); the URL of the comment.
+fn comment_on_pr(pr: &str, summary: &Path) -> Result<String, Refused> {
+    let file = summary.display().to_string();
+    let said = ravenrs_process::Spec::new("gh")
+        .args(["pr", "comment", pr, "--body-file", file.as_str()])
+        .output()
+        .map_err(|_| {
+            Refused::local("não achei o gh no PATH: instale e entre com gh auth login".to_owned())
+        })?;
+    if said.end != ravenrs_process::End::Code(0) {
+        return Err(Refused::local(format!("o gh não comentou no PR {pr}: {}", said.stderr.join(" "))));
+    }
+    Ok(said
+        .stdout
+        .iter()
+        .rev()
+        .find(|line| line.starts_with("http"))
+        .cloned()
+        .unwrap_or_else(|| pr.to_owned()))
+}
+
+/// `evidencia JOB NUMERO PASTA [--pr URL|NUMERO]`.
 pub(crate) fn evidencia(
     server: &Server,
     job: &str,
@@ -777,12 +821,19 @@ pub(crate) fn evidencia(
     let query = [("job", job.to_owned()), ("number", number.to_string()), ("format", "md".to_owned())];
     let (_, _, summary) = server.fetch("/api/ci/build/summary", &query)?;
     std::fs::write(&summary_path, summary)?;
+    let commented = match &args.pr {
+        Some(pr) => Some(comment_on_pr(pr, &summary_path)?),
+        None => None,
+    };
     if args.json {
         write_json(
             out,
-            &json!({ "artifacts": kept, "log": log_path.display().to_string(), "resumo": summary_path.display().to_string() }),
+            &json!({ "artifacts": kept, "log": log_path.display().to_string(), "resumo": summary_path.display().to_string(), "comentario": commented }),
         )?;
     } else {
+        if let Some(url) = &commented {
+            writeln!(out, "resumo.md comentado no PR: {url}")?;
+        }
         for item in &kept {
             writeln!(out, "{} ({} bytes)", item["path"].as_str().unwrap_or_default(), item["size"])?;
         }

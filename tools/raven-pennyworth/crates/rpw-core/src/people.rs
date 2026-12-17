@@ -140,6 +140,18 @@ fn nobody(file: &Path) -> Result<bool, CiError> {
     UserDirectory::new(users(file)?, roles()).map_err(failed)?.is_empty().map_err(failed)
 }
 
+/// A key of a program for the user `name`, called `label`, made on the file of people itself, on the
+/// machine of the server (#1370): what a server that reads another (`remote_servers`) keeps in its
+/// vault. `POST /api/auth/keys` makes one too, but only for a session of an administrator signed
+/// in with a password; a key of an administrator does not make keys. With `days`, it stops working
+/// then. The key, shown only here.
+pub fn issue_user_key(file: &Path, name: &str, label: &str, days: Option<i64>) -> Result<String, CiError> {
+    let maker = users(file)?;
+    let issued = ravenrs_app_server::issue_key(&maker, roles(), name, label, &[], days)
+        .map_err(|e| CiError::settings("usuario", format!("{e:?}")))?;
+    Ok(issued.key)
+}
+
 /// A password to be typed once: three groups of four letters nobody takes for one another.
 fn provisional() -> String {
     let (mut one, two) = (crate::first_access::new_code(), crate::first_access::new_code());

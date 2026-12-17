@@ -599,6 +599,7 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
             "done" => "✅",
             "failed" => "❌",
             "running" => "⏳",
+            "skipped" => "⏭️",
             _ => "·",
         };
         out.push_str(&format!("- {mark} {} ({})\n", stage.name, stage.status));

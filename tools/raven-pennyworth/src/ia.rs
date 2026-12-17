@@ -25,7 +25,12 @@
 //! - **`ia instalar`** saves the key (from the standard input, `--chave -`) in [`key_file`](crate::chave::key_file), only
 //!   its owner reads it, and registers the server `rpw mcp` in Claude Code
 //!   (`claude mcp add --scope user`) with the address of the server; the key never goes to the
-//!   configuration of Claude Code. With `--so-mostrar` it only says what it would do.
+//!   configuration of Claude Code. With `--so-mostrar` it only says what it would do. When the
+//!   plugin `raven-pennyworth` of Claude Code is already installed ([`plugin_installed`]), it
+//!   brings `rpw mcp` with it, pointed at the server of this computer: registering it again would
+//!   show the tools twice in every session (#1370), so `ia instalar` only keeps the key and says
+//!   how to take an older registration out. `--servidor` with another server, or `--forcar-mcp`,
+//!   registers it all the same.
 
 use std::io::Write;
 use std::path::Path;
@@ -283,6 +288,35 @@ fn validar(file: &Path, json: bool, out: &mut dyn Write) -> Result<i32, CiError>
     Ok(if errors.is_empty() { Exit::Done.code() } else { Exit::BuildFailed.code() })
 }
 
+/// The name of the plugin of Claude Code that brings `rpw mcp` and the skill.
+pub const PLUGIN: &str = "raven-pennyworth";
+
+/// Where Claude Code keeps its configuration: `CLAUDE_CONFIG_DIR`, else `~/.claude`.
+fn claude_dir() -> Option<std::path::PathBuf> {
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+        return Some(dir.into());
+    }
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(Path::new(&home).join(".claude"))
+}
+
+/// Whether the plugin [`PLUGIN`] is installed in Claude Code, from any marketplace, as its file
+/// `plugins/installed_plugins.json` says (#1370).
+pub fn plugin_installed() -> bool {
+    let Some(file) = claude_dir().map(|dir| dir.join("plugins").join("installed_plugins.json")) else {
+        return false;
+    };
+    let Ok(text) = std::fs::read_to_string(file) else { return false };
+    let Ok(read) = serde_json::from_str::<Value>(&text) else { return false };
+    // Version 2 keeps them under "plugins"; the first kept them at the top.
+    let plugins = read.get("plugins").filter(|p| p.is_object()).unwrap_or(&read);
+    plugins.as_object().is_some_and(|all| {
+        all.iter().any(|(name, installs)| {
+            name.split('@').next() == Some(PLUGIN) && installs.as_array().is_none_or(|list| !list.is_empty())
+        })
+    })
+}
+
 /// The value after `flag` in `words`.
 fn flag<'w>(words: &[&'w str], flag: &str) -> Option<&'w str> {
     words.iter().position(|word| *word == flag).and_then(|at| words.get(at + 1)).copied()
@@ -290,10 +324,13 @@ fn flag<'w>(words: &[&'w str], flag: &str) -> Option<&'w str> {
 
 fn instalar(words: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
     let only_show = words.contains(&"--so-mostrar");
-    let server = flag(words, "--servidor")
-        .map(str::to_owned)
-        .or_else(|| rpw_plugin_api::legado::var("RPW_SERVIDOR").ok().filter(|s| !s.trim().is_empty()))
-        .unwrap_or_else(|| crate::cliente::DEFAULT_SERVER.to_owned());
+    let asked_server = flag(words, "--servidor").map(str::to_owned);
+    // The plugin's MCP finds the server of this computer: another server needs its own registration.
+    let other_server = asked_server
+        .as_deref()
+        .is_some_and(|asked| asked.trim_end_matches('/') != crate::app::local_server().trim_end_matches('/'));
+    let by_plugin = plugin_installed() && !other_server && !words.contains(&"--forcar-mcp");
+    let server = asked_server.unwrap_or_else(crate::app::local_server);
     let program = std::env::current_exe().map_err(failed)?.display().to_string();
     if flag(words, "--chave") == Some("-") {
         let mut key = String::new();
@@ -326,14 +363,24 @@ fn instalar(words: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
         "args": ["mcp"],
         "env": { "RPW_SERVIDOR": server },
     }}});
-    writeln!(out, "Claude Code: claude {}", add.join(" ")).map_err(failed)?;
+    if by_plugin {
+        writeln!(
+            out,
+            "o plugin {PLUGIN} do Claude Code já traz o MCP rpw, apontado para o servidor deste computador: não registro outro, para as ferramentas não aparecerem duas vezes"
+        )
+        .map_err(failed)?;
+        writeln!(
+            out,
+            "se um registro antigo ainda aparece em claude mcp list, tire com: claude mcp remove rpw --scope user (ou --scope local, na pasta do projeto)"
+        )
+        .map_err(failed)?;
+    } else {
+        writeln!(out, "Claude Code: claude {}", add.join(" ")).map_err(failed)?;
+        writeln!(out, "a skill e o MCP juntos, no lugar disto: claude plugin marketplace add alexkads/RavenRS && claude plugin install {PLUGIN}@ravenrs")
+            .map_err(failed)?;
+    }
     writeln!(out, "outro cliente de MCP:\n{}", serde_json::to_string_pretty(&config).map_err(failed)?)
         .map_err(failed)?;
-    writeln!(
-        out,
-        "a skill: claude plugin marketplace add alexkads/RavenRS && claude plugin install rpw@ravenrs"
-    )
-    .map_err(failed)?;
     if crate::chave::saved_key().is_none() && rpw_plugin_api::legado::var("RPW_TOKEN").is_err() {
         writeln!(
             out,
@@ -341,7 +388,7 @@ fn instalar(words: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
         )
         .map_err(failed)?;
     }
-    if only_show {
+    if only_show || by_plugin {
         return Ok(Exit::Done.code());
     }
     match ravenrs_process::Spec::new("claude").args(&add).output() {
@@ -375,6 +422,8 @@ fn guia(out: &mut dyn Write) -> Result<i32, CiError> {
          - um passo inteiro: rpw log JOB NUMERO, só quando o resumo não basta\n\
          - as máquinas (carga, executor livre, o que cada uma roda): rpw machines --json; no MCP, machines\n\
          - o que está rodando em todas as máquinas e o que espera, com o porquê: no MCP, overview\n\
+         - os jobs dos outros servidores que este lê: no MCP, outros_servidores do resumo_geral; build, log e historico com servidor\n\
+         - o que quebrou desde a última vez: rpw avisos (o plugin raven-pennyworth conta sozinho, antes de cada mensagem)\n\
          - antes de aplicar: rpw validar .rpw.toml --format json (diz também o que a máquina precisa ter); rpw esquema\n\
          - num pipeline novo: agent = {{ requires = [\"os:macos\", \"tool:cargo\"] }} diz onde ele roda, e um parâmetro de pasta é do tipo checkout, para o código poder ir a outra máquina\n\
          - saída: {}\n",

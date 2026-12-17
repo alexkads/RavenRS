@@ -48,7 +48,8 @@ use crate::Ci;
 pub const OPEN_PREFIX: &str = "/hooks/";
 
 pub use crate::people::{
-    Created, GivenPassword, USERS_FILE, create_person, create_user, reset_password, roles, users,
+    Created, GivenPassword, USERS_FILE, create_person, create_user, issue_user_key, reset_password, roles,
+    users,
 };
 
 /// The service one thread of the server answers with: the people of `users_file`, and `ci` behind

@@ -145,6 +145,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Thu Dec 17 2026 Alex <alexkads@users.noreply.github.com> - 0.1.29-1
+- Every session of AI sees every server, and is told when a build breaks
+
 * Sun Dec 13 2026 Alex <alexkads@users.noreply.github.com> - 0.1.28-1
 - Nothing of a build outlives it, not even what detached from its step
 
