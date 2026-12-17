@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use ravenrs_core::{Event, Point, Rect, Size};
-use ravenrs_widgets::{WindowKey, WindowRequest};
+use ravenrs_widgets::{ScreenId, ScreenInfo, WindowKey, WindowRequest};
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition, Position};
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{Window, WindowId, WindowLevel};
+use winit::monitor::MonitorHandle;
+use winit::window::{Fullscreen, Window, WindowId, WindowLevel};
 
 use crate::pane::{Access, Pane};
 use crate::{App, PlatformError, UserEvent, with_app_id};
@@ -18,6 +19,24 @@ pub(crate) struct Child {
     request: WindowRequest,
     /// The rectangle last asked for or heard of, so that only a change of it moves the window.
     known: Rect,
+    /// It fills a screen, and its rectangle waits.
+    filling: bool,
+}
+
+/// The screens as the views know them, each with the monitor of winit it is.
+pub(crate) type Monitors = Vec<(ScreenId, MonitorHandle)>;
+
+/// Puts `window` in the borderless full screen of the screen `id`, or takes it out with `None`.
+/// Whether it is in full screen now: a screen that is not plugged in leaves it out.
+fn fill(window: &Window, id: Option<&ScreenId>, monitors: &[(ScreenId, MonitorHandle)]) -> bool {
+    let monitor = id.and_then(|id| monitors.iter().find(|(screen, _)| screen == id));
+    if id.is_some() && monitor.is_none() {
+        tracing::warn!(screen = ?id, "that screen is not plugged in; the window stays where it was");
+    }
+    let monitor = monitor.map(|(_, monitor)| monitor.clone());
+    let on = monitor.is_some();
+    window.set_fullscreen(monitor.map(|monitor| Fullscreen::Borderless(Some(monitor))));
+    on
 }
 
 /// A point of the desktop as winit takes it.
@@ -37,7 +56,7 @@ fn same_place(a: Rect, b: Rect) -> bool {
 
 impl Child {
     /// Follows what the view asks for now.
-    fn follow(&mut self, request: WindowRequest) {
+    fn follow(&mut self, request: WindowRequest, monitors: &[(ScreenId, MonitorHandle)]) {
         if self.request.same(&request) {
             return;
         }
@@ -45,8 +64,16 @@ impl Child {
         if request.title() != self.request.title() {
             window.set_title(request.title());
         }
+        if request.full_screen() != self.request.full_screen() {
+            let was = self.filling;
+            self.filling = fill(&window, request.full_screen(), monitors);
+            // Back from the full screen, the window goes to its rectangle again.
+            if was && !self.filling {
+                self.known = Rect::new(f32::NAN, f32::NAN, 0.0, 0.0);
+            }
+        }
         let rect = request.rect();
-        if rect != self.known {
+        if !self.filling && rect != self.known {
             if rect.size != self.known.size
                 && let Some(size) = window.request_inner_size(LogicalSize::new(rect.width(), rect.height()))
             {
@@ -75,7 +102,9 @@ impl Child {
         self.pane.tell_place();
         let Some(state) = &self.pane.window else { return };
         let size = state.window.inner_size();
-        if gesture || self.request.is_held() || size.width == 0 || size.height == 0 {
+        // Filling a screen is not a rectangle the view asked for.
+        let filling = state.window.fullscreen().is_some();
+        if gesture || filling || self.request.is_held() || size.width == 0 || size.height == 0 {
             return;
         }
         let size = size.to_logical::<f32>(state.window.scale_factor());
@@ -122,21 +151,26 @@ impl App {
         self.panes_mut().find(|pane| pane.ui.is_dragging())
     }
 
-    /// Tells the views where the screens are, the main one first.
-    pub(crate) fn tell_screens(&self, event_loop: &ActiveEventLoop) {
+    /// Tells the views which screens there are, the main one first, with their names, and keeps
+    /// the monitor of each for the windows that fill one.
+    pub(crate) fn tell_screens(&mut self, event_loop: &ActiveEventLoop) {
         let main = event_loop.primary_monitor();
         let others = event_loop.available_monitors().filter(|monitor| Some(monitor) != main.as_ref());
-        let screens = main.iter().cloned().chain(others).map(|monitor| {
-            let (at, size) = (monitor.position(), monitor.size());
-            if cfg!(target_os = "macos") {
-                let scale = monitor.scale_factor();
-                let (at, size) = (at.to_logical::<f32>(scale), size.to_logical::<f32>(scale));
+        let monitors: Vec<MonitorHandle> = main.iter().cloned().chain(others).collect();
+        let screens = monitors.iter().enumerate().map(|(at, monitor)| {
+            let (position, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor());
+            let rect = if cfg!(target_os = "macos") {
+                let (at, size) = (position.to_logical::<f32>(scale), size.to_logical::<f32>(scale));
                 Rect::new(at.x, at.y, size.width, size.height)
             } else {
-                Rect::new(at.x as f32, at.y as f32, size.width as f32, size.height as f32)
-            }
+                Rect::new(position.x as f32, position.y as f32, size.width as f32, size.height as f32)
+            };
+            let name = monitor.name().unwrap_or_default();
+            ScreenInfo::new(name, rect, (size.width, size.height), scale as f32, at == 0 && main.is_some())
         });
-        self.main.ui.windows().set_screens(screens.collect());
+        let windows = self.main.ui.windows();
+        windows.set_screen_info(screens.collect());
+        self.monitors = windows.screen_info().into_iter().map(|screen| screen.id).zip(monitors).collect();
     }
 
     /// Opens the windows the views ask for, moves those that changed and closes the ones no view
@@ -166,7 +200,7 @@ impl App {
         });
         for request in wanted {
             if let Some(child) = self.children.iter_mut().find(|child| child.pane.key == request.key) {
-                child.follow(request);
+                child.follow(request, &self.monitors);
             } else if windows.supported()
                 && let Err(e) = self.open_child(event_loop, request)
             {
@@ -196,6 +230,11 @@ impl App {
         if !wayland {
             attributes = attributes.with_position(desktop(rect.origin));
         }
+        if let Some(id) = request.full_screen()
+            && let Some((_, monitor)) = self.monitors.iter().find(|(screen, _)| screen == id)
+        {
+            attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(Some(monitor.clone()))));
+        }
         if let Some(min) = request.min_size() {
             attributes = attributes.with_min_inner_size(LogicalSize::new(min.width, min.height));
         }
@@ -216,7 +255,7 @@ impl App {
         let state = pane.init_gpu(&self.display, window.clone(), self.main.window.as_ref(), None)?;
         pane.window = Some(state);
         // Creating a window may put it elsewhere than where it was asked to be.
-        if !wayland {
+        if !wayland && window.fullscreen().is_none() {
             window.set_outer_position(desktop(rect.origin));
         }
         pane.tell_place();
@@ -231,7 +270,8 @@ impl App {
         }
         window.request_redraw();
         tracing::info!(title = request.title(), took = ?started.elapsed(), "another window opened");
-        self.children.push(Child { pane, request, known: rect });
+        let filling = window.fullscreen().is_some();
+        self.children.push(Child { pane, request, known: rect, filling });
         Ok(())
     }
 

@@ -11,7 +11,7 @@ use ravenrs_core::{Rect, Size};
 
 use super::{BuildCx, NodeId};
 use crate::View;
-use crate::windows::WindowKey;
+use crate::windows::{ScreenId, WindowKey};
 
 /// What a view gives the views inside it, one value per type.
 pub(crate) type Scoped = HashMap<TypeId, Rc<dyn Any>>;
@@ -30,6 +30,7 @@ pub struct ChildWindow {
     min_size: Option<Size>,
     held: bool,
     called: u32,
+    full_screen: Option<ScreenId>,
     view: Rc<dyn View>,
     on_rect: Option<Rc<dyn Fn(Rect)>>,
     on_close: Option<Rc<dyn Fn()>>,
@@ -42,6 +43,7 @@ impl fmt::Debug for ChildWindow {
             .field("title", &self.title)
             .field("rect", &self.rect)
             .field("held", &self.held)
+            .field("full_screen", &self.full_screen)
             .finish_non_exhaustive()
     }
 }
@@ -59,6 +61,7 @@ impl ChildWindow {
             min_size: None,
             held: false,
             called: 0,
+            full_screen: None,
             view: Rc::new(view),
             on_rect: None,
             on_close: None,
@@ -81,6 +84,18 @@ impl ChildWindow {
     /// Each time the number changes, the window comes to the front and takes the keyboard.
     pub fn called(mut self, times: u32) -> Self {
         self.called = times;
+        self
+    }
+
+    /// Fills the screen with this id, over the menu bar and the Dock or the panels of the
+    /// system, as the borderless full screen of [`FullScreen`](crate::FullScreen) does for the
+    /// main window: for what is shown to other people on a screen of its own, as the slides of
+    /// a projector in a church or a classroom, or the photos a client picks at a shop counter,
+    /// while the app goes on in the main window. The rectangle is set aside while it is so, and `None` puts the
+    /// window back in it. A screen that is not plugged in leaves it in the rectangle. The ids
+    /// are those of [`Windows::screen_info`](crate::Windows::screen_info).
+    pub fn full_screen(mut self, screen: Option<ScreenId>) -> Self {
+        self.full_screen = screen;
         self
     }
 
@@ -150,6 +165,11 @@ impl WindowRequest {
 
     pub fn calls(&self) -> u32 {
         self.window.called
+    }
+
+    /// The screen it fills, if any.
+    pub fn full_screen(&self) -> Option<&ScreenId> {
+        self.window.full_screen.as_ref()
     }
 
     /// The system gave the window another rectangle.

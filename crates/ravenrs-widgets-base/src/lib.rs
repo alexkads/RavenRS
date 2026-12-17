@@ -196,5 +196,5 @@ pub use time_link::TimeLink;
 pub use turn::{QuarterTurn, Turn};
 pub use ui::{HOLD_TO_CARRY, Ui, UiStats};
 pub use view::{AnyView, Component, FnView, Keyed, Responsive, View, ViewSeq, responsive, view_fn};
-pub use windows::{WindowKey, WindowPlace, Windows};
+pub use windows::{ScreenId, ScreenInfo, WindowKey, WindowPlace, Windows};
 pub use zoom::{ZoomControl, ZoomView};
