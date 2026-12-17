@@ -23,6 +23,39 @@ pub(crate) struct Child {
     filling: bool,
 }
 
+/// The name of a screen as the system shows it. On macOS winit names a screen by its number
+/// ("Monitor #23519"), which is neither what a person reads nor the same after a restart, so the
+/// name comes from the `NSScreen` with the same number (#1371).
+#[cfg(target_os = "macos")]
+fn screen_name(monitor: &MonitorHandle) -> Option<String> {
+    use objc2_foundation::{NSNumber, NSString};
+    use winit::platform::macos::MonitorHandleExtMacOS;
+    let main_thread = objc2::MainThreadMarker::new()?;
+    let key = NSString::from_str("NSScreenNumber");
+    let screens = objc2_app_kit::NSScreen::screens(main_thread);
+    let numbers = screens.iter().map(|screen| {
+        let number = screen.deviceDescription().objectForKey(&key);
+        let number = number.and_then(|n| n.downcast::<NSNumber>().ok()).map(|n| n.unsignedIntValue());
+        (number, screen.localizedName().to_string())
+    });
+    named(monitor.native_id(), numbers).or_else(|| monitor.name())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn screen_name(monitor: &MonitorHandle) -> Option<String> {
+    monitor.name()
+}
+
+/// The name of the screen whose number is `number`, of the system's screens and their numbers.
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+fn named(number: u32, screens: impl IntoIterator<Item = (Option<u32>, String)>) -> Option<String> {
+    screens
+        .into_iter()
+        .find(|(n, _)| *n == Some(number))
+        .map(|(_, name)| name)
+        .filter(|n| !n.trim().is_empty())
+}
+
 /// The screens as the views know them, each with the monitor of winit it is.
 pub(crate) type Monitors = Vec<(ScreenId, MonitorHandle)>;
 
@@ -155,7 +188,10 @@ impl App {
     /// the monitor of each for the windows that fill one.
     pub(crate) fn tell_screens(&mut self, event_loop: &ActiveEventLoop) {
         let main = event_loop.primary_monitor();
-        let others = event_loop.available_monitors().filter(|monitor| Some(monitor) != main.as_ref());
+        // Wayland names no main screen and lists them in no order: by place, they keep one.
+        let mut others: Vec<MonitorHandle> =
+            event_loop.available_monitors().filter(|monitor| Some(monitor) != main.as_ref()).collect();
+        others.sort_by_key(|monitor| (monitor.position().x, monitor.position().y));
         let monitors: Vec<MonitorHandle> = main.iter().cloned().chain(others).collect();
         let screens = monitors.iter().enumerate().map(|(at, monitor)| {
             let (position, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor());
@@ -165,12 +201,25 @@ impl App {
             } else {
                 Rect::new(position.x as f32, position.y as f32, size.width as f32, size.height as f32)
             };
-            let name = monitor.name().unwrap_or_default();
+            let name = screen_name(monitor).unwrap_or_default();
             ScreenInfo::new(name, rect, (size.width, size.height), scale as f32, at == 0 && main.is_some())
         });
         let windows = self.main.ui.windows();
         windows.set_screen_info(screens.collect());
         self.monitors = windows.screen_info().into_iter().map(|screen| screen.id).zip(monitors).collect();
+        self.tell_screen_of_windows();
+    }
+
+    /// Tells the views which screen each window is on, as the system says: on Wayland, which
+    /// tells no place, it is the only way to know (the screen the window's surface entered).
+    pub(crate) fn tell_screen_of_windows(&self) {
+        let windows = self.main.ui.windows();
+        for pane in self.panes() {
+            let Some(state) = &pane.window else { continue };
+            let current = state.window.current_monitor();
+            let id = current.and_then(|monitor| self.monitors.iter().find(|(_, m)| *m == monitor));
+            windows.set_screen_of(pane.key, id.map(|(id, _)| id.clone()));
+        }
     }
 
     /// Opens the windows the views ask for, moves those that changed and closes the ones no view
@@ -307,6 +356,7 @@ impl App {
     /// The system moved or resized `id`.
     pub(crate) fn heard_place(&mut self, id: WindowId) {
         let gesture = self.dragging_pane().is_some();
+        self.tell_screen_of_windows();
         if self.main.is(id) {
             self.main.tell_place();
         } else if let Some(child) = self.children.iter_mut().find(|child| child.pane.is(id)) {
@@ -360,6 +410,20 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_screen_is_named_by_the_system_screen_of_the_same_number() {
+        let screens = || {
+            vec![
+                (Some(1), "Built-in Retina Display".to_owned()),
+                (None, "?".to_owned()),
+                (Some(7), "LG FULL HD".to_owned()),
+            ]
+        };
+        assert_eq!(named(7, screens()).as_deref(), Some("LG FULL HD"));
+        assert_eq!(named(9, screens()), None, "a number the system does not list keeps winit's name");
+        assert_eq!(named(3, vec![(Some(3), " ".to_owned())]), None, "nor does an empty name");
+    }
 
     #[test]
     fn rounding_to_pixels_is_not_a_move() {

@@ -94,6 +94,12 @@ impl ChildWindow {
     /// while the app goes on in the main window. The rectangle is set aside while it is so, and `None` puts the
     /// window back in it. A screen that is not plugged in leaves it in the rectangle. The ids
     /// are those of [`Windows::screen_info`](crate::Windows::screen_info).
+    ///
+    /// On Wayland (GNOME, KDE) filling a screen is the only way a window goes to the screen
+    /// chosen: the system places windows itself, and one that leaves full screen goes back to
+    /// the screen it picks, which is usually the main one. What must stay on another screen
+    /// stays in full screen there ([`Windows::place`](crate::Windows::place) is `None` on such a
+    /// system).
     pub fn full_screen(mut self, screen: Option<ScreenId>) -> Self {
         self.full_screen = screen;
         self

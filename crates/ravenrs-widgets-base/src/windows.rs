@@ -106,7 +106,8 @@ pub struct ScreenInfo {
     pub pixels: (u32, u32),
     /// Pixels of the device in a logical pixel.
     pub scale: f32,
-    /// The system's main screen, the one with the menu bar on macOS.
+    /// The system's main screen, the one with the menu bar on macOS. Wayland names none, and
+    /// there every screen says false.
     pub main: bool,
 }
 
@@ -155,6 +156,8 @@ fn identify(screens: &mut [ScreenInfo]) {
 struct Shared {
     supported: State<bool>,
     screens: RefCell<Vec<ScreenInfo>>,
+    /// The screen each window is on, where the system says so (Wayland, which tells no place).
+    on_screen: RefCell<HashMap<WindowKey, ScreenId>>,
     places: RefCell<HashMap<WindowKey, WindowPlace>>,
     raised: Cell<u64>,
 }
@@ -193,6 +196,7 @@ impl Default for Windows {
             shared: Rc::new(Shared {
                 supported: State::new(false),
                 screens: RefCell::default(),
+                on_screen: RefCell::default(),
                 places: RefCell::default(),
                 raised: Cell::new(0),
             }),
@@ -251,10 +255,14 @@ impl Windows {
         self.shared.screens.borrow().iter().find(|screen| &screen.id == id).cloned()
     }
 
-    /// The screen a window is on: the one under the middle of it, or the nearest. `None` when
-    /// the screens are not known, or where the system does not say where a window is (Wayland)
-    /// and there is more than one screen.
+    /// The screen a window is on: the one the system says it entered, or else the one under the
+    /// middle of it, or the nearest. `None` when the screens are not known, or when there is more
+    /// than one and the system tells neither.
     pub fn screen_of(&self, window: WindowKey) -> Option<ScreenInfo> {
+        let told = self.shared.on_screen.borrow().get(&window).cloned();
+        if let Some(screen) = told.and_then(|id| self.screen(&id)) {
+            return Some(screen);
+        }
         let screens = self.shared.screens.borrow();
         if let [only] = screens.as_slice() {
             return Some(only.clone());
@@ -328,6 +336,16 @@ impl Windows {
         *self.shared.screens.borrow_mut() = screens;
     }
 
+    /// The platform says which screen a window is on, where it knows.
+    #[doc(hidden)]
+    pub fn set_screen_of(&self, window: WindowKey, screen: Option<ScreenId>) {
+        let mut on_screen = self.shared.on_screen.borrow_mut();
+        match screen {
+            Some(id) => on_screen.insert(window, id),
+            None => on_screen.remove(&window),
+        };
+    }
+
     /// The platform says where a window is, keeping what is in front of what.
     #[doc(hidden)]
     pub fn set_place(&self, window: WindowKey, origin: Point, size: Size, unit: f32) {
@@ -350,6 +368,7 @@ impl Windows {
     #[doc(hidden)]
     pub fn forget(&self, window: WindowKey) {
         self.shared.places.borrow_mut().remove(&window);
+        self.shared.on_screen.borrow_mut().remove(&window);
     }
 
     fn next_front(&self) -> u64 {
@@ -442,6 +461,17 @@ mod tests {
         // Off every screen, the nearest.
         windows.set_place(WindowKey::MAIN, Point::new(-900.0, 100.0), Size::new(400.0, 300.0), 1.0);
         assert_eq!(windows.screen_of(WindowKey::MAIN).map(|s| s.name), Some("A".to_owned()));
+        // Where the system tells the screen, as Wayland does with no place, that is the one.
+        let wayland = Windows::default();
+        wayland.set_screen_info(vec![
+            screen("eDP-1", 0.0, (1000, 800), false),
+            screen("HDMI-1", 1000.0, (1920, 1080), false),
+        ]);
+        let hdmi = wayland.screen_info()[1].id.clone();
+        wayland.set_screen_of(WindowKey::MAIN, Some(hdmi));
+        assert_eq!(wayland.screen_of(WindowKey::MAIN).map(|s| s.name), Some("HDMI-1".to_owned()));
+        wayland.forget(WindowKey::MAIN);
+        assert_eq!(wayland.screen_of(WindowKey::MAIN), None);
         windows.set_screen_info(vec![screen("A", 0.0, (1000, 800), true)]);
         assert_eq!(windows.screen_of(WindowKey(99)).map(|s| s.name), Some("A".to_owned()));
     }
