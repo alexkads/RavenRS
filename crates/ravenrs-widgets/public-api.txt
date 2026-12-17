@@ -1069,6 +1069,12 @@ field SchedulerEvent::tone
 field SchedulerRange::end
 field SchedulerRange::start
 field SchedulerRange::tone
+field ScreenInfo::id
+field ScreenInfo::main
+field ScreenInfo::name
+field ScreenInfo::pixels
+field ScreenInfo::rect
+field ScreenInfo::scale
 field SortLayout::descending
 field SortLayout::title
 field TileSpot::columns
@@ -1427,6 +1433,8 @@ impl Clone for Scan
 impl Clone for SchedulerChange
 impl Clone for SchedulerEvent
 impl Clone for SchedulerRange
+impl Clone for ScreenId
+impl Clone for ScreenInfo
 impl Clone for ScrollLink
 impl Clone for ScrollRange
 impl Clone for SegmentState
@@ -2191,6 +2199,8 @@ impl Debug for Scheduler
 impl Debug for SchedulerChange
 impl Debug for SchedulerEvent
 impl Debug for SchedulerRange
+impl Debug for ScreenId
+impl Debug for ScreenInfo
 impl Debug for ScrollEdgeArrow
 impl Debug for ScrollLink
 impl Debug for ScrollLinked
@@ -2544,6 +2554,7 @@ impl Display for DecodeError
 impl Display for DockLayoutError
 impl Display for RecurrenceRule
 impl Display for RecurrenceSet
+impl Display for ScreenId
 impl Display for Time
 impl Eq for AnchorPoint
 impl Eq for AvatarShape
@@ -2622,6 +2633,7 @@ impl Eq for Scan
 impl Eq for SchedulerChange
 impl Eq for SchedulerEvent
 impl Eq for SchedulerRange
+impl Eq for ScreenId
 impl Eq for ScrollRange
 impl Eq for SegmentState
 impl Eq for SelectionMode
@@ -2686,6 +2698,7 @@ impl Hash for PatchLink
 impl Hash for RecurrenceEnd
 impl Hash for RecurrenceRule
 impl Hash for RecurrenceSet
+impl Hash for ScreenId
 impl Hash for SortDirection
 impl Hash for Summary
 impl Hash for Time
@@ -2699,6 +2712,7 @@ impl Hash for grid::Summary
 impl Hash for grid::query::GridExportFormat
 impl Ord for Date
 impl Ord for DateTime
+impl Ord for ScreenId
 impl Ord for Time
 impl Ord for TimePoint
 impl Ord for ToastPosition
@@ -2829,6 +2843,8 @@ impl PartialEq for Scan
 impl PartialEq for SchedulerChange
 impl PartialEq for SchedulerEvent
 impl PartialEq for SchedulerRange
+impl PartialEq for ScreenId
+impl PartialEq for ScreenInfo
 impl PartialEq for ScrollRange
 impl PartialEq for SegmentState
 impl PartialEq for SelectionMode
@@ -2908,6 +2924,7 @@ impl PartialEq for grid::query::QueryResult
 impl PartialEq for grid::query::ViewRow
 impl PartialOrd for Date
 impl PartialOrd for DateTime
+impl PartialOrd for ScreenId
 impl PartialOrd for Time
 impl PartialOrd for TimePoint
 impl PartialOrd for ToastPosition
@@ -3567,6 +3584,7 @@ method Checkbox::new
 method Checkbox::optional
 method Checkbox::read_only
 method ChildWindow::called
+method ChildWindow::full_screen
 method ChildWindow::held
 method ChildWindow::min_size
 method ChildWindow::new
@@ -4968,6 +4986,10 @@ method SchedulerEvent::locked
 method SchedulerEvent::new
 method SchedulerEvent::resizable
 method SchedulerEvent::tone
+method ScreenId::as_str
+method ScreenId::new
+method ScreenInfo::label
+method ScreenInfo::new
 method ScrollEdgeArrow::fade
 method ScrollEdgeArrow::height
 method ScrollEdgeArrow::new
@@ -5684,6 +5706,9 @@ method WindowPlace::to_desktop
 method Windows::current
 method Windows::place
 method Windows::place_of
+method Windows::screen
+method Windows::screen_info
+method Windows::screen_of
 method Windows::screens
 method Windows::supported
 method Windows::visible
@@ -6184,6 +6209,8 @@ struct Scheduler
 struct SchedulerChange
 struct SchedulerEvent
 struct SchedulerRange
+struct ScreenId
+struct ScreenInfo
 struct ScrollEdgeArrow
 struct ScrollLink
 struct ScrollLinked
