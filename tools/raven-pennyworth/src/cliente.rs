@@ -12,6 +12,10 @@ use serde_json::Value;
 
 use crate::saida::{Exit, Refused};
 
+/// How long `explicar` waits for the local AI, asking again: the 5 minutes the plugin `explain`
+/// gives its model, and some room.
+pub(crate) const EXPLAIN_WAIT: Duration = Duration::from_secs(6 * 60);
+
 /// Where the server is when nothing says, not even an installed service.
 pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8080";
 

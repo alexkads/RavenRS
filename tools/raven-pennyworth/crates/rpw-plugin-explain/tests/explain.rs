@@ -139,3 +139,43 @@ fn a_program_that_is_not_there_says_what_to_install() {
     assert_eq!(status, 404, "{body}");
     assert!(body["message"].as_str().unwrap_or_default().contains("instale o rpw-explicador"), "{body}");
 }
+
+#[test]
+fn a_model_slower_than_a_request_goes_on_in_the_background_and_is_kept() {
+    // The server answers no request after a minute; a model on a busy machine takes minutes (#1370).
+    let (disk, ci, plugin) = core("lento");
+    let program = disk.0.join("explicador-lento");
+    let script = format!(
+        "#!/bin/sh\nread linha\necho x >> {count}\nsleep 3\necho '{{\"texto\":\"Demorou, mas veio.\",\"modelo\":\"lento\",\"ms\":3000}}'\n",
+        count = disk.0.join("vezes").display()
+    );
+    std::fs::write(&program, script).expect("the fake");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("runnable");
+    ci.configure_plugin(
+        "explain",
+        json!({ "programa": program.display().to_string(), "socket": disk.0.join("sem-socket").display().to_string(), "espera_s": 1 }),
+    )
+    .expect("configured");
+    ci.enable_plugin("explain").expect("on");
+    let failed = build(&ci, "quebra", "['exit 1']");
+
+    let (status, body) = ask(&plugin, "POST", "quebra", failed, ROLE_RUN);
+    assert_eq!((status, body["estado"].clone()), (202, json!("explicando")), "{body}");
+    // Asked again while it runs: still explaining, and no second model.
+    let (status, _) = ask(&plugin, "POST", "quebra", failed, ROLE_RUN);
+    assert_eq!(status, 202);
+    assert_eq!(ask(&plugin, "GET", "quebra", failed, ROLE_READ).0, 202);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let kept = loop {
+        let (status, body) = ask(&plugin, "GET", "quebra", failed, ROLE_READ);
+        if status == 200 || std::time::Instant::now() > until {
+            break (status, body);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    assert_eq!(kept.0, 200, "{}", kept.1);
+    assert_eq!(kept.1["texto"].as_str().map(str::trim), Some("Demorou, mas veio."));
+    let runs = std::fs::read_to_string(disk.0.join("vezes")).expect("the count");
+    assert_eq!(runs.lines().count(), 1, "the model ran once");
+}

@@ -473,9 +473,8 @@ impl RpwServer {
                 Some(number) => number,
                 None => last(server, &input.job)?,
             };
-            let path =
-                format!("/api/ci/build/explain?job={}&number={number}", crate::cliente::encode(&input.job));
-            server.post(&path, &json!({}))
+            // The local AI takes minutes on a busy machine: asked again until it is kept (#1370).
+            crate::remote::explain_and_wait(server, &input.job, number)
         })
         .await
     }

@@ -52,7 +52,8 @@ echo "$CHAVE" | rpw ia instalar --chave -
 
 A house with two servers (the Mac and the fedora) is seen from one. The server of this computer
 lists the other in `[[remote_servers]]` with a credential that holds the key of a **reader**
-there; it passes readings on to it (`GET /api/ci/remote?server=NOME&path=/api/ci/...`, only the
+there, made on that server's machine with `rpw usuario chave NOME` (a user of Leitores; the key
+shows once: pipe it into `rpw credencial criar NOME --tipo token`); it passes readings on to it (`GET /api/ci/remote?server=NOME&path=/api/ci/...`, only the
 paths of jobs, queue, builds, a build, its summary and log, history, occupancy, placement and a
 machine). The MCP reads through it: `resumo_geral` brings `outros_servidores`, and `build`, `log`,
 `historico` and `placement` take `servidor`. Nothing acts on the other server this way: `explicar`
@@ -65,6 +66,22 @@ moment in `~/.rpw/avisos/<sessão>` and answers `additionalContext` with the job
 server, the stage, the step and the last six lines of the first three failures. A session told for
 the first time sees the last 12 hours (`--horas`). A job whose newer build passed warns no more. A
 server down, or no key, makes the hook say nothing and end with 0: it never holds a message.
+
+## Found on the local network
+
+`rpw servir` listening where the network reaches it (`--endereco 0.0.0.0:8090`, or an address of
+the network) says itself by mDNS, as a printer does: the service `_rpw._tcp`, with the name of the
+machine, the port and its version. It goes through the responder of the system (`dns-sd` on
+macOS, `avahi-publish-service` on Linux), which owns the names of the machine; with none, through
+one of its own whose address records are `rpw-<máquina>.local`, never the machine's name, which
+the system would defend by renaming itself. A server on `127.0.0.1` is of its computer alone and
+says nothing; `--sem-anuncio` says nothing anyway.
+
+`rpw descobrir [--segundos 3] [--format json]` lists who answered. The MCP and every command look
+on the network only when nothing else says the server: `--servidor`, `RPW_SERVIDOR`, the service
+installed on the computer, then the network for 1.5 s (`RPW_SEM_DESCOBERTA=1` skips it), then
+`127.0.0.1:8080`. Being found gives no right: every route but `/health` and the panel's files
+still asks for a key. Outside the house, the Tailscale still finds the machines (#1215).
 
 ## The tools of `rpw mcp`
 
@@ -86,7 +103,7 @@ server down, or no key, makes the hook say nothing and end with 0: it never hold
 | `converter_jenkinsfile` | `texto` | the TOML and the notes of what did not convert, with the line |
 | `converter_azure_pipelines` | `arquivo`, `branch`, `ajustes` | the same of an `azure-pipelines.yml`, with its templates read beside it ([guide](migrating-from-azure-pipelines.md)) |
 | `esquema_pipeline` | | the JSON Schema |
-| `evidencia` | `job`, `numero`, `pasta` | the paths of what it wrote |
+| `evidencia` | `job`, `numero`, `pasta`, `pr` | the paths of what it wrote; with `pr`, the URL of the comment with the `resumo.md` on that pull request, made with the `gh` of the computer (only when the person asked) |
 
 A tool that fails answers `{codigo, saida, mensagem}`, with the codes below.
 
@@ -152,6 +169,10 @@ rpw explicar JOB [NUMERO]          # the tool explicar of the MCP does the same
     (`rpw-explicador@.service`), with `MemoryMax=6G`, no network (`PrivateNetwork=yes`) and at
     most 5 minutes, which ends with the answer and gives its memory back;
   - elsewhere (a desktop, a test), as a child of the server, the program `programa`.
+- **Minutes, not a request.** On a busy machine the model takes minutes, and the server answers no
+  request after one. `POST` waits 45 s at most (`espera_s`), then answers `202 {"estado":
+  "explicando"}` and the model goes on in the background; `GET` says the same until it is kept.
+  `rpw explicar` and the tool `explicar` ask again until it is there (#1370).
 - **Once is enough.** The explanation is kept with the build (`explicacao.md`, of kind
   `explicacao`); asking again gives it back without running the model. `GET
   /api/ci/build/explain?job=&number=` reads it; `POST` makes it (Executores and Administradores).
@@ -171,7 +192,7 @@ rpw explicar JOB [NUMERO]          # the tool explicar of the MCP does the same
 
   Off, its route and its tool say how to switch it on.
 - **Settings**: `modelo` (`qwen3-1.7b-q4`; any text model of `ravenrs-ai`), `socket`, `programa`,
-  `pasta`, `prazo_s`.
+  `pasta`, `prazo_s`, `espera_s`.
 
 Measured on an Apple M2 Pro with `lfm3-1.7b-q4` (23/11/2026), on the summary of a `cargo test` with
 one test broken: 11.2 s, 1.4 GB at the peak, and the answer named the test, `src/lib.rs` at line

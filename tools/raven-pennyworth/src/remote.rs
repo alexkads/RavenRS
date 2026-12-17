@@ -571,6 +571,25 @@ pub(crate) fn capacity(server: &Server) -> Value {
     occupancy.get("capacity").cloned().unwrap_or(Value::Null)
 }
 
+/// Asks the explanation of `job` #`number` and waits for it: the server answers `explicando`
+/// while the local AI runs past its minute (#1370), and it is asked again until it is kept.
+pub(crate) fn explain_and_wait(server: &Server, job: &str, number: u64) -> Result<Value, Refused> {
+    let path = format!("/api/ci/build/explain?job={}&number={number}", crate::cliente::encode(job));
+    let mut answer = server.post(&path, &json!({}))?;
+    let until = std::time::Instant::now() + crate::cliente::EXPLAIN_WAIT;
+    while answer.get("estado").and_then(Value::as_str) == Some("explicando") {
+        if std::time::Instant::now() > until {
+            return Err(Refused::new(format!(
+                "a IA local ainda explica {job} #{number}: peça de novo depois (rpw explicar {job} {number})"
+            )));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        answer = server
+            .get("/api/ci/build/explain", &[("job", job.to_owned()), ("number", number.to_string())])?;
+    }
+    Ok(answer)
+}
+
 /// `explicar JOB [NUMERO]`: why the build failed, written by the local AI of the plugin `explain`
 /// (#942), kept with the build so it is written once.
 fn explicar(server: &Server, job: &str, number: Option<&str>, args: &Args, out: &mut dyn Write) -> Said {
@@ -578,8 +597,7 @@ fn explicar(server: &Server, job: &str, number: Option<&str>, args: &Args, out: 
         Some(number) => number_of(number)?,
         None => last(server, job)?,
     };
-    let path = format!("/api/ci/build/explain?job={}&number={number}", crate::cliente::encode(job));
-    let answer = server.post(&path, &json!({}))?;
+    let answer = explain_and_wait(server, job, number)?;
     if args.json {
         write_json(out, &answer)?;
     } else {
