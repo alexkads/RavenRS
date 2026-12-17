@@ -225,6 +225,7 @@ mod tests {
                 name: "user-1000.slice".into(),
                 folder: "/sys/fs/cgroup/user.slice/user-1000.slice".into(),
                 used_bytes: 92 * (1 << 30) / 10,
+                cache_bytes: 0,
                 limit_bytes: 9 << 30,
                 slowed: Some(slowed),
                 pressure_pct: None,
