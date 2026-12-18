@@ -70,6 +70,7 @@ fn own_tools() -> Vec<Value> {
                 "captions": text("CSV de legendas (foto,legenda), dentro da pasta de trabalho"),
                 "lens": { "type": "boolean", "description": "a lente do projetor curva um pouco a imagem" },
                 "dust": { "type": "boolean", "description": "poeira e fiapo presos a cada slide (efeito Film Dust)" },
+                "grain": { "type": "boolean", "description": "o chuvisco do filme sobre tudo (Add Grain, padrão ligado); false deixa a imagem limpa" },
                 "wall": { "type": "string", "enum": Wall::NAMES, "description": "onde a projeção cai: escuro (padrão), parede (reboco e a luz em volta), tela (tela de projeção) ou sala-3d (a sala vista de lado, em 3D, na composição Sala)" } } } }),
         json!({ "name": "projector_style", "title": "Estilo da galeria",
             "description": "Muda só a cor da galeria aberta (uma camada de ajuste), sem refazer o resto; um undo desfaz.",
@@ -576,6 +577,7 @@ impl Server {
         options.burn_last = args["burn_last"].as_bool().unwrap_or(false);
         options.lens = args["lens"].as_bool().unwrap_or(false);
         options.dust = args["dust"].as_bool().unwrap_or(false);
+        options.grain = args["grain"].as_bool().unwrap_or(true);
         if let Some(wall) = args["wall"].as_str() {
             options.wall = Wall::parse(wall).ok_or("wall: escuro, parede, tela ou sala-3d")?;
         }

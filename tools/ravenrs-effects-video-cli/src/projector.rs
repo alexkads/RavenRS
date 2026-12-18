@@ -227,6 +227,9 @@ pub struct Options {
     pub lens: bool,
     /// Dust and a hair or two on each slide, moving with it (`Film Dust`, from the engine's fork).
     pub dust: bool,
+    /// The film's grain over everything (`Add Grain`, Vintage 8mm): on by default; off leaves the
+    /// picture clean, with the lamp, the vignette and the colour still there.
+    pub grain: bool,
     /// Where the slides are projected.
     pub wall: Wall,
 }
@@ -246,6 +249,7 @@ impl Options {
             captions: None,
             lens: false,
             dust: false,
+            grain: true,
             wall: Wall::Escuro,
         }
     }
@@ -257,6 +261,10 @@ pub const DARK: f64 = 0.25;
 pub const FOCUS: f64 = 0.42;
 /// How long the slide takes to come in and settle.
 pub const SETTLE: f64 = 0.3;
+/// How long the arm takes to lift a slide out of the gate, before the change.
+pub const LIFT: f64 = 0.12;
+/// The name of the lamp's layer: the empty gate, lit, between two slides.
+pub const LAMP: &str = "Lâmpada";
 /// The frame of the slide: the share of the picture the photo may take.
 const FRAME_SHARE: f64 = 0.86;
 /// The same with captions: the slide steps back to leave a band under it for the words.
@@ -507,15 +515,26 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
             "set_property",
             json!({ "layer": layer, "path": "transform/scale", "value": [scale, scale] }),
         )?;
-        // In sideways, a little past the centre, then settled.
+        // As the carousel does it: the slide drops into the gate from above, overshoots, bounces and
+        // settles; at the end the arm lifts it out upward, and the gate goes white with the lamp
+        // ([`lamp_flashes`]) until the next one drops.
         let t = slide.enters;
+        let hh = f64::from(height);
+        let mut keys = vec![
+            json!({ "time": t, "value": [cx, cy - 0.16 * hh] }),
+            json!({ "time": t + 0.11, "value": [cx, cy + 0.012 * hh] }),
+            json!({ "time": t + 0.19, "value": [cx, cy - 0.004 * hh] }),
+            json!({ "time": t + SETTLE, "value": [cx, cy] }),
+        ];
+        if slide.leaves - LIFT > t + SETTLE {
+            keys.push(json!({ "time": slide.leaves - LIFT, "value": [cx, cy] }));
+            keys.push(json!({ "time": slide.leaves, "value": [cx, cy - 0.18 * hh] }));
+        }
         call(
             session,
             "add_keyframe",
             json!({ "layer": layer, "timeBase": "comp", "path": "transform/position", "interpolation": "easyEase",
-                    "keys": [ { "time": t, "value": [cx - 0.08 * f64::from(width), cy] },
-                              { "time": t + 0.16, "value": [cx + 0.006 * f64::from(width), cy] },
-                              { "time": t + SETTLE, "value": [cx, cy] } ] }),
+                    "keys": keys }),
         )?;
         call(
             session,
@@ -580,13 +599,13 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
     for slide in gallery.slides.iter().filter(|s| s.caption.is_some()) {
         caption(session, gallery, slide)?;
     }
-    // The lamp and the film over everything: flicker, corners falling off, grain.
+    lamp_flashes(session, gallery)?;
+    // The lamp and the film over everything: flicker, corners falling off, grain (if asked).
     let light = layer_of(&session.command("layer.newAdjustment", json!({ "name": "Luz" }))?)?;
-    let mut effects = vec![
-        ("Exposure", json!({})),
-        ("Vignette", json!({ "amount": 60 })),
-        ("Add Grain", json!({ "preset": 3 })),
-    ];
+    let mut effects = vec![("Exposure", json!({})), ("Vignette", json!({ "amount": 60 }))];
+    if options.grain {
+        effects.push(("Add Grain", json!({ "preset": 3 })));
+    }
     if options.lens {
         effects.push(("Optics Compensation", json!({ "fieldOfView": LENS_FOV })));
     }
@@ -616,6 +635,47 @@ pub fn build(session: &mut Session, gallery: &Gallery, options: &Options) -> Res
         build_room(session, gallery)?;
     }
     Ok(())
+}
+
+/// The empty gate between two slides: the lamp's warm white, dimmer at the edges (the vignette
+/// over it), rising as the slide lifts out, flickering while the tray turns and gone once the next
+/// slide has dropped in. Like the slides, it is under the lamp and the film.
+fn lamp_flashes(session: &mut Session, gallery: &Gallery) -> Result<(), EngineError> {
+    // The gate's window, the size the first slide takes on the wall, with soft edges: the light
+    // falls where the slide is, not on the whole wall.
+    let share = gallery.frame_share();
+    let (cw, ch) = (f64::from(gallery.size.0), f64::from(gallery.size.1));
+    let (w, h) = gallery.slides.first().map_or((cw * share, ch * share), |s| {
+        let (sw, sh) = (f64::from(s.size.0), f64::from(s.size.1));
+        let fit = (cw * share / sw).min(ch * share / sh);
+        (sw * fit, sh * fit)
+    });
+    let lamp = solid(session, LAMP, "#fff0d2", Some((w, h)))?;
+    session.command(
+        "mask.new",
+        json!({ "layer": lamp, "vertices": [[0, 0], [w, 0], [w, h], [0, h]], "closed": true }),
+    )?;
+    session
+        .call("set_property", json!({ "layer": lamp, "path": "masks/mask/feather", "value": [40, 40] }))?
+        .ok()?;
+    let mut keys = vec![json!({ "time": 0.0, "value": 0 })];
+    for (i, slide) in gallery.slides.iter().enumerate().skip(1) {
+        let lifted = gallery.slides[i - 1].leaves;
+        keys.extend([
+            json!({ "time": lifted - LIFT, "value": 0 }),
+            json!({ "time": lifted - 0.02, "value": 82 }),
+            json!({ "time": (lifted + slide.enters) / 2.0, "value": 64 }),
+            json!({ "time": slide.enters - 0.01, "value": 86 }),
+            json!({ "time": slide.enters + 0.09, "value": 0 }),
+        ]);
+    }
+    session
+        .call(
+            "add_keyframe",
+            json!({ "layer": lamp, "timeBase": "comp", "path": "transform/opacity", "keys": keys }),
+        )?
+        .ok()
+        .map(drop)
 }
 
 /// The composition a gallery renders: [`ROOM_COMP`] when it has one, else [`COMP`].
