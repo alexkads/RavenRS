@@ -64,12 +64,13 @@ fn own_tools() -> Vec<Value> {
                 "style": { "type": "string", "enum": ["quente", "desbotado", "prata"] },
                 "seconds": { "type": "number", "description": "segundos de cada slide (padrão 5)" },
                 "order": { "type": "string", "enum": ["nome", "data", "aleatória"] },
-                "format": { "type": "string", "enum": ["16:9", "9:16", "1:1"] },
+                "format": { "type": "string", "enum": Format::NAMES },
                 "burn_last": { "type": "boolean", "description": "o último slide emperra e queima" },
                 "music": text("trilha sob o projetor, dentro da pasta de trabalho; abaixa a cada clack"),
                 "captions": text("CSV de legendas (foto,legenda), dentro da pasta de trabalho"),
                 "lens": { "type": "boolean", "description": "a lente do projetor curva um pouco a imagem" },
                 "dust": { "type": "boolean", "description": "poeira e fiapo presos a cada slide (efeito Film Dust)" },
+                "grain": { "type": "boolean", "description": "o chuvisco do filme sobre tudo (Add Grain, padrão ligado); false deixa a imagem limpa" },
                 "wall": { "type": "string", "enum": Wall::NAMES, "description": "onde a projeção cai: escuro (padrão), parede (reboco e a luz em volta), tela (tela de projeção) ou sala-3d (a sala vista de lado, em 3D, na composição Sala)" } } } }),
         json!({ "name": "projector_style", "title": "Estilo da galeria",
             "description": "Muda só a cor da galeria aberta (uma camada de ajuste), sem refazer o resto; um undo desfaz.",
@@ -571,11 +572,12 @@ impl Server {
             options.order = Order::parse(order).ok_or("order: nome, data ou aleatória")?;
         }
         if let Some(format) = args["format"].as_str() {
-            options.format = Format::parse(format).ok_or("format: 16:9, 9:16 ou 1:1")?;
+            options.format = Format::parse(format).ok_or("format: 16:9, 9:16, 4:5 ou 1:1")?;
         }
         options.burn_last = args["burn_last"].as_bool().unwrap_or(false);
         options.lens = args["lens"].as_bool().unwrap_or(false);
         options.dust = args["dust"].as_bool().unwrap_or(false);
+        options.grain = args["grain"].as_bool().unwrap_or(true);
         if let Some(wall) = args["wall"].as_str() {
             options.wall = Wall::parse(wall).ok_or("wall: escuro, parede, tela ou sala-3d")?;
         }

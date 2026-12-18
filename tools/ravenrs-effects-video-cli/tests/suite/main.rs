@@ -158,7 +158,7 @@ fn the_projector_gives_one_slide_and_one_change_per_photo_and_the_same_video_twi
     }
     let facts = video::probe(&videos[0]).unwrap();
     let expected = 4.0 * (1.0 + DARK);
-    assert_eq!((facts.width, facts.height), (1280, 720));
+    assert_eq!((facts.width, facts.height), (1920, 1080));
     assert!((facts.seconds - expected).abs() <= 1.0 / 24.0, "{} s, expected {expected}", facts.seconds);
     assert_eq!(facts.frames, (expected * 24.0).round() as u64);
     assert!(facts.audio, "the clack and the fan are in it");
