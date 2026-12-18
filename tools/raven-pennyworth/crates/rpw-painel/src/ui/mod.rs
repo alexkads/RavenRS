@@ -35,6 +35,15 @@ const ADMIN: &str = "Administradores";
 /// The role that runs builds.
 const RUN: &str = "Executores";
 
+/// How often the server is read again even with nothing heard (#1384): a server restarted from
+/// outside the panel (`rpw/atualizar`, `launchctl kickstart`, `systemctl restart`) says its new version
+/// within a minute.
+const SHELL_EVERY: f64 = 60.0;
+
+/// What the server says, in its own words, when it does not let someone do something; the panel says
+/// it in Portuguese (#1384).
+const DENIED_EN: &str = "You are not allowed to do this.";
+
 /// A page of the panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pagina {
@@ -72,6 +81,12 @@ pub(crate) struct S {
     /// The place of the live channel to go on from, while a session that was over is renewed.
     live_after: Cell<Option<u64>>,
     live_renewing: Cell<bool>,
+    /// Whether the live channel was open at the last look, and whether it fell since: when it comes
+    /// back, the server may be another version (#1384).
+    live_up: Cell<bool>,
+    live_lost: Cell<bool>,
+    /// When the server and the screens of the plugins were last read ([`SHELL_EVERY`]).
+    shell_read: Cell<f64>,
     /// Opened with a key (`RemoteClient::with_token`): it signs in by itself on its first frame.
     key_pending: Cell<bool>,
     roles: State<Vec<String>>,
@@ -211,6 +226,9 @@ impl Painel {
             client,
             live_after: Cell::new(None),
             live_renewing: Cell::new(false),
+            live_up: Cell::new(false),
+            live_lost: Cell::new(false),
+            shell_read: Cell::new(0.0),
             aparelhos: aparelhos::Estado::default(),
             key_pending: Cell::new(false),
             roles: State::new(Vec::new()),
@@ -405,7 +423,11 @@ pub(crate) fn nada() -> AnyView {
 
 /// The message a refusal of the server carries.
 fn said(body: &Json) -> String {
-    body["message"].as_str().map_or_else(|| "O servidor recusou.".to_owned(), str::to_owned)
+    match body["message"].as_str() {
+        Some(DENIED_EN) => "Você não tem permissão para isso.".to_owned(),
+        Some(message) => message.to_owned(),
+        None => "O servidor recusou.".to_owned(),
+    }
 }
 
 /// Text put in a path of the API: `/` and the other reserved characters escaped.
@@ -536,13 +558,51 @@ impl S {
         self.roles.get().iter().any(|r| r == ADMIN || r == RUN)
     }
 
-    /// What every page shows around it: the server and the screens of the plugins.
+    /// What every page shows around it: the server and the screens of the plugins. A server that
+    /// came back as another version, restarted from outside the panel, says so (#1384).
     fn load_shell(self: &Rc<Self>) {
-        self.read("/api/ci/server", |s, body| {
+        self.read_shell(true);
+    }
+
+    /// As [`load_shell`](Self::load_shell); `tell` says a new version with a notice, which the
+    /// update the panel followed already did.
+    fn read_shell(self: &Rc<Self>, tell: bool) {
+        self.read("/api/ci/server", move |s, body| {
             crate::texto::set_offset(body["utc_offset_ms"].as_i64().unwrap_or(0));
+            let was = s.server.get()["version"].as_str().unwrap_or_default().to_owned();
+            let now = body["version"].as_str().unwrap_or_default().to_owned();
+            if tell && !was.is_empty() && !now.is_empty() && was != now {
+                s.toasts.show(
+                    format!("O servidor agora roda a {now}"),
+                    format!("Antes era a {was}."),
+                    Tone::Success,
+                );
+            }
             s.server.set(body);
         });
         self.read("/api/ci/screens", |s, body| s.screens.set(body));
+    }
+
+    /// Reads the server again when the live channel comes back after falling, and every
+    /// [`SHELL_EVERY`] seconds: the status bar never keeps the version of before a restart, nor a
+    /// refusal heard while the server was away (#1384).
+    fn keep_shell(self: &Rc<Self>, cx: &mut BuildCx<'_>) {
+        let up = matches!(self.live_state(), Some(LiveState::Connected));
+        if self.live_up.replace(up) && !up {
+            self.live_lost.set(true);
+        }
+        let now = cx.now();
+        if up && self.live_lost.replace(false) {
+            self.message.set(String::new());
+            self.shell_read.set(now);
+            self.load_shell();
+            self.load_update();
+            self.go(self.page.get());
+        } else if now - self.shell_read.get() >= SHELL_EVERY {
+            self.shell_read.set(now);
+            self.load_shell();
+        }
+        cx.wake_at(self.shell_read.get() + SHELL_EVERY);
     }
 
     /// Opens the live channel, when it is wanted and not open.
@@ -702,6 +762,7 @@ impl View for Painel {
         S::poll_without_live(s, cx);
         S::poll_plugin_page(s, cx);
         s.follow_restart(cx);
+        s.keep_shell(cx);
         s.fit_to(cx.viewport().width);
         let page = s.page.get();
         // Keyed by the kind of page: two pages never share the local state of a view at the same
@@ -786,5 +847,17 @@ impl View for Painel {
             .align(Align::Stretch)
             .grow(1.0),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_refusal_of_the_server_is_said_in_portuguese() {
+        assert_eq!(said(&json!({ "message": DENIED_EN })), "Você não tem permissão para isso.");
+        assert_eq!(said(&json!({ "message": "o job não existe" })), "o job não existe");
+        assert_eq!(said(&json!({})), "O servidor recusou.");
     }
 }
