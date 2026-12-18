@@ -1,15 +1,17 @@
 {
-  "versao": "0.1.31",
-  "titulo": "O servidor é achado na rede local sem perder o acesso pela tailnet.",
-  "importante": false,
+  "versao": "0.1.32",
+  "titulo": "Um build que se perdeu na entrega volta à fila sozinho, e o executor não fica preso.",
+  "importante": true,
   "novidades": [
-    "servir --endereco-rede IP:PORTA abre uma segunda porta, para a rede local, ao lado do --endereco: o Mac fica em 127.0.0.1:8090 (onde o tailscale serve repassa) e é achado na rede em 0.0.0.0:8091. As duas portas são o mesmo servidor, e um login numa vale na outra. O mDNS anuncia a porta da rede. Antes, ouvir em 0.0.0.0:8090 brigava com o tailscale serve, e o servidor não subia."
+    "O servidor entrega um build ao agente na resposta do pegar. Quando essa resposta se perde (o servidor demorou, sob carga, e o agente desistiu de esperar), o agente não recebe nada, mas a fila achava que ele rodava o build: como o agente segue dizendo oi, a tolerância nunca vencia e o executor ficava preso para sempre. Agora o agente precisa dizer, nos seus ois, que roda o build: se em 30 s e dois ois ele não diz, o build volta à fila, roda, e o log conta o que houve.",
+    "Cancelar um build que o agente não roda (conectado, mas sem o build nos ois) termina na hora, e a máquina fica livre para o próximo. Antes, o cancelar respondia 'rodando' e nada mudava.",
+    "Um agente reiniciado que não pega de volta os builds que a fila dizia dele (os executores estão ocupados) os devolve à fila do mesmo jeito."
   ],
-  "por_que_atualizar": "Para o Mac aparecer no rpw descobrir das máquinas da casa, ele precisava ouvir fora do 127.0.0.1, e a porta 8090 já é do tailscale serve.",
+  "por_que_atualizar": "Em 17/12 o recordarfotos/testes #2 ficou mais de uma hora 'rodando' na macpro sem agente nenhum, e o cron da Play esperou atrás dele com a máquina parada.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1380
+    1374
   ]
 }

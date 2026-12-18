@@ -112,6 +112,16 @@ pub const HELLO_MS: u64 = 5_000;
 /// How long since its last hello an agent still counts as connected.
 const CONNECTED_MS: i64 = 3 * HELLO_MS as i64;
 
+/// How long an agent has to say, in its hellos, that it runs a build it was given (#1374): past
+/// that, and after [`CONFIRM_HELLOS`] hellos that do not name it, the build goes back to the
+/// queue. The answer with the build was lost on the way (the server did not answer in time), and
+/// the agent asks again for work while the server thinks it runs it.
+pub const CONFIRM_MS: i64 = 30_000;
+
+/// How many hellos past [`CONFIRM_MS`] must leave out a build given to the agent before it goes
+/// back to the queue: one hello may have been written before the build arrived and come late.
+pub const CONFIRM_HELLOS: u32 = 2;
+
 /// The largest part of an attachment an agent sends at once: under the 4 MB a body may have.
 pub const PART_BYTES: usize = 2 * 1024 * 1024;
 
@@ -567,8 +577,18 @@ struct Seen {
     hello: Hello,
     /// The runs given to it in its session.
     assigned: BTreeSet<String>,
+    /// The runs given to it that no hello of it named yet, with when and how many hellos past
+    /// [`CONFIRM_MS`] left them out (#1374).
+    given: BTreeMap<String, Given>,
     /// What the topic of agents was last told of it: its state and how many builds it ran.
     told: (String, usize),
+}
+
+/// A build given to an agent that has not said yet that it runs it.
+#[derive(Debug, Clone, Copy)]
+struct Given {
+    at_ms: i64,
+    missed: u32,
 }
 
 impl Seen {
@@ -577,6 +597,33 @@ impl Seen {
     fn spare(&self) -> usize {
         let given = self.assigned.iter().filter(|run| !self.hello.running.contains(run)).count();
         (self.hello.free as usize).saturating_sub(given)
+    }
+
+    /// At a hello at `now`: the builds it was given that it now says it runs are confirmed, and
+    /// those it left out of [`CONFIRM_HELLOS`] hellos past [`CONFIRM_MS`] are taken from it, with
+    /// how long ago they were given (#1374).
+    fn unconfirmed(&mut self, now: i64) -> Vec<(String, i64)> {
+        let running = &self.hello.running;
+        let left = &self.hello.left;
+        let mut lost = Vec::new();
+        self.given.retain(|run, given| {
+            if running.contains(run) || left.contains(run) {
+                return false;
+            }
+            if now - given.at_ms < CONFIRM_MS {
+                return true;
+            }
+            given.missed += 1;
+            if given.missed < CONFIRM_HELLOS {
+                return true;
+            }
+            lost.push((run.clone(), now - given.at_ms));
+            false
+        });
+        for (run, _) in &lost {
+            self.assigned.remove(run);
+        }
+        lost
     }
 }
 
@@ -1028,18 +1075,22 @@ impl Ci {
     pub fn agent_hello(&self, name: &str, hello: &Hello) -> Result<HelloAnswer, CiError> {
         self.known(name)?;
         let now = self.store.now_ms();
+        let (fresh, unconfirmed);
         {
             let mut state = self.agents.state();
             let seen = state.seen.entry(name.to_owned()).or_insert_with(|| Seen {
                 at_ms: now,
                 hello: hello.clone(),
                 assigned: BTreeSet::new(),
+                given: BTreeMap::new(),
                 told: (String::new(), 0),
             });
             let same = seen.hello.session == hello.session;
             if !same {
                 seen.assigned.clear();
+                seen.given.clear();
             }
+            fresh = !same;
             seen.assigned.extend(hello.running.iter().cloned());
             seen.at_ms = now;
             let before = std::mem::replace(&mut seen.hello, hello.clone());
@@ -1052,6 +1103,7 @@ impl Ci {
                     seen.hello.paths.entry(path).or_insert(has);
                 }
             }
+            unconfirmed = seen.unconfirmed(now);
             if let Some(machine) = &hello.machine {
                 let builds = u32::try_from(hello.running.len()).unwrap_or(u32::MAX);
                 let history = state.histories.entry(machine_name(name, hello).to_owned()).or_default();
@@ -1072,6 +1124,12 @@ impl Ci {
         }
         let runtime = self.runtime();
         let worker = worker_of(name);
+        if fresh {
+            self.expect_again(&runtime, name, hello, now)?;
+        }
+        for (run, ago) in unconfirmed {
+            self.give_back(&runtime, &run, name, ago)?;
+        }
         let mut answer = HelloAnswer::default();
         for run in &hello.running {
             match runtime.renew(run, &worker) {
@@ -1438,6 +1496,7 @@ impl Ci {
             match state.seen.get_mut(name) {
                 Some(seen) => {
                     seen.assigned.insert(run.to_owned());
+                    seen.given.insert(run.to_owned(), Given { at_ms: self.store.now_ms(), missed: 0 });
                     (machine_name(name, &seen.hello).to_owned(), seen.hello.machine)
                 }
                 None => (name.to_owned(), None),
@@ -2106,6 +2165,86 @@ impl Ci {
     /// Ends `run`, held by the agent `name` that went quiet `ago` ms ago, as interrupted.
     fn interrupt(&self, runtime: &Runtime, run: &str, name: &str, ago: i64) -> Result<(), CiError> {
         let reason = format!("{INTERRUPTED} o agente {name} sumiu há {} s", ago / 1000);
+        self.end_held(runtime, run, name, reason)
+    }
+
+    /// An agent that came back as a new process (#1374): the builds the queue says it holds and
+    /// it does not run are given to it again as just given. It takes them back at its next ask;
+    /// when it does not, they go back to the queue as any build it did not confirm.
+    fn expect_again(&self, runtime: &Runtime, name: &str, hello: &Hello, now: i64) -> Result<(), CiError> {
+        let held = runtime.held_by(&worker_of(name)).map_err(runtime_error)?;
+        let mut state = self.agents.state();
+        let Some(seen) = state.seen.get_mut(name) else { return Ok(()) };
+        for run in held {
+            if !hello.running.contains(&run) && !hello.left.contains(&run) {
+                seen.given.entry(run).or_insert(Given { at_ms: now, missed: 0 });
+            }
+        }
+        Ok(())
+    }
+
+    /// The build of `run`, given to the agent `name` `ago` ms ago, never reached it: it goes back
+    /// to the queue for any agent, saying so in its log (#1374). One somebody asked to cancel in
+    /// the meantime ends cancelled instead.
+    fn give_back(&self, runtime: &Runtime, run: &str, name: &str, ago: i64) -> Result<(), CiError> {
+        let worker = worker_of(name);
+        let held = runtime.renew(run, &worker).map_err(runtime_error)?;
+        if !held.held || !runtime.release(run, &worker).map_err(runtime_error)? {
+            return Ok(());
+        }
+        let (row, logger) = self.logger_of(run)?;
+        let words = format!(
+            "o agente {name} não disse que recebeu o build em {} s (a resposta se perdeu): ele volta à fila",
+            ago / 1000
+        );
+        rpw_plugin_api::BuildLog::line(&logger, "", &words);
+        self.log.write(&format!("{} #{}: {words}", row.job, row.number));
+        if let Some(reason) = held.cancel {
+            runtime.cancel(run, &reason).map_err(runtime_error)?;
+            let status = self.build(&row.job, row.number)?.status;
+            self.announce_end(&self.order_of(&row), None, status, &logger);
+            rpw_plugin_api::BuildLog::line(&logger, "", &format!("terminou: {}", status.words()));
+            self.prune_job(&row.job)?;
+        }
+        Ok(())
+    }
+
+    /// Ends at once a build an agent holds and does not run, asked to be cancelled for `reason`
+    /// (#1374): its agent is connected, its hellos leave the build out and it was not given just
+    /// now. Waiting for the agent would wait forever. Whether it ended it.
+    pub(crate) fn cancel_not_run(&self, run: &str, reason: &str) -> Result<bool, CiError> {
+        let runtime = self.runtime();
+        let Ok(record) = runtime.get(run) else { return Ok(false) };
+        if record.status != RunStatus::Running {
+            return Ok(false);
+        }
+        let Some(name) = record.worker.as_deref().and_then(|w| w.strip_prefix(WORKER_PREFIX)) else {
+            return Ok(false);
+        };
+        let now = self.store.now_ms();
+        let not_run = {
+            let state = self.agents.state();
+            state.seen.get(name).is_some_and(|seen| {
+                let connected = now - seen.at_ms <= CONNECTED_MS;
+                let just_given = seen.given.get(run).is_some_and(|given| now - given.at_ms < CONFIRM_MS);
+                connected && !just_given && !seen.hello.running.contains(&run.to_owned())
+            })
+        };
+        if !not_run {
+            return Ok(false);
+        }
+        let name = name.to_owned();
+        if let Some(seen) = self.agents.state().seen.get_mut(&name) {
+            seen.given.remove(run);
+        }
+        let words = format!("{reason} (o agente {name} não roda este build: terminou aqui mesmo)");
+        self.end_held(&runtime, run, &name, words)?;
+        Ok(true)
+    }
+
+    /// Ends `run`, held by the agent `name` and not run by it, as cancelled for `reason`, with
+    /// what a build that ends does: its log, its announcement and the job pruned.
+    fn end_held(&self, runtime: &Runtime, run: &str, name: &str, reason: String) -> Result<(), CiError> {
         match runtime.finish(run, &worker_of(name), &RunOutcome::Cancelled { reason: reason.clone() }) {
             Ok(_) | Err(StoreError::NotHeld(_)) => {}
             Err(e) => return Err(runtime_error(e)),

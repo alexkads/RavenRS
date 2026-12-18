@@ -352,6 +352,17 @@ takes them.
   status `error` on its commit and the notices, and writes in the log which agent went quiet and how long
   ago. When the agent comes back later, its hello is answered with the build to forget: it stops
   what it runs of it and removes the folder.
+- **The build never reached it** (#1374). The server gives a build when it answers `pegar`; when
+  that answer is lost (the server took too long under load, and the agent's call ran out of time),
+  the queue says the agent holds a build the agent never saw. The agent goes on saying hello, so
+  the grace never runs out. Each hello names the builds the agent runs: a build given to it that
+  its hellos leave out for 30 s, and in two hellos past that, **goes back to the queue** for any
+  agent, and the log says `o agente X não disse que recebeu o build em N s`. One somebody asked to
+  cancel meanwhile ends cancelled. An agent that came back as a new process and does not take its
+  builds back (its executors are busy) leaves them the same way.
+- **Cancelling a build its agent does not run** ends it at once, with no wait for the agent: when
+  its agent is connected, past the 30 s, and its hellos leave the build out. The executor is free
+  for the next build.
 
 ## The launchers
 

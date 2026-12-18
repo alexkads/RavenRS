@@ -753,3 +753,123 @@ fn lines_sent_again_after_the_server_restarted_are_not_written_twice() {
         ci.build_log("apps/site", number, 0).expect("log").into_iter().map(|l| l.text).collect();
     assert_eq!(texts[1..], ["um", "dois", "três"], "each line once");
 }
+
+/// The lines of the log of build `number` of `job`.
+fn log_texts(ci: &Ci, job: &str, number: u64) -> Vec<String> {
+    ci.build_log(job, number, 0).expect("log").into_iter().map(|l| l.text).collect()
+}
+
+/// The server gave a build to an agent, and the answer was lost on the way (the server did not
+/// answer in time): the agent keeps saying hello without it and asking for work. Past the time to
+/// confirm and two hellos without it, the build goes back to the queue and runs (#1374).
+#[test]
+fn a_build_whose_answer_was_lost_goes_back_to_the_queue_and_runs() {
+    let disk = OnDisk::new("agentes-sem-confirmar");
+    let clock = ManualClock::at(1_000_000);
+    let ci = core(&disk, Some(&clock));
+    join(&ci, "linux-1", &["linux"]);
+    let number = job(&ci, "apps/site", json!({ "agent": "linux", "steps": [{}] }));
+    let lost = ci.agent_take("linux-1").expect("looked").expect("a build").lease.id;
+
+    // Within the time to confirm: still its own, and no one else gets it.
+    clock.advance(10_000);
+    ci.agent_hello("linux-1", &hello("s1", &["linux"])).expect("hello");
+    ci.tick_agents();
+    assert_eq!(ci.build("apps/site", number).expect("build").status, BuildStatus::Running);
+    // One hello past it may have been written before the build arrived.
+    clock.advance(25_000);
+    ci.agent_hello("linux-1", &hello("s1", &["linux"])).expect("hello");
+    assert_eq!(ci.build("apps/site", number).expect("build").status, BuildStatus::Running);
+    clock.advance(5_000);
+    ci.agent_hello("linux-1", &hello("s1", &["linux"])).expect("hello");
+    let build = ci.build("apps/site", number).expect("build");
+    assert_eq!(build.status, BuildStatus::Queued, "{build:?}");
+    let texts = log_texts(&ci, "apps/site", number);
+    assert!(texts.iter().any(|t| t.contains("o agente linux-1 não disse que recebeu o build")), "{texts:?}");
+
+    // It runs: the same agent takes it at its next ask.
+    let again = ci.agent_take("linux-1").expect("looked").expect("the build again");
+    assert_eq!(again.lease.id, lost);
+    let mut running = hello("s1", &["linux"]);
+    running.running = vec![lost.clone()];
+    ci.agent_hello("linux-1", &running).expect("hello");
+    clock.advance(60_000);
+    ci.agent_hello("linux-1", &running).expect("hello");
+    assert_eq!(ci.build("apps/site", number).expect("build").status, BuildStatus::Running);
+    ci.agent_outcome("linux-1", &lost, &RunOutcome::Finished).expect("ends");
+    assert_eq!(ci.build("apps/site", number).expect("build").status, BuildStatus::Succeeded);
+}
+
+/// A build the agent says it runs is never taken from it, however long it runs (#1374).
+#[test]
+fn a_build_the_agent_says_it_runs_stays_with_it() {
+    let disk = OnDisk::new("agentes-confirmado");
+    let clock = ManualClock::at(1_000_000);
+    let ci = core(&disk, Some(&clock));
+    join(&ci, "linux-1", &["linux"]);
+    let number = job(&ci, "apps/site", json!({ "agent": "linux", "steps": [{}] }));
+    let run = ci.agent_take("linux-1").expect("looked").expect("a build").lease.id;
+    let mut running = hello("s1", &["linux"]);
+    running.running = vec![run];
+    for _ in 0..20 {
+        clock.advance(5_000);
+        ci.agent_hello("linux-1", &running).expect("hello");
+        ci.tick_agents();
+    }
+    assert_eq!(ci.build("apps/site", number).expect("build").status, BuildStatus::Running);
+}
+
+/// Cancelling a build an agent holds and does not run ends it at once and frees the executor; one
+/// given just now waits for the agent to stop it (#1374).
+#[test]
+fn cancelling_a_build_no_agent_runs_ends_it_at_once() {
+    let disk = OnDisk::new("agentes-cancelar-fantasma");
+    let clock = ManualClock::at(1_000_000);
+    let ci = core(&disk, Some(&clock));
+    join(&ci, "linux-1", &["linux"]);
+    let first = job(&ci, "apps/site", json!({ "agent": "linux", "steps": [{}] }));
+    ci.agent_take("linux-1").expect("looked").expect("a build");
+
+    // Given just now: the agent may not have said it yet; it stops it at its next hello.
+    clock.advance(3_000);
+    ci.agent_hello("linux-1", &hello("s1", &["linux"])).expect("hello");
+    assert_eq!(ci.cancel("apps/site", first, "pedido").expect("asked"), BuildStatus::Running);
+
+    // Past the time to confirm, the agent connected and saying it does not run it: ended here.
+    clock.advance(31_000);
+    ci.agent_hello("linux-1", &hello("s1", &["linux"])).expect("hello");
+    assert_eq!(ci.cancel("apps/site", first, "pedido").expect("cancelled"), BuildStatus::Cancelled);
+    let texts = log_texts(&ci, "apps/site", first);
+    assert!(texts.iter().any(|t| t.contains("não roda este build")), "{texts:?}");
+
+    // The executor is free: the next build goes to it.
+    let second = job(&ci, "apps/site", json!({ "agent": "linux", "steps": [{}] }));
+    let task = ci.agent_take("linux-1").expect("looked").expect("the next build");
+    assert_eq!(task.order.number, second);
+}
+
+/// An agent restarted while idle: what the queue said it ran and it does not take back goes back
+/// to the queue, and nothing stays "running" on it (#1374).
+#[test]
+fn an_agent_restarted_idle_leaves_nothing_running_on_it() {
+    let disk = OnDisk::new("agentes-reiniciado");
+    let clock = ManualClock::at(1_000_000);
+    let ci = core(&disk, Some(&clock));
+    join(&ci, "linux-1", &["linux"]);
+    let number = job(&ci, "apps/site", json!({ "agent": "linux", "steps": [{}] }));
+    ci.agent_take("linux-1").expect("looked").expect("a build");
+
+    // A new process, whose executor stays busy elsewhere: it never asks for work.
+    let mut busy = hello("s2", &["linux"]);
+    busy.free = 0;
+    ci.agent_hello("linux-1", &busy).expect("hello");
+    for _ in 0..8 {
+        clock.advance(5_000);
+        ci.agent_hello("linux-1", &busy).expect("hello");
+    }
+    let build = ci.build("apps/site", number).expect("build");
+    assert_eq!(build.status, BuildStatus::Queued, "{build:?}");
+    join(&ci, "linux-2", &["linux"]);
+    let task = ci.agent_take("linux-2").expect("looked").expect("another agent takes it");
+    assert_eq!(task.order.number, number);
+}
