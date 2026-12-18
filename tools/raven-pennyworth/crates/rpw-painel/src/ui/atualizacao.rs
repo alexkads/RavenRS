@@ -104,7 +104,7 @@ impl S {
             let extras = ToastExtras::new().action("Novidades", move || s.open_news());
             self.toasts.show_with(format!("Atualizado para {version}"), "", Tone::Success, 12.0, extras);
         }
-        self.load_shell();
+        self.read_shell(false);
         self.go(self.page.get());
     }
 

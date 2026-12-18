@@ -1,5 +1,22 @@
 [
   {
+    "versao": "0.1.33",
+    "data": "2026-12-18",
+    "titulo": "O painel mostra a versão que o servidor roda agora, mesmo depois de um reinício feito por fora.",
+    "importante": false,
+    "novidades": [
+      "O painel de desktop lia a versão do servidor só ao abrir. Um servidor reiniciado por fora (o job rpw/atualizar, launchctl kickstart, systemctl restart) seguia com a versão antiga no rodapé até fechar e abrir o painel. Agora ele relê o servidor quando o canal ao vivo volta e a cada minuto, e avisa: \"O servidor agora roda a 0.1.33\".",
+      "Uma recusa ouvida enquanto o servidor estava fora não fica mais presa na barra: ela some quando o canal volta. E a recusa por falta de permissão aparece em português (\"Você não tem permissão para isso.\")."
+    ],
+    "por_que_atualizar": "Em 18/12 o servidor do Mac foi para a 0.1.32 e o painel aberto desde a véspera continuou dizendo 0.1.28, com \"You are not allowed to do this.\" na barra.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1384
+    ]
+  },
+  {
     "versao": "0.1.32",
     "data": "2026-12-17",
     "titulo": "Um build que se perdeu na entrega volta à fila sozinho, e o executor não fica preso.",
