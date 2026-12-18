@@ -114,23 +114,30 @@ impl Order {
     }
 }
 
-/// The shape of the video.
+/// The shape of the video: every shape TikTok, Instagram and YouTube publish, at the 1080 they
+/// ask for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
-    /// 1280 × 720.
+    /// 1920 × 1080: YouTube, a TV.
     Wide,
-    /// 720 × 1280, for phones.
+    /// 1080 × 1920: TikTok, Reels, Stories, Shorts.
     Tall,
+    /// 1080 × 1350: the Instagram and Facebook feed (4:5).
+    Portrait,
     /// 1080 × 1080.
     Square,
 }
 
 impl Format {
-    /// The format named `name` (`16:9`, `9:16` or `1:1`).
+    /// Every format, by its name.
+    pub const NAMES: [&'static str; 4] = ["16:9", "9:16", "4:5", "1:1"];
+
+    /// The format named `name` (one of [`Format::NAMES`]).
     pub fn parse(name: &str) -> Option<Self> {
         match name.trim() {
             "16:9" => Some(Self::Wide),
             "9:16" => Some(Self::Tall),
+            "4:5" => Some(Self::Portrait),
             "1:1" => Some(Self::Square),
             _ => None,
         }
@@ -139,8 +146,9 @@ impl Format {
     /// Width and height in pixels.
     pub fn size(self) -> (u32, u32) {
         match self {
-            Self::Wide => (1280, 720),
-            Self::Tall => (720, 1280),
+            Self::Wide => (1920, 1080),
+            Self::Tall => (1080, 1920),
+            Self::Portrait => (1080, 1350),
             Self::Square => (1080, 1080),
         }
     }
@@ -1043,4 +1051,16 @@ pub fn make_watching(
     let comp = output_comp(session).map_err(|e| e.to_string())?;
     session.render_mp4_watching(Some(comp), out, watch).map_err(|e| e.to_string())?;
     Ok(gallery)
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::Format;
+
+    #[test]
+    fn every_format_of_the_networks_at_1080() {
+        let sizes: Vec<_> = Format::NAMES.iter().map(|n| Format::parse(n).expect(n).size()).collect();
+        assert_eq!(sizes, [(1920, 1080), (1080, 1920), (1080, 1350), (1080, 1080)]);
+        assert_eq!(Format::parse("4:3"), None);
+    }
 }

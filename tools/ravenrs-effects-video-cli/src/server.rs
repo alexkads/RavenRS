@@ -64,7 +64,7 @@ fn own_tools() -> Vec<Value> {
                 "style": { "type": "string", "enum": ["quente", "desbotado", "prata"] },
                 "seconds": { "type": "number", "description": "segundos de cada slide (padrão 5)" },
                 "order": { "type": "string", "enum": ["nome", "data", "aleatória"] },
-                "format": { "type": "string", "enum": ["16:9", "9:16", "1:1"] },
+                "format": { "type": "string", "enum": Format::NAMES },
                 "burn_last": { "type": "boolean", "description": "o último slide emperra e queima" },
                 "music": text("trilha sob o projetor, dentro da pasta de trabalho; abaixa a cada clack"),
                 "captions": text("CSV de legendas (foto,legenda), dentro da pasta de trabalho"),
@@ -571,7 +571,7 @@ impl Server {
             options.order = Order::parse(order).ok_or("order: nome, data ou aleatória")?;
         }
         if let Some(format) = args["format"].as_str() {
-            options.format = Format::parse(format).ok_or("format: 16:9, 9:16 ou 1:1")?;
+            options.format = Format::parse(format).ok_or("format: 16:9, 9:16, 4:5 ou 1:1")?;
         }
         options.burn_last = args["burn_last"].as_bool().unwrap_or(false);
         options.lens = args["lens"].as_bool().unwrap_or(false);

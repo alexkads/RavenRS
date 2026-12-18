@@ -19,7 +19,7 @@ const USAGE: &str = "uso: ravenrs-effects-video-cli <comando>
          [--window]
   mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts] [--window]
   projector <pasta> --out galeria.mp4 [--style quente|desbotado|prata] [--seconds 5]
-         [--order nome|data|aleatória] [--format 16:9|9:16|1:1] [--burn-last] [--music trilha.mp3]
+         [--order nome|data|aleatória] [--format 16:9|9:16|4:5|1:1] [--burn-last] [--music trilha.mp3]
          [--captions legendas.csv] [--lens] [--dust] [--wall escuro|parede|tela|sala-3d] [--gpu]
          [--window] [--workdir DIR]
   projector --template modelo.ecproj [--style …] [--seconds 5] [--format …] [--burn-last] [--lens] [--dust] [--wall …]
@@ -259,7 +259,7 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
         options.order = Order::parse(order).ok_or_else(|| bad("--order: nome, data ou aleatória"))?;
     }
     if let Some(format) = args.get("--format") {
-        options.format = Format::parse(format).ok_or_else(|| bad("--format: 16:9, 9:16 ou 1:1"))?;
+        options.format = Format::parse(format).ok_or_else(|| bad("--format: 16:9, 9:16, 4:5 ou 1:1"))?;
     }
     options.seconds = args.number("--seconds", 5.0).map_err(Failure::Failed)?;
     options.burn_last = args.has("--burn-last");
@@ -315,7 +315,7 @@ fn projector_template(args: &Args, out: &Path) -> Result<(), Failure> {
     }
     if let Some(format) = args.get("--format") {
         options.format =
-            Format::parse(format).ok_or_else(|| Failure::Failed("--format: 16:9, 9:16 ou 1:1".into()))?;
+            Format::parse(format).ok_or_else(|| Failure::Failed("--format: 16:9, 9:16, 4:5 ou 1:1".into()))?;
     }
     options.seconds = args.number("--seconds", 5.0).map_err(Failure::Failed)?;
     options.burn_last = args.has("--burn-last");
