@@ -1,5 +1,23 @@
 [
   {
+    "versao": "0.1.32",
+    "data": "2026-12-17",
+    "titulo": "Um build que se perdeu na entrega volta à fila sozinho, e o executor não fica preso.",
+    "importante": true,
+    "novidades": [
+      "O servidor entrega um build ao agente na resposta do pegar. Quando essa resposta se perde (o servidor demorou, sob carga, e o agente desistiu de esperar), o agente não recebe nada, mas a fila achava que ele rodava o build: como o agente segue dizendo oi, a tolerância nunca vencia e o executor ficava preso para sempre. Agora o agente precisa dizer, nos seus ois, que roda o build: se em 30 s e dois ois ele não diz, o build volta à fila, roda, e o log conta o que houve.",
+      "Cancelar um build que o agente não roda (conectado, mas sem o build nos ois) termina na hora, e a máquina fica livre para o próximo. Antes, o cancelar respondia 'rodando' e nada mudava.",
+      "Um agente reiniciado que não pega de volta os builds que a fila dizia dele (os executores estão ocupados) os devolve à fila do mesmo jeito."
+    ],
+    "por_que_atualizar": "Em 17/12 o recordarfotos/testes #2 ficou mais de uma hora 'rodando' na macpro sem agente nenhum, e o cron da Play esperou atrás dele com a máquina parada.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1374
+    ]
+  },
+  {
     "versao": "0.1.31",
     "data": "2026-12-17",
     "titulo": "O servidor é achado na rede local sem perder o acesso pela tailnet.",

@@ -145,6 +145,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Thu Dec 17 2026 Alex <alexkads@users.noreply.github.com> - 0.1.32-1
+- A build whose answer was lost on the way goes back to the queue, and cancelling one no agent runs ends it at once
+
 * Thu Dec 17 2026 Alex <alexkads@users.noreply.github.com> - 0.1.31-1
 - A second port for the local network, beside the one a proxy uses
 
