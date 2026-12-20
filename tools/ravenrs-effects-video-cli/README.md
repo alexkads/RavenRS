@@ -202,6 +202,16 @@ What it showed:
 
 `--gpu` is about 14% slower here: `Camera Lens Blur` (the focus) and `Film Dust` run on the CPU, so each frame goes to the GPU and back. It stays off by default.
 
+The embedded engine on the GPU (#1388), MacBook Pro M2 Pro (Metal), 20/12/2026, dev profile, while another job kept the machine at a load of 10 to 16: `render` of the four-photo test gallery (4 s, 120 frames at 1920x1080), alternating, twice each:
+
+| | Render |
+|---|---|
+| CPU | 11.3 s, 14.6 s |
+| `--gpu` (compositor fixed to the GPU, `EFFECTCRAFT_RQ_RENDERER=gpu`) | 14.2 s, 11.9 s |
+| `--gpu` (the engine measures and picks) | 15.6 s, 11.9 s |
+
+Every frame went through the GPU (`120 quadros renderizados na GPU`), and the whole export still takes the same time: the H.264 encoder is software (about 9 s of it), and the projector's focus and dust run on the CPU. Rendering alone is faster: the export's own measurement on its first frames gives 104 ms a frame on the GPU against 214 ms on the CPU, cold, and 75 against 120 with the pipelines built. A preview frame (`render_frame`, 1280 px, PNG over the pipe) takes about 146 ms on the GPU and 181 ms on the CPU. The preview follows the project's Auto renderer: the first frames of a comp alternate between the two, CPU first, then it stays on the faster one.
+
 
 ## As a library
 
