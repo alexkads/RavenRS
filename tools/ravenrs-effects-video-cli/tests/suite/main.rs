@@ -176,7 +176,8 @@ fn each_change_has_its_clack_and_dark_each_slide_focuses_flickers_and_stands_as_
     let (gallery, project) = built(&program, &dir);
     let mut session = opened_at(&program, &project);
 
-    // The clack within a frame of each change, and dark between two slides.
+    // The clack within a frame of each change; between two slides the empty gate lit by the lamp
+    // (#1387): bright, warm and flat, with no photo in it.
     let (samples, rate) = sound::read_wav(&gallery.sound).unwrap();
     for slide in &gallery.slides {
         let peak = sound::loudest_between(&samples, rate, (slide.change - 0.2).max(0.0), slide.change + 0.2);
@@ -185,9 +186,23 @@ fn each_change_has_its_clack_and_dark_each_slide_focuses_flickers_and_stands_as_
             "the clack of {} s peaks at {peak} s",
             slide.change
         );
-        let dark = brightness(&frame(&mut session, slide.change + DARK / 2.0));
-        let lit = brightness(&frame(&mut session, slide.enters + 0.6));
-        assert!(dark < 0.04 && lit > dark * 4.0, "dark {dark} between slides, lit {lit} on one");
+        let lit = frame(&mut session, slide.enters + 0.6);
+        assert!(brightness(&lit) > 0.04, "lit {} on the slide", brightness(&lit));
+        if slide.change < 0.01 {
+            continue;
+        }
+        let png = session.frame_png(slide.change + DARK / 2.0, 640).unwrap();
+        let gate = image::load_from_memory(&png).unwrap();
+        let (gray, rgb) = (gate.to_luma8(), gate.to_rgb8());
+        let centre = rgb.get_pixel(rgb.width() / 2, rgb.height() / 2).0;
+        assert!(
+            brightness(&gray) > brightness(&lit) && centre[0] > centre[2],
+            "the lamp between slides at {} s: {} (centre {centre:?}), the slide {}",
+            slide.change,
+            brightness(&gray),
+            brightness(&lit)
+        );
+        assert!(sharpness(&gray) < sharpness(&lit), "no photo in the empty gate");
     }
     let comp = session.call("get_comp", json!({ "comp": projector::COMP })).unwrap().json();
     let sound_layer =
@@ -485,7 +500,9 @@ fn claude_through_the_mcp_server_makes_the_gallery_and_the_video_is_checked() {
     .unwrap();
     assert_eq!(steps, ["projector_gallery", "render_preview", "save_project"], "each tool, as it ran");
     assert_eq!(made.outcome.cost_usd, Some(0.01));
-    assert_eq!((made.facts.width, made.facts.height), (1280, 720));
+    // The gallery is always rendered in 1080 (#1387: the networks' formats), whatever size the
+    // request asks for.
+    assert_eq!((made.facts.width, made.facts.height), (1920, 1080));
     assert!((made.facts.seconds - 5.0).abs() < 0.05, "{}", made.facts.seconds);
     assert!(made.sheet.exists() && made.project.exists());
     let config: Value =
@@ -1301,7 +1318,8 @@ fn each_wall_shows_in_the_dark_between_slides_and_the_room_puts_the_gallery_in_p
         assert_eq!(made["comp"], "Projetor");
         let gray = frame(server.session(), dark);
         let (w, h) = gray.dimensions();
-        centre_in_dark.push((wall, gray.get_pixel(w / 2, h / 2)[0], gray.get_pixel(1, 1)[0]));
+        // Beside the gate's window, which the lamp lights between slides (#1387): the wall itself.
+        centre_in_dark.push((wall, gray.get_pixel(w / 10, h / 2)[0], gray.get_pixel(1, 1)[0]));
     }
     let [(_, dark_centre, _), (_, wall_centre, _), (_, screen_centre, screen_corner)] = centre_in_dark[..]
     else {

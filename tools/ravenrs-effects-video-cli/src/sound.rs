@@ -77,7 +77,7 @@ fn gears_turning(samples: &mut [f32]) {
     while (next as usize) < samples.len() {
         let start = next as usize;
         // Every fourth tooth is the worn one, a little louder.
-        let gain = if tooth % 4 == 0 { 0.045 } else { 0.028 };
+        let gain = if tooth.is_multiple_of(4) { 0.045 } else { 0.028 };
         for j in 0..(RATE as usize / 60) {
             let Some(sample) = samples.get_mut(start + j) else { break };
             let t = j as f32 / RATE as f32;
