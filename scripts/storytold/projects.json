@@ -720,6 +720,11 @@
         "ident": "effectcraft_geom"
       },
       {
+        "path": "crates/gpu",
+        "module": "gpu",
+        "ident": "effectcraft_gpu"
+      },
+      {
         "path": "crates/helper-host",
         "module": "helper_host",
         "ident": "effectcraft_helper_host"

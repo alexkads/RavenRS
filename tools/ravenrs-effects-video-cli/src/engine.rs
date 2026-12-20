@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+pub use crate::gpu::GpuState;
+
 /// The variable that names an `effectcraft-cli` to use instead of the embedded engine.
 pub const ENGINE_VAR: &str = "RAVENRS_EFFECTCRAFT_CLI";
 
@@ -288,7 +290,9 @@ pub struct Start {
     /// Let `run_script` run, held to the folder like every other command: each command the
     /// script runs is checked, and its files are read and written only inside the folder.
     pub allow_scripts: bool,
-    /// Render on the GPU (the engine's `--gpu`), where it has one.
+    /// Render on the GPU: the embedded engine attaches its own compositor (wgpu: Metal on a Mac,
+    /// Vulkan or Direct3D 12 elsewhere) and falls back to the CPU, saying why, when no adapter
+    /// answers ([`Session::gpu`]); a program gets `--gpu`.
     pub gpu: bool,
     /// Drive the open EffectCraft window (plain `mcp`, through the ArtCraft Launcher's agents
     /// channel) instead of a session without one: the changes show in the window as they are
@@ -312,6 +316,7 @@ pub struct Session {
     next_id: u64,
     workdir: PathBuf,
     instructions: String,
+    gpu: GpuState,
 }
 
 impl std::fmt::Debug for Session {
@@ -351,16 +356,23 @@ impl Write for LineSender {
 
 /// The embedded engine's MCP server, as `effectcraft-cli mcp --headless --empty` sets it up:
 /// a session with no window and no project, reading and writing only in `workdir` (and, with
-/// auto-save, reading its checkpoints), rendering on the CPU.
+/// auto-save, reading its checkpoints), rendering on the GPU with `start.gpu` when an adapter
+/// answers and on the CPU otherwise.
 fn embedded_server(
     workdir: &Path,
     start: Start,
-) -> Result<ravenrs_effects::automation::McpServer, EngineError> {
+) -> Result<(ravenrs_effects::automation::McpServer, GpuState), EngineError> {
     use ravenrs_effects::automation::{self, Backend, McpServer, confine::Confinement};
     use ravenrs_effects::engine::config::ConfigStore as _;
     let failed = |e: automation::Error| EngineError::Start(e.to_string());
     let mut session = ravenrs_effects::host::headless_session();
-    session.accel_note = Some("motor embutido: renderiza na CPU".into());
+    let gpu = if start.gpu {
+        crate::gpu::attach(&mut session)
+    } else {
+        let state = GpuState::cpu("motor embutido: renderiza na CPU (sem --gpu)");
+        session.accel_note = state.note.clone();
+        state
+    };
     let config = if start.autosave {
         let dir = ravenrs_effects::host::config_dir().ok_or_else(|| {
             EngineError::Start("--autosave: sem pasta de configuração; defina EFFECTCRAFT_CONFIG_DIR".into())
@@ -386,10 +398,11 @@ fn embedded_server(
     let confinement = Confinement::new(&read, &[workdir.to_path_buf()]).map_err(failed)?;
     backend.confine(if start.allow_scripts { confinement.allowing_scripts() } else { confinement });
     let server = McpServer::new(backend);
-    match &config {
-        Some(root) => server.with_autosave(root).map_err(failed),
-        None => Ok(server),
-    }
+    let server = match &config {
+        Some(root) => server.with_autosave(root).map_err(failed)?,
+        None => server,
+    };
+    Ok((server, gpu))
 }
 
 /// The engine's two ends: where requests are written, and the lines it answers.
@@ -397,7 +410,7 @@ type Pipes = (Box<dyn Write + Send>, Receiver<String>);
 
 /// Starts the embedded engine on a thread of its own: what is written to the returned writer
 /// is its stdin, and its answers come by lines. Ending the writer ends the thread.
-fn start_embedded(workdir: &Path, start: Start) -> Result<Pipes, EngineError> {
+fn start_embedded(workdir: &Path, start: Start) -> Result<(Pipes, GpuState), EngineError> {
     let (input, stdin) = std::io::pipe().map_err(|e| EngineError::Start(e.to_string()))?;
     let (send, lines) = channel();
     let (ready, started) = channel();
@@ -407,20 +420,22 @@ fn start_embedded(workdir: &Path, start: Start) -> Result<Pipes, EngineError> {
         .stack_size(EMBEDDED_STACK)
         .spawn(move || {
             let mut server = match embedded_server(&workdir, start) {
-                Ok(server) => server,
+                Ok((server, gpu)) => {
+                    let _ = ready.send(Ok(gpu));
+                    server
+                }
                 Err(why) => {
                     let _ = ready.send(Err(why));
                     return;
                 }
             };
-            let _ = ready.send(Ok(()));
             let input: Box<dyn Read + Send> = Box::new(input);
             // It ends when the session drops its end of the pipe.
             let _ = server.serve(BufReader::new(input), LineSender { pending: Vec::new(), send });
         })
         .map_err(|e| EngineError::Start(e.to_string()))?;
-    started.recv().map_err(|_| EngineError::Start("o motor embutido parou ao abrir".into()))??;
-    Ok((Box::new(stdin), lines))
+    let gpu = started.recv().map_err(|_| EngineError::Start("o motor embutido parou ao abrir".into()))??;
+    Ok(((Box::new(stdin), lines), gpu))
 }
 
 impl Session {
@@ -449,17 +464,17 @@ impl Session {
             }
             (Engine::Embedded, false) => None,
         };
-        let (child, stdin, lines) = match program {
+        let (child, stdin, lines, gpu) = match program {
             None => {
-                let (stdin, lines) = start_embedded(&workdir, start)?;
-                (None, stdin, lines)
+                let ((stdin, lines), gpu) = start_embedded(&workdir, start)?;
+                (None, stdin, lines, gpu)
             }
             Some(program) => {
                 let (child, (stdin, lines)) = start_program(&program, &workdir, start)?;
-                (Some(child), stdin, lines)
+                (Some(child), stdin, lines, GpuState::default())
             }
         };
-        let mut session = Self { child, stdin, lines, next_id: 0, workdir, instructions: String::new() };
+        let mut session = Self { child, stdin, lines, next_id: 0, workdir, instructions: String::new(), gpu };
         let hello = session.request(
             "initialize",
             json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "ravenrs-effects-video-cli", "version": env!("CARGO_PKG_VERSION") } }),
@@ -475,6 +490,12 @@ impl Session {
     /// Whether the engine runs in this process.
     pub fn is_embedded(&self) -> bool {
         self.child.is_none()
+    }
+
+    /// Where the embedded engine renders: the GPU adapter, or why it is on the CPU, and how many
+    /// frames the GPU rendered. A program engine reports neither (ask it `render.backend`).
+    pub fn gpu(&self) -> &GpuState {
+        &self.gpu
     }
 
     /// That the session reaches the open window (a `screenshot` answers) and that the working

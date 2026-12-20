@@ -71,6 +71,10 @@ pub mod engine;
 pub mod export;
 pub mod expr;
 pub mod geom;
+// RavenRS: the GPU compositor (wgpu: Metal, Vulkan, Direct3D 12) on the native targets, where
+// wgpu is a dependency; EffectCraft's browser build drives WebGPU from its window, not from here.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod gpu;
 pub mod helper_host;
 pub mod host;
 pub mod interchange;
