@@ -17,7 +17,7 @@ const USAGE: &str = "uso: ravenrs-effects-video-cli <comando>
   prompt \"<texto>\" --out video.mp4 [--size 1280x720] [--fps 30] [--duration 5] [--lottie]
          [--engine local|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR]
          [--window]
-  mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts] [--window]
+  mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts] [--window] [--gpu]
   projector <pasta> --out galeria.mp4 [--style quente|desbotado|prata] [--seconds 5]
          [--order nome|data|aleatória] [--format 16:9|9:16|4:5|1:1] [--burn-last] [--music trilha.mp3]
          [--captions legendas.csv] [--lens] [--dust] [--no-grain] [--wall escuro|parede|tela|sala-3d] [--gpu]
@@ -107,13 +107,23 @@ fn engine_program() -> Result<Engine, Failure> {
     engine::engine().map_err(|missing| Failure::Refused(missing.to_string()))
 }
 
-/// `--gpu`: the embedded engine renders on the CPU, and says so.
-fn gpu_flag(args: &Args, engine: &Engine) -> bool {
-    let gpu = args.has("--gpu");
-    if gpu && *engine == Engine::Embedded {
-        eprintln!("aviso: o motor embutido renderiza na CPU; --gpu vale só com {}", engine::ENGINE_VAR);
+/// Where the embedded engine renders with `--gpu`: the adapter, or why it fell back to the CPU.
+fn say_gpu(session: &Session, asked: bool) {
+    if !asked || !session.is_embedded() {
+        return;
     }
-    gpu
+    match (&session.gpu().adapter, &session.gpu().note) {
+        (Some(adapter), _) => eprintln!("▶ GPU: {adapter}"),
+        (None, Some(why)) => eprintln!("aviso: {why}"),
+        (None, None) => {}
+    }
+}
+
+/// How many frames the GPU rendered, after a render with `--gpu` on the embedded engine.
+fn say_gpu_frames(session: &Session, asked: bool) {
+    if asked && session.is_embedded() && session.gpu().adapter.is_some() {
+        eprintln!("  {} quadros renderizados na GPU", session.gpu().frames());
+    }
 }
 
 /// The working folder: `--workdir`, or the folder of `out`.
@@ -236,6 +246,7 @@ fn mcp(args: &Args) -> Result<(), Failure> {
         autosave: args.has("--autosave"),
         allow_scripts: args.has("--allow-scripts"),
         window: args.has("--window"),
+        gpu: args.has("--gpu"),
     };
     let mut server = Server::start(options).map_err(|e| Failure::Failed(e.to_string()))?;
     server
@@ -275,15 +286,17 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
     // The engine reads the photos and writes the video: the folder holds both.
     let dir = args.get("--workdir").map_or_else(|| common_folder(&folder, &out), |d| absolute(Path::new(d)));
     let engine = engine_program()?;
-    let start = Start { gpu: gpu_flag(args, &engine), window: args.has("--window"), ..Start::default() };
+    let start = Start { gpu: args.has("--gpu"), window: args.has("--window"), ..Start::default() };
     let mut session =
         Session::start_with(&engine, &dir, start).map_err(|e| Failure::Failed(e.to_string()))?;
+    say_gpu(&session, start.gpu);
     let started = std::time::Instant::now();
     let (mut never, mut show) = (|| false, show_advance);
     let watch = &mut Watch { cancelled: &mut never, advance: &mut show };
     let gallery =
         projector::make_watching(&mut session, &options, &out, Some(watch)).map_err(Failure::Failed)?;
     eprintln!();
+    say_gpu_frames(&session, start.gpu);
     drop(session);
     let facts = video::probe(&out).map_err(Failure::Failed)?;
     let (_, sheet, _) = pipeline::files_of(&out);
@@ -367,14 +380,16 @@ fn render(args: &Args) -> Result<(), Failure> {
     let out = absolute(Path::new(args.get("--out").ok_or_else(|| Failure::Failed("falta --out".into()))?));
     let dir = args.get("--workdir").map_or_else(|| common_folder(&project, &out), |d| absolute(Path::new(d)));
     let engine = engine_program()?;
-    let start = Start { gpu: gpu_flag(args, &engine), ..Start::default() };
+    let start = Start { gpu: args.has("--gpu"), ..Start::default() };
     let mut session =
         Session::start_with(&engine, &dir, start).map_err(|e| Failure::Failed(e.to_string()))?;
+    say_gpu(&session, start.gpu);
     session.open(&project).map_err(|e| Failure::Failed(e.to_string()))?;
     let (mut never, mut show) = (|| false, show_advance);
     let watch = &mut Watch { cancelled: &mut never, advance: &mut show };
     session.render_mp4_watching(None, &out, Some(watch)).map_err(|e| Failure::Failed(e.to_string()))?;
     eprintln!();
+    say_gpu_frames(&session, start.gpu);
     let facts = video::probe(&out).map_err(Failure::Failed)?;
     println!(
         "✓ {}: {:.2} s, {}x{}, {:.2} fps",

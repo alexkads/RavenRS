@@ -358,6 +358,7 @@ fn the_mcp_server_has_every_command_of_the_engine_its_prompts_and_resources_and_
         autosave: false,
         allow_scripts: false,
         window: false,
+        gpu: false,
     };
     let mut server = Server::start(options).unwrap();
     let hello = rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
@@ -865,6 +866,7 @@ fn the_brand_colours_the_lower_third_over_a_photo_and_the_logo_picture_follows_t
         autosave: false,
         allow_scripts: false,
         window: false,
+        gpu: false,
     };
     let mut server = Server::start(options).unwrap();
     rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
@@ -937,6 +939,7 @@ fn export_writes_each_format_and_the_resources_list_every_effect_and_command() {
         autosave: false,
         allow_scripts: false,
         window: false,
+        gpu: false,
     };
     let mut server = Server::start(options).unwrap();
     rpc(&mut server, 1, "initialize", json!({ "protocolVersion": "2025-06-18" }));
@@ -1030,6 +1033,7 @@ fn a_script_runs_only_with_allow_scripts_and_one_undo_takes_back_its_ten_layers(
         autosave: false,
         allow_scripts: false,
         window: false,
+        gpu: false,
     };
     let mut server = Server::start(options).unwrap();
     let refused = rpc(
@@ -1049,6 +1053,7 @@ fn a_script_runs_only_with_allow_scripts_and_one_undo_takes_back_its_ten_layers(
         autosave: false,
         allow_scripts: true,
         window: false,
+        gpu: false,
     };
     let mut server = Server::start(options).unwrap();
     let ran = called(&mut server, 2, "run_script", json!({ "code": loop_code }));
@@ -1232,6 +1237,7 @@ fn a_storyboard_joins_its_scenes_in_order_with_a_dissolve_and_a_photo_under_one(
         autosave: false,
         allow_scripts: false,
         window: false,
+        gpu: false,
     };
     let mut server = Server::start(options).unwrap();
     let scenes = json!([
@@ -1301,6 +1307,7 @@ fn each_wall_shows_in_the_dark_between_slides_and_the_room_puts_the_gallery_in_p
             autosave: false,
             allow_scripts: false,
             window: false,
+            gpu: false,
         };
         Server::start(options).unwrap()
     };
@@ -1397,7 +1404,7 @@ fn with_no_effectcraft_cli_on_the_computer_the_doctor_and_the_projector_use_the_
 }
 
 #[test]
-fn gpu_with_the_embedded_engine_warns_and_renders_on_the_cpu() {
+fn gpu_with_the_embedded_engine_says_where_it_renders() {
     let dir = folder("gpu");
     let (_, project) = built(&Engine::Embedded, &dir);
     let out = dir.join("gpu.mp4");
@@ -1409,8 +1416,192 @@ fn gpu_with_the_embedded_engine_warns_and_renders_on_the_cpu() {
     );
     let err = String::from_utf8_lossy(&made.stderr);
     assert!(made.status.success(), "{err}");
-    assert!(err.contains("o motor embutido renderiza na CPU"), "{err}");
+    if cfg!(target_os = "macos") {
+        assert!(err.contains("▶ GPU: ") && err.contains("(Metal)"), "{err}");
+        assert!(err.contains("quadros renderizados na GPU") && !err.contains(" 0 quadros"), "{err}");
+    } else {
+        assert!(err.contains("▶ GPU: ") || err.contains("sem GPU utilizável"), "{err}");
+    }
     assert!(video::probe(&out).unwrap().frames > 0);
+}
+
+/// A session of the embedded engine on the GPU, or `None` with the reason printed where this
+/// computer has no adapter (a Linux runner without a GPU). A Mac always has one: Metal.
+fn gpu_session_or_skip(test: &str, dir: &Path) -> Option<Session> {
+    let session =
+        Session::start_with(&Engine::Embedded, dir, Start { gpu: true, ..Start::default() }).unwrap();
+    let state = session.gpu().clone();
+    match &state.adapter {
+        Some(adapter) => {
+            if cfg!(target_os = "macos") {
+                assert!(adapter.contains("(Metal)"), "{adapter}");
+            }
+            Some(session)
+        }
+        None => {
+            let why = state.note.expect("a session without the GPU says why");
+            assert!(why.contains("renderiza na CPU"), "{why}");
+            if cfg!(target_os = "macos") {
+                panic!("a Mac has Metal: {why}");
+            }
+            eprintln!("{test}: pulado, {why}");
+            None
+        }
+    }
+}
+
+/// How far two frames are apart: the largest difference of a channel, and the share of pixels
+/// with some channel more than one level apart.
+fn apart(a: &image::RgbaImage, b: &image::RgbaImage) -> (u8, f64) {
+    assert_eq!(a.dimensions(), b.dimensions());
+    let (mut most, mut off) = (0u8, 0usize);
+    for (p, q) in a.pixels().zip(b.pixels()) {
+        let d = p.0.iter().zip(q.0).map(|(x, y)| x.abs_diff(y)).max().unwrap_or(0);
+        most = most.max(d);
+        off += usize::from(d > 1);
+    }
+    (most, off as f64 / f64::from(a.width() * a.height()))
+}
+
+#[test]
+fn the_cli_with_gpu_exports_every_frame_on_the_gpu() {
+    if !cfg!(target_os = "macos") {
+        eprintln!("gpu-cli: só no Mac, onde o Metal sempre existe");
+        return;
+    }
+    let dir = folder("gpu-cli");
+    let (_, project) = built(&Engine::Embedded, &dir);
+    let out = dir.join("gpu.mp4");
+    let home = dir.join("casa");
+    std::fs::create_dir_all(&home).unwrap();
+    // The job's compositor fixed to the GPU, not measured against the CPU (the engine's own
+    // variable), so the count does not hang on how busy the machine is.
+    let made = Command::new(CLI)
+        .args(["render", project.file.to_str().unwrap(), "--out", out.to_str().unwrap(), "--gpu"])
+        .env_remove(engine::ENGINE_VAR)
+        .env("EFFECTCRAFT_RQ_RENDERER", "gpu")
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&made.stderr);
+    assert!(made.status.success(), "{err}");
+    let frames = video::probe(&out).unwrap().frames;
+    assert!(err.contains(&format!("  {frames} quadros renderizados na GPU")), "{frames} frames: {err}");
+}
+
+#[test]
+fn the_embedded_engine_renders_a_frame_on_the_gpu_like_the_cpu() {
+    let dir = folder("gpu-quadro");
+    let (_, project) = built(&Engine::Embedded, &dir);
+    let Some(mut gpu) = gpu_session_or_skip("gpu-quadro", &dir) else { return };
+    let mut cpu = Session::start(&Engine::Embedded, &dir, false).unwrap();
+    assert_eq!(cpu.gpu().adapter, None);
+    assert!(cpu.gpu().note.as_deref().unwrap().contains("sem --gpu"));
+    gpu.open(&project.file).unwrap();
+    cpu.open(&project.file).unwrap();
+    // The engine says so too: what renders and on which adapter.
+    let status = gpu.command("render.backend", json!({})).unwrap();
+    assert_eq!(status["active"], "gpu", "{status}");
+    assert_eq!(status["adapter"].as_str(), gpu.gpu().adapter.as_deref(), "{status}");
+    assert_eq!(cpu.command("render.backend", json!({})).unwrap()["active"], "cpu");
+
+    let (mut on_gpu, mut on_cpu) = (std::time::Duration::ZERO, std::time::Duration::ZERO);
+    for time in [0.4, 1.3, 2.6, 4.1] {
+        // The preview renders with the project's Auto renderer: it warms both compositors up,
+        // alternating and CPU first, then keeps each comp on the faster one. The frame is asked
+        // again until the GPU is the one that rendered it.
+        let mut a = None;
+        for _ in 0..4 {
+            let before = gpu.gpu().frames();
+            let started = std::time::Instant::now();
+            let png = gpu.frame_png(time, 1280).unwrap();
+            if gpu.gpu().frames() > before {
+                on_gpu += started.elapsed();
+                a = Some(png);
+                break;
+            }
+        }
+        let Some(a) = a else {
+            let report = gpu.command("help.systemInfo", json!({})).unwrap();
+            panic!("the GPU never rendered the frame at {time} s: {}", report["recentWarnings"]);
+        };
+        let started = std::time::Instant::now();
+        let b = cpu.frame_png(time, 1280).unwrap();
+        on_cpu += started.elapsed();
+        let (a, b) = (
+            image::load_from_memory(&a).unwrap().to_rgba8(),
+            image::load_from_memory(&b).unwrap().to_rgba8(),
+        );
+        // The compositor's own tolerance (crate::gpu's tests): within one level, with a few
+        // pixels near a rounding boundary up to four levels apart.
+        let (most, off) = apart(&a, &b);
+        assert!(
+            most <= 4 && off <= 0.005,
+            "at {time} s: {most} levels apart at most, {:.3} % of pixels off",
+            off * 100.0
+        );
+    }
+    assert_eq!(cpu.gpu().frames(), 0);
+    eprintln!(
+        "gpu-quadro: {} em {on_gpu:?} na GPU, {on_cpu:?} na CPU (4 quadros)",
+        gpu.gpu().adapter.as_deref().unwrap_or_default()
+    );
+}
+
+#[test]
+fn the_embedded_engine_exports_on_the_gpu() {
+    let dir = folder("gpu-mp4");
+    let (_, project) = built(&Engine::Embedded, &dir);
+    let Some(mut gpu) = gpu_session_or_skip("gpu-mp4", &dir) else { return };
+    gpu.open(&project.file).unwrap();
+    // The H.264 export asks the accelerator for each frame already in 4:2:0. Like the preview's
+    // Auto, the job first times both compositors on its first frames and keeps the faster
+    // (`last_timing.renderer` says which and why): on a machine busy with other tests the CPU can
+    // win, and the video then renders there, as the engine means it to. When the GPU is chosen,
+    // every frame goes through it; `the_cli_with_gpu_exports_every_frame_on_the_gpu` fixes the
+    // choice to prove it whatever the load.
+    let mut export = |name: &str| {
+        let out = dir.join(name);
+        let before = gpu.gpu().frames();
+        let started = std::time::Instant::now();
+        let rendered = gpu.render_mp4(None, &out).unwrap();
+        let took = started.elapsed();
+        let facts = video::probe(&out).unwrap();
+        let on_gpu = gpu.gpu().frames() - before;
+        let timing = &rendered["items"].as_array().unwrap().last().unwrap()["last_timing"];
+        let chose = timing["renderer"].as_str().unwrap().to_owned();
+        assert!(on_gpu > 0, "{name}: the GPU rendered no frame ({chose})");
+        if chose.starts_with("GPU Acceleration") {
+            let fell_back = timing["gpu_fallback_frames"].as_u64().unwrap_or(0);
+            assert!(
+                on_gpu + fell_back >= facts.frames,
+                "{name}: {on_gpu} frames on the GPU, {} in the video ({chose})",
+                facts.frames
+            );
+        } else {
+            assert!(chose.contains("measured"), "{name}: the CPU only when it measured faster: {chose}");
+            eprintln!("gpu-mp4: {name} na CPU, que mediu mais rápido nesta carga: {chose}");
+        }
+        (facts, on_gpu, took)
+    };
+    let (facts, first, cold) = export("gpu.mp4");
+    // Again, with the compositor's pipelines built and the layers uploaded.
+    let (_, second, on_gpu) = export("gpu-de-novo.mp4");
+
+    let mut cpu = Session::start(&Engine::Embedded, &dir, false).unwrap();
+    cpu.open(&project.file).unwrap();
+    let reference = dir.join("cpu.mp4");
+    let started = std::time::Instant::now();
+    cpu.render_mp4(None, &reference).unwrap();
+    let on_cpu = started.elapsed();
+    let theirs = video::probe(&reference).unwrap();
+    assert_eq!((facts.width, facts.height, facts.frames), (theirs.width, theirs.height, theirs.frames));
+    assert!((facts.seconds - theirs.seconds).abs() < 1e-6);
+    eprintln!(
+        "gpu-mp4: {} quadros; {first} na GPU em {cold:?} (a frio), {second} na GPU em {on_gpu:?} (a quente); \
+         {on_cpu:?} na CPU",
+        facts.frames
+    );
 }
 
 #[test]

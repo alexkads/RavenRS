@@ -35,8 +35,9 @@ deixou falhando).
 | VectorCraft `crates/{geom,pathops}` (`6b3a6b87`) | `vector::geom`, `vector::pathops` | geometria por trás do `craft::svg` |
 | craft-ai-integrations `crates/app/ai-agents` (`d94a3593`) | `craft::ai_agents` | as configurações de agentes do `craft::control` |
 
-Ficou de fora: o `ui-egui` (a tela deles), o `gpu` (compositor wgpu; o motor embutido renderiza
-na CPU e o `--gpu` do CLI avisa), os apps, o `xtask`. Do `craft-automation` vêm só `args.rs` e
+Ficou de fora: o `ui-egui` (a tela deles), os apps, o `xtask`. O `gpu` (o compositor wgpu, #1388)
+entrou como módulo `gpu`, só fora do wasm32 (o `wgpu` já era dependência nativa); o
+`windows-registry` dele vem só no Windows. Do `craft-automation` vêm só `args.rs` e
 `security.rs`, e do `craft-platform` só `clock.rs` e `owner_only.rs` (`"only"` no perfil, com o
 `mod.rs` nosso): o resto deles é da janela e puxaria `craft-theme`, `craft-host`, `craft-i18n`,
 `craft-tracked` e o proc-macro `craft-ui-macros`, que não cabe como módulo.
@@ -113,6 +114,8 @@ Rodar o conversor nos commits do `NOTICE` reproduz `src/`, `tests/` e `assets/`,
 - `src/craft/automation/mod.rs` e `src/craft/platform/mod.rs` (as fontes com `"only"`).
 - no `lib.rs`, `automation` e `craft::automation` só fora do wasm32, como no EffectCraft (só os
   apps nativos montam o servidor MCP);
+- no `lib.rs`, `gpu` só fora do wasm32 (o `wgpu` é dependência só dos alvos nativos); no
+  `Cargo.toml`, o `windows-registry` dele (`=0.6.1`, como lá) só no Windows;
 - `Cargo.toml` com `candle-core`/`candle-nn` 0.11 no lugar do `=0.9.2` do EffectCraft: o 0.9.2 traz
   o `zip 7` (RUSTSEC-2026-0367) e o `ravenrs-ai` já usa o 0.11; os testes do `sam2` passam, mas os de
   referência contra o PyTorch só rodam com os pesos `sam2.1-hiera-tiny` (`EFFECTCRAFT_SAM2_DIR`);
@@ -135,6 +138,12 @@ por um `std::io::pipe`, com andamento e cancelamento iguais aos do processo filh
 trabalho (mais a pasta dos auto-saves com `--autosave`), scripts só com `--allow-scripts`.
 `Engine::Program` roda um `effectcraft-cli`: só com `--window` (a janela é o app EffectCraft) ou
 quando `RAVENRS_EFFECTCRAFT_CLI` aponta um (para comparar).
+
+Com `Start { gpu: true }` (`--gpu`, `mcp --gpu`) a sessão embutida recebe o compositor de GPU
+(`gpu::Gpu::try_headless()`, como o `effectcraft-cli --gpu`), embrulhado no `Counted` de
+`src/gpu.rs`, que repassa cada método do `Accelerator` e conta os quadros que a GPU fez
+(`Session::gpu().frames()`); sem adaptador, fica na CPU com o motivo em `accel_note`. Método novo no
+trait `Accelerator` precisa ser repassado ali, senão cai no padrão do trait e vai para a CPU.
 
 ## Trazer uma revisão nova
 

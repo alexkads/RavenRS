@@ -30,7 +30,9 @@ The engine comes from [EffectCraft](https://github.com/storytold/effectcraft), a
 [craft-libs](https://github.com/storytold/craft-libs), [FilmCraft](https://github.com/storytold/filmcraft)
 and [VectorCraft](https://github.com/storytold/vectorcraft) crates it uses copied in as modules by
 `scripts/storytold/convert.py`; see `NOTICE` and `.claude/skills/ravenrs-effectcraft`. Its window
-and its GPU compositor are not here: it renders on the CPU.
+is not here. The CPU renderer is the reference; the GPU compositor (`gpu::Gpu`, on wgpu: Metal,
+Vulkan, Direct3D 12) comes along on the native targets and renders when a session attaches it
+(`session.accel = Some(Arc::new(Gpu::try_headless()?))`), as `effectcraft-cli --gpu` does.
 
 EffectCraft's own tests come along and pass: 5,399 in `cargo nextest run --manifest-path
 camadas/ia-video/Cargo.toml -p ravenrs-effects`, with the 7 its authors mark `#[ignore]`

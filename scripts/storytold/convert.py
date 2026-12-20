@@ -30,7 +30,8 @@ For every source in projects.json (a crate of theirs, or a crate they vendor):
   and `#[path]` to a file of another source; a path that is not in their repository
   (`../../target/…`), their repository's root or a folder of crates is left as it was;
 - `extern crate self as <its name>;` goes, with the attributes above it;
-- a unit test that runs its own binary again with `"--exact", "<path>"` names the path from our root;
+- a unit test that runs its own binary again with `"--exact", "<path>"` (other `--flags` may come
+  between) names the path from our root;
 - a root's `#![no_std]`, `#![recursion_limit = …]` and `#![doc = include_str!("../README.md")]` go: in a module they would
   warn, and their README is not our documentation;
 - a macro the source exports (`#[macro_export]`) lands at our crate's root, so the source's
@@ -350,9 +351,10 @@ def rewrite(text, source, sources, lib, in_tests, repo_path, dest, assets, prese
     # becomes `crate::<module>`, and the line would not parse.
     text = re.sub(rf"(?m)^(?:[ \t]*#\[[^\n]*\][ \t]*\n)*[ \t]*extern crate self as {source['ident']};[ \t]*\n", "", text)
     if not in_tests:
-        # A unit test that runs itself again names itself from the crate's root (`--exact a::b`):
-        # the root is now a module of ours.
-        text = re.sub(r'("--exact",\s*")(?=[A-Za-z_]\w*::)', rf"\g<1>{module}::", text)
+        # A unit test that runs itself again names itself from the crate's root (`--exact a::b`,
+        # or with other flags of the test harness between, `--exact --ignored a::b`): the root
+        # is now a module of ours.
+        text = re.sub(r'("--exact",\s*(?:"--[a-z-]+",\s*)*")(?=[A-Za-z_]\w*::)', rf"\g<1>{module}::", text)
         # The crate's own root is now its module.
         text = re.sub(r"\bcrate::", f"crate::{module}::", text)
         text = re.sub(r"(?<![\w:])crate\s*(?=[,}])", f"crate::{module}", text)

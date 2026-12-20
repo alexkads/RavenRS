@@ -35,6 +35,9 @@ pub struct ServerOptions {
     /// Drive the open EffectCraft window (`mcp --window`): the engine's `screenshot` and `ui_*`
     /// tools are listed only then.
     pub window: bool,
+    /// Render on the GPU (`mcp --gpu`): the embedded engine attaches its own compositor, and
+    /// falls back to the CPU when no adapter answers.
+    pub gpu: bool,
 }
 
 /// What `run_script` answers when the server was started without `--allow-scripts`.
@@ -222,7 +225,7 @@ impl Server {
         let start = Start {
             autosave: options.autosave,
             allow_scripts: options.allow_scripts,
-            gpu: false,
+            gpu: options.gpu,
             window: options.window,
         };
         let mut session = Session::start_with(&options.engine, &options.workdir, start)?;
