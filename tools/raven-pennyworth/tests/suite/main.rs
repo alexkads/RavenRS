@@ -13,6 +13,7 @@ mod backup;
 mod compilado;
 mod config;
 mod ia;
+mod keys;
 mod metrics;
 mod plugins;
 mod product;

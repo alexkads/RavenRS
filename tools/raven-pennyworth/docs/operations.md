@@ -87,8 +87,15 @@ sudo systemctl start rpw
   the panel as an app keeps it in the system's store of secrets, and the browser in a cookie the page cannot read,
   which needs HTTPS or `localhost`. Meus aparelhos, in the menu of the person, lists them and signs any out; an
   administrator sees everyone's. A program (a script,
-  `rpw rodar` in another machine) uses a key made with `POST /api/auth/keys`, kept in
-  `RPW_TOKEN`.
+  `rpw rodar` in another machine) uses a key made with `POST /api/auth/keys`, or on the machine of the server with
+  `rpw usuario chave NOME`, kept in `RPW_TOKEN`.
+- **A key that leaked, or whose program is gone, ends alone** (#1382). `rpw usuario chaves NOME` lists the keys of a
+  person: the start of the id of each, when it was made, last used and ends, and what it is called; never its value.
+  `rpw usuario revogar-chave NOME CHAVE` ends one, by its name or by the start of its id, which is also in the key
+  itself, after `rvk_`. It is refused from the next request on, and the other keys of that person go on. Both work on the
+  folder of data, with the server up or stopped, and with `--servidor URL` and an administrator's key. In the panel:
+  Usuários e papéis, "Chaves" on the row of the person. The last use is kept to within five minutes, and keys from
+  before 0.1.34 say no date of making. Each key made, rotated or revoked is a line of the audit, with who did it.
 - An agent has a key of its own, made by `rpw agentes token NOME --rotulos …`, and nothing
   else.
 - Every route under `/api/` asks for a token, except `/health`. Only paths under `/hooks/` are
@@ -159,6 +166,8 @@ data on this machine (#929):
 | `rpw plugins listar`, `ligar NOME`, `desligar NOME` | switched at once, with no restart |
 | `[echo SENHA \|] rpw usuario criar NOME [--papel P] [--senha-definitiva]` | a person, the password from the input, or a provisional one the server says once |
 | `rpw usuario senha NOME` | a provisional password, for who forgot theirs |
+| `rpw usuario chaves NOME` | the keys of programs of a person, without their values |
+| `rpw usuario revogar-chave NOME CHAVE` | one of them, by its name or the start of its id, stops working at once |
 | `rpw credencial criar\|listar\|apagar` | the vault ([Secrets](#secrets)) |
 
 Without a server named, `agentes` reads the folder of data, and says that only the server running

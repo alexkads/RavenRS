@@ -32,7 +32,9 @@ pub use hooks::{
     verify, webhook_event_entity,
 };
 pub use http::{ApiOptions, router, router_with, serve, serve_many, serve_with};
-pub use keys::{IssuedKey, issue_key, revoke_key};
+pub use keys::{
+    API_KEY_USE, IssuedKey, KeyAct, KeyChange, KeyInfo, api_key_use_entity, issue_key, list_keys, revoke_key,
+};
 pub use live::{LiveChannels, LiveEvent};
 use ravenrs_app::{
     APP_SETTING, AuditSettings, AuditTrail, AuditedObjectSpace, AuthError, Authenticator, CONTEXT_DELETE,
@@ -347,6 +349,9 @@ pub struct ApiService {
     declared: BTreeMap<String, SettingAccess>,
     hooks: BTreeMap<String, Webhook>,
     fallback: Option<Fallback>,
+    /// Whether storage keeps when each key is used.
+    keeps_key_use: bool,
+    key_heard: Option<keys::Heard>,
 }
 
 impl std::fmt::Debug for ApiService {
@@ -400,6 +405,7 @@ impl ApiService {
     /// among what storage knows, as for a window with a sign-in.
     pub fn new(space: SpaceMaker, roles: Vec<Role>) -> Result<Self, SpaceError> {
         let entities = space().entities();
+        let keeps_key_use = entities.iter().any(|entity| entity.name == API_KEY_USE);
         let settings: Option<Rc<dyn SettingsStore>> = entities
             .iter()
             .any(|entity| entity.name == APP_SETTING)
@@ -408,7 +414,12 @@ impl ApiService {
         // Who can sign in and what they did are not records for a client to go through.
         let hidden = security_entities()
             .into_iter()
-            .chain([audit_entity(), ravenrs_app::settings_entity(), remembered_device_entity()])
+            .chain([
+                audit_entity(),
+                ravenrs_app::settings_entity(),
+                remembered_device_entity(),
+                api_key_use_entity(),
+            ])
             .map(|entity| entity.name)
             .collect();
         Ok(Self {
@@ -435,6 +446,8 @@ impl ApiService {
             declared: BTreeMap::new(),
             hooks: BTreeMap::new(),
             fallback: None,
+            keeps_key_use,
+            key_heard: None,
         })
     }
 

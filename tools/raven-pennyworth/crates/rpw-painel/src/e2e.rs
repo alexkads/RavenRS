@@ -20,7 +20,7 @@ use ravenrs::prelude::*;
 use ravenrs_app::{ModelNode, Module, ModuleManifest};
 use ravenrs_app_remote::{RemoteClient, RemoteRequest, RemoteResponse, Transport};
 use ravenrs_app_server::{ApiRequest, ApiService};
-use rpw_core::api::{GivenPassword, create_person, create_user, service_with, users_file};
+use rpw_core::api::{GivenPassword, create_person, create_user, issue_user_key, service_with, users_file};
 use rpw_core::leftovers::{Action, Leftover, Leftovers};
 use rpw_core::panel::PanelOptions;
 use rpw_core::{Ci, JobSpec};
@@ -32,7 +32,7 @@ pub const PASSWORD: &str = "senha-do-teste-e2e";
 
 /// The scenarios the panel brings, one per file of `tests/e2e/`: the tool gets them when it opens
 /// the panel, and `tests/scenarios.rs` plays them.
-pub const SCENARIOS: [&str; 10] = [
+pub const SCENARIOS: [&str; 11] = [
     include_str!("../tests/e2e/entrar.raventest"),
     include_str!("../tests/e2e/build.raventest"),
     include_str!("../tests/e2e/disparar.raventest"),
@@ -43,6 +43,7 @@ pub const SCENARIOS: [&str; 10] = [
     include_str!("../tests/e2e/credenciais.raventest"),
     include_str!("../tests/e2e/instavel.raventest"),
     include_str!("../tests/e2e/trocar-senha.raventest"),
+    include_str!("../tests/e2e/chaves.raventest"),
 ];
 
 /// The scenarios of a server with nobody in it, one per file of `tests/e2e/primeiro-acesso/`: each plays on a
@@ -349,6 +350,10 @@ pub fn server_with(folder: &Path, extra: Vec<Arc<dyn CiPlugin>>) -> Result<(Arc<
     create_user(&users, "caio", PASSWORD, ROLE_READ).map_err(|e| failed(&e))?;
     // Somebody an administrator just made: she chooses her own password before anything else (#1173).
     create_person(&users, "dora", GivenPassword::ToChange(PASSWORD), ROLE_READ).map_err(|e| failed(&e))?;
+    // Two programs that read as caio (#1382).
+    for (label, days) in [("painel da sala", None), ("celular antigo", Some(30))] {
+        issue_user_key(&ci, &users, "caio", label, days, "ana").map_err(|e| failed(&e))?;
+    }
     for (name, pipeline) in JOBS {
         // Every job takes requests from the API, as Disparar asks.
         let spec = JobSpec::new(name, "toml", pipeline).settings(json!({ "triggers": [{ "id": "api" }] }));

@@ -20,7 +20,7 @@ use ravenrs_app::{
     ObjectSpace, Query, Role, SECURITY_ROLE, SECURITY_USER, SECURITY_USER_ROLE, SpaceMaker, UserDirectory,
     Value, hash_password, security_entities,
 };
-use ravenrs_app_server::remembered_device_entity;
+use ravenrs_app_server::{api_key_use_entity, remembered_device_entity};
 use ravenrs_app_sqlite::{SqliteDatabase, TableMap};
 use rpw_plugin_api::{CiError, ROLE_ADMIN, ROLE_AGENT, ROLE_READ, ROLE_RUN};
 
@@ -44,8 +44,9 @@ fn failed(e: impl std::fmt::Display) -> CiError {
 /// What makes units of work over the people in `file`: each thread that answers opens it.
 pub fn users(file: &Path) -> Result<SpaceMaker, CiError> {
     let connection = Rc::new(rusqlite::Connection::open(file).map_err(failed)?);
-    // With the devices people stay signed in on (#1175), beside who they are of.
-    let entities = security_entities().into_iter().chain([remembered_device_entity()]);
+    // With the devices people stay signed in on (#1175), beside who they are of, and when each key was made
+    // and last used (#1382).
+    let entities = security_entities().into_iter().chain([remembered_device_entity(), api_key_use_entity()]);
     let builder = entities.into_iter().try_fold(SqliteDatabase::builder(connection), |builder, entity| {
         let table = TableMap::new(format!("ci_{}", entity.name.to_lowercase()));
         builder.managed(entity, table)
@@ -138,18 +139,6 @@ pub fn reset_password(file: &Path, name: &str) -> Result<String, CiError> {
 /// Whether nobody is in `file` yet.
 fn nobody(file: &Path) -> Result<bool, CiError> {
     UserDirectory::new(users(file)?, roles()).map_err(failed)?.is_empty().map_err(failed)
-}
-
-/// A key of a program for the user `name`, called `label`, made on the file of people itself, on the
-/// machine of the server (#1370): what a server that reads another (`remote_servers`) keeps in its
-/// vault. `POST /api/auth/keys` makes one too, but only for a session of an administrator signed
-/// in with a password; a key of an administrator does not make keys. With `days`, it stops working
-/// then. The key, shown only here.
-pub fn issue_user_key(file: &Path, name: &str, label: &str, days: Option<i64>) -> Result<String, CiError> {
-    let maker = users(file)?;
-    let issued = ravenrs_app_server::issue_key(&maker, roles(), name, label, &[], days)
-        .map_err(|e| CiError::settings("usuario", format!("{e:?}")))?;
-    Ok(issued.key)
 }
 
 /// A password to be typed once: three groups of four letters nobody takes for one another.

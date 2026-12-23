@@ -1,0 +1,15 @@
+scenario: Raven Pennyworth: uma chave revogada pelo painel, e a outra segue
+// A administradora abre as chaves do caio, revoga a de um celular que se perdeu e vê que a outra continua.
+open Raven Pennyworth                                          | Abrir o painel do Raven Pennyworth
+fill #door:user = ana                                     | Escrever o usuário
+fill #door:password = senha-do-teste-e2e                        | Escrever a senha
+click Entrar                                           | Entrar
+click #item:Usuários e papéis                          | Ir aos usuários
+click Chaves de caio                                   | Abrir as chaves do caio
+mention painel da sala = painel da sala                | A chave do painel da sala está na lista
+mention celular antigo = celular antigo                | E a do celular antigo
+click Revogar celular antigo                           | Pedir para revogar a do celular
+click Revogar chave                                    | Confirmar
+mention painel da sala = painel da sala                | A outra chave continua na lista
+click #chaves:fechar                                   | Fechar as chaves
+mention Chave celular antigo de caio revogada. = revogada | O aviso diz que revogou

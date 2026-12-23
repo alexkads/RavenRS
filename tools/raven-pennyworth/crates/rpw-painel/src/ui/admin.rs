@@ -585,7 +585,8 @@ pub(super) fn users(s: &Rc<S>) -> AnyView {
         .map(|u| {
             let roles: Vec<&str> =
                 u["roles"].as_array().into_iter().flatten().filter_map(Json::as_str).collect();
-            vec![u["name"].as_str().unwrap_or_default().to_owned().into(), roles.join(", ").into()]
+            let name = u["name"].as_str().unwrap_or_default().to_owned();
+            vec![name.clone().into(), roles.join(", ").into(), name.into()]
         })
         .collect();
     let create = {
@@ -613,9 +614,34 @@ pub(super) fn users(s: &Rc<S>) -> AnyView {
             });
         }
     };
+    let keys = {
+        let s = s.clone();
+        move |value: &Cell| -> AnyView {
+            let (s, name) = (s.clone(), value.key_text());
+            Box::new(
+                Button::new("Chaves")
+                    .accessible_name(format!("Chaves de {name}"))
+                    .icon(IconName::Key)
+                    .style(ButtonStyle::Ghost)
+                    .size(ButtonSize::Small)
+                    .on_click(move || s.open_keys(&name)),
+            )
+        }
+    };
     let people = DataGrid::new(
         GridData::new(rows),
-        [GridColumn::text("Usuário").width(220.0), GridColumn::text("Papéis").fill()],
+        [
+            GridColumn::text("Usuário").width(220.0),
+            GridColumn::text("Papéis").fill(),
+            GridColumn::text("Chaves")
+                .width(120.0)
+                .sortable(false)
+                .filterable(false)
+                .groupable(false)
+                // The button in the cell is the one called "Chaves de …".
+                .format(|_| "chaves de programa".to_owned())
+                .template(keys),
+        ],
     )
     .empty_text("Ninguém ainda.");
     let people = if s.phone() { people.height(38.0 + 50.0 + 38.0 + 36.0 * 6.0) } else { people };

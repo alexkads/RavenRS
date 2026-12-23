@@ -413,10 +413,20 @@ pub fn create_user(
     }
 }
 
-/// `rpw usuario senha NOME`: a provisional password for who forgot theirs.
+/// Who the audit says did what a command does on the folder of data: who is signed in on this machine.
+fn by_hand() -> String {
+    std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_else(|_| "terminal".to_owned())
+}
+
 /// `rpw usuario chave NOME [--nome TEXTO] [--dias N]`: a key of a program for NOME, made on the
 /// folder of data (#1370). It shows only here.
-pub fn user_key(data: &Path, name: &str, args: &[&str], out: &mut dyn Write) -> Result<i32, CiError> {
+pub fn user_key(
+    ci: &Ci,
+    data: &Path,
+    name: &str,
+    args: &[&str],
+    out: &mut dyn Write,
+) -> Result<i32, CiError> {
     let file = api::users_file(data);
     if !file.is_file() {
         writeln!(out, "não há usuários em {}", data.display()).map_err(failed)?;
@@ -427,7 +437,7 @@ pub fn user_key(data: &Path, name: &str, args: &[&str], out: &mut dyn Write) -> 
         Some(days) => Some(days.parse().map_err(|_| CiError::settings("--dias", "tem que ser um número"))?),
         None => None,
     };
-    match api::issue_user_key(&file, name, label, days) {
+    match api::issue_user_key(ci, &file, name, label, days, &by_hand()) {
         Ok(key) => {
             writeln!(out, "{key}").map_err(failed)?;
             Ok(0)
@@ -439,6 +449,101 @@ pub fn user_key(data: &Path, name: &str, args: &[&str], out: &mut dyn Write) -> 
     }
 }
 
+/// `rpw usuario chaves NOME`: the keys of NOME, without their values (#1382).
+pub fn user_keys(data: &Path, name: &str, json: bool, out: &mut dyn Write) -> Result<i32, CiError> {
+    let file = api::users_file(data);
+    let keys = if file.is_file() {
+        api::user_keys(&file, name)
+    } else {
+        Err(CiError::unavailable(format!("não há usuários em {}", data.display())))
+    };
+    match keys {
+        Ok(keys) => {
+            let keys = serde_json::to_value(keys).map_err(failed)?;
+            let said = if json { format!("{keys:#}") } else { keys_words(name, &keys) };
+            writeln!(out, "{said}").map_err(failed)?;
+            Ok(0)
+        }
+        Err(why) => {
+            writeln!(out, "{why}").map_err(failed)?;
+            Ok(2)
+        }
+    }
+}
+
+/// `rpw usuario revogar-chave NOME CHAVE`: one key of NOME stops working (#1382).
+pub fn revoke_user_key(
+    ci: &Ci,
+    data: &Path,
+    name: &str,
+    key: &str,
+    json: bool,
+    out: &mut dyn Write,
+) -> Result<i32, CiError> {
+    let file = api::users_file(data);
+    let ended = if file.is_file() {
+        api::revoke_user_key(ci, &file, name, key, &by_hand())
+    } else {
+        Err(CiError::unavailable(format!("não há usuários em {}", data.display())))
+    };
+    match ended {
+        Ok(key) => {
+            let answer = serde_json::json!({ "name": name, "revoked": key });
+            let said = if json { format!("{answer:#}") } else { revoked_words(&answer) };
+            writeln!(out, "{said}").map_err(failed)?;
+            Ok(0)
+        }
+        Err(why) => {
+            writeln!(out, "{why}").map_err(failed)?;
+            Ok(2)
+        }
+    }
+}
+
+/// The keys of `name`, as `GET /api/ci/users/keys` answers them, one a line under what each column is.
+pub(crate) fn keys_words(name: &str, keys: &serde_json::Value) -> String {
+    let keys = keys.as_array().map(Vec::as_slice).unwrap_or_default();
+    if keys.is_empty() {
+        return format!("{name} não tem chaves; crie uma na máquina do servidor: rpw usuario chave {name}");
+    }
+    let mut rows = vec![["ID", "CRIADA", "ÚLTIMO USO", "VENCE", "NOME"].map(str::to_owned)];
+    rows.extend(keys.iter().map(|key| {
+        let text = |field: &str| key[field].as_str().unwrap_or_default().to_owned();
+        let when =
+            |field: &str, none: &str| key[field].as_str().map_or_else(|| none.to_owned(), day_and_time);
+        let ends = if key["works"] == false { "vencida".to_owned() } else { when("expires", "nunca") };
+        // One from before the server kept it says neither.
+        let unknown = if key["created"].is_null() { "não se sabe" } else { "nunca" };
+        [text("short"), when("created", "não se sabe"), when("used", unknown), ends, text("name")]
+    }));
+    let lines: Vec<String> = rows
+        .iter()
+        .map(|[id, created, used, ends, name]| format!("{id:<10}{created:<18}{used:<18}{ends:<18}{name}"))
+        .collect();
+    lines.join("\n")
+}
+
+/// `2026-12-22T21:35:00` as `22/12/2026 21:35`.
+fn day_and_time(moment: &str) -> String {
+    let parts = moment.split_once('T').and_then(|(day, time)| {
+        let mut day = day.split('-');
+        Some((day.next()?, day.next()?, day.next()?, time.get(..5)?))
+    });
+    parts.map_or_else(|| moment.to_owned(), |(year, month, day, time)| format!("{day}/{month}/{year} {time}"))
+}
+
+/// What `DELETE /api/ci/users/keys` answered, in words.
+pub(crate) fn revoked_words(answer: &serde_json::Value) -> String {
+    let text = |field: &str| answer.pointer(field).and_then(serde_json::Value::as_str).unwrap_or_default();
+    format!(
+        "{} ({}): revogada; as outras chaves de {} seguem valendo",
+        text("/revoked/name"),
+        text("/revoked/short"),
+        text("/name")
+    )
+}
+
+/// `rpw usuario senha NOME`: a provisional password for who forgot theirs.
 pub fn reset_password(data: &Path, name: &str, out: &mut dyn Write) -> Result<i32, CiError> {
     let file = api::users_file(data);
     let made = if file.is_file() {
