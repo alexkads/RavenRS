@@ -13,7 +13,7 @@ use std::error::Error;
 
 use bytes::{BufMut, BytesMut};
 use postgres::Client;
-use postgres::error::SqlState;
+use postgres::error::{Severity, SqlState};
 use postgres::fallible_iterator::FallibleIterator;
 use postgres::types::{Format, FromSql, IsNull, Kind, ToSql, Type, to_sql_checked};
 use ravenrs_app::{FieldKind, Value};
@@ -273,7 +273,8 @@ fn sql_error(error: &postgres::Error) -> SqlError {
 /// Made from a [`Client`] you opened, or with [`PostgresBackend::connect`] from the address a
 /// database's panel gives. One made from an address is opened again by itself when it dropped
 /// while no transaction was open, as a database that went to sleep leaves it. A statement already
-/// sent is never sent again, unless it only reads.
+/// sent is never sent again, unless it only reads. A `COMMIT` that gets no answer fails with
+/// [`SqlError::NoAnswer`], for the server may have kept what it was sent.
 pub struct PostgresBackend {
     client: RefCell<Client>,
     statements: RefCell<HashMap<String, postgres::Statement>>,
@@ -320,6 +321,17 @@ fn dropped(error: &postgres::Error, client: &Client) -> bool {
         || error.code().is_some_and(|code| {
             [SqlState::ADMIN_SHUTDOWN, SqlState::CRASH_SHUTDOWN, SqlState::CANNOT_CONNECT_NOW].contains(code)
         })
+}
+
+/// Whether nobody can tell how a `COMMIT` went: the connection is gone with no answer, or the server
+/// only said why it was hanging up (`FATAL`), which it may do after keeping everything.
+fn unanswered(error: &postgres::Error, client: &Client) -> bool {
+    let Some(said) = error.as_db_error() else { return dropped(error, client) };
+    match said.parsed_severity() {
+        Some(severity) => matches!(severity, Severity::Fatal | Severity::Panic),
+        // PgBouncer leaves out the severity that is never translated.
+        None => matches!(said.severity(), "FATAL" | "PANIC"),
+    }
 }
 
 impl PostgresBackend {
@@ -528,7 +540,13 @@ impl SqlBackend for PostgresBackend {
         if ends {
             // Only on the connection the transaction is on: COMMIT on a new one would find nothing
             // to commit, and say it went well.
-            let done = self.client.borrow_mut().batch_execute(sql).map_err(|error| sql_error(&error));
+            let mut client = self.client.borrow_mut();
+            // On a connection known to be gone the COMMIT never leaves, so there is no doubt.
+            let leaves = sql == "COMMIT" && !client.is_closed();
+            let done = client.batch_execute(sql).map_err(|error| match sql_error(&error) {
+                SqlError::Other(why) if leaves && unanswered(&error, &client) => SqlError::NoAnswer(why),
+                said => said,
+            });
             self.in_transaction.set(false);
             return done;
         }

@@ -89,7 +89,7 @@ The result distinguishes six meanings, all of them in `SpaceError` (`crates/rave
 | Version conflict | `SpaceError::Conflict` |
 | Capability unavailable | `SpaceError::Unavailable` |
 | Temporary integration failure | `SpaceError::Temporary`; SQLite busy or locked by another connection answers it |
-| Outcome still unknown | `SpaceError::Unknown` |
+| Outcome still unknown | `SpaceError::Unknown`; a commit that lost the connection before its answer gives it, straight to PostgreSQL or through PostgREST |
 
 Messages never reveal that data the person cannot reach exists.
 
