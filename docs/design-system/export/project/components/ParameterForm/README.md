@@ -1,6 +1,6 @@
 # ParameterForm
 
-A form made from a schema of parameters: groups, lists of rows, options that depend on another field, and a value or an expression in each field.
+A form made from a schema of parameters: groups, lists of rows, pairs of a name and a value, JSON written as text, options that depend on another field, and a value or an expression in each field.
 
 **Family:** Actions and inputs · **Rust:** `ravenrs::prelude::ParameterForm`
 
@@ -10,16 +10,18 @@ A form made from a schema of parameters: groups, lists of rows, options that dep
 |---|---|---|---|
 | `live` | on/off | `false` | Each change goes back at once, with no Apply or Discard: for a form inside a dialog. |
 | `several` | on/off | `false` | A field of several choices, kept as a list: the suites of a test run. |
+| `open` | on/off | `false` | Fields whose shape the person gives: pairs of a name and a value, kept as an object, and any JSON, written as text. |
 
 ## Stories
 
-- **Example**: 211 × 408 pt, settings `{"live":false,"several":false}`
-- **Live, inside a dialog**: 184 × 372 pt, settings `{"live":true,"several":false}`
-- **Several choices**: 211 × 484 pt, settings `{"live":false,"several":true}`
+- **Example**: 211 × 386 pt, settings `{"live":false,"open":false,"several":false}`
+- **Live, inside a dialog**: 184 × 364 pt, settings `{"live":true,"open":false,"several":false}`
+- **Several choices**: 211 × 462 pt, settings `{"live":false,"open":false,"several":true}`
+- **Pairs and JSON**: 368 × 742 pt, settings `{"live":false,"open":true,"several":false}`
 
 ## Sizing
 
-Hugs its content: 211 × 408 pt in a parent of 760 pt; in a parent that stretches its children, as a form column, it takes the whole width.
+Hugs its content: 211 × 386 pt in a parent of 760 pt; in a parent that stretches its children, as a form column, it takes the whole width.
 
 ## Interaction
 
@@ -55,10 +57,12 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 | Live, inside a dialog | Label "Address is required" | 120.0 × 18.0 | — | — | — | Inter 400 13.0px danger | — | 0.0 |
 | Several choices | ComboBox "Suites" | 211.0 × 40.0 | radius-md | bg-300 | 1.0 control-border | Inter 400 13.0px ink | x 12.0px ink | 14.0 |
 | Several choices | Button "Remove Orders" | 22.0 × 22.0 | radius-md | transparent | — | — | x 12.0px ink | 5.0 |
+| Pairs and JSON | Button "Remove row 1" | 32.0 × 32.0 | radius-md | transparent | — | — | trash-2 14.0px ink | 9.0 |
+| Pairs and JSON | TextInput "Body" | 368.0 × 100.0 | radius-md | bg-300 | 1.0 control-border | Inter 400 15.0px ink | — | space-3 |
 
 ## API
 
-Builder methods: `live`, `new`, `on_apply`, `on_discard`, `on_load`, `options`.
+Builder methods: `json_editor`, `live`, `new`, `on_apply`, `on_discard`, `on_load`, `options`.
 
 ## Example
 
@@ -78,6 +82,12 @@ fn parameter_form() -> impl View {
                     ParamField::new("value", "Value", ParamKind::Text),
                 ]),
             ),
+            ParamField::new(
+                "labels",
+                "Labels",
+                ParamKind::pairs("Label", ParamField::new("value", "Content", ParamKind::Text)),
+            ),
+            ParamField::new("body", "Body", ParamKind::Json),
         ],
         values.binding(),
     )

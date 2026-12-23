@@ -1,6 +1,7 @@
 //! `ParameterForm`, every feature: a schema with text, a number, yes or no, a choice, several
 //! choices kept as a list (#932), a field
 //! shown only in one mode, a field that takes an expression, a named group, a list of rows,
+//! pairs of a name and a value, JSON in a `CodeEditor` that says where it is wrong (#591),
 //! options loaded by the app that depend on another field (loading, failed, ready), and
 //! Aplicar and Descartar, each written on a line the tour reads.
 
@@ -55,6 +56,14 @@ fn schema() -> Vec<ParamField> {
                 ParamField::new("value", "Valor", ParamKind::Text),
             ]),
         ),
+        ParamField::new(
+            "labels",
+            "Etiquetas",
+            ParamKind::pairs("Etiqueta", ParamField::new("value", "Conteúdo", ParamKind::Text).expressions()),
+        )
+        .hint("Cada etiqueta aparece uma vez só"),
+        ParamField::new("extra", "Dados extras", ParamKind::Json)
+            .hint("Qualquer JSON; o que ainda não vale fica aqui, com o lugar do erro"),
     ]
 }
 
@@ -79,6 +88,7 @@ impl View for ParametersPage {
         let (loaded, applied, discarded) = (said.clone(), said.clone(), said.clone());
         let form = ParameterForm::new(schema(), values.binding())
             .options("account", options)
+            .json_editor(|text| Box::new(CodeEditor::new(text).language(CodeLanguage::Json).rows(6)))
             .on_load(move |field, now| {
                 loaded.set(format!(
                     "Pediu as opções de {field}, para {}",

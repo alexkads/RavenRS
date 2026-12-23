@@ -784,6 +784,7 @@ field Labels::param_mode
 field Labels::param_no_field
 field Labels::param_none
 field Labels::param_remove
+field Labels::param_repeated
 field Labels::param_required
 field Labels::param_retry
 field Labels::parametric_curve
@@ -4705,9 +4706,11 @@ method ParamField::hint
 method ParamField::new
 method ParamField::required
 method ParamField::shown_when
+method ParamKind::pairs
 method ParamValues::get
 method ParamValues::into_map
 method ParamValues::new
+method ParameterForm::json_editor
 method ParameterForm::live
 method ParameterForm::new
 method ParameterForm::on_apply
@@ -6906,11 +6909,13 @@ variant Paint::Rich
 variant ParamKind::Boolean
 variant ParamKind::Choice
 variant ParamKind::Group
+variant ParamKind::Json
 variant ParamKind::List
 variant ParamKind::Loaded
 variant ParamKind::LongText
 variant ParamKind::MultiChoice
 variant ParamKind::Number
+variant ParamKind::Pairs
 variant ParamKind::Text
 variant ParamOptions::Failed
 variant ParamOptions::Loading

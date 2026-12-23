@@ -138,6 +138,7 @@
  "widgets.param_load_failed": "The options could not be loaded",
  "widgets.param_retry": "Try again",
  "widgets.param_required": "{0} is required",
+ "widgets.param_repeated": "Another row already uses the name {0}",
  "widgets.param_none": "—",
  "widgets.inspector_mode": "How to show the data",
  "widgets.inspector_table": "Table",

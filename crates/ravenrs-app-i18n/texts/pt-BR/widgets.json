@@ -138,6 +138,7 @@
  "widgets.param_load_failed": "Não deu para carregar as opções",
  "widgets.param_retry": "Tentar de novo",
  "widgets.param_required": "{0} é obrigatório",
+ "widgets.param_repeated": "Outra linha já usa o nome {0}",
  "widgets.param_none": "—",
  "widgets.inspector_mode": "Modo de ver os dados",
  "widgets.inspector_table": "Tabela",

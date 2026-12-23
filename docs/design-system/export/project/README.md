@@ -138,7 +138,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Actions and inputs | `LookupField` | Picks a record from a list searched on demand | 3 |
 | Actions and inputs | `MaskedField` | Text that follows a pattern, like a phone number | 3 |
 | Actions and inputs | `NumberField` | A typed number or amount of money, formatted when you leave | 5 |
-| Actions and inputs | `ParameterForm` | A form made from a schema of parameters: groups, lists of rows, options that depend on another field, and a value or an expression in each field | 3 |
+| Actions and inputs | `ParameterForm` | A form made from a schema of parameters: groups, lists of rows, pairs of a name and a value, JSON written as text, options that depend on another field, and a value or an expression in each field | 4 |
 | Actions and inputs | `SplitButton` | A main command with a menu of alternatives | 8 |
 | Actions and inputs | `StepBadge` | The round mark of a step | 4 |
 | Actions and inputs | `StepIndicator` | Where a task in steps stands, for an app's own layout | 1 |
@@ -239,6 +239,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Layout | `GlassCard` | Translucent card for Raven Glass compositions | 1 |
 | Layout | `Grid` | Equal-width columns that wrap into rows | 2 |
 | Layout | `Link` | Text that opens an address, or scrolls to an anchor | 2 |
+| Layout | `Nothing` | A view with nothing to show: it takes no place and adds no spacing | 2 |
 | Layout | `PageHeader` | Title, description, badges and actions at the top of a page | 3 |
 | Layout | `PropertyRow` | A label on the left and its value on the right | 3 |
 | Layout | `QuarterTurn` | A view turned a quarter, with its box turned too | 1 |

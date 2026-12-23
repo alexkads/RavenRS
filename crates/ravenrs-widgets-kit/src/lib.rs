@@ -33,6 +33,8 @@ pub mod filter_builder;
 #[doc(hidden)]
 pub mod form_layout;
 #[doc(hidden)]
+pub mod json_text;
+#[doc(hidden)]
 pub mod lookup;
 #[doc(hidden)]
 pub mod model_picker;

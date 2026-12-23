@@ -681,6 +681,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Accordion::__live_expose_fields(registry);
     crate::Accordion::__live_expose(registry);
     crate::ParamKind::__live_expose_variants(registry);
+    crate::ParamKind::__live_expose(registry);
     crate::ParamField::__live_expose_fields(registry);
     crate::ParamField::__live_expose(registry);
     crate::ParamOptions::__live_expose_variants(registry);

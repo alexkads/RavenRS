@@ -34,6 +34,21 @@ fn typed(c: &mut Center, text: &str) {
     }
 }
 
+/// Writes `text` over what the field `name` number `i` has, for a page that repeats a field in rows.
+fn put(c: &mut Center, name: &str, i: usize, text: &str) {
+    c.settle();
+    let tree = c.ui.access_tree();
+    let fields: Vec<u64> = tree
+        .nodes
+        .iter()
+        .filter(|n| n.role == Role::TextInput && n.name.as_deref() == Some(name))
+        .map(|n| n.id)
+        .collect();
+    let id = *fields.get(i).unwrap_or_else(|| panic!("no field {name} {i}: {:?}", c.texts()));
+    c.ui.set_access_value(id, text);
+    c.settle();
+}
+
 #[test]
 fn the_form_fields_count_step_leave_rename_and_undo() {
     let mut c = Center::memory("ana");
@@ -159,4 +174,28 @@ fn the_theme_picker_puts_the_application_theme_and_the_editor_follows() {
     c.activate(temas::FOREST);
     assert!(c.says(&format!("Tema na tela: {}", temas::FOREST)), "of and theme: {:?}", c.texts());
     assert!(c.says("#2F9E5B"), "the editor shows the accent of the theme: {:?}", c.texts());
+}
+
+#[test]
+fn the_parameter_form_takes_pairs_and_json_and_gives_back_only_what_is_right() {
+    let mut c = Center::memory("ana");
+    c.press("Formulário de parâmetros");
+    c.type_into("Endereço", "loja");
+    // The pairs come after the headers, whose button has the same name.
+    press_last(&mut c, "Adicionar");
+    press_last(&mut c, "Adicionar");
+    put(&mut c, "Etiqueta", 0, "origem");
+    put(&mut c, "Conteúdo", 0, "balcão");
+    put(&mut c, "Etiqueta", 1, "origem");
+    put(&mut c, "Dados extras", 0, "{ \"itens\": [1, 2 }");
+    assert!(c.says("JSON inválido na linha 1"), "said while it is typed: {:?}", c.texts());
+    c.press("Aplicar");
+    assert!(c.says("Etiquetas: Outra linha já usa o nome origem"), "a repeated name: {:?}", c.texts());
+    assert!(!c.says("Aplicado:"), "nothing goes back: {:?}", c.texts());
+
+    put(&mut c, "Etiqueta", 1, "turno");
+    put(&mut c, "Dados extras", 0, "{ \"itens\": [1, 2] }");
+    c.press("Aplicar");
+    assert!(c.says(r#""labels":{"origem":"balcão","turno":""}"#), "pairs: {:?}", c.texts());
+    assert!(c.says(r#""extra":{"itens":[1,2]}"#), "json_editor: {:?}", c.texts());
 }
