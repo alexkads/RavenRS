@@ -50,4 +50,21 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `disabled`, `grow`, `label`, `new`, `on_commit`, `size`, `space`, `stage`.
 
+## Example
+
+```rust
+fn gradient_handles() -> impl View {
+    let sky = Gradient::linear(Point::new(130.0, 30.0), Point::new(130.0, 90.0)).turned(-10.0);
+    let face = Gradient::radial(Point::new(130.0, 72.0), Size::new(60.0, 34.0));
+    let (sky, face) = (State::new(Some(sky)), State::new(Some(face)));
+    let photo = || Image::new(picture(0.6)).size(260.0, 130.0);
+    // They only say where each gradient is. Changing the picture by it is the app's.
+    VStack::new((
+        GradientHandles::new(sky.binding(), GradientKind::Linear).stage(photo()),
+        GradientHandles::new(face.binding(), GradientKind::Radial).stage(photo()),
+    ))
+    .spacing(12.0)
+}
+```
+
 Every number above is in `GradientHandles.json` beside this card.

@@ -92,6 +92,7 @@ impl Registry {
     }
 
     /// `Type::NAME`, made each time it is read.
+    /// With an empty type, a struct with no fields, read by its name alone.
     pub fn constant(&mut self, ty: &str, name: &str, make: impl Fn() -> Value + 'static) {
         self.constants.insert((ty.to_owned(), name.to_owned()), Rc::new(make));
     }

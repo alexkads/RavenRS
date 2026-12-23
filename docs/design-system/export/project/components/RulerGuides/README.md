@@ -49,4 +49,14 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `disabled`, `grow`, `label`, `locked`, `new`, `on_change`, `size`, `space`, `stage`, `thickness`.
 
+## Example
+
+```rust
+fn ruler_guides() -> impl View {
+    // Drag from a ruler to pull out a guide, and back onto it to remove one.
+    let guides = State::new(vec![RulerGuide::horizontal(54.0), RulerGuide::vertical(87.0)]);
+    RulerGuides::new(guides.binding()).size(240.0, 160.0).stage(Image::new(picture(0.6)).size(240.0, 160.0))
+}
+```
+
 Every number above is in `RulerGuides.json` beside this card.

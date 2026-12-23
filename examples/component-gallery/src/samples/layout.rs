@@ -6,7 +6,7 @@ use ravenrs::prelude::*;
 use super::picture;
 
 samples! {
-    "VStack" => v_stack, "HStack" => h_stack, "Grid" => grid, "Spacer" => spacer,
+    "VStack" => v_stack, "HStack" => h_stack, "Grid" => grid, "Spacer" => spacer, "Nothing" => nothing,
     "ScrollView" => scroll_view, "ScrollScene" => scroll_scene, "ScrollLinked" => scroll_linked,
     "Sticky" => sticky, "Ticker" => ticker, "CountUp" => count_up, "Anchor" => anchor,
     "QuadField" => quad_field, "Splitter" => splitter, "SplitPanes" => split_panes,
@@ -39,6 +39,15 @@ fn grid() -> impl View {
 // sample: Spacer, 90
 fn spacer() -> impl View {
     HStack::new((Text::new("Left"), Spacer::new(), Button::new("Next"))).align(Align::Center)
+}
+// end
+
+// sample: Nothing, 90
+fn nothing() -> impl View {
+    // With 3 in stock the warning shows. With plenty, it takes no place, not even its spacing.
+    let stock = 80;
+    let warning: AnyView = if stock > 5 { Box::new(Nothing) } else { Box::new(Text::new("Few left")) };
+    VStack::new((Text::new("Raven mug"), warning, Text::new("$12.00"))).spacing(12.0)
 }
 // end
 

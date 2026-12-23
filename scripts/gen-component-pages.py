@@ -7,17 +7,10 @@ import pathlib
 import re
 import sys
 
-root = pathlib.Path(__file__).resolve().parent.parent
-out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else root / "target/site-preview/components"
-listing = (root / "site/public/components/index.html").read_text()
-source = "".join(
-    path.read_text() for path in sorted((root / "examples/component-gallery/src/samples").glob("*.rs"))
-)
+import component_list
 
-ROW = re.compile(
-    r'<li><a href="(\w+)/" data-api="([^"]+)">(\w+)</a><span class="sep"> - </span><span class="desc">(.*?)</span></li>'
-)
-SAMPLE = re.compile(r"^// sample: (\w+), (\d+)\n(.*?)^// end$", re.M | re.S)
+out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else component_list.root / "target/site-preview/components"
+
 KEYWORDS = "as|break|const|continue|else|enum|fn|for|if|impl|in|let|loop|match|mod|move|mut|pub|return|struct|trait|use|where|while"
 TOKEN = re.compile(
     r'(?P<string>"(?:[^"\\]|\\.)*")|(?P<comment>//[^\n]*)|(?P<keyword>\b(?:' + KEYWORDS + r')\b)'
@@ -35,18 +28,15 @@ def highlight(code):
     return "".join(parts)
 
 
-samples = {name: (int(height), code.rstrip() + "\n") for name, height, code in SAMPLE.findall(source)}
-# The framework's window is shown in the gallery, but is not a component of ravenrs-widgets.
-samples.pop("AppShell", None)
-rows = [(slug, api, name, description) for slug, api, name, description in ROW.findall(listing)]
+listing, source = component_list.read()
+samples = component_list.samples(source)
+rows = component_list.rows(listing)
 ordered = sorted(rows, key=lambda row: row[2].lower())
 
-missing = [row[2] for row in rows if row[2] not in samples]
-# These live in ravenrs-movie, and this list is of ravenrs-widgets.
-elsewhere = {"MovieAssistant", "MoviePlayer"}
-extra = sorted(set(samples) - {row[2] for row in rows} - elsewhere)
-if missing or extra or not rows:
-    sys.exit(f"the list and the examples disagree: without an example {missing}, not listed {extra}")
+# scripts/check-component-list.py --list, which every `cargo xtask` runs, says the same earlier.
+disagree = component_list.problems([], listing, source)
+if disagree or not rows:
+    sys.exit("\n".join(["the list and the examples disagree:", *disagree]))
 
 TEMPLATE = """<!doctype html>
 <html lang="en">
