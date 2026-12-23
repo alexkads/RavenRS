@@ -219,8 +219,8 @@ pub use editors::{DateTime, DateTimePicker, MaskedField, NumberField, TextArea, 
 pub use event_calendar::{CalendarEvent, CalendarView, EventCalendar, Hemisphere, RecurrenceEditor};
 pub use expression_editor::ExpressionEditor;
 pub use extras::{
-    AccessibleControl, Carousel, FormField, InputOtp, Menubar, Rule, Spinner, SplitHandle, SplitPane,
-    SplitPanes, Splitter, validate,
+    AccessibleControl, Carousel, FieldProblem, FormField, InputOtp, Menubar, Rule, Spinner, SplitHandle,
+    SplitPane, SplitPanes, Splitter, validate,
 };
 pub use field_drag::{FIELD_DRAG, FieldDrag, field_expression};
 pub use file_picker::{FilePicker, FilePickerProvider, FileRequest, NoFilePicker, PickedFile};

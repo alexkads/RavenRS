@@ -600,6 +600,7 @@
  "widgets.image_invalid": "Não foi possível mostrar a imagem",
  "widgets.image_none": "Sem imagem",
  "widgets.image_replace": "Trocar",
+ "widgets.incomplete": "Termine de preencher este campo.",
  "widgets.increase": "Aumentar",
  "widgets.lightbox": "Visualizador de imagens",
  "widgets.lightbox_counter": "{0} de {1}",

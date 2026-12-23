@@ -41,6 +41,7 @@ enum DockSide
 enum DockTabBar
 enum DragPhase
 enum Driving
+enum FieldProblem
 enum FileSortColumn
 enum Fill
 enum FilterFieldKind
@@ -703,6 +704,7 @@ field Labels::image_invalid
 field Labels::image_none
 field Labels::image_replace
 field Labels::in_days
+field Labels::incomplete
 field Labels::increase
 field Labels::inspector_absent
 field Labels::inspector_boolean
@@ -1318,6 +1320,7 @@ impl Clone for DragPhase
 impl Clone for Driving
 impl Clone for EyedropperState
 impl Clone for FieldDrag
+impl Clone for FieldProblem
 impl Clone for FileEntry
 impl Clone for FilePicker
 impl Clone for FileRequest
@@ -2007,6 +2010,7 @@ impl Debug for EyedropperState
 impl Debug for Faded
 impl Debug for FavoriteToggle
 impl Debug for FieldDrag
+impl Debug for FieldProblem
 impl Debug for FileBrowser
 impl Debug for FileEntry
 impl Debug for FilePicker
@@ -2591,6 +2595,7 @@ impl Eq for DockTabBar
 impl Eq for DragPhase
 impl Eq for Driving
 impl Eq for FieldDrag
+impl Eq for FieldProblem
 impl Eq for FileRequest
 impl Eq for FileSort
 impl Eq for FileSortColumn
@@ -2766,6 +2771,7 @@ impl PartialEq for Drag
 impl PartialEq for DragPhase
 impl PartialEq for Driving
 impl PartialEq for FieldDrag
+impl PartialEq for FieldProblem
 impl PartialEq for FileEntry
 impl PartialEq for FileRequest
 impl PartialEq for FileSort
@@ -4191,12 +4197,14 @@ method Footer::stacked
 method Footer::text
 method FormField::accessible_description
 method FormField::accessible_name
+method FormField::complete
 method FormField::error
 method FormField::error_text
 method FormField::hint
 method FormField::label_ink
 method FormField::new
 method FormField::note_text
+method FormField::problem
 method FormField::required
 method FormField::show_errors
 method FormField::tint
@@ -6562,6 +6570,9 @@ variant DragPhase::Start
 variant Driving::Done
 variant Driving::Driven
 variant Driving::Released
+variant FieldProblem::Incomplete
+variant FieldProblem::Invalid
+variant FieldProblem::Required
 variant FileSortColumn::Modified
 variant FileSortColumn::Name
 variant FileSortColumn::Size

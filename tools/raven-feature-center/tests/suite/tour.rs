@@ -2972,6 +2972,15 @@ fn masks_follow_their_pattern_take_rules_of_their_own_and_say_when_they_are_comp
                 .map(|n| (n.value.clone(), n.disabled));
         assert!(node.is_some(), "{name}: {:?}", c.texts());
     }
+    // FormField::complete and problem: a phone sent halfway says what is missing.
+    c.type_into("Telefone do contato", "1198");
+    assert!(c.says("Contato: falta terminar"), "{:?}", c.texts());
+    assert!(!c.says("Termine de preencher este campo."), "not while typing: {:?}", c.texts());
+    c.press("Enviar contato");
+    assert!(c.says("Termine de preencher este campo."), "{:?}", c.texts());
+    c.type_into("Telefone do contato", "765432");
+    assert!(c.says("Contato: pronto"), "{:?}", c.texts());
+    assert!(!c.says("Termine de preencher este campo."), "{:?}", c.texts());
 }
 
 #[test]

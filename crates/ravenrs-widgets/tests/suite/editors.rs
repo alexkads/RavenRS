@@ -448,3 +448,333 @@ fn masked_field_rules_take_unicode_and_follow_a_new_mask() {
     ui.update();
     assert_eq!(field_value(&mut ui), "á/é", "the same value follows the new mask");
 }
+
+fn press(ui: &mut Ui, key: Key, modifiers: Modifiers) {
+    ui.handle_event(&Event::KeyDown { key, modifiers });
+    ui.update();
+}
+
+fn ctrl(ui: &mut Ui, c: &str) {
+    press(ui, Key::Character(c.into()), Modifiers { ctrl: true, ..Modifiers::default() });
+}
+
+/// Puts the caret after the first `at` characters of the text.
+fn caret_at(ui: &mut Ui, at: usize) {
+    key(ui, Key::Home);
+    for _ in 0..at {
+        key(ui, Key::ArrowRight);
+    }
+}
+
+/// The text of the field with `|` where the caret is, found by copying what is before it.
+fn with_caret(ui: &mut Ui) -> String {
+    ui.clipboard().write("");
+    press(ui, Key::Home, Modifiers { shift: true, ..Modifiers::default() });
+    ctrl(ui, "c");
+    let before = ui.clipboard().read().unwrap_or_default();
+    if !before.is_empty() {
+        // Lets go of the selection, on the caret's side.
+        key(ui, Key::ArrowRight);
+    }
+    let text = field_value(ui);
+    let after = text.strip_prefix(&before).expect("what is before the caret starts the text");
+    format!("{before}|{after}")
+}
+
+#[test]
+fn typing_in_the_middle_of_a_mask_leaves_the_caret_after_what_was_typed() {
+    let phone = State::new(String::new());
+    let mut ui = ui(MaskedField::new(phone.binding(), "(00) 00000-0000"));
+    focus_field(&mut ui);
+    typed(&mut ui, "1198765");
+    assert_eq!(with_caret(&mut ui), "(11) 98765|", "at the end it stays at the end");
+    caret_at(&mut ui, 3);
+    typed(&mut ui, "2");
+    assert_eq!(with_caret(&mut ui), "(11) 2|9876-5");
+    typed(&mut ui, "3");
+    assert_eq!(with_caret(&mut ui), "(11) 23|987-65", "the next key goes on from there");
+    typed(&mut ui, "x");
+    assert_eq!(with_caret(&mut ui), "(11) 23|987-65", "what no slot takes moves nothing");
+    assert_eq!(phone.get(), "112398765");
+    key(&mut ui, Key::ArrowRight);
+    key(&mut ui, Key::ArrowRight);
+    typed(&mut ui, "4");
+    assert_eq!(with_caret(&mut ui), "(11) 23984-|765", "past the dash, to go on after it");
+    typed(&mut ui, "5");
+    assert_eq!(phone.get(), "11239845765");
+}
+
+#[test]
+fn backspace_and_delete_in_a_mask_take_the_character_past_its_punctuation() {
+    for (at, erase, left, shown) in [
+        (8, Key::Backspace, "1198654321", "(11) 98|654-321"),
+        (11, Key::Backspace, "1198764321", "(11) 9876|4-321"),
+        (5, Key::Backspace, "1987654321", "(1|9) 87654-321"),
+        (1, Key::Backspace, "11987654321", "(|11) 98765-4321"),
+        (6, Key::Delete, "1197654321", "(11) 9|7654-321"),
+        (10, Key::Delete, "1198765321", "(11) 98765|-321"),
+        (15, Key::Delete, "11987654321", "(11) 98765-4321|"),
+    ] {
+        let phone = State::new("11987654321".to_owned());
+        let mut ui = ui(MaskedField::new(phone.binding(), "(00) 00000-0000"));
+        focus_field(&mut ui);
+        caret_at(&mut ui, at);
+        key(&mut ui, erase.clone());
+        assert_eq!(with_caret(&mut ui), shown, "{erase:?} at {at}");
+        assert_eq!(phone.get(), left, "{erase:?} at {at}");
+    }
+}
+
+#[test]
+fn a_key_over_a_selection_in_a_mask_takes_its_place() {
+    let phone = State::new("11987654321".to_owned());
+    let mut ui = ui(MaskedField::new(phone.binding(), "(00) 00000-0000"));
+    focus_field(&mut ui);
+    caret_at(&mut ui, 6);
+    for _ in 0..2 {
+        press(&mut ui, Key::ArrowRight, Modifiers { shift: true, ..Modifiers::default() });
+    }
+    typed(&mut ui, "x");
+    assert_eq!(phone.get(), "11987654321", "what no slot takes leaves the selection as it was");
+    typed(&mut ui, "0");
+    assert_eq!(phone.get(), "1190654321", "even with every slot filled");
+    assert_eq!(with_caret(&mut ui), "(11) 90|654-321");
+
+    ctrl(&mut ui, "a");
+    ui.clipboard().write("(21) 91234-5678");
+    ctrl(&mut ui, "v");
+    assert_eq!(phone.get(), "21912345678");
+    ctrl(&mut ui, "a");
+    key(&mut ui, Key::Backspace);
+    assert_eq!(phone.get(), "");
+}
+
+#[test]
+fn pasting_in_the_middle_of_a_mask_takes_text_with_or_without_the_pattern() {
+    for pasted in ["98765-", "98765", " 98.765 ", "987654321"] {
+        let phone = State::new("114321".to_owned());
+        let mut ui = ui(MaskedField::new(phone.binding(), "(00) 00000-0000"));
+        focus_field(&mut ui);
+        caret_at(&mut ui, 5);
+        ui.clipboard().write(pasted);
+        ctrl(&mut ui, "v");
+        assert_eq!(phone.get(), "11987654321", "{pasted:?}, as much as fits before what was there");
+        assert_eq!(with_caret(&mut ui), "(11) 98765-|4321", "{pasted:?}");
+    }
+}
+
+#[test]
+fn a_full_mask_takes_back_a_key_in_the_middle() {
+    let phone = State::new("11987654321".to_owned());
+    let mut ui = ui(MaskedField::new(phone.binding(), "(00) 00000-0000"));
+    focus_field(&mut ui);
+    caret_at(&mut ui, 7);
+    typed(&mut ui, "0");
+    assert_eq!(phone.get(), "11987654321", "the last digit is not pushed out");
+    assert_eq!(with_caret(&mut ui), "(11) 98|765-4321");
+
+    // Nor is one left where no slot takes it, as the 1 in the place of a letter.
+    let plate = State::new("ABC1D23".to_owned());
+    let mut ui = self::ui(MaskedField::new(plate.binding(), "aaa-0*00"));
+    focus_field(&mut ui);
+    caret_at(&mut ui, 1);
+    key(&mut ui, Key::Backspace);
+    assert_eq!(plate.get(), "ABC1D23");
+    press(&mut ui, Key::Home, Modifiers { shift: true, ..Modifiers::default() });
+    typed(&mut ui, "X");
+    assert_eq!(with_caret(&mut ui), "X|BC-1D23", "with the letter selected, another takes its place");
+}
+
+#[test]
+fn an_optional_slot_moves_the_pattern_and_the_caret_follows() {
+    let phone = State::new("1198765432".to_owned());
+    let mut ui =
+        ui(MaskedField::new(phone.binding(), "(00) 90000-0000").optional_rule('9', |c| c.is_ascii_digit()));
+    focus_field(&mut ui);
+    caret_at(&mut ui, 9);
+    assert_eq!(with_caret(&mut ui), "(11) 9876|-5432");
+    typed(&mut ui, "1");
+    assert_eq!(with_caret(&mut ui), "(11) 98761-|5432", "the ninth digit pushes the dash");
+    key(&mut ui, Key::Backspace);
+    assert_eq!(with_caret(&mut ui), "(11) 9876|-5432", "and gives it back");
+    assert_eq!(phone.get(), "1198765432");
+}
+
+#[test]
+fn what_the_mask_writes_by_itself_is_never_read_as_typed() {
+    let code = State::new(String::new());
+    let mut ui = ui(MaskedField::new(code.binding(), r"\0\0-0000"));
+    focus_field(&mut ui);
+    typed(&mut ui, "1234");
+    assert_eq!(code.get(), "1234", "the escaped zeros are the mask's own");
+    caret_at(&mut ui, 4);
+    key(&mut ui, Key::Backspace);
+    assert_eq!(with_caret(&mut ui), "00-|234");
+    typed(&mut ui, "9");
+    assert_eq!(with_caret(&mut ui), "00-9|234");
+    assert_eq!(code.get(), "9234");
+
+    let phone = State::new(String::new());
+    let field = MaskedField::new(phone.binding(), "+55 (00) 90000-0000")
+        .optional_rule('9', |c| c.is_ascii_digit())
+        .keep_literals();
+    let mut ui = self::ui(field);
+    focus_field(&mut ui);
+    typed(&mut ui, "1198765432");
+    assert_eq!(phone.get(), "+55 (11) 9876-5432");
+    caret_at(&mut ui, 13);
+    typed(&mut ui, "1");
+    assert_eq!(phone.get(), "+55 (11) 98761-5432");
+    assert_eq!(with_caret(&mut ui), "+55 (11) 98761-|5432");
+}
+
+#[test]
+fn a_mask_counts_characters_and_not_bytes() {
+    let vowels = State::new(String::new());
+    let mut ui = ui(MaskedField::new(vowels.binding(), "v-v-v").rule('v', |c| "aeiouáéíóú".contains(c)));
+    focus_field(&mut ui);
+    typed(&mut ui, "áéí");
+    caret_at(&mut ui, 1);
+    key(&mut ui, Key::Delete);
+    assert_eq!(with_caret(&mut ui), "á|-í");
+    typed(&mut ui, "ó");
+    assert_eq!(with_caret(&mut ui), "á-ó-|í");
+    assert_eq!(vowels.get(), "áóí");
+}
+
+#[test]
+fn composed_text_enters_a_mask_at_the_caret() {
+    // An input method or a dead key hands over what it composed at the end, in one key.
+    let composed = |ui: &mut Ui, text: &str| key(ui, Key::Character(text.into()));
+    let vowels = State::new(String::new());
+    let mut ui = ui(MaskedField::new(vowels.binding(), "v-v-v-v").rule('v', |c| "aeiouáéíóú".contains(c)));
+    focus_field(&mut ui);
+    composed(&mut ui, "áú");
+    assert_eq!(with_caret(&mut ui), "á-ú|");
+    caret_at(&mut ui, 1);
+    composed(&mut ui, "é");
+    assert_eq!(with_caret(&mut ui), "á-é-|ú");
+    composed(&mut ui, "íó");
+    assert_eq!(with_caret(&mut ui), "á-é-í-|ú", "what has no room stays out, and what was there stays in");
+    composed(&mut ui, "ó");
+    assert_eq!(vowels.get(), "áéíú", "a full mask takes nothing more");
+}
+
+#[test]
+fn undoing_in_a_mask_puts_back_the_text_and_the_caret() {
+    let phone = State::new(String::new());
+    let mut ui = ui(MaskedField::new(phone.binding(), "(00) 00000-0000"));
+    focus_field(&mut ui);
+    typed(&mut ui, "11987");
+    key(&mut ui, Key::ArrowLeft);
+    key(&mut ui, Key::ArrowLeft);
+    typed(&mut ui, "0");
+    assert_eq!(with_caret(&mut ui), "(11) 90|87");
+    ctrl(&mut ui, "z");
+    assert_eq!(with_caret(&mut ui), "(11) 9|87");
+    ctrl(&mut ui, "y");
+    assert_eq!(with_caret(&mut ui), "(11) 90|87");
+    ctrl(&mut ui, "z");
+    ctrl(&mut ui, "z");
+    assert_eq!(phone.get(), "", "digits typed in a row are one step, whatever the mask put between them");
+    ctrl(&mut ui, "y");
+    ctrl(&mut ui, "y");
+    assert_eq!(phone.get(), "119087");
+}
+
+#[test]
+fn the_caret_stays_beside_the_same_character_when_the_mask_changes() {
+    let (id, mask) = (State::new("12345678901".to_owned()), State::new("000.000.000-00"));
+    let (value, pattern) = (id.clone(), mask.clone());
+    let mut ui = ui(view_fn(move || MaskedField::new(value.binding(), pattern.get())));
+    focus_field(&mut ui);
+    caret_at(&mut ui, 11);
+    assert_eq!(with_caret(&mut ui), "123.456.789|-01");
+    mask.set("00.000.000/0000-00");
+    ui.update();
+    assert_eq!(with_caret(&mut ui), "12.345.678/9|01");
+    typed(&mut ui, "5");
+    assert_eq!(with_caret(&mut ui), "12.345.678/95|01");
+    assert_eq!(id.get(), "123456789501");
+    mask.set("000.000.000-000");
+    ui.update();
+    ctrl(&mut ui, "z");
+    assert_eq!(id.get(), "123456789501", "what was undone in one mask is not in another");
+
+    // One digit more than a person's number has, typed in the middle, brings a company's mask.
+    let id = State::new("12345678901".to_owned());
+    let value = id.clone();
+    let mut ui = self::ui(view_fn(move || {
+        let mask = if value.get().len() > 11 { "00.000.000/0000-00" } else { "000.000.000-009" };
+        MaskedField::new(value.binding(), mask).optional_rule('9', |c| c.is_ascii_digit())
+    }));
+    focus_field(&mut ui);
+    caret_at(&mut ui, 3);
+    typed(&mut ui, "0");
+    assert_eq!(with_caret(&mut ui), "12.30|4.567/8901");
+    key(&mut ui, Key::Backspace);
+    assert_eq!(with_caret(&mut ui), "123.|456.789-01");
+}
+
+#[test]
+fn a_time_is_corrected_in_the_middle() {
+    let at = State::new(Time::new(9, 30));
+    let mut ui = ui(TimePicker::new(at.binding()));
+    focus_field(&mut ui);
+    caret_at(&mut ui, 2);
+    key(&mut ui, Key::Backspace);
+    typed(&mut ui, "8");
+    assert_eq!(at.get(), Time::new(8, 30));
+    assert_eq!(with_caret(&mut ui), "08:|30");
+}
+
+/// A phone in a form, sent already or not, and another field after it.
+fn phone_form(phone: State<String>, sent: bool) -> impl View {
+    let (done, other) = (State::new(false), State::new(String::new()));
+    let mask = MaskedField::new(phone.binding(), "(00) 00000-0000").complete(done.binding());
+    VStack::new((
+        FormField::new("Phone", mask)
+            .complete(phone.binding(), done.binding())
+            .hint("With the area code")
+            .show_errors(sent),
+        TextField::new(other.binding()).placeholder("other"),
+    ))
+}
+
+#[test]
+fn an_unfinished_value_is_told_once_the_keyboard_leaves_the_field() {
+    let phone = State::new(String::new());
+    let mut ui = ui(phone_form(phone.clone(), false));
+    focus_field(&mut ui);
+    typed(&mut ui, "119876");
+    assert_eq!(field_description(&mut ui).as_deref(), Some("With the area code"), "not while it is typed");
+    key(&mut ui, Key::Tab);
+    assert_eq!(field_description(&mut ui).as_deref(), Some("Finish filling in this field."));
+    focus_field(&mut ui);
+    assert_eq!(field_description(&mut ui).as_deref(), Some("With the area code"), "nor back in the field");
+    key(&mut ui, Key::End);
+    typed(&mut ui, "54321");
+    key(&mut ui, Key::Tab);
+    assert_eq!(phone.get(), "11987654321");
+    assert_eq!(field_description(&mut ui).as_deref(), Some("With the area code"), "finished");
+    phone.set(String::new());
+    ui.update();
+    assert_eq!(field_description(&mut ui).as_deref(), Some("With the area code"), "empty is not unfinished");
+}
+
+#[test]
+fn a_form_sent_with_an_unfinished_value_says_so_in_the_words_of_its_labels() {
+    let phone = State::new("1198".to_owned());
+    let mut ui = ui(Localized::new(Labels::pt_br(), phone_form(phone, true)));
+    assert_eq!(field_description(&mut ui).as_deref(), Some("Termine de preencher este campo."));
+    focus_field(&mut ui);
+    key(&mut ui, Key::End);
+    typed(&mut ui, "7");
+    assert_eq!(
+        field_description(&mut ui).as_deref(),
+        Some("Termine de preencher este campo."),
+        "even while it is typed"
+    );
+    typed(&mut ui, "654321");
+    assert_eq!(field_description(&mut ui).as_deref(), Some("With the area code"));
+}

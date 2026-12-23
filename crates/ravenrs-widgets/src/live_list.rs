@@ -382,6 +382,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::InputOtp::__live_expose_fields(registry);
     crate::InputOtp::__live_expose(registry);
     crate::validate::__live_expose(registry);
+    crate::FieldProblem::__live_expose_variants(registry);
+    crate::FieldProblem::__live_expose(registry);
     crate::FormField::<crate::AnyView>::__live_expose(registry);
     crate::AccessibleControl::<crate::AnyView>::__live_expose(registry);
     crate::FieldDrag::__live_expose_fields(registry);

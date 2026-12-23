@@ -13,13 +13,15 @@ Labeled field with a hint and validation messages.
 | `required` | on/off | `true` |  |
 | `hint` | text | `We send the invoice here.` |  |
 | `show_errors` | on/off | `false` |  |
+| `incomplete` | on/off | `false` | What is typed is not finished yet, as a mask tells. |
 
 ## Stories
 
-- **Example**: 165 × 88 pt, settings `{"hint":"We send the invoice here.","required":true,"server_error":"","show_errors":false,"value":""}`
-- **Filled**: 165 × 88 pt, settings `{"hint":"We send the invoice here.","required":true,"server_error":"","show_errors":false,"value":"ana@company.com"}`
-- **Error**: 272 × 89 pt, settings `{"hint":"We send the invoice here.","required":true,"server_error":"","show_errors":true,"value":"ana@"}`
-- **Server error**: 237 × 89 pt, settings `{"hint":"We send the invoice here.","required":true,"server_error":"This email already has an account.","show_errors":false,"value":"ana@company.com"}`
+- **Example**: 165 × 88 pt, settings `{"hint":"We send the invoice here.","incomplete":false,"required":true,"server_error":"","show_errors":false,"value":""}`
+- **Filled**: 165 × 88 pt, settings `{"hint":"We send the invoice here.","incomplete":false,"required":true,"server_error":"","show_errors":false,"value":"ana@company.com"}`
+- **Error**: 272 × 89 pt, settings `{"hint":"We send the invoice here.","incomplete":false,"required":true,"server_error":"","show_errors":true,"value":"ana@"}`
+- **Incomplete**: 172 × 89 pt, settings `{"hint":"We send the invoice here.","incomplete":true,"required":true,"server_error":"","show_errors":true,"value":"ana@company"}`
+- **Server error**: 237 × 89 pt, settings `{"hint":"We send the invoice here.","incomplete":false,"required":true,"server_error":"This email already has an account.","show_errors":false,"value":"ana@company.com"}`
 
 ## Sizing
 
@@ -54,7 +56,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 ## API
 
-Builder methods: `accessible_description`, `accessible_name`, `error`, `error_text`, `hint`, `label_ink`, `new`, `note_text`, `required`, `show_errors`, `tint`, `validate`.
+Builder methods: `accessible_description`, `accessible_name`, `complete`, `error`, `error_text`, `hint`, `label_ink`, `new`, `note_text`, `problem`, `required`, `show_errors`, `tint`, `validate`.
 
 ## Example
 

@@ -105,11 +105,18 @@ fn the_text_fields_submit_recall_and_validate() {
     assert!(c.says("1 comandos enviados"), "recall keeps what was sent: {:?}", c.texts());
     c.key(ravenrs_core::Key::PageUp);
     assert!(c.says("Ajuda do console pedida"), "intercept_keys: {:?}", c.texts());
+    c.type_into("Celular", "119876");
+    assert!(!c.says("Termine de preencher este campo."), "not while it is typed: {:?}", c.texts());
     c.press("Criar conta");
     assert!(c.says("Recusado"), "an empty required field refuses: {:?}", c.texts());
+    assert!(c.says("Termine de preencher este campo."), "FormField::complete: {:?}", c.texts());
     c.type_into("E-mail", "ana@");
     assert!(c.says("Escreva um e-mail como nome@exemplo.com"), "validate: {:?}", c.texts());
     c.type_into("E-mail", "raven.dev");
+    c.press("Criar conta");
+    assert!(c.says("Recusado: falta terminar o celular"), "FormField::problem: {:?}", c.texts());
+    c.type_into("Celular", "54321");
+    assert!(!c.says("Termine de preencher este campo."), "finished: {:?}", c.texts());
     c.type_into("Usuário", campos_texto::TAKEN);
     assert!(c.says("já está em uso"), "error_text: {:?}", c.texts());
     assert!(c.says("Vale 10% na primeira compra"), "note_text");

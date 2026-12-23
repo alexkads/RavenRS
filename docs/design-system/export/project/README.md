@@ -155,7 +155,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `Calendar` | Month grid to pick a date | 1 |
 | Forms | `Combobox` | Select with a search box that filters the options | 3 |
 | Forms | `DatePicker` | Field that opens a calendar in a popover | 3 |
-| Forms | `FormField` | Labeled field with a hint and validation messages | 4 |
+| Forms | `FormField` | Labeled field with a hint and validation messages | 5 |
 | Forms | `InputOtp` | Separate boxes for a one-time code | 2 |
 | Forms | `Label` | Form label with an optional required marker and hint | 1 |
 | Forms | `StatusBar` | One fixed line at the foot of an app window | 5 |

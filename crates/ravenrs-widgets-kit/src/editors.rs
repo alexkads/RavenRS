@@ -1669,6 +1669,11 @@ struct Mask {
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl MaskSlot {
+    /// Whether it is for a character of the value, and not one of the mask's own.
+    fn open(self) -> bool {
+        !matches!(self, Self::Literal(_))
+    }
+
     fn accepts(self, c: char, rules: &[MaskRule]) -> bool {
         match self {
             Self::Digit => c.is_ascii_digit(),
@@ -1710,7 +1715,7 @@ fn parse_mask(mask: &str, rules: &[MaskRule]) -> Mask {
 impl Mask {
     /// How many slots must be filled, and how many may be.
     fn counts(&self) -> (usize, usize) {
-        let open = self.slots.iter().filter(|s| !matches!(s, MaskSlot::Literal(_)));
+        let open = self.slots.iter().filter(|s| s.open());
         let optional = open.clone().filter(|s| s.optional(&self.rules)).count();
         (open.count() - optional, optional)
     }
@@ -1738,55 +1743,152 @@ impl Mask {
     fn complete(&self, raw: &str) -> bool {
         raw.chars().count() >= self.counts().0
     }
+
+    /// What the text of `filled` characters is made of, up to the last of them: the slots that
+    /// take one, and the mask's own characters between them.
+    fn layout(&self, filled: usize) -> Vec<MaskSlot> {
+        let mut layout = Vec::new();
+        let (mut left, mut end) = (filled, 0);
+        for (slot, take) in self.slots.iter().zip(self.used(filled)) {
+            if left == 0 {
+                break;
+            }
+            if take {
+                left -= 1;
+                end = layout.len() + 1;
+            } else if slot.open() {
+                continue;
+            }
+            layout.push(*slot);
+        }
+        layout.truncate(end);
+        layout
+    }
+
+    /// Where each of `filled` characters is in their text, and then where the text ends.
+    fn places(&self, filled: usize) -> Vec<usize> {
+        let layout = self.layout(filled);
+        let open = layout.iter().enumerate().filter(|(_, slot)| slot.open());
+        open.map(|(at, _)| at).chain([layout.len()]).collect()
+    }
+
+    /// The characters in the slots of a text in the mask's format, each with its place, or `None`
+    /// for any other text. Only the place tells them from a character of the mask that a slot
+    /// would take too, as the `5` of `+55 (00)`.
+    fn read_by_place(&self, text: &str) -> Option<Vec<(usize, char)>> {
+        let chars: Vec<char> = text.chars().collect();
+        let (required, optional) = self.counts();
+        let layout = (0..=required + optional).map(|n| self.layout(n)).find(|l| l.len() == chars.len())?;
+        let mut held = Vec::new();
+        for (at, (slot, c)) in layout.iter().zip(chars).enumerate() {
+            match slot {
+                MaskSlot::Literal(own) if *own == c => {}
+                slot if slot.accepts(c, &self.rules) => held.push((at, c)),
+                _ => return None,
+            }
+        }
+        Some(held)
+    }
+
+    /// The characters of `text` that go in the slots past the ones `kept` fills, each with its
+    /// place. What the slots refuse is left out, so a text with or without the mask's own
+    /// characters gives the same.
+    fn pick(&self, kept: &str, text: &str) -> Vec<(usize, char)> {
+        let open: Vec<MaskSlot> = self.slots.iter().copied().filter(|s| s.open()).collect();
+        let skipped = kept.chars().count();
+        let mut picked = Vec::new();
+        let mut next = 0;
+        for (at, c) in kept.chars().chain(text.chars()).enumerate() {
+            let takes = |slot: &usize| open[*slot].accepts(c, &self.rules);
+            // An optional slot that refuses the character is passed by if the next one takes it.
+            let slot = (next..open.len()).find(|slot| takes(slot) || !open[*slot].optional(&self.rules));
+            if let Some(slot) = slot.filter(takes) {
+                next = slot + 1;
+                if at >= skipped {
+                    picked.push((at - skipped, c));
+                }
+            }
+        }
+        picked
+    }
+
+    /// The characters of `text` that the slots take, each with its place.
+    fn read(&self, text: &str) -> Vec<(usize, char)> {
+        self.read_by_place(text).unwrap_or_else(|| self.pick("", text))
+    }
+
+    /// Whether every character of `raw` has a slot that takes it.
+    fn holds(&self, raw: &str) -> bool {
+        mask_extract(self, &mask_fill(self, raw)) == raw
+    }
+
+    /// Puts in the mask's format what a key did: it found `old` and the cursor `before`, and left
+    /// `text` and a caret at `caret`. `None` when the key has nothing to do: there is no character
+    /// to put in or take out, or those after it would no longer have a slot.
+    fn retype(&self, old: &str, before: Cursor, text: &str, caret: usize) -> Option<(String, usize)> {
+        // The key put `typed` where `from..to` of the old text was.
+        let start = before.selection().map_or(before.caret, |(start, _)| start);
+        let from = start.min(caret);
+        let to = old.chars().count() + caret - text.chars().count();
+        let typed: String = text.chars().skip(from).take(caret - from).collect();
+        let held = self.read(old);
+        let held_before = |at: usize| held.partition_point(|(place, _)| *place < at);
+        let (mut first, mut last) = (held_before(from), held_before(to));
+        if typed.is_empty() && first == last && before.selection().is_none() {
+            // Only the mask's own characters went, and they come back: the key is for the
+            // character past them, before the caret with Backspace and after it with Delete.
+            if from < start {
+                first = first.checked_sub(1)?;
+            } else {
+                last = Some(last + 1).filter(|last| *last <= held.len())?;
+            }
+        }
+        let chars = |held: &[(usize, char)]| held.iter().map(|(_, c)| *c).collect::<String>();
+        let (head, tail) = (chars(&held[..first]), chars(&held[last..]));
+        let settle = |middle: &str| {
+            let raw = format!("{head}{middle}{tail}");
+            self.holds(&raw).then(|| (mask_fill(self, &raw), self.places(raw.chars().count())))
+        };
+        if typed.is_empty() {
+            let (shown, places) = settle("")?;
+            // The caret stays where it was, between the characters now around it.
+            let at = if first < last { from.min(held[first].0) } else { from };
+            let after = first.checked_sub(1).map_or(0, |n| places[n] + 1);
+            return Some((shown, at.clamp(after, places[first])));
+        }
+        let picked = if head.is_empty() { self.read(&typed) } else { self.pick(&head, &typed) };
+        // As many as fit without pushing out what comes after them. The caret goes where the next
+        // character does, past the mask's own.
+        (1..=picked.len()).rev().find_map(|n| {
+            let (shown, places) = settle(&chars(&picked[..n]))?;
+            Some((shown, places[first + n]))
+        })
+    }
+
+    /// Where a caret at `at` in the text of `filled` characters goes, when the mask was `before`:
+    /// beside the same character.
+    fn follow(&self, before: &Mask, filled: usize, at: usize) -> usize {
+        let (was, now) = (before.places(filled), self.places(filled));
+        let passed = was.partition_point(|place| *place < at);
+        match now.get(passed) {
+            _ if at == 0 => 0,
+            Some(place) if passed + 1 < was.len() => *place,
+            _ => usize::MAX,
+        }
+    }
 }
 
 /// Pulls what the slots accept out of text in the mask's format, or any text.
 fn mask_extract(mask: &Mask, text: &str) -> String {
-    // Each character that some open slot takes, in order: a pasted text with or without the
-    // mask's own characters gives the same.
-    let open: Vec<MaskSlot> =
-        mask.slots.iter().copied().filter(|s| !matches!(s, MaskSlot::Literal(_))).collect();
-    let mut raw = String::new();
-    let mut at = 0;
-    for c in text.chars() {
-        // A literal of the mask where a slot is expected is skipped, not taken.
-        if mask.slots.contains(&MaskSlot::Literal(c))
-            && !open.get(at).is_some_and(|s| s.accepts(c, &mask.rules))
-        {
-            continue;
-        }
-        // An optional slot that does not take the character is passed by.
-        while open.get(at).is_some_and(|s| s.optional(&mask.rules) && !s.accepts(c, &mask.rules)) {
-            at += 1;
-        }
-        let Some(slot) = open.get(at) else { break };
-        if slot.accepts(c, &mask.rules) {
-            raw.push(c);
-            at += 1;
-        }
-    }
-    raw
+    mask.read(text).into_iter().map(|(_, c)| c).collect()
 }
 
 /// Puts `raw` in the mask, stopping where it runs out.
 fn mask_fill(mask: &Mask, raw: &str) -> String {
-    let used = mask.used(raw.chars().count());
     let mut chars = raw.chars();
-    let mut out = String::new();
-    let mut pending = String::new();
-    for (slot, take) in mask.slots.iter().zip(used) {
-        match slot {
-            MaskSlot::Literal(l) => pending.push(*l),
-            _ if !take => {}
-            _ => {
-                let Some(c) = chars.next() else { break };
-                out.push_str(&pending);
-                pending.clear();
-                out.push(c);
-            }
-        }
-    }
-    out
+    let layout = mask.layout(raw.chars().count());
+    let shown = |slot: MaskSlot| if let MaskSlot::Literal(own) = slot { Some(own) } else { chars.next() };
+    layout.into_iter().filter_map(shown).collect()
 }
 
 /// A text input that follows a pattern, such as `(00) 00000-0000`, in which `0`
@@ -1795,6 +1897,11 @@ fn mask_fill(mask: &Mask, raw: &str) -> String {
 /// unless [`Self::keep_literals`] asks for them. [`Self::rule`] and [`Self::optional_rule`]
 /// give characters of the pattern a meaning of the field's own, such as a slot that may stay
 /// empty, and [`Self::complete`] says when every slot that must be filled is.
+///
+/// Typing, deleting and pasting in the middle leave the caret beside the same character, past the
+/// pattern's own. No key pushes out what was typed after it: in a full pattern, or where a
+/// character would be left without a slot that takes it, the key changes nothing. Over a
+/// selection, it takes the selection's place.
 ///
 /// ```
 /// use ravenrs_reactive::State;
@@ -1855,7 +1962,8 @@ impl MaskedField {
     }
 
     /// Keeps here whether every slot that must be filled is: `false` while typing is not wrong,
-    /// only not done yet.
+    /// only not done yet. [`FormField::complete`](crate::FormField::complete) takes the same
+    /// binding, to say so once the field is left.
     pub fn complete(mut self, complete: Binding<bool>) -> Self {
         self.complete = Some(complete);
         self
@@ -1900,26 +2008,35 @@ impl MaskedField {
 
 impl View for MaskedField {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
-        let slots = Rc::new(parse_mask(&self.mask, &self.rules));
+        let mask = Rc::new(parse_mask(&self.mask, &self.rules));
         let hint = self.placeholder.clone().unwrap_or_else(|| {
-            slots
-                .slots
+            mask.slots
                 .iter()
-                .filter(|s| !s.optional(&slots.rules))
+                .filter(|s| !s.optional(&mask.rules))
                 .map(|s| if let MaskSlot::Literal(l) = s { *l } else { '_' })
                 .collect::<String>()
         });
         let (read, write) = (self.value.clone(), self.value.clone());
         let keep = self.keep_literals;
+        let value = self.value.get();
+        let raw = if keep { mask_extract(&mask, &value) } else { value };
         if let Some(complete) = &self.complete {
-            let value = self.value.get();
-            let raw = if keep { mask_extract(&slots, &value) } else { value };
-            let done = slots.complete(&raw);
+            let done = mask.complete(&raw);
             if complete.get() != done {
                 complete.set(done);
             }
         }
-        let (from_raw, to_raw) = (slots.clone(), slots);
+        // In another mask, the caret stays beside the same character.
+        let cursor = cx.use_state(|| Cursor::at(usize::MAX));
+        let last = cx.use_state(|| mask.clone());
+        let before = last.peek().clone();
+        if before.slots != mask.slots {
+            let filled = raw.chars().count();
+            let follow = |at: usize| mask.follow(&before, filled, at);
+            cursor.update(|c| *c = Cursor { caret: follow(c.caret), anchor: c.anchor.map(follow) });
+            last.set(mask.clone());
+        }
+        let (from_raw, to_raw, typing) = (mask.clone(), mask.clone(), mask);
         let told = self.complete.clone();
         let shown = Binding::new(
             move || {
@@ -1944,8 +2061,14 @@ impl View for MaskedField {
         let mut field = TextField::new(shown)
             .placeholder(hint)
             .disabled(self.state.disabled)
-            .read_only(self.state.read_only);
-        field.caret_follows_end = true;
+            .read_only(self.state.read_only)
+            .cursor(cursor)
+            .reformat(Rc::new(move |old, before, text, cursor| {
+                (*text, *cursor) = match typing.retype(old, before, text, cursor.caret) {
+                    Some((shown, caret)) => (shown, Cursor::at(caret)),
+                    None => (old.to_owned(), before),
+                };
+            }));
         if let Some(width) = self.width {
             field = field.width(width);
         }
@@ -2385,6 +2508,78 @@ mod tests {
             "an escape keeps the token plain"
         );
         assert_eq!(parse_mask("aa", &[]).counts(), (2, 0), "a mask without rules means what it did");
+    }
+
+    #[test]
+    fn the_characters_of_a_text_in_the_mask_are_told_by_their_place() {
+        let phone = parse_mask("+55 (00) 0000", &[]);
+        assert_eq!(mask_extract(&phone, "+55 (11) 9876"), "119876", "the country's digits are the mask's");
+        assert_eq!(mask_extract(&phone, "+55 (1"), "1");
+        assert_eq!(mask_extract(&phone, "119876"), "119876", "any other text goes in the slots");
+        let code = parse_mask(r"\0\0-00", &[]);
+        assert_eq!(mask_extract(&code, "00-12"), "12");
+        assert_eq!(code.places(2), [3, 4, 5], "of each character, and of the end");
+        let ninth = [MaskRule { token: '9', accepts: Rc::new(|c: char| c.is_ascii_digit()), optional: true }];
+        let phone = parse_mask("(00) 90000-0000", &ninth);
+        assert_eq!(mask_extract(&phone, "11.98765.4321"), "11987654321", "a dot fills no optional slot");
+    }
+
+    /// What `key` does to a text of `mask`, where `|` is the caret, or two of them a selection.
+    /// `None` when the mask takes the key back.
+    fn press(mask: &Mask, shown: &str, key: Key) -> Option<String> {
+        let old = shown.replace('|', "");
+        let anchor = shown.chars().position(|c| c == '|').expect("a caret");
+        let caret = anchor + shown.chars().skip(anchor + 1).position(|c| c == '|').unwrap_or(0);
+        let before = Cursor { caret, anchor: Some(anchor) };
+        let (mut text, mut cursor) = (old.clone(), before);
+        edit(&mut text, &mut cursor, &key, Modifiers::default(), None);
+        let (text, caret) = mask.retype(&old, before, &text, cursor.caret)?;
+        let at = byte_index(&text, caret);
+        Some(format!("{}|{}", &text[..at], &text[at..]))
+    }
+
+    fn typed(text: &str) -> Key {
+        Key::Character(text.to_owned())
+    }
+
+    #[test]
+    fn a_key_in_a_mask_leaves_the_caret_beside_the_same_character() {
+        let phone = parse_mask("(00) 00000-0000", &[]);
+        for (shown, key, then) in [
+            ("|(11) 98", typed("2"), "(2|1) 198"),
+            ("(1|1) 98", typed("2"), "(12) |198"),
+            ("(11) 98765|-|432", typed("0"), "(11) 98765-0|432"),
+            ("(11) 98765|-|4321", Key::Backspace, "(11) 98765|-4321"),
+            ("|(11) 98|", typed("(21) 9"), "(21) 9|"),
+            ("|(11) 98|", Key::Backspace, "|"),
+        ] {
+            assert_eq!(press(&phone, shown, key).as_deref(), Some(then), "{shown}");
+        }
+        let vowel =
+            [MaskRule { token: 'v', accepts: Rc::new(|c| "aeiouáéíóú".contains(c)), optional: false }];
+        let word = parse_mask("v-v-v", &vowel);
+        assert_eq!(press(&word, "á-|í", typed("éó")).as_deref(), Some("á-é-|í"), "as many as fit");
+        assert_eq!(press(&word, "á|-é|-í", typed("ú")).as_deref(), Some("á-ú-|í"));
+    }
+
+    #[test]
+    fn a_mask_takes_back_a_key_that_would_cost_another_character() {
+        let phone = parse_mask("(00) 00000-0000", &[]);
+        assert_eq!(press(&phone, "(11) 98765|-|4321", typed("0")), None, "no slot is left for it");
+        assert_eq!(press(&phone, "(|11) 98", Key::Backspace), None, "there is only the mask's own before");
+        let plate = parse_mask("aaa-0*00", &[]);
+        assert_eq!(press(&plate, "A|BC-1D23", Key::Backspace), None, "the 1 would go where a letter does");
+        assert_eq!(press(&plate, "ABC-1D|23", Key::Backspace).as_deref(), Some("ABC-1|23"));
+        assert_eq!(press(&plate, "|A|BC-1D23", typed("X")).as_deref(), Some("X|BC-1D23"));
+    }
+
+    #[test]
+    fn a_caret_follows_its_character_to_another_mask() {
+        let (person, company) = (parse_mask("000.000.000-00", &[]), parse_mask("00.000.000/0000-00", &[]));
+        assert_eq!(company.follow(&person, 11, 0), 0);
+        assert_eq!(company.follow(&person, 11, 4), 4, "after the third digit, past the dot");
+        assert_eq!(company.follow(&person, 11, 11), 12, "after the ninth");
+        assert_eq!(company.follow(&person, 11, 14), usize::MAX, "the end stays the end");
     }
 
     #[test]

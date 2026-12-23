@@ -46,12 +46,11 @@ pub struct TextField {
     intercept: Option<crate::KeyHandler>,
     recall: Option<State<Vec<String>>>,
     state: util::EditorState,
+    cursor: Option<State<Cursor>>,
+    reformat: Option<Reformat>,
     /// Shown instead of the value while the field does not have focus.
     #[doc(hidden)]
     pub idle_text: Option<String>,
-    /// A caret at the end stays there when a change makes the text longer.
-    #[doc(hidden)]
-    pub caret_follows_end: bool,
 }
 
 impl fmt::Debug for TextField {
@@ -85,9 +84,25 @@ impl TextField {
             intercept: None,
             recall: None,
             state: util::EditorState::default(),
+            cursor: None,
+            reformat: None,
             idle_text: None,
-            caret_follows_end: false,
         }
+    }
+
+    /// Keeps the caret and selection in `cursor`, for a component that moves them too.
+    #[doc(hidden)]
+    pub fn cursor(mut self, cursor: State<Cursor>) -> Self {
+        self.cursor = Some(cursor);
+        self
+    }
+
+    /// Settles what each key does to the text and the cursor, for a text with a format of its
+    /// own. A caret at the end stays there when a change makes the text longer.
+    #[doc(hidden)]
+    pub fn reformat(mut self, reformat: Reformat) -> Self {
+        self.reformat = Some(reformat);
+        self
     }
 
     /// Muted text shown while the value is empty.
@@ -253,6 +268,11 @@ impl Cursor {
         (a != self.caret).then(|| (a.min(self.caret), a.max(self.caret)))
     }
 
+    /// The same, in a text of `len` characters.
+    fn within(self, len: usize) -> Self {
+        Self { caret: self.caret.min(len), anchor: self.anchor.map(|a| a.min(len)) }
+    }
+
     /// Moves the caret, extending the selection when `extend` is true.
     #[doc(hidden)]
     pub fn move_to(&mut self, to: usize, extend: bool) {
@@ -264,6 +284,11 @@ impl Cursor {
         self.caret = to;
     }
 }
+
+/// Settles what a key did to a text with a format of its own, as a mask has: given the text and
+/// the cursor the key found, it puts in the format the ones the key left, or takes the key back.
+#[doc(hidden)]
+pub type Reformat = Rc<dyn Fn(&str, Cursor, &mut String, &mut Cursor)>;
 
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
@@ -356,8 +381,7 @@ pub fn edit(
 ) -> bool {
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
-    cursor.caret = cursor.caret.min(len);
-    cursor.anchor = cursor.anchor.map(|a| a.min(len));
+    *cursor = cursor.within(len);
     let shift = modifiers.shift;
     let word = modifiers.alt || modifiers.ctrl;
     let command = modifiers.ctrl || modifiers.meta;
@@ -723,13 +747,14 @@ pub fn index_at(boundaries: &[f32], x: f32) -> usize {
 impl View for TextField {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
-        let cursor: State<Cursor> = cx.use_state(|| {
+        let own: State<Cursor> = cx.use_state(|| {
             if self.select_on_open {
                 Cursor { caret: self.value.get().chars().count(), anchor: Some(0) }
             } else {
                 Cursor::at(usize::MAX)
             }
         });
+        let cursor = self.cursor.clone().unwrap_or(own);
         let focus_requested: State<bool> = cx.use_state(|| false);
         let history: State<TextHistory> = cx.use_state(TextHistory::new);
         // Which line sent before is shown, counted in the recall list; none while typing.
@@ -949,8 +974,7 @@ impl View for TextField {
 
         let (value, submit, cancel) = (self.value.clone(), self.on_submit.clone(), self.on_cancel.clone());
         let (intercept, clipboard, secure) = (self.intercept.clone(), cx.clipboard(), self.secure);
-        let follows_end = self.caret_follows_end;
-        let recall = self.recall.clone();
+        let (recall, reformat) = (self.recall.clone(), self.reformat.clone());
         cx.on_key(
             node,
             Rc::new(move |key, modifiers| {
@@ -999,12 +1023,27 @@ impl View for TextField {
                 }
                 let mut text = value.get();
                 let mut c = cursor.get();
+                if reformat.is_some() {
+                    c = c.within(text.chars().count());
+                }
                 let access = ClipboardAccess { clipboard: &clipboard, secure, multiline: false };
                 let handled = if state.accepts_input() {
                     let mut handled = false;
                     history.update(|steps| {
+                        if reformat.is_some() && steps.known.as_ref().is_some_and(|known| *known != text) {
+                            // In another format since the last key: the steps kept are about another text.
+                            steps.forget();
+                        }
                         handled = steps.apply(&mut text, &mut c, key, modifiers, |t, c| {
-                            edit(t, c, key, modifiers, Some(access))
+                            let Some(reformat) = &reformat else {
+                                return edit(t, c, key, modifiers, Some(access));
+                            };
+                            let (old, before) = (t.clone(), *c);
+                            let handled = edit(t, c, key, modifiers, Some(access));
+                            if *t != old {
+                                reformat(&old, before, t, c);
+                            }
+                            handled
                         });
                     });
                     handled
@@ -1017,7 +1056,7 @@ impl View for TextField {
                         // Copying still works; the text stays as it was.
                         return true;
                     }
-                    if follows_end && c.caret == text.chars().count() {
+                    if reformat.is_some() && c.caret == text.chars().count() {
                         c.caret = usize::MAX;
                     }
                     cursor.set(c);

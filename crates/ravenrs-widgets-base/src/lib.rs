@@ -146,8 +146,8 @@ pub use display::{
 pub use dock_side::DockSide;
 pub use drive::{Driving, UiDriver};
 pub use extras::{
-    AccessibleControl, Carousel, FormField, InputOtp, Menubar, Rule, Spinner, SplitHandle, SplitPane,
-    SplitPanes, Splitter, validate,
+    AccessibleControl, Carousel, FieldProblem, FormField, InputOtp, Menubar, Rule, Spinner, SplitHandle,
+    SplitPane, SplitPanes, Splitter, validate,
 };
 pub use field_drag::{FIELD_DRAG, FieldDrag, field_expression};
 pub use file_picker::{FilePicker, FilePickerProvider, FileRequest, NoFilePicker, PickedFile};

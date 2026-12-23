@@ -99,7 +99,7 @@
 {"crate": "ravenrs-widgets-base", "tipo": "DropdownMenu", "pagina": "Menus", "recursos": ["header", "icon", "icon_only", "item", "label", "new", "open", "placement", "separator", "size", "style", "trigger"]},
 {"crate": "ravenrs-widgets-base", "tipo": "FavoriteToggle", "pagina": "Favoritos", "recursos": ["color", "label", "new", "size", "star"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Footer", "pagina": "Seções e cabeçalhos", "recursos": ["breakpoint", "center", "divider", "left", "link", "new", "right", "stacked", "text"]},
-{"crate": "ravenrs-widgets-base", "tipo": "FormField", "pagina": "Campos de texto", "recursos": ["accessible_description", "accessible_name", "error", "error_text", "hint", "label_ink", "new", "note_text", "required", "show_errors", "tint", "validate"]},
+{"crate": "ravenrs-widgets-base", "tipo": "FormField", "pagina": "Campos de texto", "recursos": ["accessible_description", "accessible_name", "complete", "error", "error_text", "hint", "label_ink", "new", "note_text", "problem", "required", "show_errors", "tint", "validate"]},
 {"crate": "ravenrs-widgets-base", "tipo": "GlassCard", "pagina": "Seções e cabeçalhos", "recursos": ["corner_radius", "new", "padding", "shadow"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Grid", "pagina": "Grade e camadas", "recursos": ["new", "spacing"]},
 {"crate": "ravenrs-widgets-base", "tipo": "HelpTip", "pagina": "Camadas por cima", "recursos": ["how", "new"]},

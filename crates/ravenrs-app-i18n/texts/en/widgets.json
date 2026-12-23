@@ -600,6 +600,7 @@
  "widgets.image_invalid": "Cannot show this image",
  "widgets.image_none": "No image",
  "widgets.image_replace": "Replace",
+ "widgets.incomplete": "Finish filling in this field.",
  "widgets.increase": "Increase",
  "widgets.lightbox": "Picture viewer",
  "widgets.lightbox_counter": "{0} of {1}",

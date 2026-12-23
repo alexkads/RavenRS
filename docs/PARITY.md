@@ -85,7 +85,7 @@ virtualization, editing, keyboard interaction and export.
 | Code editor | | ✓ | | ✅ `CodeEditor` (feature `code`): Fira Mono, line numbers, Rust, TOML, JSON and shell colors by token, the error of a JSON marked and said by itself, Tab and Shift+Tab indent, Enter keeps the indentation, diagnostics mark the line and underline the columns, horizontal scrolling, undo and redo by words, find and replace with capitals and whole words, suggestions under the caret from a list of any size, kept by the app and searched by the start, any part or the parts of the name, with a limit that says how many stayed out, tips by the pointer and going to a definition, all answered by the app (a language server, say), and a read-only log that follows its end. No folding or several carets yet |
 | Code playground | | | | ✅ `Playground` (feature `code`): one bar, code beside its result, an Output panel with Console (`println!`) and Problems (also from closures that fail later), examples that run when picked, Restore, Ctrl/Cmd+Enter runs through a `Runner`, problems marked on their lines, last result kept and faded, Code/Result/Output tabs with a ⋯ menu below 768 px, and `download` to save what the code makes. The gallery downloads each example as a Cargo project (`ravenrs-project`) that `cargo run`s on the desktop and builds for the browser; `cargo xtask release` builds all of them. `LiveRunner` (feature `live`) runs edited Rust without a compiler through `ravenrs-live`: all 181 gallery examples, each building as many elements as compiled; what it cannot read yet would be listed in `examples/component-gallery/live-pending.txt` |
 | Label | ✓ | ✓ | ✓ | ✅ `Label` |
-| Form, field validation | ✓ | ✓ | ✓ | ✅ `FormField` + validators |
+| Form, field validation | ✓ | ✓ | ✓ | ✅ `FormField` + validators; `problem` says the kind (required, incomplete, invalid) |
 | Form layout (groups, columns, tabs, error list) | | ✓ | ✓ | ✅ `FormLayout`, `FormGroup` |
 | Checkbox | ✓ | ✓ | ✓ | ✅ off, on and mixed: computed for a select all, or an answer not given (`optional`) |
 | Radio group | ✓ | ✓ | ✓ | ✅ |
@@ -100,7 +100,7 @@ virtualization, editing, keyboard interaction and export.
 | Lookup (records loaded on demand) | | ✓ | ✓ | ✅ `LookupField`: from memory or a callback, ignores stale answers |
 | Multi-select / Tag box | | ✓ | ✓ | ✅ `TagBox`: search, new values, a limit |
 | Numeric input / Spin editor | | ✓ | ✓ | ✅ `NumberField` (range, step, separators, money in whole cents), `Stepper` |
-| Masked input | | ✓ | ✓ | ✅ `MaskedField` |
+| Masked input | | ✓ | ✓ | ✅ `MaskedField`; editing in the middle keeps the caret beside the same character |
 | One-time code (OTP) | ✓ | | ✓ | ✅ `InputOtp` |
 | Calendar | ✓ | ✓ | ✓ | ✅ `Calendar` |
 | Year view | | ✓ | ✓ | ✅ `YearView`: twelve months with marks per day, clicks and one Tab stop |

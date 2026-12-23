@@ -463,6 +463,8 @@ pub struct Labels {
     pub increase: String,
     /// The error of an empty [`FormField`](crate::FormField) marked as required.
     pub required: String,
+    /// The error of a [`FormField`](crate::FormField) started and not finished.
+    pub incomplete: String,
     /// A date picker with no date.
     pub pick_date: String,
     /// A combobox with no choice.
@@ -1714,6 +1716,7 @@ impl Labels {
             decrease: texts.get("widgets.decrease"),
             increase: texts.get("widgets.increase"),
             required: texts.get("widgets.required"),
+            incomplete: texts.get("widgets.incomplete"),
             pick_date: texts.get("widgets.pick_date"),
             select: texts.get("widgets.select"),
             search: texts.get("widgets.search"),
