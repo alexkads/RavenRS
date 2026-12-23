@@ -51,6 +51,8 @@ Before a release: clippy and every test on the whole workspace, wasm32, optional
 
 The tests run on [cargo-nextest](https://nexte.st), which runs every test binary at once; install it once with `cargo install cargo-nextest --locked`, or the check stops and says so. A compiler cache, the repository's own `ravenrs-xcache`, stands in front of rustc, so a new worktree restores what another one compiled instead of building it again; `RAVENRS_XCACHE=0` turns it off. Each worktree needs its own build directory: worktrees that share a `CARGO_TARGET_DIR` reuse each other's builds of the local crates, and the check warns when it sees that.
 
+A layer builds with the features its own crates ask for, and Cargo skips a test behind any other one without a word. When you write tests behind an optional feature, add it to `LAYER_FEATURES` in `xtask/src/checks.rs`, or to `RELEASE_FEATURES` when it is expensive to build; a test of `xtask` says so when it is in neither (#1398).
+
 At the end, passing or failing, each check prints how long each step took, slowest first, and whether the build directory started empty; the test step is split into compiling and running, followed by the ten slowest tests. The table is saved to `<target>/check-timings/last.txt`, so two runs compare with `diff`. To see which crates take the compile time, run it with `RAVENRS_CHECK_TIMINGS=1`: Cargo then writes its per-crate report, and the check prints where.
 
 ## Adding a component
