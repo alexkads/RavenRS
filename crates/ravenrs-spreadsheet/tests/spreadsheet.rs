@@ -2,9 +2,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, missing_docs)]
 
 use ravenrs_core::{AccessAction, Event, Key, Modifiers, Point, PointerButton, Primitive, Rect, Role, Size};
+use ravenrs_reactive::State;
 use ravenrs_spreadsheet::{Spreadsheet, SpreadsheetLabels, SpreadsheetState};
 use ravenrs_style::Theme;
-use ravenrs_widgets::{MemoryClipboard, Ui};
+use ravenrs_widgets::{
+    AnyView, DockArea, DockLayout, DockNode, DockPanel, MemoryClipboard, Text, Ui, View, view_fn,
+};
 use serde_json::json;
 
 /// Column and row sizes of a new sheet, and the header strips around the cells.
@@ -15,10 +18,11 @@ const HEADER: f32 = 24.0;
 
 fn ui_for(state: &SpreadsheetState) -> Ui {
     let state = state.clone();
-    let mut ui = Ui::new(
-        ravenrs_widgets::view_fn(move || Spreadsheet::new(&state).labels(SpreadsheetLabels::pt_br())),
-        Theme::raven_light(),
-    );
+    ui_with(view_fn(move || Spreadsheet::new(&state).labels(SpreadsheetLabels::pt_br())))
+}
+
+fn ui_with(view: impl View + 'static) -> Ui {
+    let mut ui = Ui::new(view, Theme::raven_light());
     ui.set_clipboard(MemoryClipboard::default());
     ui.set_viewport(Size::new(1100.0, 700.0), 1.0);
     ui.update();
@@ -147,6 +151,54 @@ fn arrows_move_and_shift_extends_the_selection() {
     let to = cell_point(&mut ui, 4, 3);
     click_with_shift(&mut ui, to);
     assert_eq!(state.selection(), "B2:D5");
+}
+
+#[test]
+fn tab_goes_along_the_row_and_confirms_what_is_being_typed() {
+    let state = SpreadsheetState::new();
+    let mut ui = ui_for(&state);
+    let at = cell_point(&mut ui, 0, 0);
+    click(&mut ui, at);
+    press_key(&mut ui, Key::Tab, Modifiers::default());
+    assert_eq!(state.active_cell(), "B1");
+    type_text(&mut ui, "7");
+    press_key(&mut ui, Key::Tab, Modifiers { shift: true, ..Modifiers::default() });
+    assert_eq!((state.cell_text("B1").as_str(), state.active_cell().as_str()), ("7", "A1"));
+}
+
+#[test]
+fn ctrl_tab_changes_the_panel_and_leaves_the_cell_alone() {
+    let state = SpreadsheetState::new();
+    let layout = State::new(DockLayout::new().center(DockNode::tabs(["sheet", "notes"])));
+    let panels = vec![DockPanel::new("sheet", "Sheet"), DockPanel::new("notes", "Notes")];
+    let shown = state.clone();
+    let mut ui = ui_with(DockArea::new(layout.binding(), panels, move |id| -> AnyView {
+        match id {
+            "sheet" => Box::new(Spreadsheet::new(&shown)),
+            _ => Box::new(Text::new("Some notes")),
+        }
+    }));
+    let switch = |ui: &mut Ui| {
+        press_key(ui, Key::Tab, Modifiers { ctrl: true, ..Modifiers::default() });
+        let control = Key::Other("Control".to_owned());
+        ui.handle_event(&Event::KeyUp { key: control, modifiers: Modifiers::default() });
+        ui.update();
+        ui.update();
+    };
+    let at = cell_point(&mut ui, 0, 0);
+    click(&mut ui, at);
+    switch(&mut ui);
+    assert!(layout.get().is_active("notes"));
+    assert_eq!(state.active_cell(), "A1", "it does not go along the row");
+
+    switch(&mut ui);
+    assert!(layout.get().is_active("sheet"));
+    let at = cell_point(&mut ui, 0, 0);
+    click(&mut ui, at);
+    type_text(&mut ui, "42");
+    switch(&mut ui);
+    assert!(layout.get().is_active("notes"), "the same while a cell is being typed in");
+    assert_eq!((state.cell_text("A1").as_str(), state.active_cell().as_str()), ("", "A1"), "not confirmed");
 }
 
 fn click_with_shift(ui: &mut Ui, at: Point) {
