@@ -30,7 +30,7 @@ impl ravenrs_widgets::ClipboardProvider for SystemClipboard {
 use std::fmt;
 use std::sync::Arc;
 
-use ravenrs_core::{Event, ImageData, Modifiers, Size};
+use ravenrs_core::{Event, ImageData, Key, Modifiers, Size};
 use ravenrs_render::GpuError;
 use ravenrs_style::Theme;
 use ravenrs_widgets::{
@@ -1125,6 +1125,10 @@ impl ApplicationHandler<UserEvent> for App {
                     meta: s.super_key(),
                     base_key: None,
                 };
+                // Most systems tell this after the key itself, and also when the window loses the
+                // keyboard with one down: only now can the views know what is held.
+                let key = Key::Other("Modifiers".to_owned());
+                self.hear_key(id, Event::KeyUp { key, modifiers: self.modifiers });
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if is_diagnostics_shortcut(&event.logical_key, self.modifiers) {
@@ -1144,16 +1148,7 @@ impl ApplicationHandler<UserEvent> for App {
                     ElementState::Pressed => Event::KeyDown { key, modifiers },
                     ElementState::Released => Event::KeyUp { key, modifiers },
                 };
-                let clock = self.clock();
-                // Escape gives up a drag whichever window the keyboard went to meanwhile.
-                let dragging = self.dragging_pane().map(|pane| pane.key);
-                let to = self.panes_mut().find(|pane| match dragging {
-                    Some(key) => pane.key == key,
-                    None => pane.is(id),
-                });
-                if let Some(pane) = to {
-                    pane.dispatch(event, clock);
-                }
+                self.hear_key(id, event);
             }
             WindowEvent::Focused(true) => {
                 if let Some(pane) = self.pane_mut(id) {

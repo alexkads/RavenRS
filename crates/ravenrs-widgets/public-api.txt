@@ -5712,6 +5712,7 @@ method WindowPin::toggle
 method WindowPlace::contains
 method WindowPlace::from_desktop
 method WindowPlace::to_desktop
+method Windows::call
 method Windows::current
 method Windows::place
 method Windows::place_of

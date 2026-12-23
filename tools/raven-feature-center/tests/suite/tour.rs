@@ -1524,6 +1524,24 @@ fn the_dock_refuses_to_close_unsaved_work_keeps_its_arrangement_and_takes_three_
     c.activate("Abrir em janela");
     assert!(c.says("1 flutuando, janelas soltas: 1, 1 fora do app"), "{:?}", c.texts());
     assert_eq!(c.ui.child_windows().len(), 1, "the window the platform opens");
+    // Ctrl+Tab goes from the app to that window, and in it back to the app.
+    let ctrl = ravenrs_core::Modifiers { ctrl: true, ..Default::default() };
+    let tap = |ui: &mut Ui| {
+        ui.handle_event(&Event::KeyDown { key: ravenrs_core::Key::Tab, modifiers: ctrl });
+        ui.update();
+        let key = ravenrs_core::Key::Other("Control".into());
+        ui.handle_event(&Event::KeyUp { key, modifiers: ravenrs_core::Modifiers::default() });
+        ui.update();
+    };
+    tap(&mut c.ui);
+    c.settle();
+    let request = c.ui.child_windows()[0].clone();
+    assert_eq!(request.calls(), 1, "the window comes to the front");
+    let mut window = c.ui.for_window(&request);
+    window.update();
+    tap(&mut window);
+    assert_eq!(c.ui.windows().take_called(), Some(WindowKey::MAIN), "and the app, from it");
+    c.settle();
     c.activate(USES[2]);
     assert!(c.says("Página fixa"));
     c.press("Índice");

@@ -184,6 +184,20 @@ impl App {
         self.panes_mut().find(|pane| pane.ui.is_dragging())
     }
 
+    /// What the keyboard did in the window `id`. Escape gives up a drag whichever window the
+    /// keyboard went to meanwhile.
+    pub(crate) fn hear_key(&mut self, id: WindowId, event: Event) {
+        let clock = self.clock();
+        let dragging = self.dragging_pane().map(|pane| pane.key);
+        let to = self.panes_mut().find(|pane| match dragging {
+            Some(key) => pane.key == key,
+            None => pane.is(id),
+        });
+        if let Some(pane) = to {
+            pane.dispatch(event, clock);
+        }
+    }
+
     /// Tells the views which screens there are, the main one first, with their names, and keeps
     /// the monitor of each for the windows that fill one.
     pub(crate) fn tell_screens(&mut self, event_loop: &ActiveEventLoop) {
@@ -364,9 +378,26 @@ impl App {
         }
     }
 
-    /// Before the loop sleeps: what a view closed, where the keyboard went, and the frames of a
-    /// minimized main window, which the system does not ask for and the other windows still need.
+    /// Brings to the front the window a view called, the main one as any other.
+    fn raise_called(&self) {
+        let windows = self.main.ui.windows();
+        let Some(key) = windows.take_called().filter(|_| !self.in_tray) else { return };
+        let called = self.panes().find(|pane| pane.key == key);
+        let Some(state) = called.and_then(|pane| pane.window.as_ref()) else { return };
+        // Wayland neither tells that a window is minimized nor brings one back.
+        if state.window.is_minimized() == Some(true) {
+            state.window.set_minimized(false);
+        }
+        state.window.focus_window();
+        state.window.request_redraw();
+        windows.raised(key);
+    }
+
+    /// Before the loop sleeps: what a view closed or called to the front, where the keyboard went,
+    /// and the frames of a minimized main window, which the system does not ask for and the other
+    /// windows still need.
     pub(crate) fn settle_children(&mut self, event_loop: &ActiveEventLoop) {
+        self.raise_called();
         if self.children.is_empty() && !self.focus_moved {
             return;
         }
