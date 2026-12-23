@@ -1,7 +1,7 @@
 //! Long text, numbers, masks and times, driven through the public `Ui` API.
 #![allow(clippy::expect_used)]
 
-use ravenrs_core::{Event, Key, Modifiers, Point, PointerButton, Role, Size};
+use ravenrs_core::{Event, Key, Modifiers, Point, PointerButton, Primitive, Role, Size};
 use ravenrs_layout::Align;
 use ravenrs_reactive::State;
 use ravenrs_style::Theme;
@@ -44,6 +44,42 @@ fn focus_field(ui: &mut Ui) {
         tree.nodes.iter().find(|n| n.role == Role::TextInput).expect("a text input").bounds.center()
     };
     click(ui, spot);
+}
+
+/// Where the first thing `wanted` picks was painted, across.
+fn painted_at(ui: &Ui, wanted: impl Fn(&Primitive) -> Option<f32>) -> f32 {
+    ui.scene().primitives().iter().find_map(wanted).expect("it is painted")
+}
+
+#[test]
+fn the_caret_and_the_selection_start_where_the_first_letter_does() {
+    let text = State::new("Ana".to_owned());
+    let one_line: AnyView = Box::new(TextField::new(text.binding()));
+    let many_lines: AnyView = Box::new(TextArea::new(text.binding()));
+    for (name, field) in [("TextField", one_line), ("TextArea", many_lines)] {
+        let mut ui = ui(field);
+        focus_field(&mut ui);
+        key(&mut ui, Key::Home);
+        let letter = painted_at(&ui, |p| match p {
+            Primitive::Glyphs(run) => run.glyphs.first().map(|glyph| glyph.x),
+            _ => None,
+        });
+        // The caret is a line of 1.5 px.
+        let caret = painted_at(&ui, |p| match p {
+            Primitive::Quad(quad) if quad.rect.width() == 1.5 => Some(quad.rect.x()),
+            _ => None,
+        });
+        assert!((caret - letter).abs() < 1.0, "{name}: the caret at {caret}, the text from {letter}");
+        let modifiers = Modifiers { shift: true, ..Modifiers::default() };
+        ui.handle_event(&Event::KeyDown { key: Key::End, modifiers });
+        ui.update();
+        // The highlight is the one box with corners of 2 px.
+        let selected = painted_at(&ui, |p| match p {
+            Primitive::Quad(quad) if quad.corner_radii[0] == 2.0 => Some(quad.rect.x()),
+            _ => None,
+        });
+        assert!((selected - letter).abs() < 1.0, "{name}: selected from {selected}, the text from {letter}");
+    }
 }
 
 #[test]
