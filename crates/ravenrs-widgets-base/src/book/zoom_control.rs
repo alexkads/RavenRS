@@ -29,6 +29,7 @@ fn render(args: &Args) -> AnyView {
             "Mini" => ButtonSize::Mini,
             _ => ButtonSize::Small,
         };
+        let arg_fit_buttons = args.bool("fit_buttons");
 
         let view = State::new(ZoomView::at(1.5));
         {
@@ -37,6 +38,7 @@ fn render(args: &Args) -> AnyView {
                 it = it.label(arg_label.clone());
             }
             it = it.size(arg_size.clone());
+            it = it.fit_buttons(arg_fit_buttons);
             it
         }
     })
@@ -48,9 +50,14 @@ impl ComponentBook for ZoomControl {
             .summary("Fit, 1:1, the percentage and buttons that zoom in and out.")
             .arg(ArgType::text("label", "").description("Empty leaves it as the component has it."))
             .arg(ArgType::choice("size", &["Small", "Medium", "Large", "Mini"], "Small"))
+            .arg(
+                ArgType::bool("fit_buttons", true)
+                    .description("Fit and 1:1, off where there is nothing to frame, as in a grid."),
+            )
             .story("Example", Args::new())
             .story("Size: Medium", Args::new().with("size", ArgValue::choice("Medium")))
             .story("Size: Large", Args::new().with("size", ArgValue::choice("Large")))
             .story("Size: Mini", Args::new().with("size", ArgValue::choice("Mini")))
+            .story("Without fit", Args::new().with("fit_buttons", false))
     }
 }

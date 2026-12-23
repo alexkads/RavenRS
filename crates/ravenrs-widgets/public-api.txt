@@ -3226,6 +3226,7 @@ method Badge::height
 method Badge::icon
 method Badge::new
 method Badge::outline
+method Badge::solid
 method Badge::tone
 method BarChart::height
 method BarChart::new
@@ -5730,6 +5731,7 @@ method YearView::selected
 method YearView::today
 method ZStack::align
 method ZStack::new
+method ZoomControl::fit_buttons
 method ZoomControl::label
 method ZoomControl::new
 method ZoomControl::range

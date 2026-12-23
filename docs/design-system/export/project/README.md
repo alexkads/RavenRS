@@ -256,7 +256,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Layout | `QuadField` | A plane of squares that waves like a floor and stands up into a picture as the page scrolls | 4 |
 | Layout | `TileLayout` | A dashboard of tiles to drag and resize | 2 |
 | Layout | `DockArea` | Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, resize, collapse, close, and save their arrangement as text | 7 |
-| Display and feedback | `Badge` | Short label for a state or a count, in a tone that says what it means | 7 |
+| Display and feedback | `Badge` | Short label for a state or a count, in a tone that says what it means | 8 |
 | Display and feedback | `Alert` | A message about the page, with a tone, an icon and an optional title | 5 |
 | Display and feedback | `Avatar` | A person's initials or picture, in a circle or a rounded square | 4 |
 | Display and feedback | `ProgressBar` | How far a task is, with an optional label, percent and detail | 6 |
@@ -281,7 +281,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Carousel` | Slides with buttons, position dots and optional autoplay | 2 |
 | Media | `Icon` | Vector icon from the built-in Lucide set | 2 |
 | Media | `Image` | Shows an image, with fit modes | 5 |
-| Media | `ZoomControl` | Fit, 1:1, the percentage and buttons that zoom in and out | 4 |
+| Media | `ZoomControl` | Fit, 1:1, the percentage and buttons that zoom in and out | 5 |
 | Media | `Filmstrip` | A strip of thumbnails of any length, whose cells come from the app | 4 |
 | Media | `ImageGrid` | A grid of thumbnails of any length, built a row at a time, whose cells come from the app | 6 |
 | Media | `PagedDocumentView` | A bar with page and zoom over pages built only when they show | 1 |

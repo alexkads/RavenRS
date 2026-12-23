@@ -1,12 +1,12 @@
 //! The stories of `Badge`, `Alert`, `Avatar` and `ProgressBar`.
 
-use ravenrs_layout::Align;
+use ravenrs_layout::{Align, Justify};
 
 use super::button::{ICONS, icon};
 use super::{ArgType, ArgValue, Args, ComponentBook, Meta};
 use ravenrs_core::{Color, ImageData};
 
-use crate::{Alert, AnyView, Avatar, AvatarShape, Badge, Image, ProgressBar, Tone, VStack};
+use crate::{Alert, AnyView, Avatar, AvatarShape, Badge, HStack, Image, ProgressBar, Tone, VStack, ZStack};
 
 const TONES: &[&str] = &["Neutral", "Accent", "Success", "Warning", "Danger"];
 const BADGE_TONES: &[&str] = &["Neutral", "Accent", "Success", "Warning", "Danger", "Ink"];
@@ -30,6 +30,9 @@ fn badge(args: &Args) -> AnyView {
     if args.bool("outline") {
         badge = badge.outline();
     }
+    if args.bool("solid") {
+        badge = badge.solid();
+    }
     Box::new(badge)
 }
 
@@ -51,11 +54,11 @@ fn alert(args: &Args) -> AnyView {
     Box::new(alert)
 }
 
-/// A square gradient, standing in for a profile picture.
-fn portrait() -> ImageData {
+/// A square gradient, standing in for a picture, `light` of the way to white.
+fn picture(light: f32) -> ImageData {
     ImageData::from_fn(64, 64, |x, y| {
         let (u, v) = (x as f32 / 64.0, y as f32 / 64.0);
-        Color::rgb(0.25 + 0.5 * u, 0.35 + 0.3 * v, 0.85 - 0.4 * u)
+        Color::rgb(0.25 + 0.5 * u, 0.35 + 0.3 * v, 0.85 - 0.4 * u).lerp(Color::WHITE, light)
     })
     .unwrap_or_else(|| unreachable!("the size is not zero"))
 }
@@ -64,7 +67,7 @@ fn avatar(args: &Args) -> AnyView {
     let shape = if args.choice("shape") == "Rounded" { AvatarShape::Rounded } else { AvatarShape::Circle };
     let mut it = Avatar::new(args.text("name")).size(args.number("size") as f32).shape(shape);
     if args.bool("picture") {
-        it = it.image(Image::new(portrait()));
+        it = it.image(Image::new(picture(0.0)));
     }
     Box::new(it)
 }
@@ -99,6 +102,7 @@ impl ComponentBook for Badge {
             .arg(ArgType::choice("tone", BADGE_TONES, "Accent"))
             .arg(ArgType::choice("icon", ICONS, "none"))
             .arg(ArgType::bool("outline", false).description("Only the edge, for a draft or a quiet tag."))
+            .arg(ArgType::bool("solid", false).description("An opaque fill with no edge, over a picture."))
             .story("Accent", Args::new())
             .story("Neutral", Args::new().with("tone", ArgValue::choice("Neutral")).with("text", "Neutral"))
             .story(
@@ -118,6 +122,7 @@ impl ComponentBook for Badge {
             )
             .story("Warning", Args::new().with("tone", ArgValue::choice("Warning")).with("text", "Pending"))
             .story("Ink", Args::new().with("tone", ArgValue::choice("Ink")).with("text", "Running"))
+            .story_with("Solid", Args::new().with("solid", true), all_badge_tones)
     }
 }
 
@@ -231,6 +236,21 @@ impl ComponentBook for ProgressBar {
             )
             .story_with("All tones", Args::new(), all_progress_tones)
     }
+}
+
+/// Over a light picture, in two rows so that it fits in a narrow column.
+fn all_badge_tones(args: &Args) -> AnyView {
+    let badges: Vec<AnyView> = BADGE_TONES
+        .iter()
+        .map(|name| badge(&args.clone().with("text", *name).with("tone", ArgValue::choice(*name))))
+        .collect();
+    Box::new(
+        ZStack::new((
+            Image::new(picture(0.7)).size(288.0, 88.0).corner_radius(12.0),
+            HStack::new(badges).spacing(8.0).justify(Justify::Center).width(240.0).wrap(),
+        ))
+        .align(Align::Center),
+    )
 }
 
 fn all_alert_tones(_: &Args) -> AnyView {

@@ -3,7 +3,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ravenrs_core::{Event, Key, Modifiers, Point, PointerButton, Primitive, Quad, Rect, Size};
+use ravenrs_core::{
+    Border, Brush, Color, Event, Key, Modifiers, Point, PointerButton, Primitive, Quad, Rect, Size,
+};
 use ravenrs_reactive::State;
 use ravenrs_style::{Semantic, Theme};
 use ravenrs_widgets::*;
@@ -1549,6 +1551,84 @@ fn a_stat_value_in_a_tone_reads_at_4_5_to_1_over_a_card_in_every_theme() {
             "without a tone the value stays in ink"
         );
     }
+}
+
+/// What a badge paints: its pill, and the color of its icon and of its words.
+fn painted_badge(badge: Badge, theme: Theme) -> (Quad, Vec<Color>) {
+    let ui = in_theme(badge, theme);
+    let inks = ui.scene().primitives().iter().filter_map(|p| match p {
+        Primitive::Glyphs(run) => Some(run.color),
+        _ => None,
+    });
+    (quads(&ui)[0], inks.collect())
+}
+
+#[test]
+fn a_solid_badge_is_opaque_with_no_edge_and_reads_at_4_5_to_1_in_every_tone_of_every_theme() {
+    for theme in Theme::builtin() {
+        for tone in [Tone::Neutral, Tone::Accent, Tone::Success, Tone::Warning, Tone::Danger, Tone::Ink] {
+            let about = format!("{} {tone:?}", theme.name);
+            let badge = Badge::new("Rejeitada").tone(tone).icon(IconName::CircleAlert).solid();
+            let (pill, inks) = painted_badge(badge, theme);
+            let Brush::Solid(fill) = pill.fill else { panic!("{about}: {:?}", pill.fill) };
+            assert_eq!(fill, tone.color(&theme).with_alpha(1.0), "{about}: the tone, opaque");
+            assert_eq!(pill.border, None, "{about}: no edge");
+            let [icon, words] = inks[..] else { panic!("{about}: {inks:?}") };
+            assert_eq!(icon, words, "{about}: one ink for the icon and the words");
+            assert!([Color::BLACK, Color::WHITE].contains(&words), "{about}: {words:?}");
+            let ratio = words.contrast_ratio(fill);
+            assert!(ratio >= 4.5, "{about}: {ratio:.2}:1");
+        }
+    }
+}
+
+#[test]
+fn a_translucent_color_of_its_own_becomes_opaque_in_a_solid_badge() {
+    let (navy, sand) = (Color::rgba(0.1, 0.2, 0.5, 0.3), Color::rgba(0.9, 0.8, 0.3, 0.3));
+    for (color, ink) in [(navy, Color::WHITE), (sand, Color::BLACK)] {
+        let (pill, inks) = painted_badge(Badge::new("Externa").color(color).solid(), Theme::raven_dark());
+        assert_eq!(pill.fill, color.with_alpha(1.0).into(), "its own color, opaque");
+        assert_eq!(pill.border, None);
+        assert_eq!(inks, [ink], "the ink is chosen for the opaque color");
+    }
+}
+
+#[test]
+fn the_last_called_between_outline_and_solid_is_how_a_badge_looks() {
+    let theme = Theme::raven_light();
+    let tag = || Badge::new("Tag").tone(Tone::Accent);
+    let (outline, solid) = (painted_badge(tag().outline(), theme), painted_badge(tag().solid(), theme));
+    assert_ne!(outline, solid);
+    assert_eq!(painted_badge(tag().solid().outline(), theme), outline);
+    assert_eq!(painted_badge(tag().outline().solid(), theme), solid);
+}
+
+#[test]
+fn a_badge_that_is_not_solid_paints_the_tint_or_the_outline_it_always_did() {
+    for theme in Theme::builtin() {
+        let color = Tone::Danger.color(&theme);
+        let ink = color.lerp(theme.color(Semantic::Ink), 0.3);
+        let tag = || Badge::new("Vencida").tone(Tone::Danger);
+        for (badge, fill, edge) in
+            [(tag(), color.with_alpha(0.14), 0.28), (tag().outline(), Color::TRANSPARENT, 0.6)]
+        {
+            let (pill, inks) = painted_badge(badge, theme);
+            assert_eq!(pill.fill, fill.into(), "{}", theme.name);
+            let edge = Border { width: 1.0, color: color.with_alpha(edge) };
+            assert_eq!(pill.border, Some(edge), "{}", theme.name);
+            assert_eq!(inks, [ink], "{}", theme.name);
+        }
+    }
+}
+
+#[test]
+fn a_solid_badge_is_as_large_as_a_tinted_one_and_takes_a_height() {
+    let theme = Theme::raven_dark();
+    let tag = || Badge::new("Tag").icon(IconName::Star);
+    let frame = |badge| painted_badge(badge, theme).0.rect;
+    assert_eq!(frame(tag().solid()), frame(tag()));
+    assert_eq!(frame(tag().solid().height(30.0)), frame(tag().height(30.0)));
+    assert_eq!(frame(tag().solid().height(30.0)).height(), 30.0);
 }
 
 #[test]

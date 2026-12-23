@@ -2,7 +2,7 @@
 
 use super::*;
 use raven_feature_center::widgets::basicos::avisos::{alertas, espera, menu_de_contexto};
-use ravenrs_core::{Event, Key, Point, PointerButton};
+use ravenrs_core::{Color, Event, Key, Point, PointerButton};
 
 impl Center {
     /// The middle of what is called exactly this.
@@ -29,6 +29,28 @@ impl Center {
         self.ui.handle_event(&Event::PointerUp { position: at, button: PointerButton::Secondary });
         self.settle();
     }
+}
+
+/// The pill painted under the words of a badge, and the colors of what is written on it.
+fn painted_badge(c: &mut Center, words: &str) -> (Quad, Vec<Color>) {
+    let at = c.middle_of(words);
+    let painted = c.ui.scene().primitives();
+    let pill = painted
+        .iter()
+        .filter_map(|p| match p {
+            Primitive::Quad(q) if q.rect.contains(at) => Some(*q),
+            _ => None,
+        })
+        .min_by(|a, b| a.rect.width().total_cmp(&b.rect.width()))
+        .unwrap_or_else(|| panic!("nothing painted under {words}"));
+    let inks = painted.iter().filter_map(|p| match p {
+        Primitive::Glyphs(run) => {
+            let first = run.glyphs.first()?;
+            pill.rect.contains(Point::new(first.x, first.y)).then_some(run.color)
+        }
+        _ => None,
+    });
+    (pill, inks.collect())
 }
 
 #[test]
@@ -63,6 +85,26 @@ fn the_alerts_answer_the_toasts_come_with_actions() {
 
     assert!(c.says("A etiqueta diz: Fatura paga"), "Badge::text: {:?}", c.texts());
     assert!(c.has_name("Atrasada") && c.has_name("Mercado"), "badges by tone and color");
+    // solid: over a photo, the whole color with no edge, and what is written on it reads. The photos
+    // are at the end of the page: a tall window paints them.
+    c.ui.set_viewport(Size::new(1600.0, 3200.0), 1.0);
+    let theme = Theme::raven_dark();
+    for (words, color) in [
+        ("Aprovada", theme.color(Semantic::Success)),
+        ("Rejeitada", theme.color(Semantic::Danger)),
+        ("Capa do álbum", Color::hex(0xF5C518)),
+    ] {
+        let (pill, inks) = painted_badge(&mut c, words);
+        assert_eq!(pill.fill, color.into(), "{words}: nothing of the photo shows through");
+        assert_eq!(pill.border, None, "{words}");
+        assert!(!inks.is_empty() && inks.iter().all(|i| i.contrast_ratio(color) >= 4.5), "{words}: {inks:?}");
+        let middle = pill.rect.center();
+        let photo = |p: &Primitive| matches!(p, Primitive::Image(image) if image.rect.contains(middle));
+        assert!(c.ui.scene().primitives().iter().any(photo), "{words}: over a photo");
+    }
+    let (tinted, _) = painted_badge(&mut c, "Atrasada");
+    let tint = theme.color(Semantic::Danger).with_alpha(0.14);
+    assert_eq!(tinted.fill, tint.into(), "a badge that is not solid keeps its tint");
 }
 
 #[test]

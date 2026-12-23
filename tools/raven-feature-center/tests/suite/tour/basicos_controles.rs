@@ -129,6 +129,16 @@ fn the_numbers_step_zoom_and_turn_pages() {
     assert!(!c.says("Zoom: 100%"), "the zoom buttons move the view: {:?}", c.texts());
     c.press("Encaixar");
     assert!(c.says("Zoom: cabe na tela"), "fit: {:?}", c.texts());
+    // fit_buttons(false): the zoom of the thumbnails only steps, and inside its own range.
+    let tree = c.ui.access_tree();
+    let called = |name: &str| tree.nodes.iter().filter(|n| n.name.as_deref() == Some(name)).count();
+    assert_eq!(["Aproximar", "Encaixar", "Tamanho real"].map(called), [3, 2, 2], "two of the three fit");
+    for size in ["150%", "200%", "200%"] {
+        c.last_called("Aproximar");
+        assert!(c.says(&format!("Miniaturas: {size}")), "{:?}", c.texts());
+    }
+    c.last_called("Afastar");
+    assert!(c.says("Miniaturas: 150%") && c.says("Zoom: cabe na tela"), "one alone: {:?}", c.texts());
     c.press("Página 3");
     assert!(c.says("página 3 de 12"), "a page number: {:?}", c.texts());
     c.press("Avançar");

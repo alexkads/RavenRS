@@ -10,13 +10,15 @@ Fit, 1:1, the percentage and buttons that zoom in and out.
 |---|---|---|---|
 | `label` | text | `` | Empty leaves it as the component has it. |
 | `size` | Small · Medium · Large · Mini | `Small` |  |
+| `fit_buttons` | on/off | `true` | Fit and 1:1, off where there is nothing to frame, as in a grid. |
 
 ## Stories
 
-- **Example**: 208 × 32 pt, settings `{"label":"","size":"Small"}`
-- **Size: Medium**: 253 × 40 pt, settings `{"label":"","size":"Medium"}`
-- **Size: Large**: 293 × 48 pt, settings `{"label":"","size":"Large"}`
-- **Size: Mini**: 172 × 22 pt, settings `{"label":"","size":"Mini"}`
+- **Example**: 208 × 32 pt, settings `{"fit_buttons":true,"label":"","size":"Small"}`
+- **Size: Medium**: 253 × 40 pt, settings `{"fit_buttons":true,"label":"","size":"Medium"}`
+- **Size: Large**: 293 × 48 pt, settings `{"fit_buttons":true,"label":"","size":"Large"}`
+- **Size: Mini**: 172 × 22 pt, settings `{"fit_buttons":true,"label":"","size":"Mini"}`
+- **Without fit**: 115 × 32 pt, settings `{"fit_buttons":false,"label":"","size":"Small"}`
 
 ## Sizing
 
@@ -58,7 +60,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 ## API
 
-Builder methods: `label`, `new`, `range`, `size`.
+Builder methods: `fit_buttons`, `label`, `new`, `range`, `size`.
 
 ## Example
 

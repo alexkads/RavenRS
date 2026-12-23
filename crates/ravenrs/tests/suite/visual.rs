@@ -691,3 +691,20 @@ fn both_paginations() -> impl View {
 }
 
 visual!(pagination_compact_and_full, both_paginations(), 560.0, 140.0, nothing);
+
+// --- a badge over a picture and a zoom with nothing to frame (#1366) ------------------------------
+
+visual!(
+    badge_solid_over_a_picture,
+    on_canvas(story("Display and feedback/Badge", "Solid", Args::new())),
+    328.0,
+    128.0,
+    nothing
+);
+visual!(
+    zoom_control_without_fit,
+    on_canvas(story("Media/ZoomControl", "Without fit", Args::new())),
+    160.0,
+    72.0,
+    nothing
+);

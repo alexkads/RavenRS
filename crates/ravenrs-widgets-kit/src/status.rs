@@ -745,16 +745,6 @@ impl HeroBanner {
     }
 }
 
-/// Black or white, whichever has more contrast on `fill`: one of them always reaches 4.5:1.
-fn ink_on(fill: Color) -> Color {
-    let fill = fill.with_alpha(1.0);
-    if fill.contrast_ratio(Color::BLACK) >= fill.contrast_ratio(Color::WHITE) {
-        Color::BLACK
-    } else {
-        Color::WHITE
-    }
-}
-
 impl View for HeroBanner {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
@@ -762,7 +752,7 @@ impl View for HeroBanner {
         // On the theme's own accent, the theme says what reads on it.
         let ink = match (self.color, self.tone) {
             (None, Tone::Accent) => theme.palette.on_accent,
-            _ => ink_on(fill),
+            _ => util::ink_on(fill),
         };
         let mut text = vec![util::label(cx, &self.title, TextStyle::Title, Some(Weight::BOLD), ink)];
         if let Some(description) = &self.description {
