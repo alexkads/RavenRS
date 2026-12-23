@@ -105,6 +105,63 @@ fn tab_indents_and_enter_keeps_the_indentation() {
     assert_eq!(code.get(), "fn a() {\n    x\n    y", "Ctrl+Enter is left to shortcuts");
 }
 
+/// The editor as a panel of a dock, with another one behind it.
+#[test]
+fn ctrl_tab_in_the_code_goes_to_the_panel_used_before() {
+    let code = State::new("let a = 1;".to_owned());
+    let layout = State::new(DockLayout::new().center(DockNode::tabs(["code", "notes"])));
+    let panels = vec![DockPanel::new("code", "Code"), DockPanel::new("notes", "Notes")];
+    let text = code.clone();
+    let area = DockArea::new(layout.binding(), panels, move |id| -> AnyView {
+        match id {
+            "code" => Box::new(CodeEditor::new(text.binding())),
+            _ => Box::new(Text::new("Some notes")),
+        }
+    });
+    let mut ui = ui(area.height(400.0));
+    focus_editor(&mut ui);
+    press(&mut ui, Key::Tab, Modifiers { ctrl: true, ..Modifiers::default() });
+    let released = Key::Other("Control".to_owned());
+    ui.handle_event(&Event::KeyUp { key: released, modifiers: Modifiers::default() });
+    ui.update();
+    assert_eq!(code.get(), "let a = 1;", "it is not an indentation");
+    assert!(layout.get().is_active("notes"));
+}
+
+#[test]
+fn tab_with_ctrl_or_cmd_is_left_to_shortcuts() {
+    struct Around(State<String>, State<u32>);
+    impl View for Around {
+        fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+            let heard = self.1.clone();
+            cx.shortcut(Key::Tab, true, std::rc::Rc::new(move || heard.update(|times| *times += 1)));
+            let names = ["total", "tax"].map(CodeCompletion::new);
+            let editor = CodeEditor::new(self.0.binding()).on_complete(|_| {}).completions(names.into());
+            cx.child(&editor.label("Code"))
+        }
+    }
+    let (code, heard) = (State::new(String::new()), State::new(0));
+    let mut ui = ui(Around(code.clone(), heard.clone()));
+    focus_editor(&mut ui);
+    let ctrl = Modifiers { ctrl: true, ..Modifiers::default() };
+    let cmd = Modifiers { meta: true, ..Modifiers::default() };
+    for (times, held) in [(1, ctrl), (2, cmd), (3, Modifiers { shift: true, ..ctrl })] {
+        press(&mut ui, Key::Tab, held);
+        assert_eq!((code.get().as_str(), heard.get()), ("", times), "{held:?}");
+    }
+    // Nor does it take a suggestion.
+    press(&mut ui, Key::Space, ctrl);
+    assert!(shows(&mut ui, "tax"), "the list is open");
+    press(&mut ui, Key::Tab, ctrl);
+    assert_eq!((code.get().as_str(), heard.get()), ("", 4));
+    // After Escape it is another key, so the Tab that comes next indents.
+    key(&mut ui, Key::Escape);
+    key(&mut ui, Key::Escape);
+    press(&mut ui, Key::Tab, ctrl);
+    key(&mut ui, Key::Tab);
+    assert_eq!((code.get().as_str(), heard.get()), ("    ", 5));
+}
+
 /// What a screen reader says of an editor that can be written in.
 const WAY_OUT: &str = "Escape and then Tab leaves the code";
 

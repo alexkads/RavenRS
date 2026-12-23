@@ -1165,8 +1165,9 @@ impl View for TextArea {
                 if *key == Key::Tab && indent > 0 {
                     let left = leaving.get();
                     leaving.set(false);
-                    // With nothing to type, there is nothing to indent.
-                    if left || !state.accepts_input() {
+                    // With nothing to type, there is nothing to indent. With Ctrl or Cmd, Tab is for
+                    // what is around the code, such as the panels of a dock.
+                    if left || !state.accepts_input() || modifiers.ctrl || modifiers.meta {
                         return false;
                     }
                 } else if !matches!(key, Key::Other(_)) {
