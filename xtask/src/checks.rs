@@ -238,8 +238,8 @@ fn lint_example(check: &mut Check, folder: &str, package: &str) -> Done {
 const SHOWCASE: &[&str] =
     &["tools/raven-feature-center", "examples/component-gallery", "tools/raven-component-book"];
 
-/// The checks of the showcase's batch: every component in the feature center with every feature,
-/// every component following RCB, and the design system RCB writes.
+/// The checks of the showcase's batch: every component in the feature center with every feature and
+/// on the site's list, every component following RCB, and the design system RCB writes.
 fn showcase(check: &mut Check) -> Done {
     check.step("the feature center shows every component with every feature (skill ravenrs-feature-center)");
     check.run(PYTHON, &["scripts/feature-center-coverage.py"])?;
@@ -614,6 +614,7 @@ const WASM: &[&str] = &[
     "ravenrs-sheet",
     "ravenrs-spreadsheet",
     "ravenrs-barcode",
+    "ravenrs-progress",
     "ravenrs-pos",
     "ravenrs-report-label",
 ];

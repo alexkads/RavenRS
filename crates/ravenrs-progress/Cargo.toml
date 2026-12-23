@@ -1,0 +1,18 @@
+[package]
+name = "ravenrs-progress"
+workspace = "../../camadas/nucleo"
+description = "How work reports its progress, for RavenRS apps, engines and tools: one trait that a closure already is, and adapters that map, split, throttle, deliver on another thread and record for tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+readme = "README.md"
+documentation = "https://docs.rs/ravenrs-progress"
+keywords = ["progress", "reporter", "callback", "throttle", "channel"]
+categories = ["rust-patterns"]
+
+[lints]
+workspace = true

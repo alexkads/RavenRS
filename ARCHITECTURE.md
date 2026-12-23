@@ -39,7 +39,7 @@ Where to open the editor for each task:
 
 | Task | Workspace | Builds |
 |---|---|---|
-| core, reactive, layout, text, criteria | `camadas/nucleo` | W1 |
+| core, reactive, layout, text, criteria, progress | `camadas/nucleo` | W1 |
 | flows and their runtime, git | `camadas/fluxos` | W1, W2 |
 | fiscal engines (DF-e, NF-e, NFS-e), payment, point of sale | `camadas/fiscal-motores` | W1, W3 |
 | mail, secrets, metrics | `camadas/rede` | W4 |
@@ -134,6 +134,7 @@ ravenrs-e2e            ──► ravenrs-widgets-base (end-to-end tests: find by
 ravenrs-e2e-wire       ──► ravenrs-e2e (the test channel: a tool drives an app in a child process with no window, one JSON line per step; feature `serve` on the app's side)
 ravenrs-ai             ──► ravenrs-widgets (models on the machine; desktop only)
 ravenrs-metrics        (leaf, no dependencies: counters, gauges and histograms in the Prometheus text format; the process's memory; how busy the machine is)
+ravenrs-progress       (leaf, no dependencies: how work says where it is, `Progress<T>`, for a screen, a job, an engine, a tool or a test)
 ravenrs-git            ──► ravenrs-process (git installed on the machine: clone, pull request refs, merge; the credential in the environment)
 ravenrs-data-validation (leaf: JSON against a schema, a declared part of JSON Schema 2020-12; only serde_json and regex-lite; feature `flows` ──► ravenrs-flows, the node `validate`)
 ravenrs-junit          ──► quick-xml (JUnit XML both ways: the model, the reader a CI uses, the writer of ravenrs-e2e-runner, the summary)
@@ -168,6 +169,7 @@ There are no cycles. `ravenrs-render` also uses `ravenrs-text`, and the platform
 | `ravenrs-core` | `geometry`, `color`, `event`, `scene` (the display list), `access` (the accessibility tree), `csv` (field quoting for every CSV export) |
 | `ravenrs-animation` | `spring`, `easing`, `oklab`, `animated` (pure functions of time) |
 | `ravenrs-reactive` | `state`, `binding`, `derived`, `observer` |
+| `ravenrs-progress` | `progress` (the trait; a closure is one), `adapt` (`Silent`, `Tee`, `Map`, `Sub`), `throttle`, `channel`, `recorder`, `value` (`Fraction`, `Count`) |
 | `ravenrs-render` | `renderer` (batching and passes), `gpu` (surface and device), `atlas` (glyphs), `images` |
 | `ravenrs-platform-native` | `lib` (winit loop), `access` (AccessKit) |
 | `ravenrs-macos-quit` | Lets the app answer when macOS asks it to quit, until winit does; one `unsafe` call |
@@ -497,6 +499,7 @@ With `AppIdentity::new_issue_url`, the panel also has a button that starts a bug
 | Reporting: engine, wizard, designer with preview, viewer, pictures, links, barcodes, charts, PDF, XLSX and CSV export, server with scheduled delivery (see §6.4) | ✓ | | Other exports, parameter lookups, SQL data sources (phases R2 to R5) |
 | End-to-end tests (`ravenrs-e2e`, issue #627) | a session with no window: queries by test id, role and name, text or snapshot reference; clicks, typing, keys and drags as real input events, refused when the target is disabled, hidden or covered; a simulated desktop, with more than one screen and the windows the view opens; checks, of a part or of the whole screen (its layout, and that it comes to rest); the screen as text; errors with stable codes | | the controlled clock and waiting (F2), new accessibility actions (F1b), the rest of #627 |
 | Test channel (`ravenrs-e2e-wire`, issue #649) | an app opened with `--e2e-serve` answers a tool over stdin and stdout with an `E2e` session of its own; `Client` opens it as a child process with a time limit per step; Raven Finanças serves its sample family in memory, and Raven Test Studio drives it | | frames over the channel, `E2E_APP_BUILD`, `attach` to an open app with permission, `cargo ravenrs e2e install` (rest of F6) |
+| Progress of long work (`ravenrs-progress`, issue #1197; [docs/PROGRESS.md](docs/PROGRESS.md)) | the trait, its adapters, `Fraction` and `Count` | | what the tools say (`Step`, `--progress`), `ProgressBar::bind`, `JobContext`, the installer (rest of #1197) |
 | Benchmarks and profiling | `tracing` spans per phase, criterion benches (`crates/*/benches`), a gate of exact counters and frame times (`crates/ravenrs-perf`, budgets in [docs/QUALITY.md](docs/QUALITY.md)), the diagnostics panel with GPU timestamps ([docs/PERFORMANCE.md](docs/PERFORMANCE.md)) | | stepping through a frozen frame, a map of what was rebuilt, invalidation by subtree |
 | Application framework: `ravenrs-app`, `ravenrs-app-ui`; see [docs/APP-FRAMEWORK.md](docs/APP-FRAMEWORK.md) | derive, model, actions (also declared as data), frames, rules, SQLite, generated lists and forms, permissions, sign-in, audit trail | the API |  relations |
 

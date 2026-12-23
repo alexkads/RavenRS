@@ -25,6 +25,7 @@ pacotes = [
     "ravenrs-core", "ravenrs-reactive", "ravenrs-style", "ravenrs-layout", "ravenrs-text",
     "ravenrs-graphics", "ravenrs-animation", "ravenrs-lottie", "ravenrs-live", "ravenrs-live-derive",
     "ravenrs-criteria", "ravenrs-app-i18n", "ravenrs-barcode", "ravenrs-process", "ravenrs-perifericos",
+    "ravenrs-progress",
 ]
 
 [fluxos]
