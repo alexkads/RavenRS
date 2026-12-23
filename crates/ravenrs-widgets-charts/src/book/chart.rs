@@ -183,7 +183,8 @@ fn stacked_progress(_: &Args) -> AnyView {
             .stack(ChartStack::Normal)
             .value_domain(0.0, 6.0)
             .size(180.0, 180.0)
-            .alt("4 of 6 steps"),
+            .alt("4 of 6 steps")
+            .no_appear(),
     )
 }
 
