@@ -1,0 +1,5 @@
+error: unknown setting `begin`: use field, state, start, transition, locked or unlocked_with
+ --> tests/ui/state_machine_unknown_setting.rs:4:34
+  |
+4 | #[state_machine(field = "state", begin = "open")]
+  |                                  ^^^^^

@@ -1,0 +1,5 @@
+error: `done` is not one of its states
+ --> tests/ui/state_machine_unknown_state.rs:4:76
+  |
+4 | #[state_machine(field = "state", state("open", "Open"), transition("open", "done", "Finish"))]
+  |                                                                            ^^^^^^

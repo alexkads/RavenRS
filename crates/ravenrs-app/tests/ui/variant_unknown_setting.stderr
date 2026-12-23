@@ -1,0 +1,5 @@
+error: unknown setting `editr`: use id, caption, filter or, on a variant, columns or editor
+ --> tests/ui/variant_unknown_setting.rs:4:44
+  |
+4 | #[variant(id = "chart", caption = "Chart", editr = "Chart")]
+  |                                            ^^^^^

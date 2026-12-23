@@ -78,7 +78,7 @@ Records live in memory for now, so they are gone when the application closes. `s
 
 On the struct, `#[object(focus_order = "name,amount")]` puts these fields first on the form, in this order, on the screen and for Tab.
 
-`String`, `bool`, `i32`, `i64`, `u32`, `u64`, `usize`, `f64` and `Option` of them work as they are. Any other type implements `FieldValue`, which `#[derive(BusinessEnum)]` does for an enum.
+`String`, `bool`, `i32`, `i64`, `u32`, `u64`, `usize`, `f64`, `DateTime` and `Option` of them work as they are. Any other type implements `FieldValue`, which `#[derive(BusinessEnum)]` does for an enum.
 
 ### Reading the same structs while the program runs
 
@@ -210,7 +210,7 @@ A view picks how it shows its records by name in the model, with nothing in code
     "ChartSettings": { "$new": true, "Argument": "owner", "Series": "cost:Sum, hours:Average", "Kind": "Line" } } } }
 ```
 
-Or people pick it from a menu, with `ViewVariant::new("chart", "Chart").editor(CHART_EDITOR)`. In code, `EntityInfo::editor_setting` writes the same settings. Every setting is optional, as what is not said follows from the kinds of the fields, and a setting that names no field says so on the screen.
+Or people pick it from a menu, with `#[variant(id = "chart", caption = "Chart", editor = "Chart")]` on the struct, or `ViewVariant::new("chart", "Chart").editor(CHART_EDITOR)` at run time. `#[editor_setting(ChartSettings(Argument = "owner", Series = "cost:Sum"))]` and `EntityInfo::editor_setting` write the same settings. Every setting is optional, as what is not said follows from the kinds of the fields, and a setting that names no field says so on the screen.
 
 | Editor | Settings |
 |---|---|
@@ -272,6 +272,23 @@ App::new("Raven Sweep")
 While it runs the action is off, by the reason `REASON_RUNNING`, so it never runs twice at once. The navigation shows each running job with its bar and Cancel. Lists read again as records come, and `on_executed` runs once the work ended. Nothing polls: the work wakes the screen. In the browser, where there are no threads, the work runs right away and the screen freezes while it does.
 
 ## States and reminders
+
+On a struct, the states are the options of the field, by the code each is stored as:
+
+```rust,ignore
+#[derive(BusinessObject)]
+#[state_machine(
+    field = "state",
+    start = "draft",
+    transition("draft", "review", "Send to review"),
+    transition("review", "done", "Approve", when = "[cost] < 1000")
+)]
+#[appearance(names = "cost", criteria = "[state] = 'done'", enabled = false)]
+#[reminder(field = "remind_at", criteria = "[owner] = ?CurrentUserId")]
+struct Task { /* ...fields, with `state`, a business enum, among them... */ }
+```
+
+`locked = "done"` and `unlocked_with = "cost"` take names separated by commas, and another `#[state_machine]` is another machine. A field of text or a reference has no options to take, so its states are said there, as `state("draft", "Draft")`. The derive checks the fields and the expressions; a state that is not an option of the enum comes out when the application is put together. At run time, the same is:
 
 ```rust
 EntityInfo::new("Task")
@@ -704,7 +721,7 @@ Try it: `RAVEN_API_ORIGIN=http://localhost:8099 cargo run --manifest-path tools/
 - A reference is picked in its form, and not in a window of its own.
 - Used directly, `AppShell` needs `Words` given to it and to `SystemModule`, and `Localized` around it. `App` does both.
 - On a form, a font color from a rule reaches the caption and not the value inside the editor, and a group's caption takes no color.
-- Clippy's `duplicated_attributes` flags `#[appearance]` or `#[rule]` attributes that repeat a condition or a context. Allow it where they do, as a derive cannot do it for you.
+- Clippy's `duplicated_attributes` flags attributes of a struct that repeat a setting with the same value, such as two `#[appearance]` with one condition, two `#[variant]` with one editor or two ways of a `#[state_machine]` with one `when`. Allow it where they do, as a derive cannot do it for you.
 - Only text and number fields tell when they are left. Validation contexts do not reach into collections yet.
 - `register_function` is per thread, as all of an application's state is. A function of the application is not translated to SQL, so a filter with one reads the whole table.
 - A translation changes the model's words; `Words` and the texts follow `App::language` and do not change at run time.

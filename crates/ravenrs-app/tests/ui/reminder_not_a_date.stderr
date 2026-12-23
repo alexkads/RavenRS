@@ -1,0 +1,5 @@
+error: a reminder needs a date, and `title` is not one
+ --> tests/ui/reminder_not_a_date.rs:4:20
+  |
+4 | #[reminder(field = "title")]
+  |                    ^^^^^^^

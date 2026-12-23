@@ -138,6 +138,29 @@ fn what_is_wrong_with_a_machine_comes_out_when_it_is_declared() {
 }
 
 #[test]
+fn a_machine_that_names_no_states_takes_the_options_of_its_field() {
+    let over = |kind: FieldKind, machine: StateMachine| {
+        EntityInfo::new("T")
+            .field(FieldInfo::new("id", FieldKind::Integer).key())
+            .field(FieldInfo::new("state", kind))
+            .state_machine(machine)
+    };
+    let options = FieldKind::Enum(vec![EnumOption::new("draft", "Draft"), EnumOption::new("done", "Done")]);
+    let ways = StateMachine::new("state").start("draft").transition("draft", "done", "Finish");
+    let states = |entity: &EntityInfo| -> Vec<String> {
+        let all = entity.state_machines[0].states.iter();
+        all.map(|(code, caption)| format!("{code}: {caption}")).collect()
+    };
+    let entity = over(options.clone(), ways.clone());
+    entity.check().expect("valid");
+    assert_eq!(states(&entity), ["draft: Draft", "done: Done"]);
+    assert!(check_transitions(&entity, None, &entity.new_object()).is_ok(), "a new record is in one of them");
+    let named = over(options, ways.clone().state("done", "Signed").state("draft", "Draft"));
+    assert_eq!(states(&named), ["done: Signed", "draft: Draft"], "the ones it names are the ones it has");
+    assert!(over(FieldKind::Text, ways).check().is_err(), "a text has no options to take");
+}
+
+#[test]
 fn a_new_record_and_a_field_on_forms_are_taken_care_of() {
     let entity = task();
     let field = entity.field_named("state").expect("there");

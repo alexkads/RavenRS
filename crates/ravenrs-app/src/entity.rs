@@ -1014,9 +1014,28 @@ impl EntityInfo {
 
     /// Gives its records states, and only these ways between them. Its field becomes read-only on
     /// forms and starts in the machine's first state, its actions come by themselves, and any other
-    /// change is refused when it is kept. Declare the field first.
-    pub fn state_machine(mut self, machine: crate::StateMachine) -> Self {
+    /// change is refused when it is kept. Declare the field first: a machine that names no states
+    /// takes the options of its field.
+    ///
+    /// ```
+    /// use ravenrs_app::{EntityInfo, EnumOption, FieldInfo, FieldKind, StateMachine};
+    ///
+    /// let options = vec![EnumOption::new("draft", "Draft"), EnumOption::new("done", "Done")];
+    /// let task = EntityInfo::new("Task")
+    ///     .field(FieldInfo::new("id", FieldKind::Integer).key())
+    ///     .field(FieldInfo::new("state", FieldKind::Enum(options)))
+    ///     .state_machine(StateMachine::new("state").start("draft").transition("draft", "done", "Finish"));
+    /// let (code, caption) = &task.state_machines[0].states[1];
+    /// assert_eq!((code.as_str(), caption.as_str()), ("done", "Done"));
+    /// assert!(task.check().is_ok());
+    /// ```
+    pub fn state_machine(mut self, mut machine: crate::StateMachine) -> Self {
         if let Some(field) = self.fields.iter_mut().find(|field| field.name == machine.field) {
+            if machine.states.is_empty()
+                && let FieldKind::Enum(options) = &field.kind
+            {
+                machine.states = options.iter().map(|o| (o.code.clone(), o.caption.clone())).collect();
+            }
             field.read_only = true;
             if let Some(start) = &machine.start {
                 field.default_value = Value::Text(start.clone());

@@ -5,14 +5,16 @@ use std::collections::BTreeMap;
 
 use ravenrs_app_spec::{
     AppearancePiece, ChoiceSpec, ContextSpec, DataAccessSpec, FieldSpec, FileSpec, KindSpec, ObjectSpec,
-    RuleKindSpec, RuleSpec, SelectionSpec, SeveritySpec, TintSpec, TypeKind, parse_file, type_kind,
+    OptionSpec, ReminderSpec, RuleKindSpec, RuleSpec, SelectionSpec, SeveritySpec, StateMachineSpec,
+    TintSpec, TypeKind, parse_file, type_kind,
 };
 use ravenrs_criteria::Value;
 use syn::spanned::Spanned;
 
 use crate::{
     AppearanceContext, AppearanceRule, AppearanceTarget, DataAccess, EntityInfo, EnumOption, FieldInfo,
-    FieldKind, ListFilter, RecordAction, Rule, RuleKind, Selection, Tint, ViewVariant,
+    FieldKind, ListFilter, RecordAction, Reminder, Rule, RuleKind, Selection, StateMachine, Tint,
+    ViewVariant,
 };
 
 /// Something wrong at a place of the source: its line and column (both from 1), how many
@@ -50,15 +52,8 @@ pub fn entities_from_source(text: &str) -> Result<Vec<EntityInfo>, Vec<SourceErr
 
 /// The entities of a file already read with [`ravenrs_app_spec::parse_file`].
 pub fn entities_from_spec(file: &FileSpec) -> Result<Vec<EntityInfo>, Vec<SourceError>> {
-    let enums: BTreeMap<String, Vec<EnumOption>> = file
-        .enums
-        .iter()
-        .map(|e| {
-            let options =
-                e.options.iter().map(|o| EnumOption::new(o.code.clone(), o.caption.clone())).collect();
-            (e.name.to_string(), options)
-        })
-        .collect();
+    let enums: BTreeMap<String, Vec<EnumOption>> =
+        file.enums.iter().map(|e| (e.name.to_string(), e.options.iter().map(option_of).collect())).collect();
     let mut entities = Vec::new();
     let mut errors = Vec::new();
     for object in &file.objects {
@@ -130,6 +125,9 @@ fn entity(
     if settings.cloneable {
         info = info.cloneable();
     }
+    if settings.singleton {
+        info = info.singleton();
+    }
     if settings.transient {
         info = info.transient();
     }
@@ -178,13 +176,16 @@ fn entity(
     }
     for choice in &object.choices {
         info = match choice {
-            ChoiceSpec::Variant { id, caption, filter, columns } => {
+            ChoiceSpec::Variant { id, caption, filter, columns, editor, .. } => {
                 let mut variant = ViewVariant::new(id.value(), caption.value());
                 if let Some(text) = filter {
                     variant = variant.filter(text.value());
                 }
                 if !columns.is_empty() {
                     variant = variant.columns(columns.clone());
+                }
+                if let Some(name) = editor {
+                    variant = variant.editor(name.value());
                 }
                 info.variant(variant)
             }
@@ -220,7 +221,55 @@ fn entity(
         }
         info = info.action(action);
     }
+    for machine in &object.state_machines {
+        info = info.state_machine(machine_of(machine));
+    }
+    if let Some(reminder) = &object.reminder {
+        info = info.reminder(reminder_of(reminder));
+    }
+    for setting in &object.editor_settings {
+        info = info.editor_setting(&setting.node, &setting.name, setting.value.value());
+    }
     if errors.is_empty() { Ok(info) } else { Err(errors) }
+}
+
+fn option_of(spec: &OptionSpec) -> EnumOption {
+    let option = EnumOption::new(&spec.code, &spec.caption);
+    match spec.tint {
+        Some(color) => option.tint(tint(color)),
+        None => option,
+    }
+}
+
+fn machine_of(spec: &StateMachineSpec) -> StateMachine {
+    let mut machine = StateMachine::new(spec.field.value()).unlocked_with(&spec.unlocked_with);
+    for (code, caption) in &spec.states {
+        machine = machine.state(code.value(), caption.value());
+    }
+    if let Some(start) = &spec.start {
+        machine = machine.start(start.value());
+    }
+    for way in &spec.transitions {
+        machine = machine.transition(way.from.value(), way.to.value(), way.caption.value());
+        if let Some(expression) = &way.when {
+            machine = machine.when(expression.value());
+        }
+    }
+    for state in &spec.locked {
+        machine = machine.locked(state);
+    }
+    machine
+}
+
+fn reminder_of(spec: &ReminderSpec) -> Reminder {
+    let mut reminder = Reminder::new(spec.field.value());
+    if let Some(field) = &spec.message {
+        reminder = reminder.message(field.value());
+    }
+    if let Some(expression) = &spec.criteria {
+        reminder = reminder.criteria(expression.value());
+    }
+    reminder
 }
 
 fn tint(color: TintSpec) -> Tint {
