@@ -7,9 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
 # What goes in the build (#587). The center needs all three; the site's pages of components and its
 # playground are built with `--no-default-features --features widgets` or `widgets,playground`.
 [features]

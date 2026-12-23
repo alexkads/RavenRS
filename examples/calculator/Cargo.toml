@@ -7,9 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
 # How Raven Test Studio (RTS) finds and opens this app on the test channel (--e2e-serve).
 [package.metadata.ravenrs.e2e]
 app = "Calculator"
