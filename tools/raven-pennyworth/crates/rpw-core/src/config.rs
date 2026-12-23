@@ -41,6 +41,11 @@
 //!   ```
 //!
 //!   A field it does not know is refused, naming it; `file` is read from beside the file.
+//! - **Every pipeline is read before anything is saved** (#1267), as a build reads it: one with an
+//!   error refuses the whole file ([`ApplyError::Pipelines`]), so a job that could only fail never
+//!   gets to the server. What only a build can read is left to it: a pipeline that comes from the
+//!   repository or brings other files of it, and one whose format is of a plugin that is off, or
+//!   that this same file configures.
 //! - **[`Ci::apply_config`]** makes the server match it: plugins switched on or off and
 //!   configured, folders titled, each job made or changed (one that did not change is left as it
 //!   is). A job no more in the file stays unless asked to remove it, and so does a template of
@@ -51,10 +56,12 @@
 //!   ([`Ci::watch_job`]) when the core is shared, so a server running takes the change without
 //!   a restart; when a plugin was switched or configured (it starts again), every job's are.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fmt;
+use std::path::{Path, PathBuf};
 
-use rpw_plugin_api::CiError;
+use rpw_plugin_api::{CiError, FormatContext, FormatError, Pipeline, ReadFile};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
@@ -142,6 +149,9 @@ pub struct JobConfig {
     /// The pipeline, in a file beside this one; read into `pipeline` by [`ServerConfig::read`].
     #[serde(default)]
     pub file: Option<String>,
+    /// Where [`ServerConfig::read`] read `file`, to say where an error is. No server is sent it.
+    #[serde(skip)]
+    pub read_from: Option<PathBuf>,
     /// How many builds it keeps.
     #[serde(default)]
     pub keep_builds: Option<u32>,
@@ -164,6 +174,12 @@ impl JobConfig {
         settings.get("branches").is_some()
             || settings.get("pipeline_from").and_then(Value::as_str) == Some("scm")
             || settings.pointer("/scm/file").is_some()
+    }
+
+    /// The pipeline to read before the job is kept: `None` for a job that says none, and for one whose
+    /// repository has it and that left it blank here.
+    pub fn pipeline_here(&self) -> Option<&str> {
+        self.pipeline.as_deref().filter(|text| !text.trim().is_empty() || !self.reads_the_repository())
     }
 
     /// The job it says, once its pipeline is in it.
@@ -245,6 +261,7 @@ impl ServerConfig {
                 job.pipeline = Some(std::fs::read_to_string(&at).map_err(|e| {
                     CiError::settings(format!("jobs.{}.file", job.name), format!("{}: {e}", at.display()))
                 })?);
+                job.read_from = Some(at);
             }
         }
         Ok(config)
@@ -273,7 +290,156 @@ impl ServerConfig {
     }
 }
 
+/// What is wrong in the pipeline of a job of a configuration, as its format says it (#1267).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineError {
+    /// The job.
+    pub job: String,
+    /// The file its pipeline was read from. A server does not know it: who sent the configuration
+    /// puts it back.
+    #[serde(skip)]
+    pub file: Option<PathBuf>,
+    /// The line of the pipeline, counting from 1, when there is one.
+    pub line: Option<usize>,
+    /// What is wrong, in words.
+    pub message: String,
+}
+
+impl fmt::Display for PipelineError {
+    /// As `rpw validar` says it: by the file, or by the job when the pipeline is in the configuration.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { job, file, line, message } = self;
+        match (file, line) {
+            (Some(file), Some(line)) => write!(f, "{}: linha {line}: {message}", file.display()),
+            (Some(file), None) => write!(f, "{}: {message}", file.display()),
+            (None, Some(line)) => write!(f, "job {job}: linha {line} do pipeline: {message}"),
+            (None, None) => write!(f, "job {job}: {message}"),
+        }
+    }
+}
+
+/// Why a configuration was not applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ApplyError {
+    /// Pipelines with errors, found before anything is saved: nothing changed.
+    Pipelines(Vec<PipelineError>),
+    /// Anything else the core refused.
+    Core(CiError),
+}
+
+impl fmt::Display for ApplyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Pipelines(errors) => {
+                errors.iter().try_for_each(|error| writeln!(f, "{error}"))?;
+                f.write_str("nada foi aplicado: os jobs ficam como estavam")
+            }
+            Self::Core(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ApplyError {}
+
+impl From<CiError> for ApplyError {
+    fn from(e: CiError) -> Self {
+        Self::Core(e)
+    }
+}
+
+impl ApplyError {
+    /// Refuses when there is anything in `errors`.
+    fn when_any(errors: Vec<PipelineError>) -> Result<(), Self> {
+        if errors.is_empty() { Ok(()) } else { Err(Self::Pipelines(errors)) }
+    }
+}
+
 impl Ci {
+    /// The job `job` says, to be kept, with its pipeline read (#1267).
+    pub(crate) fn job_of(&self, job: &JobConfig) -> Result<JobSpec, ApplyError> {
+        let spec = job.spec()?;
+        ApplyError::when_any(self.pipeline_errors(job, &spec))?;
+        Ok(spec)
+    }
+
+    /// The jobs of `config`, to be kept, with their pipelines read: every error of every one, or none.
+    fn jobs_of(&self, config: &ServerConfig) -> Result<Vec<JobSpec>, ApplyError> {
+        let specs: Vec<JobSpec> = config.jobs.iter().map(JobConfig::spec).collect::<Result<_, _>>()?;
+        let mut errors = Vec::new();
+        for (job, spec) in config.jobs.iter().zip(&specs) {
+            // What a plugin reads may depend on its settings (the images of `azure-pipelines`): one this
+            // file is about to configure would refuse now what it takes right after.
+            let reader = crate::format_owner(self, &spec.format);
+            let given = config.plugins.get(&reader).and_then(|plugin| plugin.settings.as_ref());
+            let configured_here = match given {
+                Some(settings) => self.store.plugin(&reader)?.settings != *settings,
+                None => false,
+            };
+            if !configured_here {
+                errors.extend(self.pipeline_errors(job, spec));
+            }
+        }
+        ApplyError::when_any(errors)?;
+        Ok(specs)
+    }
+
+    /// What is wrong in the pipeline of `job`, which is to be kept as `spec`: what its format says, read
+    /// as a build with no parameters reads it, and each step that no plugin of this server has, on or
+    /// off. Nothing when only a build can tell: no plugin on reads the format, or the pipeline asks for
+    /// another file of the repository.
+    fn pipeline_errors(&self, job: &JobConfig, spec: &JobSpec) -> Vec<PipelineError> {
+        let (Some(text), Ok(format)) = (job.pipeline_here(), self.format(&spec.format)) else {
+            return Vec::new();
+        };
+        // The pipeline of a job of many branches is read by the job of each one, which always has a
+        // repository: here as the one of `main`, the branch `rpw validar` reads it for.
+        let of_branches = spec.settings.get("branches").is_some();
+        let name = if of_branches { format!("{}/main", spec.name) } else { spec.name.clone() };
+        let asked_for_a_file = Cell::new(false);
+        let files = |_: &str| -> Result<Option<String>, String> {
+            asked_for_a_file.set(true);
+            Err("só o build lê o repositório".to_owned())
+        };
+        let file = format.file_names().into_iter().next().unwrap_or_default();
+        let cx = FormatContext {
+            job: &name,
+            settings: &spec.settings,
+            parameters: &Map::new(),
+            file: &file,
+            files: (of_branches || spec.settings.get("scm").is_some()).then_some(&files as &ReadFile<'_>),
+        };
+        let errors = match format.read_in(&cx, text) {
+            Ok(pipeline) => self.unknown_steps(&pipeline),
+            Err(_) if asked_for_a_file.get() => Vec::new(),
+            Err(errors) => errors,
+        };
+        let said = |error: FormatError| PipelineError {
+            job: spec.name.clone(),
+            file: job.read_from.clone(),
+            line: error.line,
+            message: error.message,
+        };
+        errors.into_iter().map(said).collect()
+    }
+
+    /// The steps of `pipeline` that no plugin of this server has. One of a plugin that is off is fine:
+    /// it may be switched on before the job runs.
+    fn unknown_steps(&self, pipeline: &Pipeline) -> Vec<FormatError> {
+        let mut steps = self.catalog();
+        for plugin in self.registry.not_on() {
+            plugin.steps(&mut steps);
+        }
+        let unknown = pipeline.flow.nodes.iter().filter(|node| steps.get(&node.kind, node.version).is_none());
+        unknown
+            .map(|node| {
+                let (id, kind) = (&node.id, &node.kind);
+                FormatError::whole(format!(
+                    "o passo {id} usa {kind}, que nenhum plugin deste servidor oferece"
+                ))
+            })
+            .collect()
+    }
+
     /// Makes the templates of agents match `wanted`, and says what changed.
     fn apply_templates(&self, wanted: &[AgentTemplate], remove: bool) -> Result<Vec<String>, CiError> {
         if wanted.is_empty() {
@@ -313,10 +479,10 @@ impl Ci {
     /// configured, folders titled, jobs made, changed and, when `remove`, removed. A job no more
     /// in the file stays (and is said) unless `remove`. Credentials and builds are not touched.
     /// The triggers of each job that changed are watched again when the core is
-    /// [`share`](Self::share)d. Every job is checked before anything is saved.
-    pub fn apply_config(&self, config: &ServerConfig, remove: bool) -> Result<Vec<String>, CiError> {
+    /// [`share`](Self::share)d. Every job is checked, and its pipeline read, before anything is saved.
+    pub fn apply_config(&self, config: &ServerConfig, remove: bool) -> Result<Vec<String>, ApplyError> {
         config.check()?;
-        let specs: Vec<JobSpec> = config.jobs.iter().map(JobConfig::spec).collect::<Result<_, _>>()?;
+        let specs = self.jobs_of(config)?;
         let mut changes = Vec::new();
         if let Some(url) = &config.url
             && self.url()?.as_deref() != Some(url.as_str())

@@ -301,7 +301,7 @@ fn only_an_administrator_lets_a_job_publish() {
     let (ana, bia) = (server.token("ana"), server.token("bia"));
     let job = |publish: bool| {
         json!({
-            "name": "loja", "format": "fake-lines", "pipeline": "x",
+            "name": "loja", "format": "fake-lines", "pipeline": "Publicar: publica",
             "settings": { "azure": { "publicar": publish } },
         })
     };
@@ -321,6 +321,34 @@ fn only_an_administrator_lets_a_job_publish() {
     let request = ApiRequest::new("POST", "/api/ci/jobs").bearer(&ana).json(&job(true));
     assert_eq!(server.api.handle(request).status, 200);
     assert_eq!(server.ci.job("loja").expect("the job").settings["azure"]["publicar"], true);
+}
+
+/// A pipeline that a build could not read is refused by both routes that keep jobs, after who asks is
+/// known, and each error comes with its job and its line (#1267).
+#[test]
+fn a_pipeline_with_an_error_is_refused_and_no_job_changes() {
+    let mut server = server("api-pipeline-errado");
+    server.ci.save_job(JobSpec::new("site", "fake-lines", "Build: antes")).expect("saved");
+    let before = server.ci.jobs().expect("jobs");
+    let (ana, bia) = (server.token("ana"), server.token("bia"));
+    let site = json!({ "name": "site", "format": "fake-lines", "pipeline": "Build: depois" });
+    let wrong = json!({ "name": "loja", "format": "fake-lines", "pipeline": "Build: compila\nsem" });
+    for (path, body) in [("/api/ci/config", json!({ "jobs": [site, wrong] })), ("/api/ci/jobs", wrong)] {
+        let mut post = |token: &str| {
+            let answer = server.api.handle(ApiRequest::new("POST", path).bearer(token).json(&body));
+            (answer.status, answer.body)
+        };
+        let (status, said) = post(&bia);
+        assert_eq!((status, &said["error"]), (403, &json!("denied")), "{path}: {said}");
+        assert!(said.get("errors").is_none(), "who may not apply learns nothing of the file: {said}");
+        let (status, said) = post(&ana);
+        assert_eq!((status, &said["error"]), (400, &json!("pipeline")), "{path}: {said}");
+        let message = "falta o ':' entre o estágio e o passo";
+        assert_eq!(said["errors"], json!([{ "job": "loja", "line": 2, "message": message }]));
+        let words = said["message"].as_str().unwrap_or_default();
+        assert!(words.starts_with(&format!("job loja: linha 2 do pipeline: {message}\n")), "{words}");
+        assert_eq!(server.ci.jobs().expect("jobs"), before, "{path}");
+    }
 }
 
 #[test]

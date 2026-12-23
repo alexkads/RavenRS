@@ -93,6 +93,8 @@ impl Exit {
 pub(crate) struct Refused {
     exit: Exit,
     why: String,
+    /// The `errors` of the server's answer, one by one, when it says them.
+    pub(crate) errors: Value,
 }
 
 impl Refused {
@@ -112,7 +114,7 @@ impl Refused {
     }
 
     pub(crate) fn with(exit: Exit, why: impl Into<String>) -> Self {
-        Self { exit, why: why.into() }
+        Self { exit, why: why.into(), errors: Value::Null }
     }
 
     /// Words of the command that are wrong.

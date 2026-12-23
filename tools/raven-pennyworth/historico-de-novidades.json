@@ -1,5 +1,23 @@
 [
   {
+    "versao": "0.1.35",
+    "data": "2026-12-22",
+    "titulo": "O rpw aplicar recusa o pipeline que o rpw validar recusa, e nenhum job muda.",
+    "importante": false,
+    "novidades": [
+      "O rpw aplicar guardava o job sem ler o pipeline, e o erro só aparecia quando o build era pedido. Agora o servidor lê todos os pipelines do arquivo antes de gravar qualquer coisa. Se um tiver erro, o comando sai com erro, diz o arquivo e a linha, como o rpw validar, e todos os jobs ficam como estavam.",
+      "Vale igual sem servidor, na pasta de dados, e nas rotas POST /api/ci/config e POST /api/ci/jobs, que respondem 400 com a lista de erros.",
+      "Um rpw servir --config com um pipeline errado sobe do mesmo jeito, com os jobs que tinha, e diz o erro no log."
+    ],
+    "por_que_atualizar": "Em 07/12 o recordarfotos/play foi aplicado com um parâmetro do tipo string, que não existe: o aplicar respondeu 'mudado', e o job ficou quebrado no servidor.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1267
+    ]
+  },
+  {
     "versao": "0.1.33",
     "data": "2026-12-18",
     "titulo": "O painel mostra a versão que o servidor roda agora, mesmo depois de um reinício feito por fora.",

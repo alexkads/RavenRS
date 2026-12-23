@@ -145,6 +145,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Tue Dec 22 2026 Alex <alexkads@users.noreply.github.com> - 0.1.35-1
+- Applying a configuration reads every pipeline first, and one with an error changes no job
+
 * Fri Dec 18 2026 Alex <alexkads@users.noreply.github.com> - 0.1.33-1
 - The desktop panel shows the version the server runs now, also after a restart it did not follow
 

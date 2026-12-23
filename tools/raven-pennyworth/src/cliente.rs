@@ -138,12 +138,16 @@ impl Server {
             return Err(Refused::with(Exit::Denied, why.to_owned()));
         }
         if !(200..300).contains(&status) {
-            let message = serde_json::from_slice::<Value>(&bytes)
-                .ok()
-                .and_then(|value| value.get("message").and_then(Value::as_str).map(str::to_owned))
+            let said = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+            let message = said
+                .get("message")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
                 .unwrap_or_else(|| String::from_utf8_lossy(&bytes).chars().take(200).collect());
             let exit = if status == 403 { Exit::Denied } else { Exit::Refused };
-            return Err(Refused::with(exit, format!("o servidor respondeu {status}: {message}")));
+            let mut refused = Refused::with(exit, format!("o servidor respondeu {status}: {message}"));
+            refused.errors = said.get("errors").cloned().unwrap_or_default();
+            return Err(refused);
         }
         Ok((status, kind, bytes))
     }

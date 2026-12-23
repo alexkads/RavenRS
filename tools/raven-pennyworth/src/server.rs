@@ -13,6 +13,7 @@ use std::time::Duration;
 use ravenrs_app_server::ApiOptions;
 use ravenrs_app_server::LiveChannels;
 use rpw_core::agents;
+use rpw_core::config::{ApplyError, ServerConfig};
 use rpw_core::placement::Mode;
 use rpw_core::{Ci, Executors, api, panel};
 use rpw_plugin_api::{CiError, ROLE_RUN};
@@ -164,10 +165,15 @@ pub fn serve(ci: Ci, data: &Path, args: &[&str], out: &mut dyn Write) -> Result<
     ci.share();
     // The configuration as code (#898), applied before the triggers are watched.
     if let Some(file) = flag(args, "--config")? {
-        let config = rpw_core::config::ServerConfig::read(Path::new(file))?;
-        // To stderr: whoever starts it reads where it listens on the first line of stdout.
-        for change in ci.apply_config(&config, false)? {
-            eprintln!("config: {change}");
+        match ci.apply_config(&ServerConfig::read(Path::new(file))?, false) {
+            // To stderr: whoever starts it reads where it listens on the first line of stdout.
+            Ok(changes) => changes.iter().for_each(|change| eprintln!("config: {change}")),
+            // A pipeline with an error does not keep the server from starting (an update may refuse
+            // what the version before took): it comes up with the jobs it had, and its log says why.
+            Err(refused @ ApplyError::Pipelines(_)) => {
+                refused.to_string().lines().for_each(|line| ci.log().write(&format!("config: {line}")));
+            }
+            Err(ApplyError::Core(e)) => return Err(e),
         }
     }
     // The address first: a build already waiting for an agent when the server starts makes the

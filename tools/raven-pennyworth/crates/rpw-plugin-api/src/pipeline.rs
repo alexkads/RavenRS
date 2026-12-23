@@ -204,9 +204,10 @@ pub type ReadFile<'a> = dyn Fn(&str) -> Result<Option<String>, String> + 'a;
 /// others of the same repository, a file whose shape changes with the parameters of the build, or
 /// a job that allows what the file alone may not (sending an image to its registry).
 ///
-/// **How it works.** The core fills it when it makes a build. Where there is no job (the check of
-/// a text in the panel, a command), what is missing is empty and [`files`](Self::files) is
-/// `None`.
+/// **How it works.** The core fills it when it makes a build, and before it keeps a job of a
+/// configuration (#1267): then as a build with no parameters, whose [`files`](Self::files) only
+/// answers that the repository is not read yet. Where there is no job (the check of a text in the
+/// panel, a command), what is missing is empty and [`files`](Self::files) is `None`.
 #[derive(Clone, Copy)]
 pub struct FormatContext<'a> {
     /// The job, by its path: its last part is the branch, in a job of many branches.
@@ -239,7 +240,8 @@ impl fmt::Debug for FormatContext<'_> {
 /// **How it works.** When a build is asked for, the core reads the job's text with the format
 /// the job names (or the one whose [`file_names`](Self::file_names) has the file's name). Every
 /// node kind the flow uses has to be in the catalog of the plugins switched on; one that is not
-/// refuses the build saying which step is missing.
+/// refuses the build saying which step is missing. A configuration (`rpw aplicar`) has its pipelines
+/// read before any job is kept, and what a format refuses there refuses the whole file.
 ///
 /// **How to write one.** Make one node per step, with its stage in [`STAGE_KEY`], connected in
 /// the order they run, and start at a node of the built-in kind `manual`. Say every error at

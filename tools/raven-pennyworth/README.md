@@ -196,8 +196,13 @@ settings = { triggers = [{ id = "cron", every = "1h" }, { id = "api" }], scm = {
 - A job that did not change is left as it is; one no more in the file stays, and is said, until
   `--remover`. Credentials and builds are never touched. A field the file does not know is
   refused, naming the job and the field.
+- Every pipeline is read before anything changes, as `rpw validar` and a build read it (#1267). One
+  with an error refuses the whole file, saying the file and the line, and every job stays as it was.
+  What only a build can tell is left to it: a pipeline that comes from the repository or takes other
+  files of it, and one whose format is of a plugin that is off, or that this same file configures.
 - `POST /api/ci/jobs` saves one job (JSON, with its pipeline) and `POST /api/ci/config[?remover=1]`
-  a whole configuration: only administrators.
+  a whole configuration: only administrators. For a pipeline with an error both answer 400
+  `pipeline`, with `errors` (`job`, `line`, `message`), and nothing changes.
 
 ## A job of many branches on GitHub
 

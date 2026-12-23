@@ -3,8 +3,9 @@
 //! applied again (the next build runs the new pipeline), a job taken out kept until `--remover`,
 //! and the routes refused to who is not an administrator.
 
-use std::path::Path;
-use std::process::Output;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -60,7 +61,7 @@ fn wait_for(running: &Running, key: &str, job: &str, text: &str) -> String {
     }
 }
 
-fn file(dir: &Path, agenda: &str, with_manual: bool) -> std::path::PathBuf {
+fn file(dir: &Path, agenda: &str, with_manual: bool) -> PathBuf {
     let mut text = "[plugins.cron]\nsettings = { tick_ms = 100 }\n\n[folders]\nnoite = \"Noturnos\"\n\n[[jobs]]\nname = \"noite/agenda\"\nfile = \"agenda.toml\"\nsettings = { triggers = [{ id = \"cron\", every = \"1s\" }] }\n".to_owned();
     if with_manual {
         text.push_str("\n[[jobs]]\nname = \"manual\"\npipeline = \"\"\"\n[[stages]]\nname = \"A mão\"\nsteps = [\"echo manual\"]\n\"\"\"\nsettings = { triggers = [{ id = \"api\" }] }\n");
@@ -101,6 +102,73 @@ fn a_file_applied_to_a_running_server_makes_its_jobs_and_a_change_takes_with_no_
     let jobs = get(&running, &key, "/api/ci/jobs");
     let names: Vec<&str> = jobs.as_array().into_iter().flatten().filter_map(|j| j["name"].as_str()).collect();
     assert_eq!(names, ["noite/agenda"]);
+}
+
+/// `rpw.toml` in `dir` with the jobs `apps/play`, whose pipeline is in a file and has a parameter of the
+/// type `kind`, and `manual`, which says `says`.
+fn two_jobs(dir: &Path, kind: &str, says: &str) -> PathBuf {
+    std::fs::create_dir_all(dir.join("pipelines")).expect("a folder");
+    std::fs::write(
+        dir.join("pipelines/play.rpw.toml"),
+        format!("[[parameters]]\nname = \"FAIXA\"\ntype = \"{kind}\"\n\n[[stages]]\nname = \"Play\"\nsteps = [\"echo {says}\"]\n"),
+    )
+    .expect("written");
+    let path = dir.join("rpw.toml");
+    let text = format!(
+        "[[jobs]]\nname = \"manual\"\ndescription = \"{says}\"\npipeline = \"\"\"\n[[stages]]\nname = \"A\"\nsteps = [\"echo {says}\"]\n\"\"\"\n\n\
+         [[jobs]]\nname = \"apps/play\"\ndescription = \"{says}\"\nfile = \"pipelines/play.rpw.toml\"\n"
+    );
+    std::fs::write(&path, text).expect("written");
+    path
+}
+
+/// What `rpw validar` says of a pipeline is what `rpw aplicar` refuses it with, and then no job changes,
+/// not even the one that is right (#1267).
+#[test]
+fn a_pipeline_validar_refuses_is_refused_by_aplicar_and_no_job_changes() {
+    let running = start_with("config-recusa", |_| {});
+    create_user(&running.dir, "bia", "Executores");
+    let (ana, bia) = (token(&running, "ana"), token(&running, "bia"));
+    let config = running.dir.join("config");
+    let summary = || {
+        let args = ["resumo", "--servidor", &format!("http://{}", running.address)];
+        said(&raven(&running.dir).args(args).env("RPW_TOKEN", &ana).output().expect("runs"))
+    };
+
+    let first = apply(&running, &ana, &two_jobs(&config, "text", "antes"), &[]);
+    assert_eq!(first.status.code(), Some(0), "{}", said(&first));
+    let (jobs, shown) = (get(&running, &ana, "/api/ci/jobs"), summary());
+    assert!(shown.contains("apps/play") && shown.contains("antes"), "{shown}");
+
+    let wrong = two_jobs(&config, "string", "depois");
+    let pipeline = config.join("pipelines/play.rpw.toml");
+    let checked = said(&raven(&running.dir).arg("validar").arg(&pipeline).output().expect("runs"));
+    let line = format!(
+        "{}: linha 3: o tipo string não existe; use bool, text, choice, choices ou checkout",
+        pipeline.display()
+    );
+    assert!(checked.lines().any(|said| said == line), "{checked}");
+    for more in [&[][..], &["--remover"]] {
+        let refused = apply(&running, &ana, &wrong, more);
+        assert_eq!(refused.status.code(), Some(5), "{}", said(&refused));
+        assert_eq!(said(&refused), format!("{line}\nnada foi aplicado: os jobs ficam como estavam\n"));
+    }
+    let as_json = apply(&running, &ana, &wrong, &["--format", "json"]);
+    let refused: Value = serde_json::from_slice(&as_json.stdout).expect("json");
+    assert_eq!(refused["codigo"], "recusado", "{refused}");
+    assert!(refused["mensagem"].as_str().is_some_and(|said| said.starts_with(&line)), "{refused}");
+    assert_eq!(get(&running, &ana, "/api/ci/jobs"), jobs);
+    assert_eq!(summary(), shown);
+
+    // Who may not apply is told only that: its pipelines were not read.
+    let denied = apply(&running, &bia, &wrong, &[]);
+    assert_eq!(denied.status.code(), Some(4), "{}", said(&denied));
+    assert!(said(&denied).contains("só administradores"), "{}", said(&denied));
+    assert!(!said(&denied).contains("linha 3"), "{}", said(&denied));
+
+    let fixed = said(&apply(&running, &ana, &two_jobs(&config, "text", "depois"), &[]));
+    assert!(fixed.contains("apps/play: mudado") && fixed.contains("manual: mudado"), "{fixed}");
+    assert!(summary().contains("depois"), "{}", summary());
 }
 
 #[test]
@@ -157,5 +225,77 @@ fn a_file_is_applied_to_the_folder_of_data_with_no_server() {
         .expect("runs");
     assert_eq!(refused.status.code(), Some(2));
     assert!(said(&refused).contains("jobs.a.file"), "{}", said(&refused));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Applies `file` to the folder of data `data`, with no server: how it ended and what it said.
+fn apply_here(data: &PathBuf, file: &Path) -> (Option<i32>, String) {
+    let done = raven(data).arg("aplicar").arg(file).env_remove("RPW_SERVIDOR").output().expect("runs");
+    (done.status.code(), said(&done))
+}
+
+/// The same refusal with no server, for the parameter and for a step that no plugin has; one of a plugin
+/// that is off is taken (#1267).
+#[test]
+fn a_wrong_pipeline_is_refused_with_no_server_too() {
+    let dir = std::env::temp_dir().join(format!("rpw-aplicar-recusa-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let data = dir.join("dados");
+    assert_eq!(apply_here(&data, &two_jobs(&dir, "text", "antes")).0, Some(0));
+    let (code, text) = apply_here(&data, &two_jobs(&dir, "string", "depois"));
+    assert_eq!(code, Some(2), "{text}");
+    let pipeline = dir.join("pipelines/play.rpw.toml");
+    assert!(text.contains(&format!("{}: linha 3: o tipo string não existe", pipeline.display())), "{text}");
+    let (code, text) = apply_here(&data, &two_jobs(&dir, "text", "antes"));
+    assert_eq!((code, text.contains("nada mudou")), (Some(0), true), "as it was: {text}");
+
+    let one = dir.join("um.toml");
+    let with = |stage: &str| {
+        let head = "[plugins.docker]\nenabled = false\n\n[[jobs]]\nname = \"um\"\npipeline = \"\"\"\n";
+        let text = format!("{head}[[stages]]\nname = \"A\"\n{stage}\n\"\"\"\n");
+        std::fs::write(&one, text).expect("written");
+        apply_here(&data, &one)
+    };
+    let (code, text) = with("steps = [{ uses = \"foguete/lancar\" }]");
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("job um: o passo ") && text.contains("que nenhum plugin deste servidor"), "{text}");
+    for _ in ["with the plugin on", "and with it off"] {
+        let (code, text) = with("container = { image = \"rust:1\" }\nsteps = [\"true\"]");
+        assert_eq!(code, Some(0), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A server whose `--config` has a pipeline with an error comes up all the same, with the jobs it had,
+/// and its log says why (#1267): an update that reads more strictly must not stop the builds.
+#[test]
+fn a_server_starts_with_the_jobs_it_had_when_a_pipeline_of_its_file_is_wrong() {
+    let dir = std::env::temp_dir().join(format!("rpw-config-inicio-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let data = dir.join("dados");
+    assert_eq!(apply_here(&data, &two_jobs(&dir, "text", "antes")).0, Some(0));
+
+    let mut server = raven(&data)
+        .args(["servir", "--endereco", "127.0.0.1:0", "--sem-atualizacao", "--config"])
+        .arg(two_jobs(&dir, "string", "depois"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the server starts");
+    let mut at = String::new();
+    BufReader::new(server.stdout.take().expect("stdout")).read_line(&mut at).expect("it says where");
+    let _ = server.kill();
+    let log = server.wait_with_output().expect("ends").stderr;
+    let log = String::from_utf8_lossy(&log);
+    assert!(at.contains("http://127.0.0.1:"), "{at}{log}");
+    let pipeline = dir.join("pipelines/play.rpw.toml");
+    for line in [
+        format!("config: {}: linha 3: o tipo string não existe", pipeline.display()),
+        "config: nada foi aplicado: os jobs ficam como estavam".to_owned(),
+    ] {
+        assert!(log.lines().any(|said| said.starts_with(&line)), "{line}: {log}");
+    }
+    let (code, text) = apply_here(&data, &two_jobs(&dir, "text", "antes"));
+    assert_eq!((code, text.contains("nada mudou")), (Some(0), true), "as they were: {text}");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -196,6 +196,10 @@ Tailscale](agents.md#a-fleet-through-tailscale). With `--remover`, a template th
 is removed, and only when the file says at least one: a server whose templates were all made by
 command keeps them. `rpw validar rpw.toml` checks the templates as well as the jobs.
 
+A pipeline with an error refuses the whole file, and nothing changes. A server started with
+`--config` comes up all the same, with the jobs it had, so that an update that reads more strictly
+does not stop the builds: the errors are in its log, after `config:`.
+
 ## Agents in containers
 
 `agent = { docker = {} }` needs the image of the agent (`pacote/docker/gerar-imagem-agente.sh`, on

@@ -43,6 +43,7 @@ use rpw_plugin_api::{CiError, HttpRequest, ROLE_ADMIN};
 use serde_json::{Value as Json, json};
 
 use crate::Ci;
+use crate::config::ApplyError;
 
 /// The prefix of the paths that come in with no token: the webhooks of other services.
 pub const OPEN_PREFIX: &str = "/hooks/";
@@ -109,6 +110,16 @@ fn from_error(e: &CiError) -> ApiResponse {
     json(status, &json!({ "error": "ci", "message": e.to_string() }))
 }
 
+/// A configuration refused; for its pipelines, each error with its job and its line.
+fn from_apply_error(e: &ApplyError) -> ApiResponse {
+    match e {
+        ApplyError::Core(e) => from_error(e),
+        ApplyError::Pipelines(errors) => {
+            json(400, &json!({ "error": "pipeline", "message": e.to_string(), "errors": errors }))
+        }
+    }
+}
+
 fn to_json(value: &impl serde::Serialize) -> Json {
     serde_json::to_value(value).unwrap_or(Json::Null)
 }
@@ -167,7 +178,8 @@ fn answer(ci: &Ci, request: &ApiRequest, who: &mut dyn FnMut() -> Option<Caller>
 /// `POST /api/ci/jobs` (one job, as a [`JobConfig`](crate::config::JobConfig) in JSON, with its
 /// pipeline in it) and `POST /api/ci/config[?remover=1]` (a whole
 /// [`ServerConfig`](crate::config::ServerConfig), its files already read): only for
-/// administrators. The triggers of what changed are watched again at once.
+/// administrators. The triggers of what changed are watched again at once. A pipeline with an error
+/// refuses the request, with nothing changed (#1267): 400 `pipeline`.
 fn write(ci: &Ci, what: &str, request: &ApiRequest, who: &mut dyn FnMut() -> Option<Caller>) -> ApiResponse {
     match who() {
         None => return unauthorized(),
@@ -181,8 +193,9 @@ fn write(ci: &Ci, what: &str, request: &ApiRequest, who: &mut dyn FnMut() -> Opt
     }
     let bad = |e: serde_json::Error| CiError::settings("corpo", format!("não deu para ler o JSON: {e}"));
     let done = if what == "jobs" {
-        serde_json::from_slice::<crate::config::JobConfig>(&request.body).map_err(bad).and_then(|job| {
-            let spec = job.spec()?;
+        let given = serde_json::from_slice::<crate::config::JobConfig>(&request.body).map_err(bad);
+        given.map_err(ApplyError::from).and_then(|job| {
+            let spec = ci.job_of(&job)?;
             let made = ci.job(&spec.name).is_err();
             let name = spec.name.clone();
             ci.save_job(spec)?;
@@ -191,12 +204,13 @@ fn write(ci: &Ci, what: &str, request: &ApiRequest, who: &mut dyn FnMut() -> Opt
         })
     } else {
         let remove = request.query.get("remover").is_some_and(|v| v == "1" || v == "true");
-        serde_json::from_slice::<crate::config::ServerConfig>(&request.body)
-            .map_err(bad)
+        let given = serde_json::from_slice::<crate::config::ServerConfig>(&request.body).map_err(bad);
+        given
+            .map_err(ApplyError::from)
             .and_then(|config| ci.apply_config(&config, remove))
             .map(|changes| json!({ "changes": changes }))
     };
-    done.map_or_else(|e| from_error(&e), |body| json(200, &body))
+    done.map_or_else(|e| from_apply_error(&e), |body| json(200, &body))
 }
 
 /// `/api/ci/drain` (#1153): `GET` says where the drain is ([`Ci::drain_report`]); `POST` with

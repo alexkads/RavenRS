@@ -211,7 +211,7 @@ one test broken: 11.2 s, 1.4 GB at the peak, and the answer named the test, `src
 | 2 | `uso` | the words of the command are wrong |
 | 3 | `sem_servidor` | the server did not answer |
 | 4 | `sem_permissao` | no key, a key the server refused, or one without the role |
-| 5 | `recusado` | the server refused: a job that is not there, a wrong value |
+| 5 | `recusado` | the server refused: a job that is not there, a wrong value, a pipeline with an error (`aplicar`) |
 | 6 | `local` | a file or the input, on this machine |
 
 With `--format json`, a refusal is `{"codigo": "sem_servidor", "saida": 3, "mensagem": "…"}` on the

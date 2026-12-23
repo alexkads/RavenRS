@@ -29,6 +29,7 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
+use rpw_core::config::{ApplyError, PipelineError, ServerConfig};
 use rpw_plugin_api::CiError;
 use serde_json::{Map, Value, json};
 
@@ -667,10 +668,10 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
 /// `aplicar ARQUIVO [--remover] --servidor URL`: the file read here, the `file` of its jobs with
 /// it, and the whole sent to `POST /api/ci/config`.
 fn aplicar(server: &Server, file: &str, args: &Args, out: &mut dyn Write) -> Said {
-    let config = rpw_core::config::ServerConfig::read(Path::new(file))?;
+    let config = ServerConfig::read(Path::new(file))?;
     let body = serde_json::to_value(&config).map_err(|e| Refused::local(e.to_string()))?;
     let path = if args.remove { "/api/ci/config?remover=1" } else { "/api/ci/config" };
-    let answer = server.post(path, &body)?;
+    let answer = server.post(path, &body).map_err(|refused| with_files(refused, &config))?;
     let changes: Vec<String> = answer["changes"]
         .as_array()
         .into_iter()
@@ -680,6 +681,19 @@ fn aplicar(server: &Server, file: &str, args: &Args, out: &mut dyn Write) -> Sai
         .collect();
     crate::apply::write_changes(out, &changes, args.json)?;
     Ok(0)
+}
+
+/// `refused`, with each pipeline the server refused said by its file, which only this machine knows.
+fn with_files(refused: Refused, config: &ServerConfig) -> Refused {
+    let mut errors: Vec<PipelineError> = serde_json::from_value(refused.errors.clone()).unwrap_or_default();
+    if errors.is_empty() {
+        return refused;
+    }
+    for error in &mut errors {
+        let job = config.jobs.iter().find(|job| job.name == error.job);
+        error.file = job.and_then(|job| job.read_from.clone());
+    }
+    Refused::new(ApplyError::Pipelines(errors).to_string())
 }
 
 /// `credencial criar NOME --tipo TIPO [--descricao TEXTO]`, with the fields in JSON in `text` (the

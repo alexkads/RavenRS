@@ -217,7 +217,7 @@ fn check_jobs(file: &Path) -> Result<(String, Vec<Value>), CiError> {
     };
     let mut errors = templates_errors(&config)?;
     for job in &config.jobs {
-        let Some(pipeline) = job.pipeline.as_deref().filter(|p| !p.trim().is_empty()) else { continue };
+        let Some(pipeline) = job.pipeline_here() else { continue };
         let name = match job.format.as_deref() {
             Some("jenkinsfile") => "Jenkinsfile",
             Some("azure-pipelines") => rpw_plugin_format_azure_pipelines::FILE_NAMES[0],
