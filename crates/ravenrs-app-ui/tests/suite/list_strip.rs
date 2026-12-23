@@ -8,7 +8,7 @@ use ravenrs_app::{
 use ravenrs_app_ui::{App, SecuredApp};
 use ravenrs_core::{AccessAction, Event, Key, Modifiers, Role as AccessRole, Size};
 use ravenrs_style::Theme;
-use ravenrs_widgets::Ui;
+use ravenrs_widgets::{LayoutIssue, Ui};
 
 fn bill() -> EntityInfo {
     EntityInfo::new("Bill")
@@ -242,4 +242,18 @@ fn the_numbers_go_one_under_the_other_in_a_narrow_window() {
     world.ui.set_viewport(Size::new(600.0, 900.0), 1.0);
     let (first, second) = tops(&mut world);
     assert!(second > first + 20.0, "one under the other below 720: {first} and {second}");
+}
+
+#[test]
+fn the_numbers_above_a_list_leave_it_the_rest_of_the_page() {
+    let mut world = plain();
+    world.click("Bills");
+    let audit = world.ui.layout_audit();
+    let short: Vec<String> = audit
+        .findings()
+        .iter()
+        .filter(|finding| finding.issue() == LayoutIssue::RoomLeft)
+        .map(ToString::to_string)
+        .collect();
+    assert!(short.is_empty(), "{short:?}");
 }
