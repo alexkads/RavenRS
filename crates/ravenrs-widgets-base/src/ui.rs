@@ -816,6 +816,7 @@ impl Ui {
         ui.system_reduced_motion = self.system_reduced_motion;
         ui.modifiers.set(self.modifiers.get());
         ui.time = self.time;
+        ui.wall_start = self.wall_start;
         ui.viewport = request.rect().size;
         ui.scale = self.scale;
         ui

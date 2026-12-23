@@ -109,6 +109,16 @@ Rows with keys have test ids that stay with the data when it sorts, filters or s
 
 `E2e::primitives()` reads the current display list without advancing time or changing the observer. It is what the channel's frame adapter encodes with the same `SessionFilm` writer; protected fields are already hidden in the drawing.
 
+## More than one window
+
+A view can open other windows with `BuildCx::window`. A session has one window until it gets screens with `E2e::with_desktop(screens, at)`, where `at` is the place of the app's window. From then on it plays the desktop: it opens, moves and closes the windows the views ask for, and `E2e::windows` lists those open, with their titles and places.
+
+`E2e::window("Preview")?` takes the session into one of them: queries, actions and drivers work there until that value is dropped, and then the session is back where it was. A window that opens or is clicked gets the keyboard, and so does the one the session was taken into, when a key is pressed there. From the app's window, keys go to the one that has it, as on a real desktop.
+
+`Locator::drag_to_desktop` drags a part to a point of the desktop, on another screen too; `desktop_down`, `desktop_to` and `desktop_up` do it step by step. `InWindow::close` and `InWindow::place` do what the system does to a window.
+
+A point of the desktop is a logical pixel on every screen, a film shows the app's window only, and the real windows of `--headed` are not driven this way.
+
 ## Finding a target's declaration
 
 Enable `e2e-source` in the app under test (`ravenrs`, `ravenrs-widgets`, `ravenrs-e2e` and `ravenrs-e2e-wire` expose the feature). `E2e::source(&query)` returns the static Rust caller location of `ViewExt::test_id` or `BuildCx::test_id`. It follows the test id when a container passes it to its first accessible child, and a child's own id keeps its own origin. Without an explicit test tag, `Button::new` and `Text::{new,bound,dynamic}` record their constructor's caller. Queries by role, text or position use that same recorded location. An explicit tag takes priority. The origin stays the same when the screen is reordered or reactive text changes.

@@ -5920,7 +5920,9 @@ method testing::DataGridDriver::within
 method testing::DockDriver::dock_back
 method testing::DockDriver::float
 method testing::DockDriver::join
+method testing::DockDriver::move_to_screen
 method testing::DockDriver::new
+method testing::DockDriver::open_in_window
 method testing::FlowCanvasDriver::connect
 method testing::FlowCanvasDriver::move_node
 method testing::FlowCanvasDriver::new
