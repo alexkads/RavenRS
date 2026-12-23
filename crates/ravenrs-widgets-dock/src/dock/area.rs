@@ -2066,6 +2066,9 @@ impl View for DockArea {
         );
         cx.report_frame(node);
         cx.clip(node);
+        if self.height.is_none() {
+            cx.fills(node);
+        }
         let name = self.label.clone().unwrap_or_else(|| labels.dock_area_name.clone());
         cx.semantics(node, Semantics::new(Role::Group).name(name));
         node

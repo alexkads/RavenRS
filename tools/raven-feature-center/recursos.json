@@ -113,6 +113,7 @@
 {"crate": "ravenrs-widgets-base", "tipo": "Link", "pagina": "Ligações e posição", "recursos": ["icon", "muted", "new", "style"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Menubar", "pagina": "Barras da janela", "recursos": ["item", "menu", "new", "separator"]},
 {"crate": "ravenrs-widgets-base", "tipo": "NinePointAnchor", "pagina": "Ligações e posição", "recursos": ["cell_size", "label", "new"]},
+{"crate": "ravenrs-widgets-base", "tipo": "Nothing", "pagina": "Grade e camadas", "recursos": []},
 {"crate": "ravenrs-widgets-base", "tipo": "PageHeader", "pagina": "Seções e cabeçalhos", "recursos": ["action", "badge", "compact", "description", "new"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Pagination", "pagina": "Números e páginas", "recursos": ["compact", "labels", "new"]},
 {"crate": "ravenrs-widgets-base", "tipo": "Popover", "pagina": "Camadas por cima", "recursos": ["min_width", "new", "padding", "placement", "surface"]},

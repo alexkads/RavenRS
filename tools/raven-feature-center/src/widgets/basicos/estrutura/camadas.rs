@@ -1,5 +1,6 @@
-//! `Grid`, `ZStack` and `Spacer`, every feature: a grid whose columns change with a click, layers
-//! aligned each way, and the room a spacer takes and keeps. A line says what changed.
+//! `Grid`, `ZStack`, `Spacer` and `Nothing`, every feature: a grid whose columns change with a
+//! click, layers aligned each way, the room a spacer takes and keeps, and a place with nothing to
+//! show, which takes none. A line says what changed.
 
 use ravenrs::prelude::*;
 
@@ -28,7 +29,7 @@ fn block(width: f32, height: f32) -> Canvas {
     .size(width, height)
 }
 
-/// The page: the grid, the layers and the spacer.
+/// The page: the grid, the layers, the spacer and the place with nothing to show.
 #[derive(Debug, Default)]
 pub struct GridLayersPage;
 
@@ -36,6 +37,7 @@ impl View for GridLayersPage {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let narrow = cx.viewport().width < 720.0;
         let columns = cx.use_state(|| 1_usize);
+        let low = cx.use_state(|| true);
         let event = cx.use_state(|| String::from("Nada mudou ainda"));
 
         // The grid, with its column count picked by buttons.
@@ -108,11 +110,35 @@ impl View for GridLayersPage {
         .spacing(8.0)
         .align(Align::Stretch);
 
+        // A warning only while the stock is low: with nothing in its place, the name and the price
+        // stay one spacing apart.
+        let running_low = low.get();
+        let warning: AnyView = if running_low {
+            Box::new(Badge::new("Estoque baixo").tone(Tone::Warning))
+        } else {
+            Box::new(Nothing)
+        };
+        let (action, done) = if running_low {
+            ("Repor o café", "Café reposto: o aviso saiu e não deixou espaço")
+        } else {
+            ("Vender o café", "Café vendido: o aviso voltou ao lugar dele")
+        };
+        let said = event.clone();
+        let product = VStack::new((
+            VStack::new((Text::new("Café em grão"), warning, Text::new("R$ 39,90"))).spacing(12.0),
+            Button::new(action).style(ButtonStyle::Secondary).size(ButtonSize::Small).on_click(move || {
+                low.set(!running_low);
+                said.set(done.to_owned());
+            }),
+        ))
+        .spacing(8.0);
+
         cx.child(
             &VStack::new((
                 VStack::new((heading("Grade"), grid)).spacing(8.0),
                 VStack::new((heading("Camadas"), layers)).spacing(8.0),
                 VStack::new((heading("Espaçador"), toolbar)).spacing(8.0),
+                VStack::new((heading("Lugar vazio"), product)).spacing(8.0),
                 Text::bound(&event, |said| format!("Evento: {said}")),
             ))
             .spacing(20.0)

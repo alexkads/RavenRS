@@ -653,7 +653,7 @@ impl View for LogView {
         } else {
             vec![list]
         };
-        cx.container(
+        let node = cx.container(
             LayoutStyle {
                 spacing: 8.0,
                 min_width: Some(0.0),
@@ -664,7 +664,11 @@ impl View for LogView {
             },
             &children,
             Paint::None,
-        )
+        );
+        if self.fill {
+            cx.fills(node);
+        }
+        node
     }
 }
 

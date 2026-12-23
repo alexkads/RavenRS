@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ravenrs_core::{Brush, Color, Event, ImageData, Point, PointerButton, Primitive, Quad, Rect, Size};
-use ravenrs_layout::{Align, Justify};
+use ravenrs_layout::{Align, Axis, Justify, LayoutStyle};
 use ravenrs_reactive::State;
 use ravenrs_style::{Semantic, Theme};
 use ravenrs_widgets::*;
@@ -77,6 +77,68 @@ fn space_between_and_wrapping() {
         .spacing(0.0)
         .wrap());
     assert_eq!(fill_rect(&ui2, Color::hex(0x00ff00)).y(), 20.0, "the second block wraps to a new line");
+}
+
+/// Where the second of two blocks 20 tall starts in a column with a gap of 14 and `between` in it.
+fn second_block_under(between: impl View + 'static) -> f32 {
+    let (first, second) = (block(RED, 10.0, 20.0), block(0x00ff00, 10.0, 20.0));
+    fill_rect(&ui(VStack::new((first, between, second)).spacing(14.0)), Color::hex(0x00ff00)).y()
+}
+
+#[test]
+fn nothing_and_an_empty_stack_take_no_gap() {
+    assert_eq!(second_block_under(block(0x0000ff, 10.0, 5.0)), 53.0, "what is there has a gap of its own");
+    assert_eq!(second_block_under(Nothing), 34.0);
+    assert_eq!(second_block_under(None::<Text>), 34.0);
+    assert_eq!(second_block_under(VStack::new(Vec::<Text>::new())), 34.0);
+    assert_eq!(second_block_under(HStack::new(Vec::<Text>::new())), 34.0);
+    assert_eq!(second_block_under(Grid::new(3, Vec::<Text>::new())), 34.0);
+}
+
+/// A stack with nothing inside, made as a component makes its boxes.
+struct Hollow(fn(&mut BuildCx<'_>) -> NodeId);
+
+impl View for Hollow {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        (self.0)(cx)
+    }
+}
+
+#[test]
+fn an_empty_stack_that_paints_keeps_its_place() {
+    let bare = Hollow(|cx| cx.container(LayoutStyle::stack(Axis::Vertical), &[], Paint::None));
+    assert_eq!(second_block_under(bare), 34.0);
+    let painted = Hollow(|cx| {
+        let paint = Paint::Quad(QuadPaint::new(Color::hex(0x0000ff)));
+        cx.container(LayoutStyle::stack(Axis::Vertical), &[], paint)
+    });
+    assert_eq!(second_block_under(painted), 48.0);
+    let anchor = Hollow(|cx| {
+        let node = cx.container(LayoutStyle::stack(Axis::Vertical), &[], Paint::None);
+        cx.overlay(node, Placement::Below, &Text::new("Layer"), None);
+        node
+    });
+    assert_eq!(second_block_under(anchor), 48.0, "a layer stands by where it is");
+}
+
+#[test]
+fn a_view_that_measures_itself_through_an_empty_stack_still_hears_its_width() {
+    struct Ruler(Rc<Cell<f32>>);
+    impl View for Ruler {
+        fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+            if let Some(room) = cx.scroll_viewport() {
+                self.0.set(room.width);
+            }
+            let style =
+                LayoutStyle { align_self: Some(Align::Stretch), ..LayoutStyle::stack(Axis::Vertical) };
+            let node = cx.container(style, &[], Paint::None);
+            cx.report_frame(node);
+            node
+        }
+    }
+    let heard = Rc::new(Cell::new(0.0));
+    let _ui = ui(VStack::new((Text::new("above"), Ruler(heard.clone()))));
+    assert_eq!(heard.get(), 800.0);
 }
 
 #[test]

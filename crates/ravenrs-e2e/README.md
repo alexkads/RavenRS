@@ -31,6 +31,8 @@ While a modal dialog is open, only the dialog is in the tree. A query for someth
 
 `locator.expect()` gives `to_have_value`, `to_have_name`, `to_be_checked`, `to_be_disabled`, `to_be_enabled`, `to_be_focused`, `to_be_visible` and `to_have_count`. A secret value (a password field) is never compared or shown: `to_have_value` fails with `E2E_PROTECTED_VALUE`, and the snapshot writes `value=protected`.
 
+Two checks look at the whole screen. `e2e.expect_layout()` fails when something spoils its layout with no error to tell it, such as a part with no size that still costs its stack's spacing or a data grid that ends before its page does, and says where, how many pixels and how to fix it (`Ui::layout_audit`). `e2e.expect_still()` moves the session's clock until no animation runs, for 2 s at most, and fails with what still slides.
+
 ## The screen as text
 
 `E2e::snapshot()` writes one line per node, children indented under their parents:

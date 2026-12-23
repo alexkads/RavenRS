@@ -156,6 +156,7 @@ impl<V: View> View for Tooltip<V> {
             LayoutStyle { align_self: Some(Align::Fit), ..LayoutStyle::stack(Axis::Horizontal) }
         };
         let node = cx.container(style, &[child], Paint::None);
+        cx.shell(node);
         // Hoverable even when the content itself is not interactive.
         cx.cursor(node, CursorIcon::Default);
         let now = cx.now();

@@ -12,7 +12,7 @@ use ravenrs_style::{SPACING, Semantic, TextStyle, Weight};
 use crate::context::{BuildCx, NodeId};
 use crate::text_field::{Cursor, byte_index};
 use crate::{
-    Alert, AnyView, Button, ButtonSize, FieldDrag, FilterField, FilterFieldKind, HStack, IconName,
+    Alert, AnyView, Button, ButtonSize, FieldDrag, FilterField, FilterFieldKind, HStack, IconName, Nothing,
     ScrollView, SidebarItem, Text, TextArea, TextField, Tone, VStack, View, ViewExt,
 };
 
@@ -391,7 +391,7 @@ impl View for ExpressionEditor {
                     .align(Align::Start),
                 )
             }
-            None => Box::new(VStack::new(Vec::<AnyView>::new())),
+            None => Box::new(Nothing),
         };
 
         let preview = self.preview.as_ref().filter(|_| !text.trim().is_empty()).map(|(worked, words)| {

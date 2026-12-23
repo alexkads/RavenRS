@@ -171,6 +171,11 @@ pub enum Command {
         /// The state, in English or in Portuguese.
         state: String,
     },
+    /// Nothing on the screen spoils its layout, as [`E2e::expect_layout`] looks at it: no part with
+    /// no size costs its stack's spacing, and what fills its place gets to the end of it.
+    Layout,
+    /// The screen comes to rest with nothing done to it, as [`E2e::expect_still`] looks at it.
+    Still,
     /// Opens the item, if it is closed.
     Expand {
         /// `#id` or the text shown.
@@ -336,6 +341,9 @@ impl Command {
                     None => e2e.wait_until(WAIT, |e| e.find(&q).map(drop)),
                 }
             }
+            // It gives the screen its own time, on the session's clock: how fast the computer is
+            // does not count.
+            Self::Still => e2e.expect_still(),
             _ => {
                 if let Some(t) = self.acts_on() {
                     let q = target(t);
@@ -406,7 +414,9 @@ impl Command {
                     State::Count(count) => expect.to_have_count(count),
                 }
             }
+            Self::Layout => e2e.expect_layout(),
             Self::Wait { .. }
+            | Self::Still
             | Self::Snapshot
             | Self::Bye
             | Self::Release

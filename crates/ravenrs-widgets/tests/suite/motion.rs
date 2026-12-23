@@ -4,8 +4,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ravenrs_animation::Transition;
-use ravenrs_core::{Brush, Color, Effect, Event, Point, PointerButton, Primitive, Quad, Size};
-use ravenrs_layout::{Axis, LayoutStyle};
+use ravenrs_core::{Brush, Color, Effect, Event, Point, PointerButton, Primitive, Quad, Rect, Role, Size};
+use ravenrs_layout::{Align, Axis, LayoutStyle};
 use ravenrs_reactive::State;
 use ravenrs_style::{Semantic, Theme};
 use ravenrs_widgets::*;
@@ -73,6 +73,44 @@ impl<V: View> View for Counting<V> {
         self.1.set(self.1.get() + 1);
         self.0.build(cx)
     }
+}
+
+/// A view after an empty box of its stack that is as long as the state says, and pushes it along.
+struct After<V>(Axis, State<f32>, V);
+
+impl<V: View> View for After<V> {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let long = Some(self.1.get());
+        let (width, height) = if self.0 == Axis::Horizontal { (long, None) } else { (None, long) };
+        let gap = cx.container(LayoutStyle { width, height, ..LayoutStyle::leaf() }, &[], Paint::None);
+        let view = cx.child(&self.2);
+        let style = LayoutStyle { align: Align::Stretch, ..LayoutStyle::stack(self.0) };
+        cx.container(style, &[gap, view], Paint::None)
+    }
+}
+
+/// A white square that glides when it changes place.
+struct Glider;
+
+impl View for Glider {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let t = cx.theme().motion.snappy;
+        let node = cx.container(
+            LayoutStyle { width: Some(20.0), height: Some(20.0), ..LayoutStyle::leaf() },
+            &[],
+            Paint::Quad(QuadPaint::new(Color::WHITE)),
+        );
+        cx.motion(node, Motion::new().layout(t));
+        node
+    }
+}
+
+/// Where the [`Glider`] shows.
+fn glider(ui: &Ui) -> Point {
+    let Some(square) = quads(ui).into_iter().find(|q| fill(q) == Color::WHITE) else {
+        panic!("the glider is not on the screen");
+    };
+    square.rect.origin
 }
 
 #[test]
@@ -338,6 +376,283 @@ fn scrolling_does_not_count_as_layout_motion() {
     ui.update();
     assert!(!ui.is_animating());
     assert_eq!(quads(&ui)[0].rect.y(), y - 50.0, "follows the finger exactly");
+}
+
+#[test]
+fn what_moves_with_its_stack_does_not_animate_and_what_changes_place_in_it_does() {
+    let (above, before) = (State::new(10.0_f32), State::new(10.0_f32));
+    let row = After(Axis::Horizontal, before.clone(), Glider);
+    let mut ui = running(After(Axis::Vertical, above.clone(), row));
+    let start = glider(&ui);
+    let mut t = 0.0;
+    above.set(60.0);
+    ui.update();
+    assert!(!ui.is_animating(), "it only went along with its row");
+    assert_eq!(glider(&ui), Point::new(start.x, start.y + 50.0));
+    before.set(110.0);
+    ui.update();
+    frames(&mut ui, &mut t, 3);
+    let mid = glider(&ui);
+    assert!(mid.x > start.x && mid.x < start.x + 100.0, "on its way along the row: {mid:?}");
+    // The row moves with the slide half way, and the rest of the way stays the same.
+    above.set(10.0);
+    ui.update();
+    let along = glider(&ui);
+    assert!((along.x - mid.x).abs() < 0.01 && (along.y - start.y).abs() < 0.01, "{mid:?} to {along:?}");
+    settle(&mut ui, &mut t);
+    assert_eq!(glider(&ui), Point::new(start.x + 100.0, start.y));
+}
+
+#[test]
+fn a_node_that_goes_from_one_box_to_another_still_glides() {
+    struct Board(State<bool>);
+    impl View for Board {
+        fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+            let card = vec![cx.keyed_child(7, &Glider)];
+            let columns = if self.0.get() { [vec![], card] } else { [card, vec![]] };
+            let columns = columns.map(|cards| {
+                let style = LayoutStyle { width: Some(200.0), ..LayoutStyle::stack(Axis::Vertical) };
+                cx.container(style, &cards, Paint::None)
+            });
+            cx.container(LayoutStyle::stack(Axis::Horizontal), &columns, Paint::None)
+        }
+    }
+    let over = State::new(false);
+    let mut ui = running(Board(over.clone()));
+    let mut t = 0.0;
+    assert_eq!(glider(&ui).x, 0.0);
+    over.set(true);
+    ui.update();
+    frames(&mut ui, &mut t, 3);
+    let mid = glider(&ui).x;
+    assert!(mid > 0.0 && mid < 200.0, "on its way between the columns: {mid}");
+    settle(&mut ui, &mut t);
+    assert_eq!(glider(&ui).x, 200.0);
+}
+
+#[test]
+fn a_child_that_stays_put_while_its_stack_moves_does_not_jump() {
+    // Against the end of the column, the row grows the other way and leaves the glider in place.
+    let before = State::new(10.0_f32);
+    let row = After(Axis::Horizontal, before.clone(), Glider);
+    let mut ui = running(VStack::new((row,)).align(Align::End).width(400.0));
+    let start = glider(&ui);
+    assert_eq!(start.x, 380.0);
+    before.set(60.0);
+    ui.update();
+    assert!(!ui.is_animating());
+    assert_eq!(glider(&ui), start);
+}
+
+#[test]
+fn what_glides_inside_a_box_that_glides_does_not_travel_twice() {
+    struct Tray;
+    impl View for Tray {
+        fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+            let t = cx.theme().motion.snappy;
+            let inside = cx.child(&Glider);
+            let node = cx.container(
+                LayoutStyle { width: Some(60.0), height: Some(60.0), ..LayoutStyle::stack(Axis::Horizontal) },
+                &[inside],
+                Paint::Quad(QuadPaint::new(Color::BLACK)),
+            );
+            cx.motion(node, Motion::new().layout(t));
+            node
+        }
+    }
+    let before = State::new(0.0_f32);
+    let mut ui = running(After(Axis::Horizontal, before.clone(), Tray));
+    let mut t = 0.0;
+    before.set(200.0);
+    ui.update();
+    frames(&mut ui, &mut t, 3);
+    let tray = quads(&ui)[0].rect.x();
+    assert!(tray > 0.0 && tray < 200.0, "the tray is on its way: {tray}");
+    let inside = glider(&ui).x;
+    assert!((inside - tray).abs() < 0.01, "and carries what is in it: {inside} in {tray}");
+}
+
+#[test]
+fn a_layer_goes_along_with_its_anchor_and_glides_when_the_anchor_changes_place() {
+    struct Hinted(State<f32>);
+    impl View for Hinted {
+        fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+            let mut block = |width| {
+                let style = LayoutStyle { width: Some(width), height: Some(10.0), ..LayoutStyle::leaf() };
+                cx.container(style, &[], Paint::None)
+            };
+            let (gap, anchor) = (block(self.0.get()), block(10.0));
+            cx.overlay(anchor, Placement::Right, &Glider, None);
+            cx.container(LayoutStyle::stack(Axis::Horizontal), &[gap, anchor], Paint::None)
+        }
+    }
+    let before = State::new(10.0_f32);
+    let room = |height| Spacer::new().frame(Some(10.0), Some(height));
+    let page = ScrollView::new((room(100.0), Hinted(before.clone()), room(1000.0))).height(300.0);
+    let mut ui = running(page);
+    let start = glider(&ui);
+    let mut t = 0.0;
+    ui.handle_event(&Event::Scroll { position: Point::new(10.0, 10.0), delta: Point::new(0.0, -50.0) });
+    ui.update();
+    assert!(!ui.is_animating(), "it is on the page that scrolled");
+    assert_eq!(glider(&ui), Point::new(start.x, start.y - 50.0));
+    before.set(110.0);
+    ui.update();
+    frames(&mut ui, &mut t, 3);
+    let mid = glider(&ui).x;
+    assert!(mid > start.x && mid < start.x + 100.0, "on its way from one place to the next: {mid}");
+    settle(&mut ui, &mut t);
+    assert_eq!(glider(&ui).x, start.x + 100.0);
+}
+
+#[test]
+fn what_a_tooltip_a_menu_or_a_hover_card_is_around_still_slides() {
+    let around: [AnyView; 3] = [
+        Box::new(Tooltip::new(Glider, "Tip")),
+        Box::new(ContextMenu::new(Glider).item(MenuItem::new("Copy"))),
+        Box::new(HoverCard::new(Glider, Text::new("More"))),
+    ];
+    for view in around {
+        let before = State::new(0.0_f32);
+        let mut ui = running(After(Axis::Horizontal, before.clone(), view));
+        let mut t = 0.0;
+        before.set(200.0);
+        ui.update();
+        frames(&mut ui, &mut t, 3);
+        let mid = glider(&ui).x;
+        assert!(mid > 0.0 && mid < 200.0, "on its way: {mid}");
+        settle(&mut ui, &mut t);
+        assert_eq!(glider(&ui).x, 200.0);
+    }
+}
+
+#[test]
+fn the_marker_of_tabs_goes_along_with_a_bar_that_moves() {
+    let (above, selected) = (State::new(0.0_f32), State::new(0_usize));
+    let tabs = Tabs::new(selected.binding()).tab("One", Text::new("a")).tab("A second", Text::new("b"));
+    let mut ui = running(After(Axis::Vertical, above.clone(), tabs));
+    let marker = |ui: &Ui| {
+        quads(ui).into_iter().find(|q| q.rect.height() == 2.0 && fill(q).a > 0.5).expect("marker").rect
+    };
+    let first = marker(&ui);
+    let mut t = 0.0;
+    selected.set(1);
+    ui.update();
+    frames(&mut ui, &mut t, 3);
+    let mid = marker(&ui);
+    assert!(mid.x() > first.x(), "on its way to the other tab");
+    above.set(80.0);
+    ui.update();
+    let along = marker(&ui);
+    assert!((along.x() - mid.x()).abs() < 0.01, "{mid:?} to {along:?}: still on its way");
+    assert!((along.y() - mid.y() - 80.0).abs() < 0.01, "{mid:?} to {along:?}: down with the bar at once");
+    settle(&mut ui, &mut t);
+    let last = marker(&ui);
+    assert!(mid.x() < last.x() && last.y() == first.y() + 80.0, "{last:?}");
+    // Both in one build: it slides from tab to tab, and the bar takes it along.
+    selected.set(0);
+    above.set(0.0);
+    ui.update();
+    frames(&mut ui, &mut t, 3);
+    let back = marker(&ui);
+    assert!((back.y() - first.y()).abs() < 0.01, "{back:?}");
+    assert!(back.x() > first.x() && back.x() < last.x(), "{back:?}");
+}
+
+#[test]
+fn toasts_at_the_bottom_still_slide_to_make_room() {
+    let toasts = Toasts::new();
+    let mut ui = running(VStack::new((Toaster::new(toasts.clone()),)));
+    let mut t = 0.0;
+    let top_card =
+        |ui: &Ui| quads(ui).into_iter().map(|q| q.rect).find(|rect| rect.width() == 360.0).expect("a toast");
+    toasts.show_until_closed("Saved", "The first one.", Tone::Success);
+    settle(&mut ui, &mut t);
+    let alone = top_card(&ui);
+    toasts.show_until_closed("Sent", "The second one.", Tone::Success);
+    ui.update();
+    frames(&mut ui, &mut t, 3);
+    let moving = top_card(&ui);
+    settle(&mut ui, &mut t);
+    let above = top_card(&ui);
+    assert!(above.y() < alone.y() - alone.height(), "{alone:?} to {above:?}: over the new one");
+    assert!(moving.y() < alone.y() && moving.y() > above.y(), "on its way: {moving:?}");
+}
+
+#[test]
+fn the_dots_of_a_carousel_go_along_when_it_moves() {
+    let above = State::new(0.0_f32);
+    let slides = ["a", "b", "c"].map(|word| -> AnyView { Box::new(Text::new(word)) });
+    let mut ui = running(After(Axis::Vertical, above.clone(), Carousel::new(slides.into())));
+    let dots = |ui: &Ui| -> Vec<Rect> {
+        quads(ui).into_iter().map(|q| q.rect).filter(|rect| rect.height() == 8.0).collect()
+    };
+    settle(&mut ui, &mut 0.0);
+    let down: Vec<Rect> = dots(&ui).iter().map(|dot| dot.translate(Point::new(0.0, 80.0))).collect();
+    assert_eq!(down.len(), 3);
+    above.set(80.0);
+    ui.update();
+    assert!(!ui.is_animating());
+    assert_eq!(dots(&ui), down);
+}
+
+#[cfg(feature = "charts")]
+#[test]
+fn the_hint_of_a_chart_goes_along_with_a_chart_that_moves() {
+    use ravenrs_core::{Key, Modifiers};
+    let above = State::new(40.0_f32);
+    let chart = Chart::new(ChartKind::Bar).categories(["A", "B", "C"]).series("S", [1.0, 3.0, 2.0]);
+    let mut ui = running(After(Axis::Vertical, above.clone(), chart));
+    let mut t = 0.0;
+    for key in [Key::Tab, Key::ArrowRight] {
+        ui.handle_event(&Event::KeyDown { key, modifiers: Modifiers::default() });
+        ui.update();
+    }
+    settle(&mut ui, &mut t);
+    let hint = |ui: &Ui| quads(ui).into_iter().find(|q| q.shadow.is_some()).expect("the hint").rect;
+    let before = hint(&ui);
+    above.set(100.0);
+    ui.update();
+    let after = hint(&ui);
+    assert!(!ui.is_animating());
+    assert_eq!((after.x(), after.y()), (before.x(), before.y() + 60.0));
+}
+
+#[test]
+fn a_dock_tab_still_slides_to_make_room_for_the_one_dragged() {
+    let layout = State::new(DockLayout::new().center(DockNode::tabs(["photo", "layers"])));
+    let panels = vec![DockPanel::new("photo", "Photo"), DockPanel::new("layers", "Layers")];
+    let content = |id: &str| -> AnyView { Box::new(Text::new(id.to_owned())) };
+    let mut ui = running(DockArea::new(layout.binding(), panels, content).height(600.0));
+    let mut t = 0.0;
+    frames(&mut ui, &mut t, 6);
+    let place = |ui: &mut Ui, name: &str| {
+        let tree = ui.access_tree();
+        let tab = tree.nodes.iter().find(|n| n.role == Role::Tab && n.name.as_deref() == Some(name));
+        tab.expect("the tab").bounds
+    };
+    let (photo, layers) = (place(&mut ui, "Photo"), place(&mut ui, "Layers"));
+    // The open tab is the one with a ground of its own.
+    let ground = Theme::raven_dark().color(Semantic::Surface);
+    let shown = |ui: &Ui| {
+        let open = quads(ui).into_iter().find(|q| fill(q) == ground && q.rect.height() == photo.height());
+        open.expect("the open tab").rect.x()
+    };
+    let hold = layers.center();
+    ui.handle_event(&Event::PointerMove { position: hold });
+    ui.handle_event(&Event::PointerDown { position: hold, button: PointerButton::Primary });
+    ui.update();
+    // Far enough to be a drag, still in its own place, and then over the first tab.
+    for x in [hold.x - 6.0, photo.x() + 2.0] {
+        ui.handle_event(&Event::PointerMove { position: Point::new(x, hold.y) });
+        frames(&mut ui, &mut t, 2);
+    }
+    let there = place(&mut ui, "Photo").x();
+    let mid = shown(&ui);
+    assert!(there > photo.x(), "it makes room: {there}");
+    assert!(mid > photo.x() && mid < there, "on its way: {mid}");
+    frames(&mut ui, &mut t, 12);
+    assert_eq!(shown(&ui), there);
 }
 
 #[test]

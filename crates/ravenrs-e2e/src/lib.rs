@@ -45,6 +45,7 @@
 
 mod actions;
 mod error;
+mod layout;
 mod observe;
 mod patience;
 mod query;

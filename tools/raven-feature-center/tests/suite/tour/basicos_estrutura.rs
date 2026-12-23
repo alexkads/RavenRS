@@ -78,6 +78,26 @@ fn the_grid_changes_its_columns_and_the_layers_align() {
 }
 
 #[test]
+fn a_place_with_nothing_to_show_leaves_no_space_behind() {
+    let mut c = Center::memory("ana");
+    c.press("Grade e camadas");
+    // How far the price stands below the name of the coffee.
+    let gap = |c: &mut Center| {
+        c.settle();
+        let tree = c.ui.access_tree();
+        let at = |text: &str| tree.nodes.iter().find(|n| n.name.as_deref() == Some(text)).expect(text).bounds;
+        at("R$ 39,90").y() - at("Café em grão").max_y()
+    };
+    assert!(c.says("Estoque baixo"), "the stock is low at first: {:?}", c.texts());
+    assert!(gap(&mut c) > 24.0, "the warning, with a spacing on each side: {}", gap(&mut c));
+    c.press("Repor o café");
+    assert!(c.says("Café reposto") && !c.says("Estoque baixo"), "{:?}", c.texts());
+    assert!((gap(&mut c) - 12.0).abs() < 0.5, "only the spacing of the column: {}", gap(&mut c));
+    c.press("Vender o café");
+    assert!(c.says("Café vendido") && c.says("Estoque baixo"), "the warning is back: {:?}", c.texts());
+}
+
+#[test]
 fn the_splitter_moves_by_key_and_the_details_open() {
     let mut c = Center::memory("ana");
     c.press("Dividir e recolher");

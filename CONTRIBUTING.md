@@ -101,6 +101,18 @@ cx.on_access(row, &[AccessAction::Expand, AccessAction::Collapse], move |action,
 
 A type with nothing on the screen is `{"sem_tela": true}`; one that does not keep the contract yet is `{"pendente": true, "issue": N}`, with the open issue of its family (#737 to #741).
 
+### A screen checks itself
+
+A layout goes wrong with no error to tell it: a gap where nothing is drawn, a grid that ends halfway down its page, a switch that slides into place when the page opens. `Ui::layout_audit` finds these with no picture and says where, by the roles and names a screen reader hears, and how many pixels (#1232):
+
+```text
+Window > Grid "Plugins" fills its place, but 95 px stay empty under it
+```
+
+- A component that is there to fill the room around it, as a data grid with no height of its own, says so with `BuildCx::fills`, or the audit cannot tell that it ends too soon.
+- A view with nothing to show builds `Nothing`, which takes no place. To keep a blank place on purpose, use `Spacer::new()`.
+- A test that opens a page of an app asks for a clean audit: `let audit = ui.layout_audit(); assert!(audit.is_empty(), "{audit}");`. With a driver it is `E2e::expect_layout` and `E2e::expect_still`, and in a `.raventest`, `check layout` and `check still` (`conferir layout`, `conferir parado`).
+
 ## Adding an app
 
 The apps in `examples/` and `tools/` are the showcase of the library, so they follow its rules. An app is ready for review when it:

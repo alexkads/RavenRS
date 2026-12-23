@@ -152,6 +152,8 @@ struct Track {
     rect: Option<Animated<Rect>>,
     /// Which widget holds a shared object now. It slides only when this changes.
     owner: Option<WidgetId>,
+    /// What the node stood in, and where that was, when `rect` got its target.
+    place: Option<(WidgetId, Point)>,
     exit: Option<(Effect, Transition)>,
     surface_exit: bool,
     snapshot: Snapshot,
@@ -247,6 +249,7 @@ impl MotionSystem {
                         text: None,
                         rect: None,
                         owner: None,
+                        place: None,
                         exit: None,
                         surface_exit: false,
                         snapshot: Snapshot::default(),
@@ -325,20 +328,46 @@ impl MotionSystem {
     /// Moves layout targets to the node's frame, measured without scrolling so
     /// that scrolling does not count as moving. `snap` lands them at once.
     ///
+    /// `place` is what the node stands in and where that is. While that stays the same thing, the
+    /// node goes along with it at once, or it would trail behind what it is part of; only its own
+    /// change of place in there glides.
+    ///
     /// A shared object slides from one widget to another. While it stays on the same
     /// one it just follows it, or it would come loose when the layout around it moves.
-    pub fn sync_frame(&mut self, key: MotionKey, owner: WidgetId, frame: Rect, t: Transition, snap: bool) {
-        let t = if snap || !self.enabled || self.reduced { Transition::Instant } else { t };
+    pub fn sync_frame(
+        &mut self,
+        key: MotionKey,
+        owner: WidgetId,
+        frame: Rect,
+        place: Option<(WidgetId, Point)>,
+        t: Transition,
+        snap: bool,
+    ) {
+        let still = snap || !self.enabled || self.reduced;
         let now = self.clock;
         if let Some(track) = self.tracks.get_mut(&key) {
-            let shared = matches!(key, MotionKey::Shared(..));
-            let t = if shared && track.owner == Some(owner) { Transition::Instant } else { t };
+            let same_owner = matches!(key, MotionKey::Shared(..)) && track.owner == Some(owner);
+            let moved = match (track.place, place) {
+                (Some((was_in, from)), Some((is_in, to))) if was_in == is_in => to - from,
+                _ => Point::ZERO,
+            };
             track.owner = Some(owner);
+            track.place = place;
             match &mut track.rect {
-                Some(rect) => rect.set_target(frame, t, now),
                 None => track.rect = Some(Animated::new(frame)),
+                Some(rect) if still => rect.set_target(frame, Transition::Instant, now),
+                Some(rect) if same_owner => rect.carry(frame),
+                Some(rect) => {
+                    rect.carry(carried(rect.target(), frame, moved));
+                    rect.set_target(frame, t, now);
+                }
             }
         }
+    }
+
+    /// Whether the node of `key` is on its way from one frame to another, as of the latest paint.
+    pub fn gliding(&self, key: MotionKey) -> bool {
+        self.tracks.get(&key).and_then(|track| track.rect.as_ref()).is_some_and(Animated::is_moving)
     }
 
     /// The node's values at this frame. `shift` is what scrolling added to its frame.
@@ -464,6 +493,34 @@ impl MotionSystem {
         });
         self.active |= active;
     }
+}
+
+/// Where a node that was at `was` and goes to `now` starts from, once what it stands in took it along
+/// by `moved`: the rest of the way is its own.
+fn carried(was: Rect, now: Rect, moved: Point) -> Rect {
+    // Layout rounds to whole pixels, so what only went along may land one off.
+    const ROUNDING: f32 = 1.0;
+    if moved == Point::ZERO {
+        return was;
+    }
+    let along = |was: f32, now: f32, moved: f32| {
+        let own = now - was - moved;
+        if own.abs() > (now - was).abs() {
+            // It stayed where it shows while the rest moved: going along would make it jump.
+            was
+        } else if own.abs() <= ROUNDING {
+            now
+        } else {
+            was + moved
+        }
+    };
+    let size = |was: f32, now: f32| if (now - was).abs() <= ROUNDING { now } else { was };
+    Rect::new(
+        along(was.x(), now.x(), moved.x),
+        along(was.y(), now.y(), moved.y),
+        size(was.width(), now.width()),
+        size(was.height(), now.height()),
+    )
 }
 
 /// An overlay on the far side of its anchor exits toward it the other way.
@@ -605,4 +662,20 @@ pub fn scrim(cx: &mut BuildCx<'_>, viewport: ravenrs_core::Size) -> NodeId {
 pub fn control(cx: &mut BuildCx<'_>, node: NodeId) {
     let t = cx.theme().motion.fast;
     cx.motion(node, Motion::new().paint(t));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_node_stands_in_takes_it_along_and_only_the_rest_is_its_own_way() {
+        let at = |x: f32, y: f32| Rect::new(x, y, 30.0, 40.0);
+        let (was, down) = (at(10.0, 20.0), Point::new(0.0, 50.0));
+        assert_eq!(carried(was, at(10.0, 70.0), down), at(10.0, 70.0), "it only went along");
+        assert_eq!(carried(was, at(10.0, 71.0), down), at(10.0, 71.0), "rounded one pixel off");
+        assert_eq!(carried(was, at(40.0, 90.0), down), at(10.0, 70.0), "each way counts by itself");
+        assert_eq!(carried(was, was, down), was, "it stayed where it shows");
+        assert_eq!(carried(was, at(40.0, 20.0), Point::ZERO), was, "nothing took it along");
+    }
 }

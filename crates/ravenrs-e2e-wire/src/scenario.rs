@@ -25,11 +25,16 @@
 //! | `drag` | `arrastar` | drags the target to the part after `=` (`drag #port:a:out = #port:b:in`) |
 //! | `wait` | `esperar` | waits for the target, and for it to mention the text, if given |
 //! | `check` | `conferir` | the target's value, or name, is exactly the text |
+//! | `check layout` | `conferir layout` | nothing on the screen spoils its layout ([`Command::Layout`]) |
+//! | `check still` | `conferir parado` | the screen comes to rest by itself ([`Command::Still`]) |
 //! | `mention` | `mencionar` | the target's name or description contains the text |
 //!
 //! Every step waits a little for its target to be ready, and an action scrolls to a target out
 //! of sight, so `wait` and `scroll` are only for what takes longer or must be seen. One file
 //! serves any team; [`Scenario::write`] always writes the English words.
+//!
+//! `check layout` and `check still` take no text, and look at the whole screen as it is at that
+//! step. With `= text`, `layout` is a target like any other: the part that shows "layout".
 //!
 //! Where the files live is the QA team's choice, and the format is the same either way:
 //!
@@ -52,7 +57,8 @@ pub enum Kind {
     Click,
     /// Types the text into the target.
     Type,
-    /// The target's value, or its name, is exactly the text.
+    /// The target's value, or its name, is exactly the text. With no text, the target is `layout`
+    /// or `still` and the check is of the whole screen ([`Command::Layout`], [`Command::Still`]).
     Check,
     /// The target's name or description contains the text.
     Mention,
@@ -149,6 +155,16 @@ impl Kind {
     }
 }
 
+/// The checks of the whole screen, written with a word in place of the target and no text:
+/// `check layout`, and `check still` or `conferir parado`.
+fn whole_screen(kind: Kind, target: &str, text: Option<&str>) -> Option<Command> {
+    match (kind, target, text) {
+        (Kind::Check, "layout", None) => Some(Command::Layout),
+        (Kind::Check, "still" | "parado", None) => Some(Command::Still),
+        _ => None,
+    }
+}
+
 /// One block of a scenario.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Block {
@@ -173,6 +189,9 @@ impl Block {
 
     /// The command this block sends to the app; `None` for [`Kind::Open`], which the tool does.
     pub fn command(&self) -> Option<Command> {
+        if let Some(command) = whole_screen(self.kind, &self.target, self.text.as_deref()) {
+            return Some(command);
+        }
         let (target, text) = (self.target.clone(), self.text.clone().unwrap_or_default());
         Some(match self.kind {
             Kind::Open => return None,
@@ -269,7 +288,7 @@ impl Scenario {
                 return Err(at(i + 1, format!("bloco {}: falta o alvo", i + 1)));
             }
             let body = text("text");
-            if kind.needs_text() && body.is_none() {
+            if kind.needs_text() && body.is_none() && whole_screen(kind, &target, None).is_none() {
                 return Err(at(i + 1, format!("bloco {}: {} precisa de \"text\"", i + 1, kind.word())));
             }
             if kind == Kind::Expect
@@ -317,7 +336,7 @@ impl Scenario {
             if target.is_empty() {
                 return Err(at(format!("{} sem alvo: diga #id ou o texto que aparece", kind.word())));
             }
-            if kind.needs_text() && text.is_none() {
+            if kind.needs_text() && text.is_none() && whole_screen(kind, &target, None).is_none() {
                 return Err(at(format!(
                     "{} precisa do texto depois do alvo: {} #alvo = texto",
                     kind.word(),
@@ -470,6 +489,10 @@ pub fn scenario_schema() -> serde_json::Value {
             .iter()
             .map(|k| k.word())
             .collect();
+    // The checks of the whole screen, the only ones with no text.
+    let whole = serde_json::json!({
+        "properties": { "kind": { "const": "check" }, "target": { "enum": ["layout", "still", "parado"] } }
+    });
     serde_json::json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "$id": "https://github.com/alexkads/RavenRS/schemas/raventest.json",
@@ -489,11 +512,11 @@ pub fn scenario_schema() -> serde_json::Value {
                     "additionalProperties": false,
                     "properties": {
                         "kind": { "enum": words, "description": "the English word; the file also reads the Portuguese ones" },
-                        "target": { "type": "string", "minLength": 1, "description": "#test-id, the text shown, or for open the app's name" },
+                        "target": { "type": "string", "minLength": 1, "description": "#test-id, the text shown, or for open the app's name; for check with no text, layout or still: the whole screen" },
                         "text": { "type": "string", "description": "what to type, check or pick; for expect, the state (checked, disabled, count N...); for drag, where to drop" },
                         "title": { "type": "string", "description": "how the block is called in reports" }
                     },
-                    "if": { "properties": { "kind": { "enum": needs } } },
+                    "if": { "properties": { "kind": { "enum": needs } }, "not": whole },
                     "then": { "required": ["text"] }
                 }
             }

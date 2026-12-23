@@ -15,7 +15,7 @@ const ROOT_ID: u64 = 1;
 #[derive(Debug, Default)]
 #[doc(hidden)]
 pub struct AccessMap {
-    nodes: HashMap<u64, NodeId>,
+    pub(super) nodes: HashMap<u64, NodeId>,
     #[cfg(feature = "e2e-source")]
     sources: HashMap<u64, &'static std::panic::Location<'static>>,
 }

@@ -19,7 +19,7 @@ virtualization, editing, keyboard interaction and export.
 
 | Component | S | D | T | RavenRS |
 |---|---|---|---|---|
-| Stack (VStack/HStack), Spacer | | | | ✅ |
+| Stack (VStack/HStack), Spacer, Nothing | | | | ✅ |
 | Overlap (ZStack) | | | | ✅ `ZStack`: as large as the largest layer |
 | Page header, property row | | | | ✅ `PageHeader`, `PropertyRow` |
 | Grid layout | | ✓ | ✓ | ✅ `Grid` |
