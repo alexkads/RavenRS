@@ -584,6 +584,54 @@ fn a_card_takes_the_outputs_of_its_new_cases_and_a_case_that_leaves_takes_its_co
     assert_eq!(read, kept, "only the connection of RJ left; the one of the items that fail stays");
 }
 
+/// Where each connection out of the switch leaves from and goes to.
+#[cfg(feature = "canvas")]
+fn ways(graph: &FlowGraph) -> Vec<(&str, &str)> {
+    let out = graph.edges.iter().filter(|e| e.from.node == "state");
+    out.map(|e| (e.from.port.as_str(), e.to.node.as_str())).collect()
+}
+
+#[cfg(feature = "canvas")]
+#[test]
+fn a_case_that_only_changes_its_name_keeps_its_connection_and_its_label() {
+    let catalog = Catalog::builtin();
+    let mut graph = by_state().to_graph(&catalog);
+    graph.find_node_mut("state").expect("drawn").ports[1].label = Some("First".to_owned());
+    set_cases(&mut graph, &catalog, json!(["MG", "RJ"]));
+    assert_eq!(state_ports(&graph), ["main", "MG", "RJ", "otherwise"]);
+    assert_eq!(ways(&graph), [("MG", "sp"), ("RJ", "rj"), ("otherwise", "rest")]);
+    assert_eq!(graph.find_node("state").expect("drawn").ports[1].label.as_deref(), Some("First"));
+    let rules = catalog.run_rules(&FlowDefinition::from_graph(&graph, &catalog));
+    assert!(graph.edges.iter().all(|e| (rules.follows)(e)), "the debugger follows the new name");
+
+    // Named as the input: the way in is drawn apart, and nothing is lost.
+    set_cases(&mut graph, &catalog, json!(["main", "RJ"]));
+    assert_eq!(state_ports(&graph), ["in:main", "main", "RJ", "otherwise"]);
+    assert_eq!(ways(&graph), [("main", "sp"), ("RJ", "rj"), ("otherwise", "rest")]);
+    assert!(graph.edges.iter().any(|e| e.to.node == "state" && e.to.port == "in:main"));
+}
+
+#[cfg(feature = "canvas")]
+#[test]
+fn a_change_of_cases_that_is_not_one_new_name_moves_no_connection() {
+    let catalog = Catalog::builtin();
+    for (cases, left) in [
+        // Both names at once: which is which is not known.
+        (json!(["MG", "ES"]), &[("otherwise", "rest")][..]),
+        // One more case, and one less.
+        (json!(["SP", "RJ", "MG"]), &[("SP", "sp"), ("RJ", "rj"), ("otherwise", "rest")][..]),
+        (json!(["RJ"]), &[("RJ", "rj"), ("otherwise", "rest")][..]),
+        // The name another case has: one way out, with the connection it had.
+        (json!(["RJ", "RJ"]), &[("RJ", "rj"), ("otherwise", "rest")][..]),
+        // The same cases in another order.
+        (json!(["RJ", "SP"]), &[("SP", "sp"), ("RJ", "rj"), ("otherwise", "rest")][..]),
+    ] {
+        let mut graph = by_state().to_graph(&catalog);
+        set_cases(&mut graph, &catalog, cases.clone());
+        assert_eq!(ways(&graph), left, "{cases}");
+    }
+}
+
 #[cfg(feature = "canvas")]
 #[test]
 fn a_case_named_as_the_input_or_as_another_case_does_not_cut_the_way_in() {

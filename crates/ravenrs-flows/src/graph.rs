@@ -54,6 +54,21 @@ pub fn card(spec: &NodeSpec, id: &str, title: impl Into<String>) -> FlowNode {
     card
 }
 
+/// The old and the new name of the output that changed its name between these ports of a card:
+/// as many outputs as before, and only one, in the same place, is another.
+fn renamed_output(before: &[FlowPort], after: &[FlowPort]) -> Option<(String, String)> {
+    fn outputs(ports: &[FlowPort]) -> Vec<&str> {
+        ports.iter().filter(|p| p.direction == PortDirection::Output).map(|p| p.id.as_str()).collect()
+    }
+    let (before, after) = (outputs(before), outputs(after));
+    if before.len() != after.len() {
+        return None;
+    }
+    let mut changed = before.iter().zip(&after).filter(|(old, new)| old != new);
+    let (old, new) = changed.next()?;
+    changed.next().is_none().then(|| ((*old).to_owned(), (*new).to_owned()))
+}
+
 /// What `kind` says about itself, with the outputs `node` has as it is set up.
 fn spec_of(kind: &dyn NodeKind, node: &NodeDef) -> NodeSpec {
     NodeSpec { outputs: kind.outputs(node), ..kind.spec() }
@@ -166,9 +181,11 @@ impl Catalog {
     /// [`FlowDefinition::to_graph`] draws. Call it after changing the setup in the card's `data`:
     /// a switch has an output for each of its cases.
     ///
-    /// The connections of an output that is no longer there leave with it; the others stay, and a
-    /// port that stays keeps the side and the label the app gave it. A card of a kind the catalog
-    /// does not have is left as it is.
+    /// An output that only changed its name, with as many outputs as before and every other one in
+    /// its place, takes its connections, its side and its label to the new name. Otherwise the
+    /// connections of an output that is no longer there leave with it; the others stay, and a port
+    /// that stays keeps the side and the label the app gave it. A card of a kind the catalog does
+    /// not have is left as it is.
     ///
     /// ```
     /// use ravenrs_flows::{Catalog, FlowDefinition, GRAPH_KEY, NodeDef};
@@ -190,11 +207,23 @@ impl Catalog {
         let spec = spec_of(kind, &node);
         let before = std::mem::take(&mut card.ports);
         card.ports = self::card(&spec, id, "").ports;
+        let renamed = renamed_output(&before, &card.ports);
         for port in &mut card.ports {
-            let name = port_name(&port.id);
+            let mut name = port_name(&port.id);
+            if let Some((old, new)) = &renamed
+                && port.direction == PortDirection::Output
+                && port.id == *new
+            {
+                name = old;
+            }
             let same = |p: &&FlowPort| p.direction == port.direction && port_name(&p.id) == name;
             if let Some(kept) = before.iter().find(same) {
                 *port = FlowPort { id: port.id.clone(), ..kept.clone() };
+            }
+        }
+        if let Some((old, new)) = &renamed {
+            for edge in graph.edges.iter_mut().filter(|e| e.from.node == id && e.from.port == *old) {
+                edge.from.port.clone_from(new);
             }
         }
         // Only what was an output of the card: a connection from the error output, which no card
