@@ -2,7 +2,7 @@
 //! each step is told, a failure stops the others or not, and a run goes on from where it stopped.
 #![allow(clippy::expect_used, reason = "tests fail loudly")]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -162,10 +162,17 @@ fn cancelling_the_run_stops_every_branch_and_a_run_goes_on_from_what_they_settle
     let plan = Plan::compile(&flow, &catalog).expect("compiles");
     let token = CancelToken::new();
     let stopper = token.clone();
+    // One branch over and the other inside its long node, in whichever order the threads tell it.
+    let (over, inside) = (Cell::new(false), Cell::new(false));
     let run = Executor::new(&plan, &catalog)
         .cancel_cooperatively(token)
         .on_step(move |step| {
-            if matches!(step, Step::Settled { node: "a2", .. }) {
+            match step {
+                Step::Settled { node: "a2", .. } => over.set(true),
+                Step::Started { node: "b1" } => inside.set(true),
+                _ => return,
+            }
+            if over.get() && inside.get() {
                 stopper.cancel("enough");
             }
         })
