@@ -110,7 +110,8 @@ Rodar o conversor nos commits do `NOTICE` reproduz `src/`, `tests/` e `assets/`,
   `recursion_limit = "256"` (o do `script`), `extern crate alloc` (os `no_std`), `extern crate self
   as ravenrs_effects` (os ajudantes de teste do `aep` usados também pelos testes do `engine`),
   `allow(unreachable_patterns)` (o `_` dos `match` sobre enums `#[non_exhaustive]` de outra fonte),
-  `allow(dead_code)` em `craft` e os `allow` de lints do `third_party`.
+  `allow(dead_code)` em `craft` e os `allow` de lints do `third_party`, e os quatro `allow(rustdoc::…)`
+  dos comentários das fontes, com links que só resolviam no crate de origem (#1432).
 - `src/craft/automation/mod.rs` e `src/craft/platform/mod.rs` (as fontes com `"only"`).
 - no `lib.rs`, `automation` e `craft::automation` só fora do wasm32, como no EffectCraft (só os
   apps nativos montam o servidor MCP);
