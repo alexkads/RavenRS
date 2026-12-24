@@ -58,7 +58,9 @@ struct Row {
     name: String,
 }
 
-/// The processes of one piece of work. See the [module](self).
+/// The processes of one piece of work, even the ones that left its process group on purpose. They are
+/// found by the [`Cgroup`] they run in, by a mark in their environment and by who descends from whom
+/// ([`Kin::look`]), never by name.
 #[derive(Debug)]
 pub struct Kin {
     mark: (String, String),

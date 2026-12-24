@@ -63,7 +63,7 @@ pub struct Capabilities {
     pub keys: KeyRace,
     /// On an entity with a [row version](ravenrs_app::FieldInfo::row_version), a change to a
     /// record another program kept since it was read, or deleting it as it was read
-    /// ([`ObjectSpace::delete_read`](ravenrs_app::ObjectSpace::delete_read)), is refused as a
+    /// ([`ObjectSpace::delete_read`]), is refused as a
     /// [`SpaceError::Outdated`]; without it, the last commit wins.
     pub lost_updates_detected: bool,
 }

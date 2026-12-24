@@ -43,6 +43,10 @@
 #![recursion_limit = "256"]
 // The engine's docs point at private helpers to explain how things fit together.
 #![allow(rustdoc::private_intra_doc_links)]
+// RavenRS: the comments of the sources come as they are, and some name what was in scope only in the
+// crate they were in, or write `[0,0,0]` and `<id>` outside code. Fixed upstream, not here, where the
+// next conversion would undo it.
+#![allow(rustdoc::bare_urls, rustdoc::broken_intra_doc_links, rustdoc::invalid_html_tags, rustdoc::redundant_explicit_links)]
 // RavenRS: the sources match on the `#[non_exhaustive]` enums of other sources with a `_` arm, which
 // is unreachable now that they are one crate.
 #![allow(unreachable_patterns)]
