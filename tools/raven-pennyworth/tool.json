@@ -5,7 +5,7 @@
     "rpw"
   ],
   "package": "rpw",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "summary": "A small CI/CD server whose core holds only the queue, the model of jobs and builds and the register of plugins; every function of a CI (pipeline formats, steps, git, providers, triggers, publishers, agents) is a plugin, compiled in or a program of any language over JSON-RPC.",
   "when_to_use": [
     "To see which plugins Raven Pennyworth has, whether each is on, and why one was refused.",
@@ -83,7 +83,7 @@
     },
     {
       "command": "rpw status JOB [NUMERO] [--format json]",
-      "does": "O build no servidor (o último, sem número): estado, causa, quem pediu, duração, parâmetros, etapas e anexos."
+      "does": "O build no servidor (o último, sem número): estado, causa, quem pediu, duração, parâmetros, etapas (a que roda aparece como running, com o tempo até agora) e anexos."
     },
     {
       "command": "rpw log JOB NUMERO [--seguir] [--format json]",

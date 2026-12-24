@@ -608,9 +608,14 @@ impl Ci {
     pub fn stages(&self, job: &str, number: u64) -> Result<Vec<Stage>, CiError> {
         let row = model::build(&self.db(), job, number)?;
         let flow = FlowDefinition::from_json(&row.flow).map_err(|e| CiError::failed(e.to_string()))?;
-        let parts = self.runtime().parts(&row.run_id).map_err(runtime_error)?;
+        let runtime = self.runtime();
+        // How the run is comes first: a step that settles meanwhile is read as settled.
+        let run = runtime.get(&row.run_id).map_err(runtime_error)?.status;
+        let times = runtime.step_times(&row.run_id).map_err(runtime_error)?;
+        let starts = times.into_iter().map(|(node, start, _)| (node, start)).collect();
+        let parts = runtime.parts(&row.run_id).map_err(runtime_error)?;
         // What the running steps do now, as who runs them says (#1208, #1209).
-        Ok(model::stages_of(&flow, &parts, &self.activities_of(&row.run_id)))
+        Ok(model::stages_of(&flow, run, &parts, &starts, &self.activities_of(&row.run_id)))
     }
 
     /// The series of CPU and memory of each step of the build `number` of `job` that ran

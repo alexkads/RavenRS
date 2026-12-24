@@ -150,6 +150,42 @@ fn a_panel_opened_with_a_key_needs_no_sign_in_and_a_refused_key_asks_again() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The page of a build says which stage runs from when its first step starts, and only that one
+/// (#1164).
+#[test]
+fn the_page_of_a_build_shows_the_stage_that_runs() {
+    let dir = folder("estagio-rodando");
+    let (ci, client) = server(&dir).expect("the server of the tests");
+    let pipeline = "[[stages]]\nname = \"Demora\"\nsteps = [\"sleep 60\"]\n\n[[stages]]\nname = \"Fim\"\nsteps = [\"echo fim\"]\n";
+    ci.save_job(rpw_core::JobSpec::new("lento", "toml", pipeline)).expect("saved");
+    let number = ci.request_build(rpw_plugin_api::BuildRequest::new("lento", "teste")).expect("asked").number;
+    let (body, screen) = std::thread::scope(|scope| {
+        scope.spawn(|| ci.work_until_idle("executor-1").expect("runs"));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while ci.stages("lento", number).expect("stages")[0].status != "running"
+            && std::time::Instant::now() < until
+        {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        signed(&client, "bia");
+        let (_, body) = get(&client, &format!("/api/ci/build?job=lento&number={number}"));
+        let painel = rpw_painel::Painel::new(client.clone(), false)
+            .abrir(rpw_painel::Pagina::Build("lento".to_owned(), number));
+        let mut session =
+            ravenrs_e2e::E2e::new(rpw_painel::app_of(painel), ravenrs::prelude::Theme::raven_dark())
+                .viewport(ravenrs::prelude::Size::new(1440.0, 900.0), 1.0);
+        sign_in_and_see(&mut session, &format!("Build #{number}"));
+        let screen = session.snapshot();
+        // Before any assert: one that fails would wait for the step to end.
+        ci.cancel("lento", number, "chega").expect("asked");
+        (body, screen)
+    });
+    assert_eq!(body["stages"][0]["status"], "running", "{body}");
+    assert_eq!(body["stages"][1]["status"], "pending", "{body}");
+    assert!(screen.contains("Estágio 1 de 2 · Demora"), "{screen}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The panel on the page of build #2 of apps/site, keeping its arrangements in `kept`, signed in.
 fn build_page_keeping(dir: &std::path::Path, kept: &Rc<ravenrs::core::MemoryStorage>) -> ravenrs_e2e::E2e {
     let (_ci, client) = server(dir).expect("the server of the tests");

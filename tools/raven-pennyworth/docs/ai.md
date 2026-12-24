@@ -223,6 +223,10 @@ line each time a build changes, ends with the worst result of the builds (1, the
 when the time runs out first, and asks a server that went quiet again for 30 s before giving 3.
 `status JOB N --esperar` is the same. Do not loop over the words of `status`: they are for people.
 
+**Where a build is**: in `status JOB N --format json`, `stages[].status` and `stages[].steps[].status` are
+`running` from when the step starts to when it ends, and `steps[].started_ms` says when it started. A step the
+build left in the middle (cancelled, or its agent gone) is `cancelled`.
+
 With `--format json`, a refusal is `{"codigo": "sem_servidor", "saida": 3, "mensagem": "…"}` on the
 standard output.
 

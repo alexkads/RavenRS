@@ -212,6 +212,23 @@ fn ended(status: &str) -> bool {
     !matches!(status, "queued" | "running" | "")
 }
 
+/// How long the stage `name` ran so far, in ms, as the server says in `stage_times`.
+fn took_so_far(answer: &Value, name: &str) -> Option<i64> {
+    let times = answer.get("stage_times")?.as_array()?;
+    let of = times.iter().find(|times| times["stage"] == name)?;
+    Some(of.get("end_ms")?.as_i64()? - of.get("start_ms")?.as_i64()?)
+}
+
+/// A time in few letters: `42s`, `6m`, `1h05m`.
+fn for_long(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    match (s / 3600, s / 60 % 60) {
+        (0, 0) => format!("{s}s"),
+        (0, m) => format!("{m}m"),
+        (h, m) => format!("{h}h{m:02}m"),
+    }
+}
+
 fn number_of(text: &str) -> Result<u64, Refused> {
     text.parse().map_err(|_| Refused::usage(format!("{text} não é o número de um build")))
 }
@@ -415,7 +432,15 @@ fn status(server: &Server, job: &str, number: Option<&&str>, args: &Args, out: &
         writeln!(out, "parâmetros:  {}", list.join(", "))?;
     }
     for stage in answer["stages"].as_array().into_iter().flatten() {
-        writeln!(out, "  {:<28}{}", text(stage, "name"), text(stage, "status"))?;
+        let name = text(stage, "name");
+        match text(stage, "status").as_str() {
+            // For how long it runs so far (#1164).
+            "running" => {
+                let took = took_so_far(&answer, &name).map(|ms| format!("  {}", for_long(ms)));
+                writeln!(out, "  {name:<28}running{}", took.unwrap_or_default())?;
+            }
+            status => writeln!(out, "  {name:<28}{status}")?,
+        }
         // What each running step is doing now (#1208).
         for step in stage.get("steps").and_then(Value::as_array).into_iter().flatten() {
             let Some(activity) = step.get("activity") else { continue };
@@ -1005,6 +1030,16 @@ mod tests {
         assert_eq!(inside(folder, "../fora.txt"), None);
         assert_eq!(inside(folder, "/etc/passwd"), None);
         assert_eq!(inside(folder, ""), None);
+    }
+
+    #[test]
+    fn a_running_stage_says_for_how_long_in_few_letters() {
+        for (ms, said) in [(-5, "0s"), (42_900, "42s"), (6 * 60_000, "6m"), (65 * 60_000, "1h05m")] {
+            assert_eq!(for_long(ms), said);
+        }
+        let answer = json!({ "stage_times": [{ "stage": "xtask", "start_ms": 1_000, "end_ms": 4_000 }] });
+        assert_eq!(took_so_far(&answer, "xtask"), Some(3_000));
+        assert_eq!(took_so_far(&answer, "Conferir"), None);
     }
 
     #[test]

@@ -509,6 +509,14 @@ fn waiting_for_builds_ends_with_their_result_and_eight_when_the_time_runs_out() 
     assert_eq!(late.status.code(), Some(8), "{}", said(&late));
     let why = String::from_utf8_lossy(&late.stderr).into_owned() + &said(&late);
     assert!(why.contains("o prazo passou"), "{why}");
+    // Its stage and its step are running, for a while now (#1164).
+    let status = said(&remote(&running, Some(&key), &["status", "lento", "1"]));
+    let line = status.lines().find(|line| line.trim_start().starts_with("Demora")).unwrap_or_default();
+    assert!(line.contains("running  ") && line.ends_with('s'), "{status}");
+    let status = remote(&running, Some(&key), &["status", "lento", "1", "--format", "json"]);
+    let build: Value = serde_json::from_slice(&status.stdout).expect("json");
+    assert_eq!(build["stages"][0]["status"], "running", "{build}");
+    assert_eq!(build["stages"][0]["steps"][0]["status"], "running", "{build}");
     assert_eq!(
         remote(&running, Some(&key), &["esperar", "lento"]).status.code(),
         Some(2),
