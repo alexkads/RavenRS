@@ -940,13 +940,17 @@ impl<'a> Renderer<'a> {
                         },
                     })
                     .collect();
+                // RavenRS: an effect whose current settings only the CPU implements ends the run
+                // instead of refusing it whole (#1434): the effects before it stay on the
+                // device, it alone renders on the CPU, and the ones after it start the next run.
+                let n = steps.iter().take_while(|s| crate::effects::catalog::gpu_supported(s.spec.id, &s.ctx)).count();
                 let t0 = web_time::Instant::now();
-                if target.gpu(&steps) {
+                if n > 0 && target.gpu(&steps[..n]) {
                     if let Some(v) = timing.as_deref_mut() {
-                        let ms = t0.elapsed().as_secs_f64() * 1e3 / run.len() as f64;
-                        v.extend(run.iter().map(|(_, _, s)| (format!("{} (gpu)", s.id), ms)));
+                        let ms = t0.elapsed().as_secs_f64() * 1e3 / n as f64;
+                        v.extend(run[..n].iter().map(|(_, _, s)| (format!("{} (gpu)", s.id), ms)));
                     }
-                    k += run.len();
+                    k += n;
                     continue;
                 }
             }

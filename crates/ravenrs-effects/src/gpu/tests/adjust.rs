@@ -122,6 +122,27 @@ fn adjustment_stacks_split_into_gpu_runs_and_cpu_steps() {
     assert_eq!((p.gpu, p.cpu), (3, 1));
 }
 
+/// RavenRS: an effect with settings only the CPU implements goes there alone, and the effects around
+/// it stay on the GPU (#1434).
+#[test]
+fn cpu_only_settings_leave_the_rest_of_the_stack_on_the_gpu() {
+    let Some(g) = gpu() else { return };
+    let grain = |vals: Vec<(&'static str, Value)>| {
+        vec![("ec.color.exposure", vec![("master/exposure", n(0.4))]), ("ec.noise.addgrain", vals), ("ec.stylize.ccvignette", vec![])]
+    };
+    for (vals, want) in [(vec![("preset", Value::Enum(3))], (3, 0)), (vec![("color/redBalance", n(1.5))], (2, 1))] {
+        let s = adjustment_scene(BitDepth::Bpc8, &grain(vals.clone()), false);
+        let mut r = Renderer::new(&s.p, &Pattern, RenderOpts { backend: Backend::Gpu, ..opts() });
+        r.accel = Some(g);
+        let ctx = r.eval_ctx(s.cid, Tick::ZERO).unwrap();
+        let adj = ctx.comp.layers.iter().find(|l| l.switches.adjustment).unwrap();
+        let mut p = Probe::default();
+        r.run_effects_on(&ctx, adj, true, &mut p);
+        assert_eq!((p.gpu, p.cpu), want, "{vals:?}");
+        check(&format!("grain {vals:?}"), compare_at(&s, opts(), Tick::ZERO), 0.0);
+    }
+}
+
 #[test]
 fn composite_reads_the_original_adjustment_input_on_gpu() {
     for depth in [BitDepth::Bpc8, BitDepth::Bpc32] {

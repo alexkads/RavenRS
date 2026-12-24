@@ -93,7 +93,7 @@ const CPU_ONLY_CONTROLS: &[(&str, &[&str])] = &[
         "ec.noise.addgrain",
         &[
             "viewingMode",
-            "preset",
+            // RavenRS: Preset is not here (#1434): the kernel takes the look with the preset applied.
             "color/redBalance",
             "color/greenBalance",
             "color/blueBalance",
@@ -249,7 +249,9 @@ mod tests {
         };
         assert!(ok("ec.color.lumetri", &[]));
         assert!(!ok("ec.color.lumetri", &[("hslSecondary/correction/saturation", Value::Scalar(50.0))]));
-        assert!(!ok("ec.noise.addgrain", &[("preset", Value::Enum(2))]));
+        // RavenRS: the film-stock presets run on the GPU (#1434); the balances still do not.
+        assert!(ok("ec.noise.addgrain", &[("preset", Value::Enum(2))]));
+        assert!(!ok("ec.noise.addgrain", &[("color/redBalance", Value::Scalar(1.5))]));
         // #1195: CC Particle World's motion trails (shutter samples) render on the CPU.
         {
             let params = ctx_with("ec.sim.ccparticleworld", &[]);
