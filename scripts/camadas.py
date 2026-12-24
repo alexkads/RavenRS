@@ -598,7 +598,7 @@ def pesos_do_workspace(pasta):
     """{membro: crates que ele compila (dependências normais e de build)} e o total do workspace,
     com as de teste, tirados do `cargo metadata` com o Cargo.lock."""
     dados = json.loads(subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--offline", "--all-features"],
+        ["cargo", "metadata", "--format-version", "1", "--locked", "--all-features"],
         cwd=pasta, check=True, capture_output=True, text=True,
     ).stdout)
     nomes = {p["id"]: p["name"] for p in dados["packages"]}
