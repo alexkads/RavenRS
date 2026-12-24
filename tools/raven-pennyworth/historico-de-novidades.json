@@ -1,5 +1,23 @@
 [
   {
+    "versao": "0.1.36",
+    "data": "2026-12-24",
+    "titulo": "O estágio e o passo que estão rodando aparecem como rodando, e não mais como à espera.",
+    "importante": false,
+    "novidades": [
+      "Desde a 0.1.15 um passo aparecia como running só quando o servidor tinha uma amostra do que ele faz (processos, CPU). Um passo sem amostra, como o de um plugin externo ou de um agente mais antigo, dizia pending do começo ao fim, e o estágio com ele. Agora todo passo e o estágio dele ficam running assim que começam, também num build que roda num agente: no rpw status, no rpw resumo, no MCP e no painel.",
+      "O rpw status diz há quanto tempo o estágio roda (\"xtask  running  6m\"), e cada passo leva no JSON o horário em que começou (started_ms).",
+      "Um passo que estava no meio quando o build foi cancelado, ou quando o agente sumiu, fica cancelled."
+    ],
+    "por_que_atualizar": "Um passo sem amostra parecia parado na fila enquanto rodava, e só abrindo o log dava para saber onde o build estava.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1164
+    ]
+  },
+  {
     "versao": "0.1.35",
     "data": "2026-12-22",
     "titulo": "O rpw aplicar recusa o pipeline que o rpw validar recusa, e nenhum job muda.",

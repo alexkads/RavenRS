@@ -381,11 +381,14 @@ fn kind_icon(kinds: &str) -> IconName {
     }
 }
 
-/// How each stage went, on its card. While the build runs, the first stage still waiting is the
-/// one running: the core marks a stage only when one of its steps ends.
+/// How each stage went, on its card. While the build runs and no stage does yet (its code is being
+/// fetched, or a step just ended), the first one still waiting is the one shown as running.
 fn run_view(stages: &[Json], reason: Option<&str>, running: bool) -> FlowRunView {
     let current = running
-        .then(|| stages.iter().position(|st| st["status"] == "pending" || st["status"] == "running"))
+        .then(|| {
+            let first = |status: &str| stages.iter().position(|st| st["status"] == status);
+            first("running").or_else(|| first("pending"))
+        })
         .flatten();
     stages.iter().enumerate().fold(FlowRunView::new(), |view, (i, stage)| {
         let said = if Some(i) == current { "running" } else { stage["status"].as_str().unwrap_or_default() };

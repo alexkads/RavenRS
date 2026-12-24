@@ -873,3 +873,32 @@ fn an_agent_restarted_idle_leaves_nothing_running_on_it() {
     let task = ci.agent_take("linux-2").expect("looked").expect("another agent takes it");
     assert_eq!(task.order.number, number);
 }
+
+/// A step on an agent is running from when the agent says it started, and cancelled when the agent
+/// goes away for good with it in the middle (#1164).
+#[test]
+fn a_step_on_an_agent_is_running_until_it_settles_or_the_agent_is_gone() {
+    let disk = OnDisk::new("agentes-passo-rodando");
+    let clock = ManualClock::at(1_000_000);
+    let ci = core(&disk, Some(&clock));
+    ci.set_agent_grace(Duration::from_secs(60));
+    join(&ci, "linux-1", &["linux"]);
+    let number = job(&ci, "apps/site", json!({ "agent": "linux", "steps": [{}, {}] }));
+    let run = ci.agent_take("linux-1").expect("looked").expect("a build").lease.id;
+    let seen = || {
+        let stages = ci.stages("apps/site", number).expect("stages");
+        let steps: Vec<String> = stages[0].steps.iter().map(|step| step.status.clone()).collect();
+        (stages[0].status.clone(), steps)
+    };
+    assert_eq!(seen(), ("pending".into(), vec!["pending".into(), "pending".into()]));
+
+    let first = ci.stages("apps/site", number).expect("stages")[0].steps[0].node.clone();
+    let started = ravenrs_flows_runtime::StepRecord::Started { node: first };
+    assert!(ci.agent_steps("linux-1", &run, &[started]).expect("written").held);
+    assert_eq!(seen(), ("running".into(), vec!["running".into(), "pending".into()]));
+
+    clock.advance(121_000);
+    ci.tick_agents();
+    assert_eq!(ci.build("apps/site", number).expect("build").status, BuildStatus::Interrupted);
+    assert_eq!(seen(), ("failed".into(), vec!["cancelled".into(), "pending".into()]));
+}

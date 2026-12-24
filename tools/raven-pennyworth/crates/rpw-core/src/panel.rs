@@ -689,8 +689,8 @@ fn overview(ci: &Ci) -> Result<Json, CiError> {
             let stages = ci.stages(&b.job, b.number)?;
             let stage = stages
                 .iter()
-                .position(|st| st.status == "running" || st.status == "pending")
-                .and_then(|at| stages.get(at));
+                .find(|st| st.status == "running")
+                .or_else(|| stages.iter().find(|st| st.status == "pending"));
             running_now.push(json!({
                 "job": b.job,
                 "number": b.number,

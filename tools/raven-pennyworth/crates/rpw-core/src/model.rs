@@ -437,8 +437,13 @@ pub struct StepView {
     pub title: String,
     /// Its kind, which a plugin brings.
     pub kind: String,
-    /// How it went: `done`, `failed`, `skipped`…, or `pending` when it did not run yet.
+    /// How it went: `done`, `failed`, `skipped`…, `running` from when it starts to when it ends,
+    /// or `pending` when it did not run yet (#1164).
     pub status: String,
+    /// When it started, in ms since 1970; absent before it does, and for a build kept before steps
+    /// had times.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<i64>,
     /// Why it failed.
     pub error: Option<String>,
     /// How many tries it took.
@@ -455,8 +460,8 @@ pub struct StepView {
 pub struct Stage {
     /// Its name.
     pub name: String,
-    /// `done` when every step passed, `failed` when one failed, `running` while some ran and
-    /// others did not, `pending` before any ran.
+    /// `done` when every step passed, `failed` when one failed, `running` from when its first step
+    /// starts, `pending` before that.
     pub status: String,
     /// Its steps.
     pub steps: Vec<StepView>,
@@ -860,18 +865,39 @@ fn unstable_of(parts: &BTreeMap<String, NodeRun>) -> Option<String> {
     })
 }
 
-/// The stages of a build, in the order they first come in its flow, with what each step did and,
-/// in `activities`, what each running step is doing now.
+/// How a step that started and did not settle is, by how its run is: running while the run is, and
+/// never for longer (#1164). A run that ended under it (cancelled, or its agent gone) leaves it
+/// cancelled; one back in the queue runs it again.
+fn unsettled(run: RunStatus) -> &'static str {
+    match run {
+        RunStatus::Running => "running",
+        RunStatus::Finished | RunStatus::Stopped | RunStatus::Cancelled => "cancelled",
+        RunStatus::TimedOut => "timed_out",
+        // Queued or waiting: nothing runs it now.
+        _ => "pending",
+    }
+}
+
+/// The stages of a build, in the order they first come in its flow, with what each step did, when
+/// it started (`starts`) and, in `activities`, what each running step is doing now. `run` is how
+/// the run of the build is.
 pub(crate) fn stages_of(
     flow: &FlowDefinition,
+    run: RunStatus,
     parts: &BTreeMap<String, NodeRun>,
+    starts: &BTreeMap<String, i64>,
     activities: &BTreeMap<String, Activity>,
 ) -> Vec<Stage> {
     let mut stages: Vec<Stage> = Vec::new();
     for node in &flow.nodes {
         let Some(stage) = node.parameters.get(STAGE_KEY).and_then(Value::as_str) else { continue };
         let part = parts.get(&node.id);
-        let mut status = part.map_or_else(|| "pending".to_owned(), |part| status_name(part.status));
+        let started_ms = starts.get(&node.id).copied();
+        let mut status = match (part, started_ms) {
+            (Some(part), _) => status_name(part.status),
+            (None, Some(_)) => unsettled(run).to_owned(),
+            (None, None) => "pending".to_owned(),
+        };
         // What an agent last said of a step that has ended since says nothing of it now.
         let activity =
             activities.get(&node.id).filter(|_| matches!(&*status, "pending" | "running")).cloned();
@@ -884,6 +910,7 @@ pub(crate) fn stages_of(
             title: node.title.clone().unwrap_or_else(|| node.id.clone()),
             kind: node.kind.clone(),
             status,
+            started_ms,
             error: part.and_then(|part| part.error.clone()),
             attempts: part.map_or(0, |part| part.attempts),
             activity,
