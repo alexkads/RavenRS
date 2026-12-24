@@ -22,6 +22,17 @@ pub fn faded(color: Color) -> Color {
     color.with_alpha(color.a * 0.45)
 }
 
+/// Black or white, whichever has more contrast on `fill`: one of them always reaches 4.5:1.
+#[doc(hidden)]
+pub fn ink_on(fill: Color) -> Color {
+    let fill = fill.with_alpha(1.0);
+    if fill.contrast_ratio(Color::BLACK) >= fill.contrast_ratio(Color::WHITE) {
+        Color::BLACK
+    } else {
+        Color::WHITE
+    }
+}
+
 /// Whether an editor takes input. Disabled ones are out of the tab order and
 /// fade; read-only ones can still be focused and read, on a lighter fill.
 #[derive(Clone, Copy, Debug, Default)]
@@ -404,6 +415,30 @@ pub fn stroke_outline(points: &[Point], width: f32) -> Vec<PathElement> {
     }
     outline.push(PathElement::Close);
     outline
+}
+
+#[cfg(test)]
+mod ink_tests {
+    use ravenrs_core::Color;
+
+    use super::ink_on;
+
+    #[test]
+    fn the_ink_on_any_color_is_black_or_white_and_reads_at_4_5_to_1() {
+        let levels = || (0..=16_u8).map(|step| f32::from(step) / 16.0);
+        for r in levels() {
+            for g in levels() {
+                for b in levels() {
+                    let fill = Color::rgb(r, g, b);
+                    let ink = ink_on(fill);
+                    assert!(ink == Color::BLACK || ink == Color::WHITE, "{ink:?} on {fill:?}");
+                    assert!(fill.contrast_ratio(ink) >= 4.5, "{ink:?} on {fill:?}");
+                    // What is under a translucent color is not known here, so it counts as opaque.
+                    assert_eq!(ink_on(fill.with_alpha(0.2)), ink);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

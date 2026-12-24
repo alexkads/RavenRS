@@ -1,5 +1,5 @@
 //! `Stepper`, `ZoomControl` and `Pagination`, every feature: seats on a booking, the zoom of a
-//! picture and the pages of a list. A line sums up every value.
+//! picture and of its thumbnails, and the pages of a list. A line sums up every value.
 
 use ravenrs::prelude::*;
 
@@ -25,6 +25,7 @@ impl View for NumbersPage {
         let seats = cx.use_state(|| 2_i32);
         let fixed = cx.use_state(|| 4_i32);
         let zoom = cx.use_state(|| ZoomView::at(1.0));
+        let cells = cx.use_state(|| ZoomView::at(1.0));
         let page = cx.use_state(|| 0_usize);
         let other = cx.use_state(|| 3_usize);
 
@@ -52,6 +53,16 @@ impl View for NumbersPage {
         } else {
             format!("Zoom: {:.0}%", scale.scale * 100.0)
         };
+        // Thumbnails have nothing to fit in the window: only their size changes.
+        let thumbnails = HStack::new((
+            ZoomControl::new(cells.binding())
+                .range(0.5, 2.0)
+                .fit_buttons(false)
+                .label("Tamanho das miniaturas"),
+            Text::new(format!("Miniaturas: {:.0}%", cells.get().scale * 100.0)),
+        ))
+        .spacing(16.0)
+        .align(Align::Center);
 
         let pages = VStack::new((
             Pagination::new(page.binding(), PAGES_IN_LIST),
@@ -70,7 +81,7 @@ impl View for NumbersPage {
         cx.child(
             &VStack::new((
                 VStack::new((heading("Quantidades"), steppers)).spacing(8.0),
-                VStack::new((heading("Zoom"), zooms, Text::new(zoom_line))).spacing(8.0),
+                VStack::new((heading("Zoom"), zooms, Text::new(zoom_line), thumbnails)).spacing(8.0),
                 VStack::new((heading("Páginas"), pages)).spacing(8.0),
                 Text::new(summary),
             ))

@@ -287,7 +287,7 @@ impl TextSystem {
             builder.push_default(StyleProperty::LetterSpacing(attrs.letter_spacing));
         }
         let layout = builder.build(text);
-        TextLayout { layout, broken_at: None, align: TextAlign::Start }
+        TextLayout { layout, broken_at: None, align: TextAlign::Start, empty: text.is_empty() }
     }
 
     /// Shapes `text` on one line, cut at a character boundary and ended with
@@ -378,12 +378,14 @@ pub struct TextLayout {
     broken_at: Option<Option<f32>>,
     /// Where the lines sit across that width.
     align: TextAlign,
+    /// Whether there is no text. Parley shapes a space in its place, for the height of a line.
+    empty: bool,
 }
 
 impl fmt::Debug for TextLayout {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TextLayout")
-            .field("width", &self.layout.width())
+            .field("width", &self.width())
             .field("height", &self.layout.height())
             .finish()
     }
@@ -405,7 +407,8 @@ impl TextLayout {
         self.align
     }
 
-    /// Breaks lines at `max_width` (or never, for `None`) and returns the text's size.
+    /// Breaks lines at `max_width` (or never, for `None`) and returns the text's size. An empty
+    /// text has the height of a line and no width.
     pub fn measure(&mut self, max_width: Option<f32>) -> Size {
         if self.broken_at != Some(max_width) {
             self.layout.break_all_lines(max_width);
@@ -417,7 +420,11 @@ impl TextLayout {
             self.layout.align(alignment, AlignmentOptions::default());
             self.broken_at = Some(max_width);
         }
-        Size::new(self.layout.width(), self.layout.height())
+        Size::new(self.width(), self.layout.height())
+    }
+
+    fn width(&self) -> f32 {
+        if self.empty { 0.0 } else { self.layout.width() }
     }
 
     /// The lines of the last [`Self::measure`], with their text ranges and
@@ -580,6 +587,18 @@ mod tests {
         let narrow = layout.measure(Some(60.0));
         assert!(narrow.height > wide.height);
         assert!(narrow.width <= 60.0 + 0.5);
+    }
+
+    #[test]
+    fn an_empty_text_has_the_height_of_a_line_and_no_width() {
+        let mut ts = TextSystem::new();
+        let attrs = TextAttrs::default();
+        let mut empty = ts.layout("", &attrs);
+        for room in [None, Some(200.0), Some(1.0)] {
+            assert_eq!(empty.measure(room), Size::new(0.0, attrs.line_height), "in {room:?}");
+        }
+        // A space is a text like any other: who writes one wants its width.
+        assert!(ts.layout(" ", &attrs).measure(None).width > 0.0);
     }
 
     #[test]

@@ -219,8 +219,8 @@ pub use editors::{DateTime, DateTimePicker, MaskedField, NumberField, TextArea, 
 pub use event_calendar::{CalendarEvent, CalendarView, EventCalendar, Hemisphere, RecurrenceEditor};
 pub use expression_editor::ExpressionEditor;
 pub use extras::{
-    AccessibleControl, Carousel, FormField, InputOtp, Menubar, Rule, Spinner, SplitHandle, SplitPane,
-    SplitPanes, Splitter, validate,
+    AccessibleControl, Carousel, FieldProblem, FormField, InputOtp, Menubar, Rule, Spinner, SplitHandle,
+    SplitPane, SplitPanes, Splitter, validate,
 };
 pub use field_drag::{FIELD_DRAG, FieldDrag, field_expression};
 pub use file_picker::{FilePicker, FilePickerProvider, FileRequest, NoFilePicker, PickedFile};
@@ -359,8 +359,8 @@ pub use track_geometry::{
 pub use track_map::{Flag, MarkerShape, TrackCamera, TrackCorner, TrackMap, TrackView, Weather};
 pub use tree::{TreeNode, TreeView};
 pub use turn::{QuarterTurn, Turn};
-pub use ui::{HOLD_TO_CARRY, Ui, UiStats};
-pub use view::{AnyView, Component, FnView, Keyed, Responsive, View, ViewSeq, responsive, view_fn};
+pub use ui::{HOLD_TO_CARRY, LayoutAudit, LayoutFinding, LayoutIssue, Ui, UiStats};
+pub use view::{AnyView, Component, FnView, Keyed, Nothing, Responsive, View, ViewSeq, responsive, view_fn};
 pub use windows::{ScreenId, ScreenInfo, WindowKey, WindowPlace, Windows};
 pub use wizard::{IndicatorStep, StepBadge, StepIndicator, StepState, Wizard, WizardStep};
 pub use year_view::{DayMark, YearView};

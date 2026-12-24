@@ -1524,6 +1524,24 @@ fn the_dock_refuses_to_close_unsaved_work_keeps_its_arrangement_and_takes_three_
     c.activate("Abrir em janela");
     assert!(c.says("1 flutuando, janelas soltas: 1, 1 fora do app"), "{:?}", c.texts());
     assert_eq!(c.ui.child_windows().len(), 1, "the window the platform opens");
+    // Ctrl+Tab goes from the app to that window, and in it back to the app.
+    let ctrl = ravenrs_core::Modifiers { ctrl: true, ..Default::default() };
+    let tap = |ui: &mut Ui| {
+        ui.handle_event(&Event::KeyDown { key: ravenrs_core::Key::Tab, modifiers: ctrl });
+        ui.update();
+        let key = ravenrs_core::Key::Other("Control".into());
+        ui.handle_event(&Event::KeyUp { key, modifiers: ravenrs_core::Modifiers::default() });
+        ui.update();
+    };
+    tap(&mut c.ui);
+    c.settle();
+    let request = c.ui.child_windows()[0].clone();
+    assert_eq!(request.calls(), 1, "the window comes to the front");
+    let mut window = c.ui.for_window(&request);
+    window.update();
+    tap(&mut window);
+    assert_eq!(c.ui.windows().take_called(), Some(WindowKey::MAIN), "and the app, from it");
+    c.settle();
     c.activate(USES[2]);
     assert!(c.says("Página fixa"));
     c.press("Índice");
@@ -2972,6 +2990,15 @@ fn masks_follow_their_pattern_take_rules_of_their_own_and_say_when_they_are_comp
                 .map(|n| (n.value.clone(), n.disabled));
         assert!(node.is_some(), "{name}: {:?}", c.texts());
     }
+    // FormField::complete and problem: a phone sent halfway says what is missing.
+    c.type_into("Telefone do contato", "1198");
+    assert!(c.says("Contato: falta terminar"), "{:?}", c.texts());
+    assert!(!c.says("Termine de preencher este campo."), "not while typing: {:?}", c.texts());
+    c.press("Enviar contato");
+    assert!(c.says("Termine de preencher este campo."), "{:?}", c.texts());
+    c.type_into("Telefone do contato", "765432");
+    assert!(c.says("Contato: pronto"), "{:?}", c.texts());
+    assert!(!c.says("Termine de preencher este campo."), "{:?}", c.texts());
 }
 
 #[test]

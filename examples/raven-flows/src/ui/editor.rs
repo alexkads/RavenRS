@@ -1,6 +1,8 @@
 //! The editor of a flow: the canvas, the toolbox or the parameters of the node selected, and
 //! what each node did in the last run.
 
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+
 use ravenrs::prelude::*;
 use ravenrs_flows::{Catalog, FlowDefinition, GRAPH_KEY, NodeDef, NodeStatus, Plan};
 use serde_json::Map;
@@ -21,7 +23,6 @@ pub(super) fn open_flow(casa: &Casa, catalog: &Catalog, s: &Screens, id: &str) {
     s.history.set(FlowHistory::new());
     s.selection.set(FlowSelection::default());
     s.view.set(FlowViewport::fit());
-    s.parameters_of.set(None);
     s.open.set(Some(id.to_owned()));
     s.page.set(FLOWS);
 }
@@ -64,11 +65,6 @@ fn parameters_of(graph: &FlowGraph, id: &str) -> Map<String, Json> {
         .unwrap_or_default()
 }
 
-/// The parameters of the card `id` of `graph`, as JSON text.
-fn parameters_text(graph: &FlowGraph, id: &str) -> String {
-    serde_json::to_string_pretty(&Json::Object(parameters_of(graph, id))).unwrap_or_default()
-}
-
 /// Puts `text` as the parameters of the card `id`: refused, with why, when it is not a JSON
 /// object.
 pub fn apply_parameters(graph: &mut FlowGraph, id: &str, text: &str) -> Result<(), String> {
@@ -91,6 +87,34 @@ pub fn apply_parameters(graph: &mut FlowGraph, id: &str, text: &str) -> Result<(
 }
 
 impl RavenFlows {
+    /// The form of the parameters of the card `id`, a node of this kind. Aplicar is one change of
+    /// the history, with the ports the card has from then on.
+    fn parameters(&self, id: &str, kind: &str) -> ParameterForm {
+        let read = {
+            let (graph, id, kind) = (self.s.graph.clone(), id.to_owned(), kind.to_owned());
+            move || ParamValues::from(nos::to_form(&kind, parameters_of(&graph.get(), &id)))
+        };
+        let write = {
+            let (s, catalog) = (self.s.clone(), self.catalog.clone());
+            let (id, kind) = (id.to_owned(), kind.to_owned());
+            move |values: ParamValues| {
+                let mut graph = s.graph.get();
+                let text = nos::from_form(&kind, values.into_map()).to_string();
+                if let Err(why) = apply_parameters(&mut graph, &id, &text) {
+                    s.message.set(why);
+                    return;
+                }
+                catalog.refresh_ports(&mut graph, &id);
+                let before = s.graph.get();
+                s.history.update(|h| h.record(before));
+                s.graph.set(graph);
+                s.message.set("Parâmetros aplicados. Salve para guardar.".to_owned());
+            }
+        };
+        ParameterForm::new(nos::schema(kind), Binding::new(read, write))
+            .json_editor(|text| Box::new(CodeEditor::new(text).language(CodeLanguage::Json)))
+    }
+
     /// The editor of the flow `id`.
     pub(super) fn editor(&self, cx: &mut BuildCx<'_>, id: &str) -> AnyView {
         let s = self.s.clone();
@@ -98,11 +122,6 @@ impl RavenFlows {
         let _ = cx;
         // The parameters of the node selected now.
         let selected = s.selection.get().nodes.first().cloned();
-        if s.parameters_of.get() != selected {
-            s.parameters
-                .set(selected.as_deref().map(|n| parameters_text(&s.graph.get(), n)).unwrap_or_default());
-            s.parameters_of.set(selected.clone());
-        }
         let name = s
             .graph
             .get()
@@ -139,22 +158,6 @@ impl RavenFlows {
                 }
             }
         };
-        let apply = {
-            let s = s.clone();
-            move || {
-                let Some(node) = s.parameters_of.get() else { return };
-                let mut graph = s.graph.get();
-                match apply_parameters(&mut graph, &node, &s.parameters.get()) {
-                    Ok(()) => {
-                        let before = s.graph.get();
-                        s.history.update(|h| h.record(before));
-                        s.graph.set(graph);
-                        s.message.set("Parâmetros aplicados. Salve para guardar.".to_owned());
-                    }
-                    Err(why) => s.message.set(why),
-                }
-            }
-        };
 
         let mut canvas = FlowCanvas::new(s.graph.binding())
             .label("Área do fluxo")
@@ -180,60 +183,24 @@ impl RavenFlows {
                     .find_node(node)
                     .map(|n| (n.kind.clone(), n.title.clone()))
                     .unwrap_or_default();
-                let editor: AnyView = match nos::schema(&kind) {
-                    // The form of the kind's schema edits the card's parameters, and Aplicar is one
-                    // change of the history.
-                    Some(fields) => {
-                        let (read, write, id, id2) = (s.graph.clone(), s.clone(), node.clone(), node.clone());
-                        let values = Binding::new(
-                            move || ParamValues::from(parameters_of(&read.get(), &id)),
-                            move |values: ParamValues| {
-                                let mut graph = write.graph.get();
-                                let text = Json::Object(values.into_map()).to_string();
-                                match apply_parameters(&mut graph, &id2, &text) {
-                                    Ok(()) => {
-                                        let before = write.graph.get();
-                                        write.history.update(|h| h.record(before));
-                                        write.graph.set(graph);
-                                        write
-                                            .message
-                                            .set("Parâmetros aplicados. Salve para guardar.".to_owned());
-                                    }
-                                    Err(why) => write.message.set(why),
-                                }
-                            },
-                        );
-                        Box::new(ParameterForm::new(fields, values))
-                    }
-                    None => Box::new(
-                        VStack::new((
-                            Text::new("Em JSON: este tipo de nó guarda listas ou objetos.")
-                                .style(TextStyle::Callout)
-                                .foreground(Semantic::InkMuted),
-                            CodeEditor::new(s.parameters.binding()).language(CodeLanguage::Plain).fill(),
-                            Button::new("Aplicar parâmetros")
-                                .icon(IconName::Check)
-                                .style(ButtonStyle::Secondary)
-                                .on_click(apply),
-                        ))
-                        .spacing(8.0)
-                        .align(Align::Stretch)
-                        .grow(1.0),
-                    ),
-                };
-                Box::new(
-                    VStack::new((
-                        Text::new(format!("Parâmetros de {title}")).style(TextStyle::Headline),
-                        editor,
-                        Text::new("Entrada na última execução").style(TextStyle::Headline),
-                        // What reached the node, in the inspector's four ways.
-                        DataInspector::of(input_of(&casa, id, node)).limit(100).label("Entrada"),
-                    ))
-                    .spacing(8.0)
-                    .padding(12.0)
-                    .align(Align::Stretch)
-                    .width(340.0),
-                )
+                let setup = VStack::new((
+                    Text::new(format!("Parâmetros de {title}")).style(TextStyle::Headline),
+                    self.parameters(node, &kind),
+                    Text::new("Entrada na última execução").style(TextStyle::Headline),
+                    // What reached the node, in the inspector's four ways.
+                    DataInspector::of(input_of(&casa, id, node))
+                        .mode(s.input_mode.binding())
+                        .limit(100)
+                        .label("Entrada"),
+                ))
+                .spacing(8.0)
+                .padding(12.0)
+                .align(Align::Stretch);
+                // A form has as many rows as the person adds: it scrolls, so Aplicar is always there.
+                let panel = VStack::new((ScrollView::new((setup,)),)).align(Align::Stretch).width(340.0);
+                // By node: another one opens from its top, without what was typed in this one.
+                let key = BuildHasherDefault::<DefaultHasher>::default().hash_one(node);
+                Box::new(Keyed::new(key, panel))
             }
             None => {
                 Box::new(VStack::new((nos::toolbox(&catalog).arrivals(s.arrivals.binding()),)).width(240.0))

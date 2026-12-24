@@ -216,7 +216,7 @@ fn inline_rename() -> impl View {
 }
 // end
 
-// sample: ParameterForm, 420
+// sample: ParameterForm, 640
 fn parameter_form() -> impl View {
     let values = State::new(ParamValues::new());
     ParameterForm::new(
@@ -232,6 +232,12 @@ fn parameter_form() -> impl View {
                     ParamField::new("value", "Value", ParamKind::Text),
                 ]),
             ),
+            ParamField::new(
+                "labels",
+                "Labels",
+                ParamKind::pairs("Label", ParamField::new("value", "Content", ParamKind::Text)),
+            ),
+            ParamField::new("body", "Body", ParamKind::Json),
         ],
         values.binding(),
     )

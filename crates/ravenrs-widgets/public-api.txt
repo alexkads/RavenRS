@@ -41,6 +41,7 @@ enum DockSide
 enum DockTabBar
 enum DragPhase
 enum Driving
+enum FieldProblem
 enum FileSortColumn
 enum Fill
 enum FilterFieldKind
@@ -58,6 +59,7 @@ enum Hemisphere
 enum HistogramScale
 enum IconName
 enum JackFlow
+enum LayoutIssue
 enum LedShape
 enum LiquifyTool
 enum MarkerShape
@@ -703,6 +705,7 @@ field Labels::image_invalid
 field Labels::image_none
 field Labels::image_replace
 field Labels::in_days
+field Labels::incomplete
 field Labels::increase
 field Labels::inspector_absent
 field Labels::inspector_boolean
@@ -781,6 +784,7 @@ field Labels::param_mode
 field Labels::param_no_field
 field Labels::param_none
 field Labels::param_remove
+field Labels::param_repeated
 field Labels::param_required
 field Labels::param_retry
 field Labels::parametric_curve
@@ -1318,6 +1322,7 @@ impl Clone for DragPhase
 impl Clone for Driving
 impl Clone for EyedropperState
 impl Clone for FieldDrag
+impl Clone for FieldProblem
 impl Clone for FileEntry
 impl Clone for FilePicker
 impl Clone for FileRequest
@@ -1376,6 +1381,9 @@ impl Clone for JackFlow
 impl Clone for Kbd
 impl Clone for Label
 impl Clone for Labels
+impl Clone for LayoutAudit
+impl Clone for LayoutFinding
+impl Clone for LayoutIssue
 impl Clone for LedBar
 impl Clone for LedShape
 impl Clone for LightboxItem
@@ -1395,6 +1403,7 @@ impl Clone for ModelStatus
 impl Clone for Motion
 impl Clone for NoFilePicker
 impl Clone for NodeId
+impl Clone for Nothing
 impl Clone for NumberFormat
 impl Clone for Paint
 impl Clone for ParamField
@@ -1655,6 +1664,7 @@ impl ComponentBook for Minimap
 impl ComponentBook for ModelPicker
 impl ComponentBook for MultiProgress
 impl ComponentBook for NinePointAnchor
+impl ComponentBook for Nothing
 impl ComponentBook for NumberField
 impl ComponentBook for OverlayBadge
 impl ComponentBook for PageHeader
@@ -1810,12 +1820,14 @@ impl Copy for Icon
 impl Copy for IconName
 impl Copy for ImageGridCell
 impl Copy for JackFlow
+impl Copy for LayoutIssue
 impl Copy for LedShape
 impl Copy for LiquifyTool
 impl Copy for ModelStatus
 impl Copy for Motion
 impl Copy for NoFilePicker
 impl Copy for NodeId
+impl Copy for Nothing
 impl Copy for ParticleCamera
 impl Copy for ParticlePhysics
 impl Copy for PenPoint
@@ -2007,6 +2019,7 @@ impl Debug for EyedropperState
 impl Debug for Faded
 impl Debug for FavoriteToggle
 impl Debug for FieldDrag
+impl Debug for FieldProblem
 impl Debug for FileBrowser
 impl Debug for FileEntry
 impl Debug for FilePicker
@@ -2097,6 +2110,9 @@ impl Debug for KeyBarItem
 impl Debug for Keyed
 impl Debug for Label
 impl Debug for Labels
+impl Debug for LayoutAudit
+impl Debug for LayoutFinding
+impl Debug for LayoutIssue
 impl Debug for LedBar
 impl Debug for LedShape
 impl Debug for LightboxItem
@@ -2132,6 +2148,7 @@ impl Debug for MultiProgress
 impl Debug for NinePointAnchor
 impl Debug for NoFilePicker
 impl Debug for NodeId
+impl Debug for Nothing
 impl Debug for NumberField
 impl Debug for NumberFormat
 impl Debug for OverlayBadge
@@ -2446,6 +2463,7 @@ impl Default for HistogramScale
 impl Default for HueSaturation
 impl Default for KeyBar
 impl Default for Labels
+impl Default for LayoutAudit
 impl Default for LedShape
 impl Default for Links
 impl Default for LiquifyTool
@@ -2458,6 +2476,7 @@ impl Default for ModelPickerLabels
 impl Default for Motion
 impl Default for MultiProgress
 impl Default for NoFilePicker
+impl Default for Nothing
 impl Default for NumberFormat
 impl Default for Paint
 impl Default for ParamValues
@@ -2552,6 +2571,8 @@ impl Deserialize for grid::SummaryLayout
 impl Display for Date
 impl Display for DecodeError
 impl Display for DockLayoutError
+impl Display for LayoutAudit
+impl Display for LayoutFinding
 impl Display for RecurrenceRule
 impl Display for RecurrenceSet
 impl Display for ScreenId
@@ -2591,6 +2612,7 @@ impl Eq for DockTabBar
 impl Eq for DragPhase
 impl Eq for Driving
 impl Eq for FieldDrag
+impl Eq for FieldProblem
 impl Eq for FileRequest
 impl Eq for FileSort
 impl Eq for FileSortColumn
@@ -2615,6 +2637,7 @@ impl Eq for Hotkey
 impl Eq for IconName
 impl Eq for ImageGridCell
 impl Eq for JackFlow
+impl Eq for LayoutIssue
 impl Eq for LedShape
 impl Eq for LiquifyTool
 impl Eq for LookupItem
@@ -2693,6 +2716,7 @@ impl Hash for GridExportFormat
 impl Hash for Hemisphere
 impl Hash for Hotkey
 impl Hash for IconName
+impl Hash for LayoutIssue
 impl Hash for NodeId
 impl Hash for PatchLink
 impl Hash for RecurrenceEnd
@@ -2766,6 +2790,7 @@ impl PartialEq for Drag
 impl PartialEq for DragPhase
 impl PartialEq for Driving
 impl PartialEq for FieldDrag
+impl PartialEq for FieldProblem
 impl PartialEq for FileEntry
 impl PartialEq for FileRequest
 impl PartialEq for FileSort
@@ -2806,6 +2831,9 @@ impl PartialEq for IconName
 impl PartialEq for ImageGridCell
 impl PartialEq for Jack
 impl PartialEq for JackFlow
+impl PartialEq for LayoutAudit
+impl PartialEq for LayoutFinding
+impl PartialEq for LayoutIssue
 impl PartialEq for LedShape
 impl PartialEq for LiquifyStroke
 impl PartialEq for LiquifyTool
@@ -3064,6 +3092,7 @@ impl View for Minimap
 impl View for ModelPicker
 impl View for MultiProgress
 impl View for NinePointAnchor
+impl View for Nothing
 impl View for NumberField
 impl View for OverlayBadge
 impl View for PageHeader
@@ -3226,6 +3255,7 @@ method Badge::height
 method Badge::icon
 method Badge::new
 method Badge::outline
+method Badge::solid
 method Badge::tone
 method BarChart::height
 method BarChart::new
@@ -3281,6 +3311,7 @@ method BuildCx::drop_target
 method BuildCx::empty
 method BuildCx::file_picker
 method BuildCx::files_over
+method BuildCx::fills
 method BuildCx::floating_overlay
 method BuildCx::flush_overlay
 method BuildCx::focusable
@@ -4190,12 +4221,14 @@ method Footer::stacked
 method Footer::text
 method FormField::accessible_description
 method FormField::accessible_name
+method FormField::complete
 method FormField::error
 method FormField::error_text
 method FormField::hint
 method FormField::label_ink
 method FormField::new
 method FormField::note_text
+method FormField::problem
 method FormField::required
 method FormField::show_errors
 method FormField::tint
@@ -4472,6 +4505,11 @@ method Labels::theme_contrast
 method Labels::weekday_name
 method Labels::wizard_progress
 method Labels::written_date
+method LayoutAudit::findings
+method LayoutAudit::is_empty
+method LayoutFinding::issue
+method LayoutFinding::path
+method LayoutFinding::pixels
 method LedBar::alarm
 method LedBar::blink
 method LedBar::gap
@@ -4668,9 +4706,11 @@ method ParamField::hint
 method ParamField::new
 method ParamField::required
 method ParamField::shown_when
+method ParamKind::pairs
 method ParamValues::get
 method ParamValues::into_map
 method ParamValues::new
+method ParameterForm::json_editor
 method ParameterForm::live
 method ParameterForm::new
 method ParameterForm::on_apply
@@ -5590,6 +5630,7 @@ method Ui::full_screen
 method Ui::handle_event
 method Ui::is_animating
 method Ui::is_dragging
+method Ui::layout_audit
 method Ui::links
 method Ui::may_close
 method Ui::needs_redraw
@@ -5703,6 +5744,7 @@ method WindowPin::toggle
 method WindowPlace::contains
 method WindowPlace::from_desktop
 method WindowPlace::to_desktop
+method Windows::call
 method Windows::current
 method Windows::place
 method Windows::place_of
@@ -5730,6 +5772,7 @@ method YearView::selected
 method YearView::today
 method ZStack::align
 method ZStack::new
+method ZoomControl::fit_buttons
 method ZoomControl::label
 method ZoomControl::new
 method ZoomControl::range
@@ -5880,7 +5923,9 @@ method testing::DataGridDriver::within
 method testing::DockDriver::dock_back
 method testing::DockDriver::float
 method testing::DockDriver::join
+method testing::DockDriver::move_to_screen
 method testing::DockDriver::new
+method testing::DockDriver::open_in_window
 method testing::FlowCanvasDriver::connect
 method testing::FlowCanvasDriver::move_node
 method testing::FlowCanvasDriver::new
@@ -6119,6 +6164,8 @@ struct KeyBarItem
 struct Keyed
 struct Label
 struct Labels
+struct LayoutAudit
+struct LayoutFinding
 struct LedBar
 struct LightboxItem
 struct Link
@@ -6150,6 +6197,7 @@ struct MultiProgress
 struct NinePointAnchor
 struct NoFilePicker
 struct NodeId
+struct Nothing
 struct NumberField
 struct NumberFormat
 struct OverlayBadge
@@ -6560,6 +6608,9 @@ variant DragPhase::Start
 variant Driving::Done
 variant Driving::Driven
 variant Driving::Released
+variant FieldProblem::Incomplete
+variant FieldProblem::Invalid
+variant FieldProblem::Required
 variant FileSortColumn::Modified
 variant FileSortColumn::Name
 variant FileSortColumn::Size
@@ -6833,6 +6884,9 @@ variant IconName::ZoomIn
 variant IconName::ZoomOut
 variant JackFlow::Input
 variant JackFlow::Output
+variant LayoutIssue::EmptyInFlow
+variant LayoutIssue::RoomLeft
+variant LayoutIssue::StillMoving
 variant LedShape::Bar
 variant LedShape::Round
 variant LedShape::Square
@@ -6855,11 +6909,13 @@ variant Paint::Rich
 variant ParamKind::Boolean
 variant ParamKind::Choice
 variant ParamKind::Group
+variant ParamKind::Json
 variant ParamKind::List
 variant ParamKind::Loaded
 variant ParamKind::LongText
 variant ParamKind::MultiChoice
 variant ParamKind::Number
+variant ParamKind::Pairs
 variant ParamKind::Text
 variant ParamOptions::Failed
 variant ParamOptions::Loading

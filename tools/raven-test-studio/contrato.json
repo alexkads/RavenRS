@@ -979,6 +979,14 @@
   },
   {
    "crate": "ravenrs-widgets-base",
+   "tipo": "Nothing",
+   "rts": {
+    "sem_tela": true,
+    "motivo": "não mostra nada: tem tamanho zero e fica fora do fluxo da pilha"
+   }
+  },
+  {
+   "crate": "ravenrs-widgets-base",
    "tipo": "PageHeader",
    "rts": {
     "ids": [],

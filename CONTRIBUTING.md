@@ -51,6 +51,8 @@ Before a release: clippy and every test on the whole workspace, wasm32, optional
 
 The tests run on [cargo-nextest](https://nexte.st), which runs every test binary at once; install it once with `cargo install cargo-nextest --locked`, or the check stops and says so. A compiler cache, the repository's own `ravenrs-xcache`, stands in front of rustc, so a new worktree restores what another one compiled instead of building it again; `RAVENRS_XCACHE=0` turns it off. Each worktree needs its own build directory: worktrees that share a `CARGO_TARGET_DIR` reuse each other's builds of the local crates, and the check warns when it sees that.
 
+A layer builds with the features its own crates ask for, and Cargo skips a test behind any other one without a word. When you write tests behind an optional feature, add it to `LAYER_FEATURES` in `xtask/src/checks.rs`, or to `RELEASE_FEATURES` when it is expensive to build; a test of `xtask` says so when it is in neither (#1398).
+
 At the end, passing or failing, each check prints how long each step took, slowest first, and whether the build directory started empty; the test step is split into compiling and running, followed by the ten slowest tests. The table is saved to `<target>/check-timings/last.txt`, so two runs compare with `diff`. To see which crates take the compile time, run it with `RAVENRS_CHECK_TIMINGS=1`: Cargo then writes its per-crate report, and the check prints where.
 
 ## Adding a component
@@ -98,6 +100,18 @@ cx.on_access(row, &[AccessAction::Expand, AccessAction::Collapse], move |action,
 ```
 
 A type with nothing on the screen is `{"sem_tela": true}`; one that does not keep the contract yet is `{"pendente": true, "issue": N}`, with the open issue of its family (#737 to #741).
+
+### A screen checks itself
+
+A layout goes wrong with no error to tell it: a gap where nothing is drawn, a grid that ends halfway down its page, a switch that slides into place when the page opens. `Ui::layout_audit` finds these with no picture and says where, by the roles and names a screen reader hears, and how many pixels (#1232):
+
+```text
+Window > Grid "Plugins" fills its place, but 95 px stay empty under it
+```
+
+- A component that is there to fill the room around it, as a data grid with no height of its own, says so with `BuildCx::fills`, or the audit cannot tell that it ends too soon.
+- A view with nothing to show builds `Nothing`, which takes no place. To keep a blank place on purpose, use `Spacer::new()`.
+- A test that opens a page of an app asks for a clean audit: `let audit = ui.layout_audit(); assert!(audit.is_empty(), "{audit}");`. With a driver it is `E2e::expect_layout` and `E2e::expect_still`, and in a `.raventest`, `check layout` and `check still` (`conferir layout`, `conferir parado`).
 
 ## Adding an app
 

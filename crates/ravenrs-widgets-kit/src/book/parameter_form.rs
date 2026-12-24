@@ -53,6 +53,15 @@ fn render(args: &Args) -> AnyView {
                         ParamField::new("value", "Value", ParamKind::Text),
                     ]),
                 )])
+                .chain(args.bool("open").then(|| {
+                    let value = ParamField::new("value", "Content", ParamKind::Text);
+                    ParamField::new("labels", "Labels", ParamKind::pairs("Label", value))
+                        .default(serde_json::json!({ "priority": 2, "team": "billing" }))
+                }))
+                .chain(args.bool("open").then(|| {
+                    ParamField::new("body", "Body", ParamKind::Json)
+                        .default(serde_json::json!({ "order": 42, "paid": true }))
+                }))
                 .collect(),
                 values.binding(),
             );
@@ -67,11 +76,13 @@ fn render(args: &Args) -> AnyView {
 impl ComponentBook for ParameterForm {
     fn book() -> Meta {
         Meta::new("Actions and inputs/ParameterForm", render)
-            .summary("A form made from a schema of parameters: groups, lists of rows, options that depend on another field, and a value or an expression in each field.")
+            .summary("A form made from a schema of parameters: groups, lists of rows, pairs of a name and a value, JSON written as text, options that depend on another field, and a value or an expression in each field.")
             .arg(ArgType::bool("live", false).description("Each change goes back at once, with no Apply or Discard: for a form inside a dialog."))
             .arg(ArgType::bool("several", false).description("A field of several choices, kept as a list: the suites of a test run."))
+            .arg(ArgType::bool("open", false).description("Fields whose shape the person gives: pairs of a name and a value, kept as an object, and any JSON, written as text."))
             .story("Example", Args::new())
             .story("Live, inside a dialog", Args::new().with("live", true))
             .story("Several choices", Args::new().with("several", true))
+            .story("Pairs and JSON", Args::new().with("open", true))
     }
 }

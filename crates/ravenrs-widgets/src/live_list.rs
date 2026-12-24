@@ -382,6 +382,8 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::InputOtp::__live_expose_fields(registry);
     crate::InputOtp::__live_expose(registry);
     crate::validate::__live_expose(registry);
+    crate::FieldProblem::__live_expose_variants(registry);
+    crate::FieldProblem::__live_expose(registry);
     crate::FormField::<crate::AnyView>::__live_expose(registry);
     crate::AccessibleControl::<crate::AnyView>::__live_expose(registry);
     crate::FieldDrag::__live_expose_fields(registry);
@@ -551,9 +553,16 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::QuarterTurn::<crate::AnyView>::__live_expose(registry);
     crate::Ui::__live_expose(registry);
     crate::Ui::__live_expose_part1(registry);
+    crate::LayoutIssue::__live_expose_variants(registry);
+    crate::LayoutFinding::__live_expose_fields(registry);
+    crate::LayoutFinding::__live_expose(registry);
+    crate::LayoutAudit::__live_expose_fields(registry);
+    crate::LayoutAudit::__live_expose(registry);
+    crate::Ui::__live_expose_part2(registry);
     crate::UiStats::__live_expose_fields(registry);
     crate::Ui::__live_expose_fields(registry);
-    crate::Ui::__live_expose_part2(registry);
+    crate::Ui::__live_expose_part3(registry);
+    crate::Nothing::__live_expose_fields(registry);
     crate::Keyed::<crate::AnyView>::__live_expose(registry);
     crate::WindowKey::__live_expose_fields(registry);
     crate::WindowKey::__live_expose(registry);
@@ -672,6 +681,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::Accordion::__live_expose_fields(registry);
     crate::Accordion::__live_expose(registry);
     crate::ParamKind::__live_expose_variants(registry);
+    crate::ParamKind::__live_expose(registry);
     crate::ParamField::__live_expose_fields(registry);
     crate::ParamField::__live_expose(registry);
     crate::ParamOptions::__live_expose_variants(registry);
@@ -1346,6 +1356,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::ModelPicker>(registry);
     crate::live::view::<crate::MultiProgress>(registry);
     crate::live::view::<crate::NinePointAnchor>(registry);
+    crate::live::view::<crate::Nothing>(registry);
     crate::live::view::<crate::NumberField>(registry);
     crate::live::view::<crate::OverlayBadge<crate::AnyView, crate::AnyView>>(registry);
     crate::live::view::<crate::PageHeader>(registry);

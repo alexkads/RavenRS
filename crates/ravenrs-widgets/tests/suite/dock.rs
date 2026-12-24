@@ -1334,6 +1334,24 @@ fn escape_gives_ctrl_tab_up() {
 }
 
 #[test]
+fn ctrl_tab_shows_a_panel_behind_another_tab_of_a_floating_window() {
+    let mut now = floating_start();
+    assert!(now.move_panel("search", DockDrop::Tab { beside: "layers".to_owned(), at: 1 }));
+    assert!(now.activate("layers"));
+    let layout = State::new(now);
+    let mut ui = dock_ui(&layout);
+    assert!(!shown(&mut ui).contains(&"search".to_owned()));
+    // Backwards, from the last of those that float.
+    let back = Modifiers { shift: true, ..ctrl() };
+    ui.handle_event(&Event::KeyDown { key: Key::Tab, modifiers: back });
+    ui.update();
+    let_ctrl_go(&mut ui);
+    assert!(layout.get().is_active("search"));
+    assert!(shown(&mut ui).contains(&"search".to_owned()));
+    assert_eq!(focused_name(&mut ui).as_deref(), Some("Search"));
+}
+
+#[test]
 fn an_unsaved_panel_has_a_dot_on_its_tab_on_its_rail_and_when_it_floats() {
     let layout = State::new(start());
     let panels = vec![DockPanel::new("photo", "Photo"), DockPanel::new("folders", "Folders").unsaved(true)];

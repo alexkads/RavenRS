@@ -4118,6 +4118,9 @@ impl View for DataGrid {
             }),
         );
         cx.clip(root);
+        if self.height.is_none() {
+            cx.fills(root);
+        }
 
         // A column's summary is edited under its header.
         if let Some(c) = h.summary_edit.get().filter(|c| *c < self.columns.len()) {

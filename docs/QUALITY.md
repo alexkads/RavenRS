@@ -41,7 +41,7 @@ Each run ends with the time per step, slowest first, saved to `<target>/check-ti
 |---|---|
 | `cargo fmt --check` | Formatting drift |
 | `cargo clippy -D warnings` on native and `wasm32` | Lints, including `missing_docs` on every public item |
-| `cargo nextest run --workspace` and `cargo test --doc --workspace` | Unit, behavior, accessibility, property ([proptest](https://docs.rs/proptest)) and doc tests; nextest runs every test binary at once |
+| `cargo nextest run --workspace` and `cargo test --doc --workspace` | Unit, behavior, accessibility, property ([proptest](https://docs.rs/proptest)) and doc tests; nextest runs every test binary at once. A layer turns on the optional features that have tests of their own, the release runs the expensive ones apart (`LAYER_FEATURES` and `RELEASE_FEATURES` in `xtask/src/checks.rs`), and a test of `xtask` fails when a test is behind a feature that no check turns on |
 | GPU golden-image tests (`crates/ravenrs/tests/suite/visual.rs`) | Visual regressions in every scene of `visual.rs`, in dark and light; tolerance 24/255 per channel on at most 0.4% of pixels |
 | GPU pixel tests (`crates/ravenrs-render/tests/offscreen.rs`) | Renderer correctness: shapes, clipping, images |
 | `cargo doc -D warnings` | Broken intra-doc links |

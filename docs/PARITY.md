@@ -19,7 +19,7 @@ virtualization, editing, keyboard interaction and export.
 
 | Component | S | D | T | RavenRS |
 |---|---|---|---|---|
-| Stack (VStack/HStack), Spacer | | | | ✅ |
+| Stack (VStack/HStack), Spacer, Nothing | | | | ✅ |
 | Overlap (ZStack) | | | | ✅ `ZStack`: as large as the largest layer |
 | Page header, property row | | | | ✅ `PageHeader`, `PropertyRow` |
 | Grid layout | | ✓ | ✓ | ✅ `Grid` |
@@ -31,7 +31,7 @@ virtualization, editing, keyboard interaction and export.
 | Links, anchors, counters, marquees | ✓ | ✓ | ✓ | ✅ `Link`, `Anchor`, `CountUp` (also counts to a new value, with even digits), `Ticker` with `TimeLink`, `QuadField` |
 | Resizable panels / Splitter | ✓ | ✓ | ✓ | ✅ `Splitter` for two panes, `SplitPanes` for any number with limits, `SplitHandle` for a bar of your own, with the usual size back on a double click; all move with the keyboard |
 | Tile layout / Dashboard layout | | ✓ | ✓ | ✅ `TileLayout`: drag and resize, also from the keyboard; fewer columns when narrow; a layout to keep; controls in a tile's header (`Tile::accessory`) |
-| Docking / Dock manager | | ✓ | ✓ | ✅ `DockArea`: a tree of splits and tabs in five places (left, right, top, bottom and center); moves by a drag with a mark on the target, by keys or by a menu; bars with limits and keys; docks that collapse, panels that hide at the edge of their dock (a rail with their names, opening over the rest with a click or the pointer at rest, pinned back) and panels that close and come back; documents kept in the center and tools in the docks (`DockPanelKind`), panels that close for good, an empty center the app fills, a dot on unsaved panels, a badge with a tone on the tab, the rail, the header and the list (`DockPanel::badge`), Ctrl+Tab by the order of use; docks that turn into rails below a width of the area without changing the arrangement (`collapse_below`), and a way back to the first arrangement in the menus (`default_layout`); every change asked of the app first (`on_change`), which can refuse it and say why; an arrangement saved as versioned text, where an unknown id is left out. A drag shows where it can land, with a cross over the group under it, buttons at the borders and the bar between two panels, and the mark has the size the panel takes; anywhere else it floats. A floating window takes other panels as tabs, is moved by its header, resized by its edges and docked back. On the desktop a panel taken out of the window goes on in a window of the system, to another screen, in the same drag, takes tabs and splits of its own, comes back by a drag, a double click or its close button, and opens where it was the next time, on a screen that is there (on Wayland by the menu only; in the browser panels stay in the area) |
+| Docking / Dock manager | | ✓ | ✓ | ✅ `DockArea`: a tree of splits and tabs in five places (left, right, top, bottom and center); moves by a drag with a mark on the target, by keys or by a menu; bars with limits and keys; docks that collapse, panels that hide at the edge of their dock (a rail with their names, opening over the rest with a click or the pointer at rest, pinned back) and panels that close and come back; documents kept in the center and tools in the docks (`DockPanelKind`), panels that close for good, an empty center the app fills, a dot on unsaved panels, a badge with a tone on the tab, the rail, the header and the list (`DockPanel::badge`), Ctrl+Tab by the order of use, in every window of the area and with the panels of all of them; docks that turn into rails below a width of the area without changing the arrangement (`collapse_below`), and a way back to the first arrangement in the menus (`default_layout`); every change asked of the app first (`on_change`), which can refuse it and say why; an arrangement saved as versioned text, where an unknown id is left out. A drag shows where it can land, with a cross over the group under it, buttons at the borders and the bar between two panels, and the mark has the size the panel takes; anywhere else it floats. A floating window takes other panels as tabs, is moved by its header, resized by its edges and docked back. On the desktop a panel taken out of the window goes on in a window of the system, to another screen, in the same drag, takes tabs and splits of its own, comes back by a drag, a double click or its close button, and opens where it was the next time, on a screen that is there (on Wayland by the menu only; in the browser panels stay in the area) |
 | Window (floating) | | ✓ | ✓ | 🟡 `FloatingPanel::movable`: moves and reduces, does not resize |
 | App bar / Toolbar | | ✓ | ✓ | ✅ `Toolbar`, `ToolbarAction`: what does not fit folds into a menu |
 | Toolbar floating over content | | | ✓ | ✅ `FloatingToolbar`: translucent, placed by side, moved by a handle or the arrows |
@@ -85,7 +85,7 @@ virtualization, editing, keyboard interaction and export.
 | Code editor | | ✓ | | ✅ `CodeEditor` (feature `code`): Fira Mono, line numbers, Rust, TOML, JSON and shell colors by token, the error of a JSON marked and said by itself, Tab and Shift+Tab indent, Enter keeps the indentation, diagnostics mark the line and underline the columns, horizontal scrolling, undo and redo by words, find and replace with capitals and whole words, suggestions under the caret from a list of any size, kept by the app and searched by the start, any part or the parts of the name, with a limit that says how many stayed out, tips by the pointer and going to a definition, all answered by the app (a language server, say), and a read-only log that follows its end. No folding or several carets yet |
 | Code playground | | | | ✅ `Playground` (feature `code`): one bar, code beside its result, an Output panel with Console (`println!`) and Problems (also from closures that fail later), examples that run when picked, Restore, Ctrl/Cmd+Enter runs through a `Runner`, problems marked on their lines, last result kept and faded, Code/Result/Output tabs with a ⋯ menu below 768 px, and `download` to save what the code makes. The gallery downloads each example as a Cargo project (`ravenrs-project`) that `cargo run`s on the desktop and builds for the browser; `cargo xtask release` builds all of them. `LiveRunner` (feature `live`) runs edited Rust without a compiler through `ravenrs-live`: all 181 gallery examples, each building as many elements as compiled; what it cannot read yet would be listed in `examples/component-gallery/live-pending.txt` |
 | Label | ✓ | ✓ | ✓ | ✅ `Label` |
-| Form, field validation | ✓ | ✓ | ✓ | ✅ `FormField` + validators |
+| Form, field validation | ✓ | ✓ | ✓ | ✅ `FormField` + validators; `problem` says the kind (required, incomplete, invalid). `ParameterForm` makes a form from a schema: groups, lists of rows, pairs of a name and a value, JSON written as text |
 | Form layout (groups, columns, tabs, error list) | | ✓ | ✓ | ✅ `FormLayout`, `FormGroup` |
 | Checkbox | ✓ | ✓ | ✓ | ✅ off, on and mixed: computed for a select all, or an answer not given (`optional`) |
 | Radio group | ✓ | ✓ | ✓ | ✅ |
@@ -100,7 +100,7 @@ virtualization, editing, keyboard interaction and export.
 | Lookup (records loaded on demand) | | ✓ | ✓ | ✅ `LookupField`: from memory or a callback, ignores stale answers |
 | Multi-select / Tag box | | ✓ | ✓ | ✅ `TagBox`: search, new values, a limit |
 | Numeric input / Spin editor | | ✓ | ✓ | ✅ `NumberField` (range, step, separators, money in whole cents), `Stepper` |
-| Masked input | | ✓ | ✓ | ✅ `MaskedField` |
+| Masked input | | ✓ | ✓ | ✅ `MaskedField`; editing in the middle keeps the caret beside the same character |
 | One-time code (OTP) | ✓ | | ✓ | ✅ `InputOtp` |
 | Calendar | ✓ | ✓ | ✓ | ✅ `Calendar` |
 | Year view | | ✓ | ✓ | ✅ `YearView`: twelve months with marks per day, clicks and one Tab stop |
@@ -148,7 +148,7 @@ virtualization, editing, keyboard interaction and export.
 | Pie / donut | ✓ | ✓ | ✓ | ✅ `Chart`: rings, active slice, a slice that comes forward under the pointer, center text, labels, guides with an elbow, a real gap between slices, a radius per slice |
 | Radar, radial | | ✓ | ✓ | ✅ `Chart`: polygon and circle grids, filled, tracks, stacked |
 | Chart tooltip, legend, keyboard | ✓ | ✓ | ✓ | ✅ `ChartTooltip` (share, color by value, free content, either side on both axes), `ChartLegend`, arrow keys; cursor and dots that glide and fade |
-| Chart entrance | ✓ | ✓ | ✓ | 🟡 `Chart`, `SankeyChart`: the data draws in the first time it is painted, with axes and grid there from the first frame: lines, areas, candles and flows from the left, bars out of zero, pies clockwise, radars out of the center; the tooltip waits; `no_appear`, `appear_key`; `animate_changes` moves from old data to new, with the axis; radial bars only fade in ⬜ |
+| Chart entrance | ✓ | ✓ | ✓ | 🟡 `Chart`, `SankeyChart`: the data draws in the first time it is painted, with axes and grid there from the first frame: lines, areas, candles and flows from the left, bars out of zero, pies clockwise, radars out of the center, radial bars along their tracks; the tooltip waits; `no_appear`, `appear_key`; `animate_changes` moves from old data to new, with the axis; a chart in a row of a virtual list draws in again when the row comes back ⬜ |
 | Chart axes | ✓ | ✓ | ✓ | ✅ `Chart`: dashed grid, columns, steps of the axis, labels measured with the real font, aligned ends, lines of reference, fixed domain |
 | Scatter, bubble, funnel, financial | | ✓ | ✓ | 🟡 scatter in `Chart`, with a tooltip and cursor when asked; candlestick in `Chart`, with an axis of round numbers, outlines for what rose and the keyboard; bubble and funnel ⬜ |
 | Sankey | | ✓ | ✓ | ✅ `SankeyChart`: alignment, ribbons in a gradient, the rest fading around the focus, arrow keys, every flow read aloud, a clear message when the flows go in a circle |
@@ -185,7 +185,7 @@ The whole [shadcn/ui chart catalog](https://ui.shadcn.com/charts) can be built w
 | Lottie animation | | ✓ | ✓ | ✅ `Lottie`; no expressions, text layers, 3D, blend modes or effects other than Fill yet, and `.lottie` archives need unpacking first |
 | Skeleton | ✓ | ✓ | ✓ | ✅ |
 | Badge | ✓ | ✓ | ✓ | ✅ |
-| Chip / Chip list | | ✓ | ✓ | 🟡 `Badge` (tone or own color, outline, height); removable chips via `Button` with an icon |
+| Chip / Chip list | | ✓ | ✓ | 🟡 `Badge` (tone or own color, outline, solid over a picture, height); removable chips via `Button` with an icon |
 
 ## Media and content
 
@@ -211,7 +211,7 @@ The whole [shadcn/ui chart catalog](https://ui.shadcn.com/charts) can be built w
 | Ruler | | | | ✅ `Ruler`: horizontal or vertical, in the units of the caller, with a round step for the zoom, origin and marker; vertical numbers stack, since text does not rotate |
 | Color wheel | | | | ✅ `ColorWheel`: hue and saturation on a disc that is computed once and shared, with arrow keys and Shift to keep the hue |
 | Curve editor | | | | ✅ `CurveEditor`: points over a monotone curve, added with a press, removed with a double click or Delete, moved with the arrows; baseline and histogram behind |
-| Zoom control | | | | ✅ `ZoomControl`: fit, 1:1, percentage, + and −, through a `ZoomView` shared with `ZoomPanView` and `Minimap` |
+| Zoom control | | | | ✅ `ZoomControl`: fit, 1:1, percentage, + and −, through a `ZoomView` shared with `ZoomPanView` and `Minimap`; `fit_buttons(false)` leaves only −, the percentage and + |
 | Zoom and pan | | | | ✅ `ZoomPanView`: pinch, Cmd/Ctrl with the wheel, wheel and drag to move, double click, keys, inertia that respects reduced motion, limits. Content is an image or a closure: the runtime has no transform for a subtree |
 | Minimap | | | | ✅ `Minimap`: a small copy with the rectangle of what is in view, by the same `ZoomView` as `ZoomPanView`, with drag and arrow keys |
 | Composition grid | | | | ✅ `RuleOfThirdsGrid`: thirds, equal divisions, squares or the golden ratio, in a box or over a `ZoomPanView`, taking no input |

@@ -69,15 +69,33 @@ pub struct Badge {
     tone: Tone,
     icon: Option<IconName>,
     color: Option<Color>,
-    outline: bool,
+    look: BadgeLook,
     height: Option<f32>,
+}
+
+/// How a [`Badge`] shows its color.
+#[derive(Clone, Copy, Debug)]
+enum BadgeLook {
+    /// A tint under the text, with an edge.
+    Tint,
+    /// Only the edge.
+    Outline,
+    /// An opaque fill, with no edge.
+    Solid,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Badge {
     /// A neutral badge with this text.
     pub fn new(text: impl Into<String>) -> Self {
-        Self { text: text.into(), tone: Tone::Neutral, icon: None, color: None, outline: false, height: None }
+        Self {
+            text: text.into(),
+            tone: Tone::Neutral,
+            icon: None,
+            color: None,
+            look: BadgeLook::Tint,
+            height: None,
+        }
     }
 
     /// Sets the color tone.
@@ -101,7 +119,24 @@ impl Badge {
 
     /// Only the outline, without the tinted fill.
     pub fn outline(mut self) -> Self {
-        self.outline = true;
+        self.look = BadgeLook::Outline;
+        self
+    }
+
+    /// An opaque fill in the tone, or in its own [`color`](Self::color), with no edge: for a badge
+    /// over a picture, where a tint would let the picture through.
+    ///
+    /// The text and the icon are black or white, whichever has more contrast on the fill, at 4.5:1
+    /// or more on any color. A translucent color becomes opaque. The last one called between this
+    /// and [`outline`](Self::outline) wins.
+    ///
+    /// ```
+    /// use ravenrs_widgets::{Badge, Tone};
+    ///
+    /// let over_the_photo = Badge::new("Rejected").tone(Tone::Danger).solid();
+    /// ```
+    pub fn solid(mut self) -> Self {
+        self.look = BadgeLook::Solid;
         self
     }
 
@@ -122,7 +157,12 @@ impl View for Badge {
         let theme = *cx.theme();
         let color = self.color.unwrap_or_else(|| self.tone.color(&theme));
         // Toward the ink, so that small text on its own tint keeps 4.5:1 in every theme.
-        let ink = color.lerp(theme.color(Semantic::Ink), BADGE_TEXT_TOWARD_INK);
+        let toned = color.lerp(theme.color(Semantic::Ink), BADGE_TEXT_TOWARD_INK);
+        let (fill, edge, ink) = match self.look {
+            BadgeLook::Tint => (color.with_alpha(0.14), Some(color.with_alpha(0.28)), toned),
+            BadgeLook::Outline => (Color::TRANSPARENT, Some(color.with_alpha(0.6)), toned),
+            BadgeLook::Solid => (color.with_alpha(1.0), None, util::ink_on(color)),
+        };
         let mut children = Vec::new();
         if let Some(icon) = self.icon {
             children.push(util::icon(cx, icon, 12.0, ink));
@@ -136,12 +176,10 @@ impl View for Badge {
             align_self: Some(Align::Fit),
             ..LayoutStyle::stack(Axis::Horizontal)
         };
-        let (fill, edge) =
-            if self.outline { (Color::TRANSPARENT, 0.6) } else { (color.with_alpha(0.14), 0.28) };
         let paint = QuadPaint {
             fill: fill.into(),
             corner_radius: 999.0,
-            border: Some(Border { width: 1.0, color: color.with_alpha(edge) }),
+            border: edge.map(|color| Border { width: 1.0, color }),
             shadow: None,
         };
         cx.container(style, &children, Paint::Quad(paint))

@@ -543,6 +543,7 @@ mod label;
 mod link;
 mod menubar;
 mod nine_point_anchor;
+mod nothing;
 mod page_header;
 mod pagination;
 mod patch_panel;
@@ -623,6 +624,7 @@ pub(crate) fn generated() -> Vec<Meta> {
     all.push(<crate::Link as ComponentBook>::book());
     all.push(<crate::Menubar as ComponentBook>::book());
     all.push(<crate::NinePointAnchor as ComponentBook>::book());
+    all.push(<crate::Nothing as ComponentBook>::book());
     all.push(<crate::PageHeader as ComponentBook>::book());
     all.push(<crate::Pagination as ComponentBook>::book());
     all.push(<crate::PatchPanel as ComponentBook>::book());

@@ -17,9 +17,12 @@ use crate::context::{
     BuildCx, BuildTiming, Drag, DragPhase, Element, Interaction, LocalStore, NodeId, Overlay, Paint, PaintCx,
     Placement, QuadPaint, ScrollState, Shortcut, TextLeaf, WidgetId,
 };
-use crate::motion::{GhostLayer, MotionEntry, MotionSystem, NodePaint, Sampled, flipped};
+use crate::motion::{GhostLayer, MotionEntry, MotionKey, MotionSystem, NodePaint, Sampled, flipped};
 
 mod access;
+mod audit;
+
+pub use audit::{LayoutAudit, LayoutFinding, LayoutIssue};
 
 type Waker = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
 
@@ -339,7 +342,7 @@ impl fmt::Debug for Ui {
     }
 }
 
-#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part2"))]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "part3"))]
 impl Ui {
     /// A runtime for `root` under `theme`, with an 800×600 viewport at scale 1.
     pub fn new(root: impl View + 'static, theme: Theme) -> Self {
@@ -813,6 +816,7 @@ impl Ui {
         ui.system_reduced_motion = self.system_reduced_motion;
         ui.modifiers.set(self.modifiers.get());
         ui.time = self.time;
+        ui.wall_start = self.wall_start;
         ui.viewport = request.rect().size;
         ui.scale = self.scale;
         ui
@@ -1985,7 +1989,8 @@ impl Ui {
             if let Some(t) = entry.motion.layout {
                 let i = entry.node.0 as usize;
                 let unscrolled = self.frames[i].translate(Point::ZERO - self.shifts[i]);
-                self.motion.sync_frame(entry.key, self.elements[i].widget, unscrolled, t, snap);
+                let place = self.standing(entry);
+                self.motion.sync_frame(entry.key, self.elements[i].widget, unscrolled, place, t, snap);
             }
         }
         self.paint();
@@ -2357,6 +2362,70 @@ impl Ui {
         Some((entry, self.motion.sample(entry.key, &paint, self.shifts[i])))
     }
 
+    /// What the node of `entry` goes along with when it moves, and where that is: the box around it,
+    /// the box around the anchor of a layer, or the whole widget a shared object slides within. None
+    /// for a layer the window places, and for what stands right in it: such a layer moves to make
+    /// room for its content, as the toasts in a corner do.
+    fn standing(&self, entry: &MotionEntry) -> Option<(WidgetId, Point)> {
+        let parent = |node: NodeId| self.parents.get(node.0 as usize).copied().flatten();
+        let layer = |node: NodeId| self.overlays.iter().find(|o| o.root == node);
+        // Where the children of a box are counted from.
+        let origin = |i: usize| self.frames[i].origin + self.elements[i].translate;
+        if let MotionKey::Shared(scope, _) = entry.key {
+            let mut whole = None;
+            let mut next = Some(entry.node);
+            while let Some(node) = next {
+                let i = node.0 as usize;
+                if self.elements[i].widget == scope {
+                    whole = Some((scope, origin(i) - self.shifts[i]));
+                } else if whole.is_some() {
+                    break;
+                }
+                next = if layer(node).is_some() { None } else { parent(node) };
+            }
+            return whole;
+        }
+        let own = layer(entry.node);
+        let mut around = match own {
+            None => parent(entry.node)?,
+            Some(own) if by_anchor(own.placement) => parent(own.anchor)?,
+            Some(_) => return None,
+        };
+        while self.elements[around.0 as usize].shell && layer(around).is_none() {
+            around = parent(around)?;
+        }
+        let i = around.0 as usize;
+        if self.elements[i].shell || layer(around).is_some_and(|l| !by_anchor(l.placement)) {
+            return None;
+        }
+        let scrolled = match own {
+            // The frame of a layer is where it shows, with what scrolled its anchor.
+            Some(_) if self.elements[i].scroll => self.clamped_offset(i),
+            Some(_) => Point::ZERO,
+            None => self.shifts[i],
+        };
+        Some((self.box_id(around), origin(i) - scrolled))
+    }
+
+    /// Tells the box of `node` from the others across builds: by the view that made it and, since a
+    /// view makes boxes inside one another, by which of them it is.
+    fn box_id(&self, node: NodeId) -> WidgetId {
+        let widget = self.elements[node.0 as usize].widget;
+        let (mut id, mut at) = (widget, node);
+        while !self.overlays.iter().any(|o| o.root == at) {
+            let Some(parent) = self.parents[at.0 as usize] else { break };
+            let around = &self.elements[parent.0 as usize];
+            if around.widget != widget {
+                break;
+            }
+            let Some(index) = around.children.iter().position(|child| *child == at) else { break };
+            // Out of the way of the keys of the view's children, which count from 1.
+            id = id.child(0x626f_7865_7300_0000 + index as u64);
+            at = parent;
+        }
+        id
+    }
+
     /// For an overlay root, its anchor's frame.
     fn anchor_of(&self, node: NodeId) -> Option<Rect> {
         let overlay = self.overlays.iter().find(|o| o.root == node)?;
@@ -2597,6 +2666,29 @@ pub(crate) fn reveal_offset(offset: f32, target: (f32, f32), view: (f32, f32), m
 
 /// How far a layer in a corner of the window keeps from its edges.
 const VIEWPORT_MARGIN: f32 = 16.0;
+
+/// Whether a layer placed so stands by its anchor, and not at a place of the window.
+fn by_anchor(placement: Placement) -> bool {
+    match placement {
+        Placement::Below
+        | Placement::Above
+        | Placement::Right
+        | Placement::AboveCenter
+        | Placement::RightCenter
+        | Placement::LeftCenter
+        | Placement::RightEnd
+        | Placement::LeftStart
+        | Placement::LeftEnd => true,
+        Placement::Fill
+        | Placement::At(_)
+        | Placement::BottomRight
+        | Placement::BottomLeft
+        | Placement::BottomCenter
+        | Placement::TopLeft
+        | Placement::TopCenter
+        | Placement::TopRight => false,
+    }
+}
 
 fn overlay_origin(
     placement: Placement,

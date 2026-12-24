@@ -36,7 +36,7 @@ O app só compõe componentes do RavenRS e serve para testá-los: não cria comp
 |---|---|
 | Casca | `Sidebar`, `SidebarGroup`, `SidebarItem` (com a contagem das execuções paradas), `SidebarBrand` e `StatusBar` com a versão, o aviso de versão nova com os seus botões e a última mensagem |
 | Fluxos | `PageHeader`, `TextField`, `Button`, `DataGrid` (busca, seleção por chave, Enter abre) e `ConfirmDialog` para excluir |
-| Editor | `FlowCanvas` (`to_graph`/`from_graph`, `FlowHistory`, títulos editáveis, minimapa, `execution` com a última execução, `open_end` para criar o nó ao soltar a conexão no vazio), `FlowToolbox` montado do `Catalog::builtin`, `ParameterForm` com o esquema de cada tipo (`src/nos.rs`), `CodeEditor` para os tipos que guardam listas ou objetos, `DataInspector` com a entrada do nó na última execução, e `Table` com o que cada nó fez |
+| Editor | `FlowCanvas` (`to_graph`/`from_graph`, `FlowHistory`, títulos editáveis, minimapa, `execution` com a última execução, `open_end` para criar o nó ao soltar a conexão no vazio), `FlowToolbox` montado do `Catalog::builtin` (o nó novo já nasce com os valores que o formulário mostra), `ParameterForm` com o esquema de cada tipo (`src/nos.rs`), as listas e os pares de nome e valor em linhas e `CodeEditor` nos campos de JSON (os itens do início, o esquema de Validar), `DataInspector` com a entrada do nó na última execução, os dois num `ScrollView`, e `Table` com o que cada nó fez |
 | Execuções | `DataGrid` das execuções e `FlowCanvas` só leitura (`read_only`) com a execução (`execution`); Repetir (`Runtime::rerun`) e Aprovar e continuar (`Runtime::signal`) |
 | Validar | O nó `validate` do `ravenrs-data-validation`, no grupo Dados: só os itens que cabem no esquema (parte do JSON Schema 2020-12) seguem; os outros vão para a saída de erro com o caminho de cada problema |
 | Nós de agente | Os nós `codex`, `claude` e `code_review` do `ravenrs-agent-cli`, no grupo Agentes da caixa, com `ParameterForm` (instruções com expressões, pasta, só leitura, tempo limite). Rodam a CLI instalada, que guarda o login |
@@ -48,7 +48,6 @@ Uma execução roda num trabalhador próprio (`casa::Worker::Thread`), com a sua
 
 | Falta | Issue |
 |---|---|
-| Esquema para os tipos que guardam listas ou objetos (itens do início, campos de Definir campos) | [#591](https://github.com/alexkads/RavenRS/issues/591) |
 | Credenciais e variáveis | [#546](https://github.com/alexkads/RavenRS/issues/546), [#533](https://github.com/alexkads/RavenRS/issues/533) |
 | Gatilhos por agenda e `delay` acordando sozinho com o app aberto | [#537](https://github.com/alexkads/RavenRS/issues/537) |
 

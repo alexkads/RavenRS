@@ -250,7 +250,8 @@ impl Surface {
         .on_submit(move |_| submit.commit_edit(1, 0))
         .on_cancel(move || cancel.cancel_edit())
         .intercept_keys(Rc::new(move |key: &Key, modifiers: Modifiers| match key {
-            Key::Tab => {
+            // With Ctrl or Cmd, Tab is for what is around, such as the panels of a dock.
+            Key::Tab if !modifiers.ctrl && !modifiers.meta => {
                 keys.commit_edit(0, if modifiers.shift { -1 } else { 1 });
                 true
             }
@@ -353,7 +354,7 @@ impl Surface {
                         );
                     }
                     Key::Enter => state.move_by(if m.shift { -1 } else { 1 }, 0, false),
-                    Key::Tab => state.move_by(0, if m.shift { -1 } else { 1 }, false),
+                    Key::Tab if !command => state.move_by(0, if m.shift { -1 } else { 1 }, false),
                     Key::Home => {
                         let active = state.selection_now().active;
                         let to = if command { CellRef::new(0, 0) } else { CellRef::new(active.row, 0) };

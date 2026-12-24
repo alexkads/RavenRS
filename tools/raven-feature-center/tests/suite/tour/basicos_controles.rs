@@ -105,11 +105,18 @@ fn the_text_fields_submit_recall_and_validate() {
     assert!(c.says("1 comandos enviados"), "recall keeps what was sent: {:?}", c.texts());
     c.key(ravenrs_core::Key::PageUp);
     assert!(c.says("Ajuda do console pedida"), "intercept_keys: {:?}", c.texts());
+    c.type_into("Celular", "119876");
+    assert!(!c.says("Termine de preencher este campo."), "not while it is typed: {:?}", c.texts());
     c.press("Criar conta");
     assert!(c.says("Recusado"), "an empty required field refuses: {:?}", c.texts());
+    assert!(c.says("Termine de preencher este campo."), "FormField::complete: {:?}", c.texts());
     c.type_into("E-mail", "ana@");
     assert!(c.says("Escreva um e-mail como nome@exemplo.com"), "validate: {:?}", c.texts());
     c.type_into("E-mail", "raven.dev");
+    c.press("Criar conta");
+    assert!(c.says("Recusado: falta terminar o celular"), "FormField::problem: {:?}", c.texts());
+    c.type_into("Celular", "54321");
+    assert!(!c.says("Termine de preencher este campo."), "finished: {:?}", c.texts());
     c.type_into("Usuário", campos_texto::TAKEN);
     assert!(c.says("já está em uso"), "error_text: {:?}", c.texts());
     assert!(c.says("Vale 10% na primeira compra"), "note_text");
@@ -129,6 +136,16 @@ fn the_numbers_step_zoom_and_turn_pages() {
     assert!(!c.says("Zoom: 100%"), "the zoom buttons move the view: {:?}", c.texts());
     c.press("Encaixar");
     assert!(c.says("Zoom: cabe na tela"), "fit: {:?}", c.texts());
+    // fit_buttons(false): the zoom of the thumbnails only steps, and inside its own range.
+    let tree = c.ui.access_tree();
+    let called = |name: &str| tree.nodes.iter().filter(|n| n.name.as_deref() == Some(name)).count();
+    assert_eq!(["Aproximar", "Encaixar", "Tamanho real"].map(called), [3, 2, 2], "two of the three fit");
+    for size in ["150%", "200%", "200%"] {
+        c.last_called("Aproximar");
+        assert!(c.says(&format!("Miniaturas: {size}")), "{:?}", c.texts());
+    }
+    c.last_called("Afastar");
+    assert!(c.says("Miniaturas: 150%") && c.says("Zoom: cabe na tela"), "one alone: {:?}", c.texts());
     c.press("Página 3");
     assert!(c.says("página 3 de 12"), "a page number: {:?}", c.texts());
     c.press("Avançar");

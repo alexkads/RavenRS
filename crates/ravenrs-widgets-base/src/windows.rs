@@ -160,6 +160,8 @@ struct Shared {
     on_screen: RefCell<HashMap<WindowKey, ScreenId>>,
     places: RefCell<HashMap<WindowKey, WindowPlace>>,
     raised: Cell<u64>,
+    /// The window a view called to the front, until the platform brings it.
+    called: Cell<Option<WindowKey>>,
 }
 
 /// The app's windows on the desktop: whether there can be more than one, where each one is and
@@ -199,6 +201,7 @@ impl Default for Windows {
                 on_screen: RefCell::default(),
                 places: RefCell::default(),
                 raised: Cell::new(0),
+                called: Cell::new(None),
             }),
             me: WindowKey::MAIN,
         }
@@ -310,6 +313,39 @@ impl Windows {
             rect.width(),
             rect.height(),
         )
+    }
+
+    /// Brings an open window to the front and gives it the keyboard, the one the app opened with
+    /// ([`WindowKey::MAIN`]) as any other. A view that asks for a window can say it there instead,
+    /// with [`ChildWindow::called`](crate::ChildWindow::called).
+    ///
+    /// The platform does it once the event or the build at hand is over, and of several calls until
+    /// then the last one counts. Nothing happens where there is only one window
+    /// ([`supported`](Self::supported)), and on Wayland the system may leave the window where it is.
+    ///
+    /// ```
+    /// use ravenrs_widgets::{BuildCx, Button, NodeId, View, WindowKey};
+    ///
+    /// /// In a window of its own, the way back to the one the app opened with.
+    /// struct Back;
+    ///
+    /// impl View for Back {
+    ///     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+    ///         let windows = cx.windows();
+    ///         cx.child(&Button::new("Back to the app").on_click(move || windows.call(WindowKey::MAIN)))
+    ///     }
+    /// }
+    /// ```
+    pub fn call(&self, window: WindowKey) {
+        if self.supported() {
+            self.shared.called.set(Some(window));
+        }
+    }
+
+    /// The platform takes the window a view called, once.
+    #[doc(hidden)]
+    pub fn take_called(&self) -> Option<WindowKey> {
+        self.shared.called.take()
     }
 
     /// The platform says it opens more windows.
@@ -444,6 +480,19 @@ mod tests {
         assert_eq!(retina.label(), "Built-in Retina Display · 1352 × 878");
         let nameless = ScreenInfo::new(" ", Rect::new(0.0, 0.0, 800.0, 600.0), (800, 600), 1.0, false);
         assert_eq!(nameless.label(), "800 × 600");
+    }
+
+    #[test]
+    fn a_call_waits_for_the_platform_and_the_last_one_counts() {
+        let windows = Windows::default();
+        windows.call(WindowKey::MAIN);
+        assert_eq!(windows.take_called(), None, "with one window there is nothing to bring");
+        windows.set_supported(true);
+        windows.call(WindowKey(7));
+        // From another window, the same desktop.
+        windows.seen_from(WindowKey(7)).call(WindowKey::MAIN);
+        assert_eq!(windows.take_called(), Some(WindowKey::MAIN));
+        assert_eq!(windows.take_called(), None, "once");
     }
 
     #[test]

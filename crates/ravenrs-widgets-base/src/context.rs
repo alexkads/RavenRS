@@ -623,6 +623,10 @@ pub struct Element {
     pub text: Option<Rc<str>>,
     /// Index of this element's entry among the build's motions.
     pub motion: Option<u32>,
+    /// Only adds behavior to the one child it holds, and sits exactly where that child does.
+    pub shell: bool,
+    /// Is there to fill the room around it (see [`BuildCx::fills`]).
+    pub fills: bool,
     /// Report the size of the content (see [`BuildCx::measured_content`]).
     pub measure: bool,
     pub report_frame: bool,
@@ -697,6 +701,8 @@ impl Element {
             semantics: None,
             text: None,
             motion: None,
+            shell: false,
+            fills: false,
             measure: false,
             report_frame: false,
             pin: None,
@@ -1126,6 +1132,7 @@ impl<'a> BuildCx<'a> {
     /// Marks the node as the place `#name` links scroll to, landing `offset` pixels
     /// below the top of its scroll container (the height of a bar pinned over it).
     pub fn anchor(&mut self, node: NodeId, name: &str, offset: f32) {
+        self.keep_place(node);
         if let Some(e) = self.element_mut(node) {
             e.anchor = Some((Rc::from(name), offset));
         }
@@ -1135,6 +1142,7 @@ impl<'a> BuildCx<'a> {
     /// scroll container: counters that start when they are seen, content loaded when
     /// it is reached. The handler runs outside the build, so it may set state.
     pub fn on_appear(&mut self, node: NodeId, handler: Rc<dyn Fn()>) {
+        self.keep_place(node);
         if let Some(e) = self.element_mut(node) {
             e.on_appear = Some(handler);
         }
@@ -1160,6 +1168,7 @@ impl<'a> BuildCx<'a> {
         range: crate::ScrollRange,
         progress: Rc<std::cell::Cell<f32>>,
     ) {
+        self.keep_place(node);
         if let Some(e) = self.element_mut(node) {
             e.progress_out = Some((range, progress));
         }
@@ -1311,6 +1320,9 @@ impl<'a> BuildCx<'a> {
     }
 
     /// Creates a box that lays out `children` and paints `paint` behind them.
+    ///
+    /// A stack with no children, that paints nothing and has no size, least size, padding or growth
+    /// of its own, takes no place in the stack around it, which adds no spacing for it either.
     pub fn container(&mut self, style: LayoutStyle, children: &[NodeId], paint: Paint) -> NodeId {
         let child_layouts: Vec<LayoutId> =
             children.iter().filter_map(|c| self.elements.get(c.0 as usize).map(|e| e.layout)).collect();
@@ -1318,10 +1330,39 @@ impl<'a> BuildCx<'a> {
             Ok(id) => id,
             Err(e) => self.fail(e),
         };
+        if children.is_empty() && !matches!(paint, Paint::None) {
+            self.layout.keep_place(layout);
+        }
         let mut element = Element::new(self.widget_id(), layout);
         element.children = children.to_vec();
         element.paint = paint;
         self.push(element)
+    }
+
+    /// Keeps the place of `node` even when it is a stack with nothing inside: something reads where
+    /// it is.
+    fn keep_place(&mut self, node: NodeId) {
+        if let Some(e) = self.elements.get(node.0 as usize) {
+            self.layout.keep_place(e.layout);
+        }
+    }
+
+    /// Says that `node` only adds behavior to the one child it holds and sits exactly where that
+    /// child does, so a [`Motion::layout`] on the child is measured from the box around `node`.
+    #[doc(hidden)]
+    pub fn shell(&mut self, node: NodeId) {
+        if let Some(e) = self.element_mut(node) {
+            e.shell = true;
+        }
+    }
+
+    /// Says that `node` is there to fill the room around it, as a data grid with no height of its own
+    /// is. It changes nothing in the layout: [`Ui::layout_audit`](crate::Ui::layout_audit) tells when
+    /// the node ends before that room does.
+    pub fn fills(&mut self, node: NodeId) {
+        if let Some(e) = self.element_mut(node) {
+            e.fills = true;
+        }
     }
 
     /// How much of the free space `node` takes in its stack and whether it stretches across it,
@@ -1382,7 +1423,7 @@ impl<'a> BuildCx<'a> {
         self.text.layout(text, attrs).measure(None)
     }
 
-    /// An empty box that takes no space.
+    /// An empty box that takes no space. [`Nothing`](crate::Nothing) is the view that builds it.
     pub fn empty(&mut self) -> NodeId {
         // Out of the flow, so a `None` or a closed dialog takes no gap in its stack.
         self.container(LayoutStyle { absolute: Some((0.0, 0.0)), ..LayoutStyle::leaf() }, &[], Paint::None)
@@ -1592,6 +1633,7 @@ impl<'a> BuildCx<'a> {
 
     /// Makes the node reachable with Tab; the focus ring uses `corner_radius`.
     pub fn focusable(&mut self, node: NodeId, corner_radius: f32) {
+        self.keep_place(node);
         if let Some(e) = self.element_mut(node) {
             e.focus_radius = Some(corner_radius);
         }
@@ -1827,6 +1869,7 @@ impl<'a> BuildCx<'a> {
     /// Asks the runtime to report the size of the content of `node`, read back
     /// with [`Self::measured_content`] on the next build.
     pub fn measure_content(&mut self, node: NodeId) {
+        self.keep_place(node);
         if let Some(e) = self.element_mut(node) {
             e.measure = true;
         }
@@ -1836,6 +1879,7 @@ impl<'a> BuildCx<'a> {
     /// [`Self::scroll_viewport`], and builds again when it changes: for a view that
     /// arranges itself by the room it got.
     pub fn report_frame(&mut self, node: NodeId) {
+        self.keep_place(node);
         if let Some(e) = self.element_mut(node) {
             e.report_frame = true;
         }
@@ -1928,6 +1972,7 @@ impl<'a> BuildCx<'a> {
     /// A scroll container in both directions whose content is rebuilt on every
     /// scroll (see [`Self::scroll_viewport`]).
     pub fn scrollable_virtual(&mut self, node: NodeId, horizontal: bool) {
+        self.keep_place(node);
         if let Some(e) = self.element_mut(node) {
             e.scroll = true;
             e.scroll_x = horizontal;
@@ -2107,6 +2152,7 @@ impl<'a> BuildCx<'a> {
     /// wheel or trackpad, are clipped, and a scrollbar shows while they move.
     /// Give the node `LayoutStyle::overflow_hidden` so it does not grow to fit.
     pub fn scrollable(&mut self, node: NodeId) {
+        self.keep_place(node);
         if let Some(e) = self.element_mut(node) {
             e.scroll = true;
             e.clip = true;
@@ -2176,6 +2222,7 @@ impl<'a> BuildCx<'a> {
         gap: f32,
         margin: f32,
     ) {
+        self.keep_place(anchor);
         let slot = self.overlays.len();
         self.overlays.push(Overlay {
             root: anchor,
@@ -2199,6 +2246,7 @@ impl<'a> BuildCx<'a> {
         // Its key does not depend on the other layers, which come and go.
         let key = 0x666c_6f61_7400_0000 + self.floating_overlays;
         self.floating_overlays += 1;
+        self.keep_place(anchor);
         let slot = self.overlays.len();
         let gap = self.theme.spacing.s2;
         self.overlays.push(Overlay {

@@ -81,6 +81,11 @@ impl Motion {
 
     /// Glides the node from its old frame to its new one when layout moves it.
     /// Its children travel with it. Input keeps using the final frame.
+    ///
+    /// What counts is its own change of place in the box around it: when that box moves, pushed
+    /// down by a line that appears above it, say, the node goes along with it at once. So give it to
+    /// the outermost node of what should glide, not to one inside a padding or a card that moves. A
+    /// layer is measured from the box around its anchor, and goes along with a page that scrolls.
     pub const fn layout(mut self, transition: Transition) -> Self {
         self.layout = Some(transition);
         self
@@ -89,7 +94,7 @@ impl Motion {
     /// Makes this node the same visual object as the node of a previous build
     /// with the same `scope` and `tag`, wherever it is now: a selection marker
     /// that slides from the old tab to the new one. `scope` is usually the
-    /// widget id of the common parent.
+    /// widget id of the common parent: when all of it moves, the object goes along at once.
     pub const fn shared_layout(mut self, scope: WidgetId, tag: u64, transition: Transition) -> Self {
         self.shared = Some((scope, tag));
         self.layout = Some(transition);
