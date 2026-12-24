@@ -502,6 +502,32 @@ fn a_case_taken_out_takes_its_way_out_and_its_connection_and_undo_brings_both_ba
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_case_renamed_in_the_panel_keeps_its_connection_and_undo_brings_the_name_back() {
+    let dir = folder("case-renamed");
+    let mut flow = by_state();
+    let mut ui = opened_on(&dir, &mut flow);
+    pick(&mut ui, "estado");
+    put(&mut ui, "Caso", 0, "MG");
+    press(&mut ui, "Aplicar");
+    assert_eq!(ways_out(&mut ui), ["MG", "RJ", "otherwise"]);
+    press(&mut ui, "Salvar");
+    let mut renamed = flow.connections.clone();
+    for connection in renamed.iter_mut().filter(|c| c.from.port == "SP") {
+        connection.from.port = "MG".to_owned();
+    }
+    assert_eq!(saved(&dir, "estados").connections, renamed);
+
+    let undo = Modifiers { ctrl: true, ..Modifiers::default() };
+    key_on(&mut ui, "node:estado", Key::Character("z".to_owned()), undo);
+    assert_eq!(ways_out(&mut ui), ["SP", "RJ", "otherwise"], "one undo is enough");
+    press(&mut ui, "Salvar");
+    let read = saved(&dir, "estados");
+    assert_eq!(read.connections, flow.connections);
+    assert_eq!(read.find("estado").map(|n| n.parameters["cases"].clone()), Some(json!(["SP", "RJ"])));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Puts a new node of this kind on the canvas from the toolbox, with the keyboard: it comes out
 /// picked, with its form where the toolbox was.
 fn place(ui: &mut Ui, kind: &str) {
