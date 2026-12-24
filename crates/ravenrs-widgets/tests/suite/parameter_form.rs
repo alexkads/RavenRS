@@ -484,8 +484,85 @@ fn json_is_edited_in_the_editor_the_app_gives() {
         .json_editor(|text| Box::new(CodeEditor::new(text).language(CodeLanguage::Json))));
     assert_eq!(said(&mut ui, "Body", 0).as_deref(), Some("Escape and then Tab leaves the code"));
     type_into(&mut ui, "Body", "[1");
-    assert_eq!(said(&mut ui, "Body", 0).as_deref(), Some("Invalid JSON at line 1, column 3"));
+    assert_eq!(
+        said(&mut ui, "Body", 0).as_deref(),
+        Some("Invalid JSON at line 1, column 3. Escape and then Tab leaves the code"),
+        "the problem once, and still the way out"
+    );
     type_into(&mut ui, "Body", "]");
     press(&mut ui, "Apply");
     assert_eq!(given(&values, "body"), Some(json!([1])));
+}
+
+#[test]
+fn a_number_out_of_focus_shows_the_decimals_it_has_and_a_whole_one_none() {
+    for (labels, rate, eighth, apply) in
+        [(Labels::default(), "2.5", "0.125", "Apply"), (Labels::pt_br(), "2,5", "0,125", "Aplicar")]
+    {
+        let number = |name: &str, label: &str| ParamField::new(name, label, ParamKind::Number);
+        let fields = vec![number("rate", "Rate"), number("count", "Count"), number("part", "Part")];
+        let values = State::new(map(json!({ "rate": 2.5, "count": 250 })));
+        let mut ui = ui(Localized::new(labels, ParameterForm::new(fields, values.binding())));
+        assert_eq!(texts(&mut ui, "Rate"), [rate], "not rounded to 3");
+        assert_eq!(texts(&mut ui, "Count"), ["250"], "a whole number has no decimals");
+
+        type_into(&mut ui, "Part", eighth);
+        // The focus goes to another field, and what was typed is still what shows.
+        type_into(&mut ui, "Count", "");
+        assert_eq!(texts(&mut ui, "Part"), [eighth]);
+        press(&mut ui, apply);
+        assert_eq!(given(&values, "part"), Some(json!(0.125)));
+        assert_eq!(given(&values, "rate"), Some(json!(2.5)));
+    }
+}
+
+#[test]
+fn a_group_and_a_list_show_their_hint() {
+    let inside = || vec![ParamField::new("name", "Name", ParamKind::Text)];
+    let fields = vec![
+        ParamField::new("server", "Server", ParamKind::Group(inside())).hint("Where the mail goes out"),
+        ParamField::new("people", "People", ParamKind::List(inside())).hint("One row for each person"),
+    ];
+    let values = State::new(ParamValues::new());
+    let mut ui = ui(ParameterForm::new(fields, values.binding()));
+    let tree = ui.access_tree();
+    for hint in ["Where the mail goes out", "One row for each person"] {
+        assert!(tree.nodes.iter().any(|n| n.name.as_deref() == Some(hint)), "screen readers read: {hint}");
+    }
+}
+
+#[test]
+fn a_required_list_with_no_row_is_asked_for_and_a_required_group_asks_only_for_what_is_inside() {
+    let fields = vec![
+        ParamField::new(
+            "people",
+            "People",
+            ParamKind::List(vec![ParamField::new("name", "Name", ParamKind::Text)]),
+        )
+        .required(),
+        ParamField::new(
+            "server",
+            "Server",
+            ParamKind::Group(vec![ParamField::new("host", "Host", ParamKind::Text)]),
+        )
+        .required(),
+        ParamField::new("note", "Note", ParamKind::Text),
+    ];
+    let values = State::new(ParamValues::new());
+    let mut ui = ui(ParameterForm::new(fields, values.binding()));
+    // Apply is there to press once something was edited.
+    type_into(&mut ui, "Note", "x");
+    press(&mut ui, "Apply");
+    assert!(has(&mut ui, "People is required"), "a list with no row is missing");
+    assert!(!has(&mut ui, "Server is required"), "the group asks for nothing of its own");
+    assert!(values.get().0.is_empty(), "and nothing is given back");
+
+    press(&mut ui, "Add");
+    press(&mut ui, "Apply");
+    assert!(!has(&mut ui, "People is required"));
+    assert_eq!(
+        given(&values, "people").and_then(|v| v.as_array().map(Vec::len)),
+        Some(1),
+        "one row is enough"
+    );
 }

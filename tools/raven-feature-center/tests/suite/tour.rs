@@ -1416,7 +1416,14 @@ fn the_parameter_form_builds_from_a_schema_and_gives_back_only_on_apply() {
     assert!(c.says("Remover a linha 1"), "a row of headers");
     c.press("Aplicar");
     assert!(c.says("Endereço é obrigatório"), "nothing goes back without the address");
+    // A number shows the decimals it has, and a list its hint; with no row, a required list is asked for.
+    assert!(c.says("1,25"), "the decimals out of focus: {:?}", c.texts());
+    assert!(c.says("Um por linha, e pelo menos um"), "the hint of the list: {:?}", c.texts());
+    assert!(!c.says("Cabeçalhos é obrigatório"), "one row is enough");
+    c.press("Remover a linha 1");
     c.activate("Expressão");
+    c.press("Aplicar");
+    assert!(c.says("Cabeçalhos é obrigatório"), "a required list with no row: {:?}", c.texts());
     c.press("Descartar");
     assert!(c.says("Descartado."));
     c.activate("Carregando");

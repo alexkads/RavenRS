@@ -1630,7 +1630,7 @@ impl View for NumberField {
 }
 
 /// The fewest decimals that show `n` as it is, when editing it.
-fn fraction_digits(n: f64) -> usize {
+pub(crate) fn fraction_digits(n: f64) -> usize {
     let text = n.to_string();
     text.split_once('.').map_or(0, |(_, fraction)| fraction.len())
 }

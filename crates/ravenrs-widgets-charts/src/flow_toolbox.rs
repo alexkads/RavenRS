@@ -6,6 +6,7 @@
 //! and the canvas puts the copy in the middle of its view; Space picks it up to carry with the
 //! arrows, as any other source.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
@@ -198,6 +199,13 @@ impl View for ModelGroups {
         let theme = *cx.theme();
         let labels = cx.labels();
         let muted = theme.color(Semantic::InkMuted);
+        // What the person opened and closed with nothing searched: a group that is not here is
+        // as it starts, the first one open.
+        let resting = cx.use_state(HashMap::<usize, bool>::new);
+        // The groups closed during a search, and the words they were closed under: other words
+        // open every group again.
+        let closed = cx.use_state(|| (String::new(), Vec::<usize>::new()));
+        let searching = !self.typed.trim().is_empty();
         let mut rows: Vec<NodeId> = Vec::new();
         let mut shown = 0;
         for (g, group) in self.groups.iter().enumerate() {
@@ -224,9 +232,40 @@ impl View for ModelGroups {
             if group.title.is_empty() {
                 rows.push(cx.keyed_child(key, &tiles));
             } else {
-                // Searching opens every group, so what matches is never hidden.
-                let open = !self.typed.trim().is_empty() || g == 0;
-                rows.push(cx.keyed_child(key, &Disclosure::new(group.title.clone(), tiles).open(open)));
+                // Searching opens every group, so what matches is never hidden, and leaves what
+                // was open before as it was, for when the search is cleared.
+                let expanded = if searching {
+                    let (read, write) = (closed.clone(), closed.clone());
+                    let (typed, words) = (self.typed.clone(), self.typed.clone());
+                    Binding::new(
+                        move || !read.with(|(under, groups)| *under == typed && groups.contains(&g)),
+                        move |open| {
+                            write.update(|(under, groups)| {
+                                if *under != words {
+                                    under.clone_from(&words);
+                                    groups.clear();
+                                }
+                                groups.retain(|closed| *closed != g);
+                                if !open {
+                                    groups.push(g);
+                                }
+                            });
+                        },
+                    )
+                } else {
+                    let (read, write) = (resting.clone(), resting.clone());
+                    Binding::new(
+                        move || read.with(|groups| groups.get(&g).copied().unwrap_or(g == 0)),
+                        move |open| {
+                            write.update(|groups| {
+                                groups.insert(g, open);
+                            });
+                        },
+                    )
+                };
+                rows.push(
+                    cx.keyed_child(key, &Disclosure::new(group.title.clone(), tiles).expanded(expanded)),
+                );
             }
         }
         if shown == 0 {

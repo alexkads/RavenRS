@@ -1545,23 +1545,29 @@ impl<'a> BuildCx<'a> {
         let e = &mut self.elements[i];
         let s = e.semantics.get_or_insert_with(|| Box::new(Semantics::new(Role::Button)));
         let own = if s.fallback_name { None } else { s.name.clone().or(content) };
-        match own {
+        // What the control says of itself stays, after what is said of it here: a code editor
+        // tells how to leave it, and a hint or an error of its field must not take that away.
+        let told = match own {
             None => {
                 s.name = Some(name.to_owned());
                 s.fallback_name = false;
-                if let Some(d) = description {
-                    s.description = Some(d.to_owned());
-                }
+                description.map(str::to_owned)
             }
             Some(own) if own != name => {
-                s.description = Some(description.map_or_else(|| name.to_owned(), |d| format!("{name}. {d}")));
+                Some(description.map_or_else(|| name.to_owned(), |d| format!("{name}. {d}")))
             }
-            Some(_) => {
-                if let Some(d) = description {
-                    s.description = Some(d.to_owned());
-                }
-            }
+            Some(_) => description.map(str::to_owned),
+        };
+        if let Some(told) = told {
+            s.description = Some(before_own(&told, s.description.as_deref()));
         }
+    }
+
+    /// What the control at or under `node` says after its name, if anything.
+    #[doc(hidden)]
+    pub fn control_description(&self, node: NodeId) -> Option<String> {
+        let i = self.control_in(node)?;
+        self.elements[i].semantics.as_deref().and_then(|s| s.description.clone())
     }
 
     /// The text a screen reader reads inside the node, as the accessibility
@@ -2350,4 +2356,14 @@ pub(crate) fn readable(text: &str) -> String {
     let kept: String =
         text.chars().filter(|c| !matches!(*c as u32, 0xE000..=0xF8FF | 0xF0000..=0x10FFFF)).collect();
     kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What is said of a control from outside, `told`, and then what it says of itself, `own`. When
+/// `own` already begins with `told` (the same error, found by both), it is said once.
+pub(crate) fn before_own(told: &str, own: Option<&str>) -> String {
+    match own {
+        Some(own) if own.starts_with(told) => own.to_owned(),
+        Some(own) if !own.is_empty() => format!("{told}. {own}"),
+        _ => told.to_owned(),
+    }
 }

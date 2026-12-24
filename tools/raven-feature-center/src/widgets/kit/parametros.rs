@@ -1,6 +1,7 @@
 //! `ParameterForm`, every feature: a schema with text, a number, yes or no, a choice, several
 //! choices kept as a list (#932), a field
-//! shown only in one mode, a field that takes an expression, a named group, a list of rows,
+//! shown only in one mode, a field that takes an expression, a named group, a list of rows
+//! with a hint that is required (#1414), a number with decimals,
 //! pairs of a name and a value, JSON in a `CodeEditor` that says where it is wrong (#591),
 //! options loaded by the app that depend on another field (loading, failed, ready), and
 //! Aplicar and Descartar, each written on a line the tour reads.
@@ -39,6 +40,8 @@ fn schema() -> Vec<ParamField> {
         .default(json!(["json"])),
         ParamField::new("only_when", "Só quando", ParamKind::Text).expressions(),
         ParamField::new("timeout", "Tempo limite (s)", ParamKind::Number).default(30),
+        // A number with decimals shows them out of focus, in the language of the app (#1414).
+        ParamField::new("backoff", "Fator de espera", ParamKind::Number).default(1.25),
         ParamField::new("follow", "Seguir redirecionamentos", ParamKind::Boolean).default(true),
         ParamField::new(
             "auth",
@@ -55,7 +58,10 @@ fn schema() -> Vec<ParamField> {
                 ParamField::new("name", "Nome", ParamKind::Text),
                 ParamField::new("value", "Valor", ParamKind::Text),
             ]),
-        ),
+        )
+        // A list says what it is for, and a required one asks for a row at least (#1414).
+        .required()
+        .hint("Um por linha, e pelo menos um"),
         ParamField::new(
             "labels",
             "Etiquetas",
