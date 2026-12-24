@@ -497,6 +497,18 @@ fn the_schema_the_check_and_the_installation_need_no_server() {
         "{said}"
     );
 
+    // A pipeline left blank is refused, as `aplicar` does (#1267), unless the repository has it.
+    let blank = |settings: &str| {
+        let job = format!("[[jobs]]\nname = \"vazio\"\npipeline = \"\"\n{settings}");
+        std::fs::write(&jobs, job).expect("written");
+        raven(&dir).args(["validar", &jobs.display().to_string()]).output().expect("runs").status.code()
+    };
+    assert_eq!(blank(""), Some(1));
+    assert_eq!(
+        blank("settings = { pipeline_from = \"scm\", scm = { id = \"git\", url = \"u\" } }\n"),
+        Some(0)
+    );
+
     // And so are its templates of agents: a machine list that nothing here can read is no list (#1215).
     let fleet = dir.join("frota.toml");
     let template = |settings: &str| {

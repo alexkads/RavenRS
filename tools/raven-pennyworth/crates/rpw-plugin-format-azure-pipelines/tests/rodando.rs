@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use rpw_core::config::{JobConfig, PluginConfig, ServerConfig};
 use rpw_core::{Ci, JobSpec};
 use rpw_plugin_api::{BuildRequest, BuildStatus};
 use rpw_plugin_artifacts::ArtifactsPlugin;
@@ -20,6 +21,24 @@ fn ci() -> Ci {
     ci.add_plugin(Arc::new(AzurePipelinesPlugin::new()));
     ci.apply_plugins().expect("on");
     ci
+}
+
+/// What [`ServerConfig`] says of applying a job of `pipeline` with `settings`, and `plugin` as the
+/// settings of the plugin of this format.
+fn applied(pipeline: &str, settings: Value, plugin: Option<Value>) -> Result<Vec<String>, String> {
+    let mut config = ServerConfig::default();
+    config.jobs.push(JobConfig {
+        name: "loja".to_owned(),
+        format: Some("azure-pipelines".to_owned()),
+        pipeline: Some(pipeline.to_owned()),
+        settings: Some(settings),
+        ..JobConfig::default()
+    });
+    if plugin.is_some() {
+        let plugin = PluginConfig { enabled: None, settings: plugin };
+        config.plugins.insert("format-azure-pipelines".to_owned(), plugin);
+    }
+    ci().apply_config(&config, false).map_err(|e| e.to_string())
 }
 
 /// The core after a build of `pipeline`, whose job says `settings`, and the number of the build.
@@ -345,4 +364,28 @@ steps:
     };
     assert_eq!(log(&[]), 1);
     assert_eq!(log(&[("completo", json!(true))]), 2);
+}
+
+/// `rpw aplicar` refuses what no build could run, and only that (#1267): what depends on the
+/// repository, on the settings of this same file or on the branch is not known yet.
+#[test]
+fn a_job_is_applied_unless_no_build_of_it_could_run() {
+    let scm = json!({ "scm": { "id": "git", "url": "u" } });
+    let template = "steps:\n- template: passos.yml\n";
+    let changes = applied(template, scm, None).expect("only the build reads the repository");
+    assert_eq!(changes, ["loja: criado"]);
+    let refused = applied(template, json!({}), None).expect_err("there is no repository to read");
+    assert!(refused.starts_with("job loja: linha 2 do pipeline: "), "{refused}");
+
+    let pool = "pool:\n  name: Oficina\nsteps:\n- script: echo a\n";
+    let refused = applied(pool, json!({}), None).expect_err("no agent has this name");
+    assert!(refused.contains("linha 2 do pipeline: ") && refused.contains("Oficina"), "{refused}");
+    let images = json!({ "imagens": "Oficina=linux" });
+    let changes = applied(pool, json!({}), Some(images)).expect("the same file says the agent");
+    assert!(changes.contains(&"loja: criado".to_owned()), "{changes:?}");
+
+    let main =
+        "steps:\n- ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:\n  - script: echo a\n";
+    let branches = json!({ "branches": { "id": "git", "url": "u" } });
+    assert_eq!(applied(main, branches, None).expect("each branch reads it"), ["loja: criado"]);
 }

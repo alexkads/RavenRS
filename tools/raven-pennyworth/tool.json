@@ -5,7 +5,7 @@
     "rpw"
   ],
   "package": "rpw",
-  "version": "0.1.34",
+  "version": "0.1.35",
   "summary": "A small CI/CD server whose core holds only the queue, the model of jobs and builds and the register of plugins; every function of a CI (pipeline formats, steps, git, providers, triggers, publishers, agents) is a plugin, compiled in or a program of any language over JSON-RPC.",
   "when_to_use": [
     "To see which plugins Raven Pennyworth has, whether each is on, and why one was refused.",
@@ -99,7 +99,7 @@
     },
     {
       "command": "rpw aplicar ARQUIVO [--remover] [--servidor URL] [--format json]",
-      "does": "Aplica a configuração como código (rpw.toml: jobs, pastas, plugins e a configuração deles, url) à pasta de dados ou, com --servidor, ao servidor no ar, que vigia de novo os gatilhos do que mudou; um job fora do arquivo só sai com --remover."
+      "does": "Aplica a configuração como código (rpw.toml: jobs, pastas, plugins e a configuração deles, url) à pasta de dados ou, com --servidor, ao servidor no ar, que vigia de novo os gatilhos do que mudou; um job fora do arquivo só sai com --remover. Todo pipeline é lido antes: um com erro recusa o arquivo inteiro, com o arquivo e a linha, e nenhum job muda."
     },
     {
       "command": "rpw servico instalar|remover|estado [--memoria 1G] [--endereco HOST:PORTA] [--executores N] [--sistema] [--painel PASTA] [--config ARQUIVO] [--manter-dias N]",

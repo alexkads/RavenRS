@@ -801,6 +801,15 @@ fn a_parameter_can_be_the_folder_of_a_checkout() {
     assert_eq!(folder.editor.as_deref(), Some("checkout"));
 }
 
+/// The pipeline `rpw validar` refused and `rpw aplicar` kept (#1267).
+#[test]
+fn a_parameter_of_a_type_that_does_not_exist_is_refused_on_the_line_of_the_type() {
+    assert_eq!(
+        wrong("[[parameters]]\nname = \"VERSAO\"\ntype = \"string\""),
+        ["linha 3: o tipo string não existe; use bool, text, choice, choices ou checkout"]
+    );
+}
+
 #[test]
 fn a_step_runs_or_not_by_what_its_machine_is() {
     let here = std::env::consts::OS;

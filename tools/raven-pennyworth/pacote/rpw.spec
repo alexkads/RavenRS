@@ -145,6 +145,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Tue Dec 22 2026 Alex <alexkads@users.noreply.github.com> - 0.1.35-1
+- Applying a configuration reads every pipeline first, and one with an error changes no job
+
 * Tue Dec 22 2026 Alex <alexkads@users.noreply.github.com> - 0.1.34-1
 - The keys of programs of a user can be listed and revoked one by one, in the terminal and in the panel
 

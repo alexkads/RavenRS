@@ -1,17 +1,17 @@
 {
-  "versao": "0.1.34",
-  "titulo": "Uma chave de programa pode ser vista e revogada sozinha, sem mexer nas outras.",
-  "importante": true,
+  "versao": "0.1.35",
+  "titulo": "O rpw aplicar recusa o pipeline que o rpw validar recusa, e nenhum job muda.",
+  "importante": false,
   "novidades": [
-    "\"rpw usuario chaves NOME\" lista as chaves de programa de um usuário: o começo do id, quando cada uma foi criada, o último uso, quando vence e o nome. O valor não aparece. \"rpw usuario revogar-chave NOME CHAVE\" revoga uma, pelo nome ou pelo começo do id: ela deixa de entrar na hora e as outras do mesmo usuário seguem valendo. Os dois valem na pasta de dados, com o servidor no ar ou parado, e com --servidor URL e a chave de um administrador.",
-    "No painel, em Usuários e papéis, o botão \"Chaves\" de cada pessoa mostra as chaves dela, com \"Revogar\" em cada uma.",
-    "Cada chave criada, trocada ou revogada vira uma linha na auditoria, com quem fez, também quando é feita por POST /api/auth/keys. As chaves de antes desta versão aparecem sem a data de criação."
+    "O rpw aplicar guardava o job sem ler o pipeline, e o erro só aparecia quando o build era pedido. Agora o servidor lê todos os pipelines do arquivo antes de gravar qualquer coisa. Se um tiver erro, o comando sai com erro, diz o arquivo e a linha, como o rpw validar, e todos os jobs ficam como estavam.",
+    "Vale igual sem servidor, na pasta de dados, e nas rotas POST /api/ci/config e POST /api/ci/jobs, que respondem 400 com a lista de erros.",
+    "Um rpw servir --config com um pipeline errado sobe do mesmo jeito, com os jobs que tinha, e diz o erro no log."
   ],
-  "por_que_atualizar": "Uma chave que vaza, ou de um programa que não existe mais, podia ficar valendo sem ninguém notar: para achá-la e encerrá-la só havia a API (/api/auth/keys), com a senha de um administrador.",
+  "por_que_atualizar": "Em 07/12 o recordarfotos/play foi aplicado com um parâmetro do tipo string, que não existe: o aplicar respondeu 'mudado', e o job ficou quebrado no servidor.",
   "contribuidores": [
     "Alex S S Fonseca"
   ],
   "issues": [
-    1382
+    1267
   ]
 }
