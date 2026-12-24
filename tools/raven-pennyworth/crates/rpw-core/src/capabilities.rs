@@ -36,6 +36,11 @@ const TOOLS: [(&str, &[&str]); 11] = [
     ("flutter", &[]),
 ];
 
+/// The names of the programs an agent looks for on its `PATH` (`tool:<name>`).
+pub fn tool_names() -> impl Iterator<Item = &'static str> {
+    TOOLS.iter().map(|(name, _)| *name)
+}
+
 /// What a machine has for the builds.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

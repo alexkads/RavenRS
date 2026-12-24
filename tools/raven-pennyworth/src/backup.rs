@@ -92,6 +92,15 @@ pub fn run(data: &Path, args: &[&str], json: bool, out: &mut dyn Write) -> Resul
         manifest.versao
     )
     .map_err(failed)?;
+    if !manifest.faltaram.is_empty() {
+        writeln!(
+            out,
+            "{} arquivos sumiram durante a cópia e ficaram de fora: {}",
+            manifest.faltaram.len(),
+            manifest.faltaram.join(", ")
+        )
+        .map_err(failed)?;
+    }
     if let Some(restored) = restored {
         if let Some(before) = restored["antes"].as_str() {
             writeln!(out, "o que havia ficou em {before}").map_err(failed)?;

@@ -50,7 +50,11 @@ sudo systemctl start rpw
   said) copies each database with `VACUUM INTO`, consistent even with a build writing, checked and
   stamped with the version; the vault, the people and the data of the plugins as files. It leaves
   out what comes back by itself: `espacos/`, the repositories of `git`, the locks of `lock`, the
-  journals of SQLite. `rpw-backup.json` lists each file with its size.
+  journals of SQLite, and what `install.cmd` keeps at the root when the folder of data is also
+  its `RPW_CASA`: `target/`, `fonte/`, `fonte.tar.gz`, `anterior/` and the `.app`.
+  `rpw-backup.json` lists each file with its size. A file that disappears during the copy (a
+  build writing) is named at the end and in `faltaram`, and the backup still finishes; a database
+  that cannot be read fails it, and the partial folder is removed.
 - **The key of the vault** goes in only with `--com-chave`: a backup with it opens every
   credential. Without it, keep `cofre.chave` apart (a password manager); restoring a backup with no
   key on a new machine needs that file, or `RPW_CHAVE`.
