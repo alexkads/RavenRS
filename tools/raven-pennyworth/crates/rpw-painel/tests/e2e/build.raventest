@@ -7,7 +7,9 @@ click Entrar                                           | Entrar
 duplo-clique #row:apps/site                            | Abrir o último build do site
 wait Build #2                                          | A página do build abre
 check #node:estagio-2 = Testes                         | O diagrama tem o estágio Testes
-mention Apontar a linha 7 SLOW [12.4s] rpw registry::reloads_without_restart = SLOW | A linha lenta dos testes está no log
+// Pela busca, e não pelo número da linha: sem cgroup próprio, o log de um build no Linux tem uma linha a mais (#1393).
+fill Buscar no log = SLOW [12.4s] rpw registry::reloads_without_restart | Buscar a linha lenta dos testes
+check 1 linhas com o termo = 1 linhas com o termo      | A linha lenta dos testes está no log
 click #node:estagio-2                                  | Escolher o estágio Testes
 mention Só Testes = Só Testes                          | O log mostra só o estágio Testes
 click Mostrar tudo                                     | Voltar a todas as linhas
