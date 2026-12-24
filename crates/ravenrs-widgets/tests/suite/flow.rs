@@ -1286,19 +1286,23 @@ struct Shop {
     selection: State<FlowSelection>,
 }
 
+fn models() -> FlowToolbox {
+    FlowToolbox::new().group("Flow").model("Step", FlowNode::new("step", "action", "Step", 0.0, 0.0)).model(
+        "Choice",
+        FlowNode::new("choice", "action", "Choice", 0.0, 0.0).shape(FlowShape::Diamond).size(120.0, 80.0),
+    )
+}
+
 fn shop() -> Shop {
+    shop_of(models())
+}
+
+fn shop_of(toolbox: FlowToolbox) -> Shop {
     let graph = State::new(graph());
     let selection = State::new(FlowSelection::default());
     let history = State::new(FlowHistory::new());
     let arrivals = State::new(None::<FlowNode>);
-    let toolbox = FlowToolbox::new()
-        .group("Flow")
-        .model("Step", FlowNode::new("step", "action", "Step", 0.0, 0.0))
-        .model(
-            "Choice",
-            FlowNode::new("choice", "action", "Choice", 0.0, 0.0).shape(FlowShape::Diamond).size(120.0, 80.0),
-        )
-        .arrivals(arrivals.binding());
+    let toolbox = toolbox.arrivals(arrivals.binding());
     let canvas = FlowCanvas::new(graph.binding())
         .selection(selection.binding())
         .history(history.binding())
@@ -1365,6 +1369,103 @@ fn enter_on_a_model_puts_a_copy_in_the_middle_of_the_view() {
     let (w, h) = (made.width, made.height);
     assert_eq!((made.x, made.y), (snapped(350.0 - w / 2.0), snapped(300.0 - h / 2.0)));
     assert_eq!(shop.selection.get(), FlowSelection::node(made.id.clone()));
+}
+
+/// The models of [`shop`] and two more groups, "Time" and "Notes", which start closed.
+fn three_groups() -> Shop {
+    shop_of(
+        models()
+            .group("Time")
+            .model("Wait", FlowNode::new("wait", "action", "Wait", 0.0, 0.0))
+            .group("Notes")
+            .model("Remark", FlowNode::new("remark", "action", "Remark", 0.0, 0.0)),
+    )
+}
+
+/// Whether the group of this title is open; `None` when it is not on the screen.
+fn group_open(ui: &mut Ui, title: &str) -> Option<bool> {
+    ui.access_tree()
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::Button && n.name.as_deref() == Some(title))
+        .and_then(|n| n.expanded)
+}
+
+fn press_group(ui: &mut Ui, title: &str) {
+    let header = named(ui, title).expect("the group").bounds.center();
+    click(ui, header);
+}
+
+fn search(ui: &mut Ui, words: &str) {
+    let at = field(ui).expect("the search field").bounds.center();
+    click(ui, at);
+    type_text(ui, words);
+}
+
+fn clear_search(ui: &mut Ui, letters: usize) {
+    for _ in 0..letters {
+        key(ui, Key::Backspace, Modifiers::default());
+    }
+}
+
+#[test]
+fn searching_opens_a_group_that_was_closed_and_enter_places_what_was_found() {
+    let mut shop = three_groups();
+    assert_eq!(group_open(&mut shop.ui, "Flow"), Some(true), "only the first starts open");
+    assert_eq!(group_open(&mut shop.ui, "Time"), Some(false));
+    assert!(named(&mut shop.ui, "Wait").is_none(), "a closed group shows no model");
+
+    search(&mut shop.ui, "wait");
+    assert_eq!(group_open(&mut shop.ui, "Time"), Some(true), "the search opens it");
+    assert!(named(&mut shop.ui, "Wait").is_some(), "and the model is there");
+    assert!(group_open(&mut shop.ui, "Flow").is_none(), "a group with nothing found is not shown");
+
+    let before = shop.graph.get().nodes.len();
+    tab_to(&mut shop.ui, "Drag onto the diagram, or press Enter to place it in the middle");
+    key(&mut shop.ui, Key::Enter, Modifiers::default());
+    settle(&mut shop.ui);
+    let graph = shop.graph.get();
+    assert_eq!(graph.nodes.len(), before + 1);
+    assert_eq!(graph.nodes.last().expect("the new node").title, "Wait");
+}
+
+#[test]
+fn a_group_closed_during_a_search_stays_closed_until_the_words_change() {
+    let mut shop = three_groups();
+    search(&mut shop.ui, "wai");
+    press_group(&mut shop.ui, "Time");
+    assert_eq!(group_open(&mut shop.ui, "Time"), Some(false), "the person closed it");
+    settle(&mut shop.ui);
+    assert_eq!(group_open(&mut shop.ui, "Time"), Some(false), "and it stays closed");
+
+    let at = field(&mut shop.ui).expect("the search field").bounds.center();
+    click(&mut shop.ui, at);
+    type_text(&mut shop.ui, "t");
+    assert_eq!(group_open(&mut shop.ui, "Time"), Some(true), "other words open it again");
+}
+
+#[test]
+fn clearing_the_search_gives_each_group_back_as_it_was_left() {
+    let mut shop = three_groups();
+    // The person opens the third group and leaves the second closed.
+    press_group(&mut shop.ui, "Notes");
+    assert_eq!(group_open(&mut shop.ui, "Notes"), Some(true));
+
+    search(&mut shop.ui, "wait");
+    assert_eq!(group_open(&mut shop.ui, "Time"), Some(true));
+    clear_search(&mut shop.ui, 4);
+
+    assert_eq!(group_open(&mut shop.ui, "Flow"), Some(true));
+    assert_eq!(group_open(&mut shop.ui, "Time"), Some(false), "the search did not leave it open");
+    assert_eq!(group_open(&mut shop.ui, "Notes"), Some(true), "what the person opened is still open");
+}
+
+#[test]
+fn a_search_that_finds_nothing_says_so() {
+    let mut shop = three_groups();
+    search(&mut shop.ui, "zzz");
+    assert!(named(&mut shop.ui, "No shape matches").is_some());
+    assert!(group_open(&mut shop.ui, "Flow").is_none());
 }
 
 #[test]
