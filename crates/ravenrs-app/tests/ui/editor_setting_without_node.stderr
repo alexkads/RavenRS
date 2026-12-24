@@ -1,0 +1,5 @@
+error: an editor setting goes inside the settings of its editor, as ChartSettings(Argument = "owner")
+ --> tests/ui/editor_setting_without_node.rs:4:18
+  |
+4 | #[editor_setting(Argument = "owner")]
+  |                  ^^^^^^^^

@@ -89,7 +89,7 @@ The result distinguishes six meanings, all of them in `SpaceError` (`crates/rave
 | Version conflict | `SpaceError::Conflict` |
 | Capability unavailable | `SpaceError::Unavailable` |
 | Temporary integration failure | `SpaceError::Temporary`; SQLite busy or locked by another connection answers it |
-| Outcome still unknown | `SpaceError::Unknown` |
+| Outcome still unknown | `SpaceError::Unknown`; a commit that lost the connection before its answer gives it, straight to PostgreSQL or through PostgREST |
 
 Messages never reveal that data the person cannot reach exists.
 
@@ -125,7 +125,7 @@ EntityInfo::new("Term").period_closing(
 
 `PeriodClosing::versions_entity` makes the entity of the versions: `period`, `version`, `approved_at`, `approved_by`, `digest` (sha256 in hexadecimal), `document` (the key in an `AttachmentStore`), `status` (`current` or `reopened`) and `reopen_reason`. Its key is the period's key and the version, as `7/2`, so two versions with the same number cannot be kept, and the commit finds the last one by key, without a query. `MemoryDatabase` adds it alone; a SQL database takes it with `managed`, like any entity.
 
-- `approve(space, files, period, key, document, approver)` refuses while a record meets a `requires_none`, keeps the document, and writes the next version, current, with the hash, in one commit. If the commit fails, the document is removed.
+- `approve(space, files, period, key, document, approver)` refuses while a record meets a `requires_none`, keeps the document, and writes the next version, current, with the hash, in one commit. If the commit fails, the document is removed; if it gets no answer (`SpaceError::Unknown`), the document stays, because the version may have been kept.
 - `reopen(space, period, key, reason)` turns the current version into reopened, with the reason.
 - `archived_document(space, files, versions, key)` reads the version through the space, so a `SecuredObjectSpace` denies it to whom cannot read, and gives the document only if it matches the hash; otherwise `ClosingError::Tampered`.
 

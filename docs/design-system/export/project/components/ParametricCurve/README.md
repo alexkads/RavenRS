@@ -50,4 +50,20 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `disabled`, `histogram`, `label`, `new`, `size`.
 
+## Example
+
+```rust
+fn parametric_curve() -> impl View {
+    let tone =
+        State::new(ToneRegions::default().with(ToneRegion::Shadows, -30.0).with(ToneRegion::Lights, 25.0));
+    let shown = tone.clone();
+    VStack::new((
+        ParametricCurve::new(tone.binding()).size(260.0, 180.0),
+        Text::bound(&shown, |t| format!("Shadows {:.0}, lights {:.0}", t.shadows, t.lights))
+            .foreground(Semantic::InkMuted),
+    ))
+    .spacing(8.0)
+}
+```
+
 Every number above is in `ParametricCurve.json` beside this card.

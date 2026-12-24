@@ -130,6 +130,10 @@ pub fn cheap(check: &mut Check) -> Done {
     check.step("the storytold converter reads each source at the revision its project pins (#1283)");
     check.run(PYTHON, &["scripts/storytold/convert_test.py"])?;
 
+    check.step("every row of the site's list of components makes a page, with its example (#1401)");
+    check.run(PYTHON, &["scripts/check-component-list.py", "--self-test"])?;
+    check.run(PYTHON, &["scripts/check-component-list.py", "--list"])?;
+
     check.step("every app with a window keeps scenarios the Raven Test Studio finds and runs (CONTRIBUTING.md, #702)");
     check.run(PYTHON, &["scripts/e2e-scenarios.py", "--self-test"])?;
     check.run(PYTHON, &["scripts/e2e-scenarios.py"])
@@ -234,11 +238,13 @@ fn lint_example(check: &mut Check, folder: &str, package: &str) -> Done {
 const SHOWCASE: &[&str] =
     &["tools/raven-feature-center", "examples/component-gallery", "tools/raven-component-book"];
 
-/// The checks of the showcase's batch: every component in the feature center with every feature,
-/// every component following RCB, and the design system RCB writes.
+/// The checks of the showcase's batch: every component in the feature center with every feature and
+/// on the site's list, every component following RCB, and the design system RCB writes.
 fn showcase(check: &mut Check) -> Done {
     check.step("the feature center shows every component with every feature (skill ravenrs-feature-center)");
     check.run(PYTHON, &["scripts/feature-center-coverage.py"])?;
+    check.step("the site lists every component (#1401)");
+    check.run(PYTHON, &["scripts/check-component-list.py", "--components"])?;
     check.step(
         "every component follows RCB: ComponentBook with its stories, or pending with its issue (#754, #768)",
     );
@@ -608,6 +614,7 @@ const WASM: &[&str] = &[
     "ravenrs-sheet",
     "ravenrs-spreadsheet",
     "ravenrs-barcode",
+    "ravenrs-progress",
     "ravenrs-pos",
     "ravenrs-report-label",
 ];

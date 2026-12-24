@@ -8,6 +8,7 @@ mod behavior;
 mod center;
 mod closing;
 mod derive;
+mod derive_workflow;
 mod due_digest;
 mod external;
 mod jobs;

@@ -118,7 +118,7 @@ let playground = Playground::new(LiveRunner::new())
 - **`run(source, entry, registry)`** runs one program. Pass `Some("name")` to pick the function when one source has several entry points (the `ravenrs-app` test runs `task` and `count` from one source); `None` runs the first function, which is what a playground wants.
 - **`Registry`** is everything the program can reach. Fill it with the `__live_expose` functions `#[expose]` generates (the normal way; see `ravenrs-live-derive`), and add by hand what the attribute cannot describe:
   - `function(ty, name, f)` for `Type::name(..)`, and `method(ty, name, f)` for `value.name(..)` on a host value whose type name is `ty`; `method_for::<T>` when several Rust types share one name, as the forms of a generic component do. A method's receiver is the first value it gets.
-  - `constant(ty, name, make)` for `Type::NAME` and enum variants, made fresh each time it is read.
+  - `constant(ty, name, make)` for `Type::NAME` and enum variants, made fresh each time it is read. With an empty `ty`, a struct with no fields, read by its name alone.
   - `free_function(name, f)` for a helper called by its name alone, such as the gallery's `picture(0.4)`.
   - `field`, `set_field` and `record` for `value.field`, `value.field = ..` and `Type { a: .., ..base }` on host structs.
   - `conversion::<From, To>(name, f)` so a value of one type goes where another is asked for; `name_type::<T>` names a type for those conversions; `alias("ChartStack", "Stack")` for a type re-exported under another name.

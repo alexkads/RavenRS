@@ -227,8 +227,12 @@ fn reference_frame(src: &Path, n: usize) -> Image {
 /// [`reference_frame`] of a movie whose Y'CbCr is in `matrix` (`bt601` for Motion JPEG).
 fn reference_frame_in(src: &Path, n: usize, matrix: &str) -> Image {
     let stem = src.file_stem().expect("stem").to_string_lossy().to_string();
-    let name = format!("ref_{stem}_{n}.png");
-    let vf = format!("select='eq(n\\,{n})',scale=in_color_matrix={matrix}:in_range=auto:out_range=pc:flags=bilinear+accurate_rnd+full_chroma_int,format=rgba");
+    // RavenRS: the chroma is centred, as in `media::convert`, whatever the file says. Up to 9.0 that is
+    // what ffmpeg does by itself; 9.1 follows the file, and half a pixel of chroma is 35 dB (#1391).
+    let name = format!("ref_centred_{stem}_{n}.png");
+    let vf = format!(
+        "select='eq(n\\,{n})',scale=in_color_matrix={matrix}:in_range=auto:out_range=pc:in_h_chr_pos=128:in_v_chr_pos=128:flags=bilinear+accurate_rnd+full_chroma_int,format=rgba"
+    );
     let p = ffmpeg_fixture(&name, &["-i", src.to_str().expect("utf8"), "-vf", &vf, "-fps_mode", "passthrough", "-frames:v", "1"]).expect("ffmpeg");
     load_png(&p)
 }

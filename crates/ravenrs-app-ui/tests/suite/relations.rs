@@ -689,6 +689,21 @@ fn tracker() -> Vec<EntityInfo> {
             .field(FieldInfo::new("name", FieldKind::Text).caption("Name").default_property())
             .field(FieldInfo::new("active", FieldKind::Boolean))
             .field(FieldInfo::new("project", FieldKind::Reference("Project".into()))),
+        // Known by a code people type, and what is on its list has a list too. Not on the navigation.
+        EntityInfo::new("Template")
+            .cloneable()
+            .field(FieldInfo::new("code", FieldKind::Text).caption("Code").typed_key())
+            .field(FieldInfo::new("name", FieldKind::Text).caption("Name").default_property())
+            .field(FieldInfo::new("steps", FieldKind::Collection("Step".into())).aggregated()),
+        EntityInfo::new("Step")
+            .field(FieldInfo::new("id", FieldKind::Integer).key())
+            .field(FieldInfo::new("title", FieldKind::Text).caption("Title").default_property())
+            .field(FieldInfo::new("template", FieldKind::Reference("Template".into())))
+            .field(FieldInfo::new("checks", FieldKind::Collection("Check".into())).aggregated()),
+        EntityInfo::new("Check")
+            .field(FieldInfo::new("id", FieldKind::Integer).key())
+            .field(FieldInfo::new("title", FieldKind::Text).caption("Title").default_property())
+            .field(FieldInfo::new("step", FieldKind::Reference("Step".into()))),
     ]
 }
 
@@ -717,6 +732,9 @@ fn tracker_world(setup: impl FnOnce(ApplicationBuilder) -> ApplicationBuilder) -
     add("Person", &[("name", text("Ana")), ("active", on.clone())]);
     add("Person", &[("name", text("Bia")), ("active", Value::Bool(false))]);
     add("Person", &[("name", text("Caio")), ("active", on), ("project", first)]);
+    add("Template", &[("code", text("T1")), ("name", text("Obra"))]);
+    let step = add("Step", &[("title", text("Medir")), ("template", text("T1"))]);
+    add("Check", &[("title", text("Duas vezes")), ("step", step)]);
     space.commit().expect("keeps");
     let builder = tracker().into_iter().fold(
         Application::builder("Test").module(SystemModule::new()).module(CloneModule::default()),
@@ -795,6 +813,153 @@ fn cloning_brings_what_the_record_holds_and_what_belongs_to_it_and_nothing_else(
     let Value::Number(key) = key else { panic!("a key") };
     assert_eq!(w.count("Task", &format!("[project] = {key}")), 1);
     assert_eq!(w.count("Person", &format!("[project] = {key}")), 0, "a list that does not belong stays");
+}
+
+/// Refuses, on the form that is open, another project of this name, as a database that has it unique.
+fn refuse_another(w: &World, name: &'static str) {
+    let space = w.session.frame().space();
+    space.borrow_mut().on_event(Box::new(move |event| {
+        let SpaceEvent::Committing(changes) = event else { return Ok(()) };
+        let another = changes.iter().any(|change| {
+            matches!(change, Change::New(new) if new.entity() == "Project" && new.text("name") == name)
+        });
+        if another { Err(format!("There is already a {name}")) } else { Ok(()) }
+    }));
+}
+
+#[test]
+fn a_copy_that_was_refused_still_brings_its_lists_when_it_is_kept() {
+    let mut w = tracker_world(|builder| builder);
+    w.select_row("Ponte");
+    w.press("Clone");
+    refuse_another(&w, "Ponte");
+    w.press("Save");
+    assert_eq!(w.session.error().as_deref(), Some("There is already a Ponte"));
+    assert_eq!(w.count("Project", "[name] = 'Ponte'"), 1);
+    assert_eq!(w.count("Task", "[title] = 'Fundação'"), 1, "nothing was kept");
+
+    w.session.set_form_value("name", "Ponte nova".into());
+    w.settle();
+    w.press("Save");
+    let found = w.database.space().query("Project", &Query::all()).expect("reads");
+    let copy = found.iter().find(|p| p.text("name") == "Ponte nova").expect("the copy");
+    let Value::Number(key) = copy.get("id") else { panic!("a key") };
+    assert_eq!(w.count("Task", &format!("[project] = {key}")), 1, "its list came along");
+
+    w.session.set_form_value("owner", "us".into());
+    w.settle();
+    w.press("Save");
+    assert_eq!(w.count("Project", "[owner] = 'us'"), 1, "the copy, saved again");
+    assert_eq!(w.count("Task", "[title] = 'Fundação'"), 2, "and its list only once");
+}
+
+#[test]
+fn a_copy_that_was_given_up_leaves_nothing_to_the_next_record() {
+    let mut w = tracker_world(|builder| builder);
+    w.select_row("Ponte");
+    w.press("Clone");
+    refuse_another(&w, "Ponte");
+    w.press("Save");
+    w.press("Cancel");
+
+    w.press("New");
+    w.session.set_form_value("name", "Viaduto".into());
+    w.settle();
+    w.press("Save");
+    assert_eq!(w.count("Project", "[name] = 'Viaduto'"), 1);
+    assert_eq!(w.count("Project", "[name] = 'Ponte'"), 1, "the copy was not kept");
+    assert_eq!(w.count("Task", "[title] = 'Fundação'"), 1, "nor its list");
+}
+
+#[test]
+fn save_and_new_after_a_copy_starts_without_its_lists() {
+    let mut w = tracker_world(|builder| builder);
+    w.select_row("Ponte");
+    w.press("Clone");
+    w.press("Save and new");
+    assert_eq!(w.count("Task", "[title] = 'Fundação'"), 2);
+
+    w.session.set_form_value("name", "Viaduto".into());
+    w.settle();
+    w.press("Save");
+    assert_eq!(w.count("Project", "[name] = 'Viaduto'"), 1);
+    assert_eq!(w.count("Task", "[title] = 'Fundação'"), 2, "the list went with the copy");
+}
+
+/// The template T1 copied onto a form, with no code of its own yet.
+fn template_copy() -> World {
+    let mut w = tracker_world(|builder| builder);
+    w.session.show_list("Template_ListView");
+    w.settle();
+    w.select_row("Obra");
+    w.press("Clone");
+    w
+}
+
+#[test]
+fn a_copy_takes_its_lists_to_the_key_that_was_typed() {
+    let mut w = template_copy();
+    w.type_into("Code", "T2");
+    w.press("Save");
+    assert_eq!(w.count("Template", "[code] = 'T2'"), 1);
+    assert_eq!(w.count("Step", "[template] = 'T2'"), 1, "its list came along");
+    assert_eq!(w.count("Step", "[template] = 'T1'"), 1, "and the original still has its own");
+    assert_eq!(w.count("Step", "[title] = 'Medir'"), 2, "with none left belonging to nobody");
+
+    let found = w.database.space().query("Step", &Query::all()).expect("reads");
+    let step = found.iter().find(|step| step.text("template") == "T2").expect("the step of the copy");
+    let Value::Number(key) = step.get("id") else { panic!("a key") };
+    assert_eq!(w.count("Check", &format!("[step] = {key}")), 1, "what is inside a step stays inside it");
+    assert_eq!(w.count("Check", "[title] = 'Duas vezes'"), 2);
+}
+
+#[test]
+fn a_typed_key_that_was_taken_is_fixed_and_the_lists_go_to_the_new_one() {
+    let mut w = template_copy();
+    w.type_into("Code", "T1");
+    w.press("Save");
+    assert_eq!(w.session.error().as_deref(), Some("Template already has a record with the key T1"));
+    assert_eq!(w.count("Step", "[title] = 'Medir'"), 1, "nothing was kept");
+
+    w.session.set_form_value("code", "T2".into());
+    w.settle();
+    w.press("Save");
+    assert_eq!(w.count("Step", "[template] = 'T2'"), 1, "its list came along");
+    assert_eq!(w.count("Step", "[template] = 'T1'"), 1, "and the original has only its own");
+}
+
+#[test]
+fn a_copy_that_was_given_another_number_takes_its_lists_to_it() {
+    let mut w = tracker_world(|builder| builder);
+    w.select_row("Ponte");
+    w.press("Clone");
+    // It came with a number already, and its list pointed to that one.
+    w.session.set_form_value("id", Value::Number(50.0));
+    w.settle();
+    w.press("Save");
+    assert_eq!(w.count("Task", "[project] = 50"), 1);
+    assert_eq!(w.count("Task", "[project] = 1"), 1, "the original still has its own");
+    assert_eq!(w.count("Task", "[title] = 'Fundação'"), 2, "with none left belonging to nobody");
+}
+
+#[test]
+fn what_comes_with_a_copy_is_kept_after_what_it_belongs_to() {
+    let mut w = template_copy();
+    let kept = Rc::new(RefCell::new(Vec::new()));
+    let log = kept.clone();
+    let space = w.session.frame().space();
+    space.borrow_mut().on_event(Box::new(move |event| {
+        let SpaceEvent::Committed(changes) = event else { return Ok(()) };
+        for change in changes {
+            if let Change::New(new) = change {
+                log.borrow_mut().push(new.entity().to_owned());
+            }
+        }
+        Ok(())
+    }));
+    w.type_into("Code", "T2");
+    w.press("Save");
+    assert_eq!(*kept.borrow(), ["Template", "Step", "Check"], "a foreign key asks for this order");
 }
 
 #[test]

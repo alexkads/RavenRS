@@ -38,10 +38,15 @@ pub fn build(check: &Check, name: &str, flags: &[&str]) -> Done {
     let crate_name = package.replace('-', "_");
 
     let mut args = vec![
-        "build",
+        "rustc",
         "-p",
         package.as_str(),
         "--lib",
+        // Asked for here, so the manifest does not have to: Cargo puts no hash in the name of a local
+        // `cdylib`, and one that other workspaces use as a library is written over in the target/ they
+        // share (#1418).
+        "--crate-type",
+        "cdylib",
         "--target",
         "wasm32-unknown-unknown",
         "--profile",

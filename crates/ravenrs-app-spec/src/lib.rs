@@ -20,10 +20,12 @@
 //! # Ok::<(), String>(())
 //! ```
 
-use proc_macro2::Span;
+use proc_macro2::{Span, TokenTree};
 use ravenrs_criteria::Criteria;
+use syn::meta::ParseNestedMeta;
+use syn::parse::ParseStream;
 use syn::spanned::Spanned;
-use syn::{Data, DeriveInput, Error, Fields, Ident, LitBool, LitInt, LitStr, Result};
+use syn::{Data, DeriveInput, Error, Fields, Ident, LitBool, LitInt, LitStr, Result, Token};
 
 macro_rules! opaque_debug {
     ($($ty:ty),*) => {$(
@@ -47,6 +49,10 @@ opaque_debug!(
     AppearancePiece,
     AppearanceSpec,
     ChoiceSpec,
+    StateMachineSpec,
+    TransitionSpec,
+    ReminderSpec,
+    EditorSettingSpec,
     ObjectSpec,
     OptionSpec,
     EnumSpec,
@@ -340,6 +346,7 @@ pub struct AppearanceSpec {
 #[derive(Clone)]
 pub enum ChoiceSpec {
     /// `Variant`.
+    #[non_exhaustive]
     Variant {
         /// Its id.
         id: LitStr,
@@ -349,6 +356,8 @@ pub enum ChoiceSpec {
         filter: Option<LitStr>,
         /// The columns it shows.
         columns: Vec<String>,
+        /// The name of the list editor that shows it.
+        editor: Option<LitStr>,
     },
     /// `ListFilter`.
     ListFilter {
@@ -363,6 +372,7 @@ pub enum ChoiceSpec {
 
 /// A struct with `#[derive(BusinessObject)]`.
 #[derive(Clone)]
+#[non_exhaustive]
 pub struct ObjectSpec {
     /// Its name in the code.
     pub name: Ident,
@@ -378,6 +388,12 @@ pub struct ObjectSpec {
     pub choices: Vec<ChoiceSpec>,
     /// Its actions, from `#[action(...)]`.
     pub actions: Vec<ActionSpec>,
+    /// Its states and the ways between them, from `#[state_machine(...)]`.
+    pub state_machines: Vec<StateMachineSpec>,
+    /// When to remind people of a record, from `#[reminder(...)]`.
+    pub reminder: Option<ReminderSpec>,
+    /// What its list editors are told, from `#[editor_setting(...)]`, in the order written.
+    pub editor_settings: Vec<EditorSettingSpec>,
 }
 
 /// How many records an action takes.
@@ -408,6 +424,62 @@ pub struct ActionSpec {
     pub confirm: Option<LitStr>,
     /// `confirm_detail = "..."`: what the question says besides.
     pub confirm_detail: Option<LitStr>,
+}
+
+/// `#[state_machine(...)]` on a struct: the states of a field and the only ways between them.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct StateMachineSpec {
+    /// `field = "..."`, checked against the struct.
+    pub field: LitStr,
+    /// `state("code", "Caption")`, as many as given. None means the options of the field.
+    pub states: Vec<(LitStr, LitStr)>,
+    /// `start = "..."`, the state of a new record.
+    pub start: Option<LitStr>,
+    /// `transition("from", "to", "Caption")`, in the order written.
+    pub transitions: Vec<TransitionSpec>,
+    /// `locked = "a,b"`, as the codes of the states.
+    pub locked: Vec<String>,
+    /// `unlocked_with = "a,b"`, as field names, checked against the struct.
+    pub unlocked_with: Vec<String>,
+}
+
+/// `transition(...)` in a `#[state_machine(...)]`: a way from one state to another.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct TransitionSpec {
+    /// The code of the state it leaves.
+    pub from: LitStr,
+    /// The code of the state it reaches.
+    pub to: LitStr,
+    /// What its action says.
+    pub caption: LitStr,
+    /// `when = "..."`, checked to parse and to name only fields of the struct.
+    pub when: Option<LitStr>,
+}
+
+/// `#[reminder(...)]` on a struct: when to remind people of a record, and of what.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct ReminderSpec {
+    /// `field = "..."`, a date of the struct.
+    pub field: LitStr,
+    /// `message = "..."`, the field that says what it is about, checked against the struct.
+    pub message: Option<LitStr>,
+    /// `criteria = "..."`, checked to parse and to name only fields of the struct.
+    pub criteria: Option<LitStr>,
+}
+
+/// A setting in `#[editor_setting(Node(Name = "value"))]`: something a list editor is told.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct EditorSettingSpec {
+    /// The node its editor reads, as `ChartSettings`.
+    pub node: String,
+    /// The name of the setting in that node, as `Argument`.
+    pub name: String,
+    /// What it says.
+    pub value: LitStr,
 }
 
 /// An option of a business enum.
@@ -481,6 +553,34 @@ pub fn split_names(text: &LitStr) -> Vec<String> {
     text.value().split(',').map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()).collect()
 }
 
+/// A path as it was written, such as `caption`.
+fn name_of(path: &syn::Path) -> String {
+    path.segments.iter().map(|segment| segment.ident.to_string()).collect::<Vec<_>>().join("::")
+}
+
+/// The error of a setting an attribute does not have: it names it and says which there are.
+fn unknown_setting(path: &syn::Path, known: &str) -> Error {
+    Error::new_spanned(path, format!("unknown setting `{}`: use {known}", name_of(path)))
+}
+
+/// Names separated by commas, each one a field of the struct.
+fn field_names(text: &LitStr, names: &[String]) -> Result<Vec<String>> {
+    let found = split_names(text);
+    if let Some(missing) = found.iter().find(|name| !names.contains(name)) {
+        return Err(Error::new(text.span(), format!("this struct has no field `{missing}`")));
+    }
+    Ok(found)
+}
+
+/// The field of the struct with this name.
+fn field_of<'a>(name: &LitStr, fields: &'a [FieldSpec]) -> Result<&'a FieldSpec> {
+    let text = name.value();
+    fields
+        .iter()
+        .find(|field| field.ident == text)
+        .ok_or_else(|| Error::new(name.span(), format!("this struct has no field `{text}`")))
+}
+
 fn object_settings(input: &DeriveInput) -> Result<(ObjectSettings, Option<LitStr>)> {
     let mut attrs = ObjectSettings::default();
     let mut focus_order = None;
@@ -533,8 +633,9 @@ fn object_settings(input: &DeriveInput) -> Result<(ObjectSettings, Option<LitStr
             } else if meta.path.is_ident("focus_order") {
                 focus_order = Some(meta.value()?.parse()?);
             } else {
-                return Err(meta.error(
-                    "unknown setting: use caption, navigation, icon, empty_text, empty_hint, list_criteria, form_columns, cloneable, \
+                return Err(unknown_setting(
+                    &meta.path,
+                    "caption, navigation, icon, empty_text, empty_hint, list_criteria, form_columns, cloneable, \
                      singleton, transient, checks_on_leave, list_editable, variant_chips, open_caption, open_read_caption, \
                      restricted_notice, \
                      data_access, form_actions or focus_order",
@@ -667,8 +768,9 @@ pub fn field_settings(field: &syn::Field) -> Result<FieldSettings> {
             } else if named("criteria_of") {
                 attrs.criteria_of = Some(meta.value()?.parse()?);
             } else {
-                return Err(meta.error(
-                    "unknown setting: use key, typed_key, caption, default_property, read_only, no_list, \
+                return Err(unknown_setting(
+                    path,
+                    "key, typed_key, caption, default_property, read_only, no_list, \
                      no_detail, lookup, money, long, color, date, guid, tags, decimals, reference, collection, \
                      calculated, default, required, unique, min, max, matches, message, editor, placeholder, \
                      hint, accessible_name, accessible_description, lookup_filter, none_caption, back_reference, most_bytes, wide, autofocus, \
@@ -762,8 +864,9 @@ fn struct_rules(input: &DeriveInput, names: &[String]) -> Result<Vec<RuleSpec>> 
             } else if meta.path.is_ident("target") {
                 &mut found.target
             } else {
-                return Err(meta.error(
-                    "unknown setting: use criteria, unique, message, context, target, warning or information",
+                return Err(unknown_setting(
+                    &meta.path,
+                    "criteria, unique, message, context, target, warning or information",
                 ));
             };
             *slot = Some(meta.value()?.parse()?);
@@ -856,9 +959,10 @@ fn struct_appearance(input: &DeriveInput, names: &[String]) -> Result<Vec<Appear
                     _ => ContextSpec::View(context),
                 }));
             } else {
-                return Err(meta.error(
-                    "unknown setting: use names, criteria, font, back, bold, enabled, visible, priority, \
-                     context, action or layout",
+                return Err(unknown_setting(
+                    &meta.path,
+                    "names, criteria, font, back, bold, enabled, visible, priority, context, action or \
+                     layout",
                 ));
             }
             Ok(())
@@ -905,8 +1009,9 @@ fn struct_actions(input: &DeriveInput, names: &[String]) -> Result<Vec<ActionSpe
             } else if named("confirm_detail") {
                 confirm_detail = Some(meta.value()?.parse()?);
             } else {
-                return Err(meta.error(
-                    "unknown setting: use caption, id, selection, enabled, set, confirm or confirm_detail",
+                return Err(unknown_setting(
+                    &meta.path,
+                    "caption, id, selection, enabled, set, confirm or confirm_detail",
                 ));
             }
             Ok(())
@@ -943,8 +1048,8 @@ fn struct_choices(input: &DeriveInput, names: &[String]) -> Result<Vec<ChoiceSpe
         if !is_variant && !attr.path().is_ident("list_filter") {
             continue;
         }
-        let (mut id, mut caption, mut filter, mut columns) =
-            (None::<LitStr>, None::<LitStr>, None::<LitStr>, None::<LitStr>);
+        let (mut id, mut caption, mut filter, mut columns, mut editor) =
+            (None::<LitStr>, None::<LitStr>, None::<LitStr>, None::<LitStr>, None::<LitStr>);
         attr.parse_nested_meta(|meta| {
             let slot = if meta.path.is_ident("id") {
                 &mut id
@@ -954,8 +1059,13 @@ fn struct_choices(input: &DeriveInput, names: &[String]) -> Result<Vec<ChoiceSpe
                 &mut filter
             } else if is_variant && meta.path.is_ident("columns") {
                 &mut columns
+            } else if is_variant && meta.path.is_ident("editor") {
+                &mut editor
             } else {
-                return Err(meta.error("unknown setting: use id, caption, filter or, on a variant, columns"));
+                return Err(unknown_setting(
+                    &meta.path,
+                    "id, caption, filter or, on a variant, columns or editor",
+                ));
             };
             *slot = Some(meta.value()?.parse()?);
             Ok(())
@@ -978,10 +1088,206 @@ fn struct_choices(input: &DeriveInput, names: &[String]) -> Result<Vec<ChoiceSpe
             return Err(Error::new(text.span(), format!("there is no field {unknown}")));
         }
         found.push(if is_variant {
-            ChoiceSpec::Variant { id, caption, filter, columns: shown }
+            ChoiceSpec::Variant { id, caption, filter, columns: shown, editor }
         } else {
             ChoiceSpec::ListFilter { id, caption, filter }
         });
+    }
+    Ok(found)
+}
+
+/// The texts that come first between parentheses, as the three of `transition("a", "b", "Go")`.
+fn leading_texts(content: ParseStream<'_>) -> Result<Vec<LitStr>> {
+    let mut found = Vec::new();
+    while content.peek(LitStr) {
+        found.push(content.parse()?);
+        if !content.is_empty() {
+            content.parse::<Token![,]>()?;
+        }
+    }
+    Ok(found)
+}
+
+/// `state("code", "Caption")`.
+fn machine_state(meta: &ParseNestedMeta<'_>) -> Result<(LitStr, LitStr)> {
+    let content;
+    syn::parenthesized!(content in meta.input);
+    match <[LitStr; 2]>::try_from(leading_texts(&content)?) {
+        Ok([code, caption]) => Ok((code, caption)),
+        Err(_) => Err(meta.error("a state says its code and its caption, as state(\"draft\", \"Draft\")")),
+    }
+}
+
+/// `transition("from", "to", "Caption", when = "...")`, the last one only if it has a condition.
+fn machine_transition(meta: &ParseNestedMeta<'_>, names: &[String]) -> Result<TransitionSpec> {
+    let content;
+    syn::parenthesized!(content in meta.input);
+    let Ok([from, to, caption]) = <[LitStr; 3]>::try_from(leading_texts(&content)?) else {
+        return Err(meta.error(
+            "a transition says from, to and its caption, as transition(\"open\", \"done\", \"Finish\")",
+        ));
+    };
+    let mut when = None;
+    if !content.is_empty() {
+        let setting = content.call(syn::Path::parse_mod_style)?;
+        if !setting.is_ident("when") {
+            return Err(unknown_setting(&setting, "when"));
+        }
+        content.parse::<Token![=]>()?;
+        let expression: LitStr = content.parse()?;
+        check_expression(&expression, names)?;
+        when = Some(expression);
+        content.parse::<Option<Token![,]>>()?;
+    }
+    Ok(TransitionSpec { from, to, caption, when })
+}
+
+fn struct_state_machines(
+    input: &DeriveInput,
+    fields: &[FieldSpec],
+    names: &[String],
+) -> Result<Vec<StateMachineSpec>> {
+    let mut found = Vec::new();
+    for attr in input.attrs.iter().filter(|a| a.path().is_ident("state_machine")) {
+        let (mut field, mut start) = (None::<LitStr>, None::<LitStr>);
+        let mut states: Vec<(LitStr, LitStr)> = Vec::new();
+        let mut transitions: Vec<TransitionSpec> = Vec::new();
+        let mut locked: Vec<LitStr> = Vec::new();
+        let mut unlocked_with: Vec<String> = Vec::new();
+        attr.parse_nested_meta(|meta| {
+            let named = |name: &str| meta.path.is_ident(name);
+            if named("field") {
+                field = Some(meta.value()?.parse()?);
+            } else if named("state") {
+                states.push(machine_state(&meta)?);
+            } else if named("start") {
+                start = Some(meta.value()?.parse()?);
+            } else if named("transition") {
+                transitions.push(machine_transition(&meta, names)?);
+            } else if named("locked") {
+                locked.push(meta.value()?.parse()?);
+            } else if named("unlocked_with") {
+                let text: LitStr = meta.value()?.parse()?;
+                unlocked_with.extend(field_names(&text, names)?);
+            } else {
+                return Err(unknown_setting(
+                    &meta.path,
+                    "field, state, start, transition, locked or unlocked_with",
+                ));
+            }
+            Ok(())
+        })?;
+        let Some(field) = field else {
+            return Err(Error::new(attr.span(), "a state machine needs field = \"...\""));
+        };
+        let over = field_of(&field, fields)?;
+        if states.is_empty() {
+            // Only its name is known here, so a type of one's own may be an enum.
+            let may_be_enum = over.settings.kind.is_none()
+                && matches!(type_kind(&over.ty), None | Some(TypeKind::Named(_)));
+            if !may_be_enum {
+                let said = format!(
+                    "say the states of `{}`, as state(\"draft\", \"Draft\"): only an enum brings its own",
+                    field.value()
+                );
+                return Err(Error::new(field.span(), said));
+            }
+        } else {
+            let ends = transitions.iter().flat_map(|way| [&way.from, &way.to]);
+            let single = start.iter().chain(ends).map(|code| (code.value(), code.span()));
+            let listed = locked
+                .iter()
+                .flat_map(|codes| split_names(codes).into_iter().map(move |code| (code, codes.span())));
+            let is_state = |code: &str| states.iter().any(|(state, _)| state.value() == code);
+            if let Some((code, place)) = single.chain(listed).find(|(code, _)| !is_state(code)) {
+                return Err(Error::new(place, format!("`{code}` is not one of its states")));
+            }
+        }
+        let locked = locked.iter().flat_map(split_names).collect();
+        found.push(StateMachineSpec { field, states, start, transitions, locked, unlocked_with });
+    }
+    Ok(found)
+}
+
+fn struct_reminder(
+    input: &DeriveInput,
+    fields: &[FieldSpec],
+    names: &[String],
+) -> Result<Option<ReminderSpec>> {
+    let mut found = None;
+    for attr in input.attrs.iter().filter(|a| a.path().is_ident("reminder")) {
+        if found.is_some() {
+            return Err(Error::new(
+                attr.span(),
+                "an entity has one reminder, and another one is already there",
+            ));
+        }
+        let (mut field, mut message, mut criteria) = (None::<LitStr>, None::<LitStr>, None::<LitStr>);
+        attr.parse_nested_meta(|meta| {
+            let slot = if meta.path.is_ident("field") {
+                &mut field
+            } else if meta.path.is_ident("message") {
+                &mut message
+            } else if meta.path.is_ident("criteria") {
+                &mut criteria
+            } else {
+                return Err(unknown_setting(&meta.path, "field, message or criteria"));
+            };
+            *slot = Some(meta.value()?.parse()?);
+            Ok(())
+        })?;
+        let Some(field) = field else {
+            return Err(Error::new(attr.span(), "a reminder needs field = \"...\""));
+        };
+        let due = field_of(&field, fields)?;
+        let may_be_date = match &due.settings.kind {
+            Some(kind) => matches!(kind, KindSpec::Date),
+            None => matches!(type_kind(&due.ty), None | Some(TypeKind::DateTime | TypeKind::Named(_))),
+        };
+        if !may_be_date {
+            return Err(Error::new(
+                field.span(),
+                format!("a reminder needs a date, and `{}` is not one", field.value()),
+            ));
+        }
+        if let Some(message) = &message {
+            field_of(message, fields)?;
+        }
+        if let Some(expression) = &criteria {
+            check_expression(expression, names)?;
+        }
+        found = Some(ReminderSpec { field, message, criteria });
+    }
+    Ok(found)
+}
+
+fn struct_editor_settings(input: &DeriveInput) -> Result<Vec<EditorSettingSpec>> {
+    const SHAPE: &str =
+        "an editor setting goes inside the settings of its editor, as ChartSettings(Argument = \"owner\")";
+    let mut found = Vec::new();
+    for attr in input.attrs.iter().filter(|a| a.path().is_ident("editor_setting")) {
+        let before = found.len();
+        // Three texts are what `EntityInfo::editor_setting` takes, so they are likely to come here.
+        if let Some(TokenTree::Literal(text)) = attr.meta.require_list()?.tokens.clone().into_iter().next() {
+            return Err(Error::new(text.span(), SHAPE));
+        }
+        attr.parse_nested_meta(|node| {
+            if !node.input.peek(syn::token::Paren) {
+                return Err(node.error(SHAPE));
+            }
+            node.parse_nested_meta(|setting| {
+                let value = setting.value()?.parse()?;
+                found.push(EditorSettingSpec {
+                    node: name_of(&node.path),
+                    name: name_of(&setting.path),
+                    value,
+                });
+                Ok(())
+            })
+        })?;
+        if found.len() == before {
+            return Err(Error::new(attr.span(), SHAPE));
+        }
     }
     Ok(found)
 }
@@ -1032,15 +1338,25 @@ pub fn parse_object(input: &DeriveInput) -> Result<ObjectSpec> {
     rules.extend(struct_rules(input, &names)?);
     let appearance = struct_appearance(input, &names)?;
     if let Some(order) = &focus_order {
-        let order_fields = split_names(order);
-        if let Some(missing) = order_fields.iter().find(|field| !names.contains(field)) {
-            return Err(Error::new(order.span(), format!("this struct has no field `{missing}`")));
-        }
-        settings.focus_order = order_fields;
+        settings.focus_order = field_names(order, &names)?;
     }
     let choices = struct_choices(input, &names)?;
     let actions = struct_actions(input, &names)?;
-    Ok(ObjectSpec { name: name.clone(), settings, fields, rules, appearance, choices, actions })
+    let state_machines = struct_state_machines(input, &fields, &names)?;
+    let reminder = struct_reminder(input, &fields, &names)?;
+    let editor_settings = struct_editor_settings(input)?;
+    Ok(ObjectSpec {
+        name: name.clone(),
+        settings,
+        fields,
+        rules,
+        appearance,
+        choices,
+        actions,
+        state_machines,
+        reminder,
+        editor_settings,
+    })
 }
 
 /// Reads an enum with `#[derive(BusinessEnum)]`.
@@ -1063,7 +1379,7 @@ pub fn parse_enum(input: &DeriveInput) -> Result<EnumSpec> {
             attr.parse_nested_meta(|meta| {
                 let known = ["caption", "code", "tint"].iter().any(|name| meta.path.is_ident(name));
                 if !known {
-                    return Err(meta.error("unknown setting: use caption, code or tint"));
+                    return Err(unknown_setting(&meta.path, "caption, code or tint"));
                 }
                 let value: LitStr = meta.value()?.parse()?;
                 if meta.path.is_ident("caption") {

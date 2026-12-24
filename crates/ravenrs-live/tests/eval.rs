@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use ravenrs_live::{Registry, Value, run};
+use ravenrs_live::{Host, Registry, Value, run};
 
 fn eval(source: &str) -> Value {
     run(source, None, Rc::new(Registry::new())).unwrap_or_else(|e| panic!("{source}: {e:?}"))
@@ -125,6 +125,27 @@ fn f() -> i64 {
     add(counter.twice(), count) + a + b
 }"#;
     assert_eq!(eval(source), Value::Int(12 + 6 + 3));
+}
+
+/// The registry has such a struct as `#[expose]` leaves it: a constant of no type.
+#[test]
+fn a_struct_of_the_host_with_no_fields_is_read_by_its_name_alone() {
+    #[derive(Clone, Debug, PartialEq)]
+    struct Nothing;
+    let mut registry = Registry::new();
+    registry.constant("", "Nothing", || Value::Host(Host::cloneable("Nothing", Nothing)));
+    let registry = Rc::new(registry);
+    let with_host =
+        |source: &str| run(source, None, registry.clone()).unwrap_or_else(|e| panic!("{source}: {e:?}"));
+    for source in ["fn f() -> Nothing { Nothing }", "fn f() -> Box<Nothing> { Box::new(Nothing) }"] {
+        let Value::Host(host) = with_host(source) else { panic!("{source}") };
+        assert_eq!(host.take::<Nothing>(), Ok(Nothing), "{source}");
+    }
+    // The program's own names come first.
+    assert_eq!(with_host("fn f() -> i64 { Nothing } const Nothing: i64 = 3;"), Value::Int(3));
+    let own = with_host("fn f() -> Nothing { Nothing } struct Nothing;");
+    assert!(matches!(&own, Value::Record(record) if record.name == "Nothing"), "{own:?}");
+    assert_eq!(error("fn f() -> Nothing { Nothing }").message, "there is no `Nothing` here");
 }
 
 #[test]

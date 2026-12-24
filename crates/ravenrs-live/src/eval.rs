@@ -615,7 +615,7 @@ impl Runner {
         })
     }
 
-    /// `Type::NAME` or a constant of the program.
+    /// `Type::NAME`, a constant of the program, or a struct with no fields by its name.
     fn path_value(&self, names: &[String], span: Span) -> Eval {
         match names {
             [name] => {
@@ -637,6 +637,10 @@ impl Runner {
                     || self.registry().find_free(name).is_some()
                 {
                     return Ok(self.path_closure(names.to_vec(), span));
+                }
+                // A struct of the host with no fields is a constant of no type.
+                if let Some(value) = self.registry().find_constant("", name) {
+                    return Ok(value);
                 }
                 fail(span, format!("there is no `{name}` here"))
             }

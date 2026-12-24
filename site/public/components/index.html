@@ -72,8 +72,8 @@
         <li><a href="confirmdialog/" data-api="struct.ConfirmDialog.html">ConfirmDialog</a><span class="sep"> - </span><span class="desc">A question before something that cannot be undone</span></li>
         <li><a href="colorswatch/" data-api="struct.ColorSwatch.html">ColorSwatch</a><span class="sep"> - </span><span class="desc">Round color to pick from a palette</span></li>
         <li><a href="themeswitcher/" data-api="struct.ThemeSwitcher.html">ThemeSwitcher</a><span class="sep"> - </span><span class="desc">Switches between Raven Dark, Raven Light and Raven Glass</span></li>
-        <li><a href="themepicker/" data-api="struct.ThemePicker.html">ThemePicker</a><span class="sep"> - </span><span class="desc">A small menu of themes that says which one is on.</span></li>
-        <li><a href="themeeditor/" data-api="struct.ThemeEditor.html">ThemeEditor</a><span class="sep"> - </span><span class="desc">Changes the tokens of the theme on screen, with live contrast and JSON to copy and paste.</span></li>
+        <li><a href="themepicker/" data-api="struct.ThemePicker.html">ThemePicker</a><span class="sep"> - </span><span class="desc">A small menu of themes that says which one is on</span></li>
+        <li><a href="themeeditor/" data-api="struct.ThemeEditor.html">ThemeEditor</a><span class="sep"> - </span><span class="desc">Changes the tokens of the theme on screen, with live contrast and JSON to copy and paste</span></li>
         <li><a href="floatingtoolbar/" data-api="struct.FloatingToolbar.html">FloatingToolbar</a><span class="sep"> - </span><span class="desc">Translucent row of commands over its content, with a handle that moves it</span></li>
         <li><a href="scrolledgearrow/" data-api="struct.ScrollEdgeArrow.html">ScrollEdgeArrow</a><span class="sep"> - </span><span class="desc">A strip that scrolls, with an arrow at each end that has more to show</span></li>
         <li><a href="titlebar/" data-api="struct.TitleBar.html">TitleBar</a><span class="sep"> - </span><span class="desc">Title, actions and window buttons drawn by the app; does not move the window</span></li>
@@ -113,7 +113,6 @@
         <li><a href="recurrenceeditor/" data-api="struct.RecurrenceEditor.html">RecurrenceEditor</a><span class="sep"> - </span><span class="desc">Edits how something repeats: how often, on which days, until when</span></li>
         <li><a href="codeeditor/" data-api="struct.CodeEditor.html">CodeEditor</a><span class="sep"> - </span><span class="desc">Source code with line numbers, colors by language, indenting keys and problems marked on their lines</span></li>
         <li><a href="playground/" data-api="struct.Playground.html">Playground</a><span class="sep"> - </span><span class="desc">Code beside what it makes, with examples, a run key and the last result that worked kept while the code has problems</span></li>
-        <li><a href="expressioneditor/" data-api="struct.ExpressionEditor.html">ExpressionEditor</a><span class="sep"> - </span><span class="desc">An expression in several lines, with the fields, functions and operators that go in it and a check as it changes</span></li>
         <li><a href="inputotp/" data-api="struct.InputOtp.html">InputOtp</a><span class="sep"> - </span><span class="desc">Separate boxes for a one-time code</span></li>
         <li><a href="formfield/" data-api="struct.FormField.html">FormField</a><span class="sep"> - </span><span class="desc">Labeled field with a hint and validation messages</span></li>
         <li><a href="label/" data-api="struct.Label.html">Label</a><span class="sep"> - </span><span class="desc">Form label with an optional required marker and hint</span></li>
@@ -198,6 +197,7 @@
         <li><a href="hstack/" data-api="struct.HStack.html">HStack</a><span class="sep"> - </span><span class="desc">Lays children out in a row</span></li>
         <li><a href="grid/" data-api="struct.Grid.html">Grid</a><span class="sep"> - </span><span class="desc">Equal-width columns that wrap into rows</span></li>
         <li><a href="spacer/" data-api="struct.Spacer.html">Spacer</a><span class="sep"> - </span><span class="desc">Flexible space that pushes its siblings apart</span></li>
+        <li><a href="nothing/" data-api="struct.Nothing.html">Nothing</a><span class="sep"> - </span><span class="desc">A view with nothing to show, which takes no place and adds no spacing</span></li>
         <li><a href="scrollview/" data-api="struct.ScrollView.html">ScrollView</a><span class="sep"> - </span><span class="desc">Scrolling stack, vertical or horizontal</span></li>
         <li><a href="scrollscene/" data-api="struct.ScrollScene.html">ScrollScene</a><span class="sep"> - </span><span class="desc">A section that holds its content on screen for a length of scrolling, for steps that change as you scroll</span></li>
         <li><a href="scrolllinked/" data-api="struct.ScrollLinked.html">ScrollLinked</a><span class="sep"> - </span><span class="desc">Fades, moves or scales its content by how far the page has scrolled</span></li>
@@ -256,7 +256,7 @@
       <p class="sub">Pictures and custom drawing.</p>
       <ul class="items">
         <li><a href="filmstrip/" data-api="struct.Filmstrip.html">Filmstrip</a><span class="sep"> - </span><span class="desc">A strip of thumbnails of any length, whose cells come from the app</span></li>
-        <li><a href="image-grid/" data-api="struct.ImageGrid.html">ImageGrid</a><span class="sep"> - </span><span class="desc">A grid of thumbnails of any length, built a row at a time, whose cells come from the app</span></li>
+        <li><a href="imagegrid/" data-api="struct.ImageGrid.html">ImageGrid</a><span class="sep"> - </span><span class="desc">A grid of thumbnails of any length, built a row at a time, whose cells come from the app</span></li>
         <li><a href="pageddocumentview/" data-api="struct.PagedDocumentView.html">PagedDocumentView</a><span class="sep"> - </span><span class="desc">A bar with page and zoom over pages built only when they show</span></li>
         <li><a href="icon/" data-api="struct.Icon.html">Icon</a><span class="sep"> - </span><span class="desc">Vector icon from the built-in Lucide set</span></li>
         <li><a href="image/" data-api="struct.Image.html">Image</a><span class="sep"> - </span><span class="desc">Shows an image, with fit modes</span></li>
@@ -265,17 +265,25 @@
         <li><a href="carousel/" data-api="struct.Carousel.html">Carousel</a><span class="sep"> - </span><span class="desc">Slides with buttons, position dots and optional autoplay</span></li>
         <li><a href="histogram/" data-api="struct.Histogram.html">Histogram</a><span class="sep"> - </span><span class="desc">Overlapping channels from ready-made bins, linear or logarithmic, with clip marks</span></li>
         <li><a href="ruler/" data-api="struct.Ruler.html">Ruler</a><span class="sep"> - </span><span class="desc">Horizontal or vertical ruler in your units, with a round step for any zoom</span></li>
+        <li><a href="rulerguides/" data-api="struct.RulerGuides.html">RulerGuides</a><span class="sep"> - </span><span class="desc">Rulers along two sides of a picture, with guides pulled out of them, moved, locked and dropped back to go</span></li>
         <li><a href="colorwheel/" data-api="struct.ColorWheel.html">ColorWheel</a><span class="sep"> - </span><span class="desc">Hue and saturation on a disc, by a drag or the arrow keys</span></li>
         <li><a href="curveeditor/" data-api="struct.CurveEditor.html">CurveEditor</a><span class="sep"> - </span><span class="desc">Points you drag over a smooth curve, with an optional histogram behind</span></li>
+        <li><a href="parametriccurve/" data-api="struct.ParametricCurve.html">ParametricCurve</a><span class="sep"> - </span><span class="desc">A tone curve by four regions raised or lowered, with the dividers between them in a strip below</span></li>
         <li><a href="zoomcontrol/" data-api="struct.ZoomControl.html">ZoomControl</a><span class="sep"> - </span><span class="desc">Fit, 1:1, the percentage and buttons that zoom in and out</span></li>
         <li><a href="zoompanview/" data-api="struct.ZoomPanView.html">ZoomPanView</a><span class="sep"> - </span><span class="desc">Zoom and pan with pinch, wheel, drag, keys and inertia, within limits</span></li>
         <li><a href="minimap/" data-api="struct.Minimap.html">Minimap</a><span class="sep"> - </span><span class="desc">Small copy of the content with a draggable rectangle around what is in view</span></li>
         <li><a href="ruleofthirdsgrid/" data-api="struct.RuleOfThirdsGrid.html">RuleOfThirdsGrid</a><span class="sep"> - </span><span class="desc">Composition lines over a picture: thirds, divisions, squares or the golden ratio</span></li>
+        <li><a href="guidelines/" data-api="struct.GuideLines.html">GuideLines</a><span class="sep"> - </span><span class="desc">Straight guides drawn over a picture with a drag and moved by their ends, with a loupe</span></li>
         <li><a href="rubberband/" data-api="struct.RubberBand.html">RubberBand</a><span class="sep"> - </span><span class="desc">A rectangle drawn with a drag, in the units of the content, selected on release</span></li>
         <li><a href="marquee/" data-api="struct.Marquee.html">Marquee</a><span class="sep"> - </span><span class="desc">Marching ants around a rectangle, a path or loose segments</span></li>
+        <li><a href="patheditor/" data-api="struct.PathEditor.html">PathEditor</a><span class="sep"> - </span><span class="desc">The pen over a picture: corners by clicks, curves by drags, closed on the first point</span></li>
         <li><a href="transformhandles/" data-api="struct.TransformHandles.html">TransformHandles</a><span class="sep"> - </span><span class="desc">Eight handles, a turn and a pivot over a box, returning its geometry</span></li>
+        <li><a href="warphandles/" data-api="struct.WarpHandles.html">WarpHandles</a><span class="sep"> - </span><span class="desc">A mesh over a layer whose points and handles bend it, committed with Enter and put back with Escape</span></li>
+        <li><a href="gradienthandles/" data-api="struct.GradientHandles.html">GradientHandles</a><span class="sep"> - </span><span class="desc">The lines of a linear gradient or the ellipse of a radial one over a picture, moved, turned and feathered by handles</span></li>
         <li><a href="protractor/" data-api="struct.Protractor.html">Protractor</a><span class="sep"> - </span><span class="desc">A band of ticks along an arc that sets an angle</span></li>
         <li><a href="cropoverlay/" data-api="struct.CropOverlay.html">CropOverlay</a><span class="sep"> - </span><span class="desc">A crop with a veil, proportion and angle, returning the rectangle and the angle</span></li>
+        <li><a href="brushoverlay/" data-api="struct.BrushOverlay.html">BrushOverlay</a><span class="sep"> - </span><span class="desc">The circle of a brush over a picture, with its feather and the mask painted so far, telling each point of a stroke</span></li>
+        <li><a href="liquifybrush/" data-api="struct.LiquifyBrush.html">LiquifyBrush</a><span class="sep"> - </span><span class="desc">The brush of Liquify over a picture: push, bloat, pucker or bring back, telling each stroke whole</span></li>
         <li><a href="eyedropper/" data-api="struct.Eyedropper.html">Eyedropper</a><span class="sep"> - </span><span class="desc">An armed button that takes the color of the point clicked, supplied by the caller</span></li>
         <li><a href="compareview/" data-api="struct.CompareView.html">CompareView</a><span class="sep"> - </span><span class="desc">Two pictures side by side or across a divider you drag</span></li>
         <li><a href="imagelightbox/" data-api="struct.ImageLightbox.html">ImageLightbox</a><span class="sep"> - </span><span class="desc">A picture over the whole app, with zoom, arrows, Esc, caption and counter</span></li>
