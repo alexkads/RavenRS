@@ -130,6 +130,10 @@ pub fn cheap(check: &mut Check) -> Done {
     check.step("the storytold converter reads each source at the revision its project pins (#1283)");
     check.run(PYTHON, &["scripts/storytold/convert_test.py"])?;
 
+    check.step("every row of the site's list of components makes a page, with its example (#1401)");
+    check.run(PYTHON, &["scripts/check-component-list.py", "--self-test"])?;
+    check.run(PYTHON, &["scripts/check-component-list.py", "--list"])?;
+
     check.step("every app with a window keeps scenarios the Raven Test Studio finds and runs (CONTRIBUTING.md, #702)");
     check.run(PYTHON, &["scripts/e2e-scenarios.py", "--self-test"])?;
     check.run(PYTHON, &["scripts/e2e-scenarios.py"])
@@ -234,11 +238,13 @@ fn lint_example(check: &mut Check, folder: &str, package: &str) -> Done {
 const SHOWCASE: &[&str] =
     &["tools/raven-feature-center", "examples/component-gallery", "tools/raven-component-book"];
 
-/// The checks of the showcase's batch: every component in the feature center with every feature,
-/// every component following RCB, and the design system RCB writes.
+/// The checks of the showcase's batch: every component in the feature center with every feature and
+/// on the site's list, every component following RCB, and the design system RCB writes.
 fn showcase(check: &mut Check) -> Done {
     check.step("the feature center shows every component with every feature (skill ravenrs-feature-center)");
     check.run(PYTHON, &["scripts/feature-center-coverage.py"])?;
+    check.step("the site lists every component (#1401)");
+    check.run(PYTHON, &["scripts/check-component-list.py", "--components"])?;
     check.step(
         "every component follows RCB: ComponentBook with its stories, or pending with its issue (#754, #768)",
     );
@@ -320,6 +326,36 @@ fn is_layer(folder: &str) -> bool {
     folder.starts_with("camadas/")
 }
 
+/// The optional features a layer is checked with. It is a workspace of its own and nothing in it
+/// asks for these, so without them the code and the tests behind them are left out, unsaid.
+const LAYER_FEATURES: &[(&str, &str)] = &[
+    ("camadas/fluxos", "ravenrs-data-validation/flows"),
+    ("camadas/fiscal-motores", "ravenrs-pagamento/auxiliar-bin"),
+    ("camadas/rede", "ravenrs-metrics/disk"),
+    ("camadas/rede", "ravenrs-metrics/machine"),
+    ("camadas/rede", "ravenrs-metrics/process"),
+    ("camadas/telas", "ravenrs-app-update/ui"),
+    ("camadas/widgets", "ravenrs-widgets/code"),
+];
+
+/// The features with tests that only the release waits for, each run apart: `live` gives the
+/// playground's interpreter every method of the library, `http` and `serial` bring crates that a
+/// light layer goes without, and with `e2e-source` on, the tests of an app without it do not run.
+const RELEASE_FEATURES: &[(&str, &str)] = &[
+    ("ravenrs-app", "live"),
+    ("ravenrs-e2e", "e2e-source"),
+    ("ravenrs-e2e-wire", "e2e-source"),
+    ("ravenrs-pagamento", "http"),
+    ("ravenrs-pagamento", "serial"),
+    ("ravenrs-perifericos", "http"),
+    ("ravenrs-widgets", "live"),
+];
+
+fn layer_features(folder: &str) -> Vec<String> {
+    let mine = LAYER_FEATURES.iter().filter(|(layer, _)| *layer == folder);
+    mine.flat_map(|(_, feature)| ["--features".to_owned(), (*feature).to_owned()]).collect()
+}
+
 /// The manifest of the layer that has `package`, from the lines of `camadas.py workspaces`.
 fn layer_manifest(lines: &[String], package: &str) -> Result<String, crate::run::Failed> {
     lines
@@ -392,7 +428,8 @@ fn check_apart(check: &mut Check, lines: &[String], with_tests: bool) -> Done {
         let (folder, own) = folder_and_packages(line);
         folders.push(folder.to_owned());
         let manifest = format!("{folder}/Cargo.toml");
-        let on = ["--manifest-path".to_owned(), manifest.clone(), "--workspace".to_owned()];
+        let mut on = vec!["--manifest-path".to_owned(), manifest.clone(), "--workspace".to_owned()];
+        on.extend(layer_features(folder));
         check.step(&format!(
             "{folder}, a workspace of its own: rustfmt, clippy{}",
             if with_tests { ", tests" } else { "" }
@@ -577,6 +614,7 @@ const WASM: &[&str] = &[
     "ravenrs-sheet",
     "ravenrs-spreadsheet",
     "ravenrs-barcode",
+    "ravenrs-progress",
     "ravenrs-pos",
     "ravenrs-report-label",
 ];
@@ -709,6 +747,13 @@ pub fn release(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
         &["test", "--manifest-path", &fiscal, "-p", "ravenrs-dfe", "-p", "ravenrs-nfe", "--all-features"],
     )?;
 
+    check.step("tests: the optional features that no layer turns on");
+    for &(package, feature) in RELEASE_FEATURES {
+        let manifest = layer(package)?;
+        let on = ["--manifest-path", manifest.as_str(), "-p", package, "--features", feature];
+        tests(check, &on.map(str::to_owned), Some(&[]))?;
+    }
+
     check.step("optional features are optional");
     let platform = layer("ravenrs")?;
     check.run("cargo", &["check", "--manifest-path", &platform, "-p", "ravenrs", "--no-default-features"])?;
@@ -806,13 +851,11 @@ pub fn release(check: &mut Check) -> Result<&'static str, crate::run::Failed> {
     args.extend(with_flag("--exclude", NOT_DOCUMENTED));
     let mut runs = vec![args];
     for line in every_apart.iter().filter(|line| is_layer(folder_and_packages(line).0)) {
-        let (folder, own) = folder_and_packages(line);
+        let (folder, _) = folder_and_packages(line);
         let mut args =
             ["doc", "--no-deps", "--workspace", "--quiet", "--manifest-path"].map(str::to_owned).to_vec();
         args.push(format!("{folder}/Cargo.toml"));
-        if own.contains(&"ravenrs-widgets") {
-            args.extend(["--features", "ravenrs-widgets/code"].map(str::to_owned));
-        }
+        args.extend(layer_features(folder));
         runs.push(args);
     }
     for args in runs {
@@ -886,6 +929,51 @@ mod tests {
         for rule in BOOK_RULES {
             assert!(text.iter().any(|file| file.contains(&format!("fn {rule}("))), "{rule}");
         }
+    }
+
+    #[test]
+    fn a_test_behind_a_feature_runs_in_some_check() {
+        // Cargo leaves it out without a word when nothing turns its feature on.
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates");
+        let mut behind = std::collections::BTreeSet::new();
+        for package in std::fs::read_dir(&crates).unwrap().map(|entry| entry.unwrap().path()) {
+            let manifest = std::fs::read_to_string(package.join("Cargo.toml")).unwrap_or_default();
+            let on = manifest.lines().find(|line| line.starts_with("default = ")).unwrap_or_default();
+            let name = package.file_name().unwrap().to_string_lossy().into_owned();
+            for feature in features_of_tests(&package.join("tests")) {
+                if !on.contains(&format!("\"{feature}\"")) {
+                    behind.insert((name.clone(), feature));
+                }
+            }
+        }
+        assert!(!behind.is_empty(), "they are found");
+        let layers = LAYER_FEATURES.iter().filter_map(|(_, named)| named.split_once('/'));
+        // The release tests this one with every feature, against local servers.
+        let network = ("ravenrs-nfe", "http");
+        for (package, feature) in layers.chain(RELEASE_FEATURES.iter().copied()).chain([network]) {
+            behind.remove(&(package.to_owned(), feature.to_owned()));
+        }
+        assert!(behind.is_empty(), "{behind:?}: add it to LAYER_FEATURES or to RELEASE_FEATURES");
+    }
+
+    /// The features that the tests in `folder` ask for, a whole file or a part of it.
+    fn features_of_tests(folder: &std::path::Path) -> Vec<String> {
+        let mut found = Vec::new();
+        for path in std::fs::read_dir(folder).into_iter().flatten().map(|entry| entry.unwrap().path()) {
+            if path.is_dir() {
+                found.extend(features_of_tests(&path));
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let asked = |line: &&str| line.starts_with("#[cfg(") || line.starts_with("#![cfg(");
+                for line in text.lines().map(str::trim_start).filter(asked) {
+                    let pieces: Vec<&str> = line.split("feature = \"").collect();
+                    for pair in pieces.windows(2).filter(|pair| !pair[0].ends_with("not(")) {
+                        found.extend(pair[1].split('"').next().map(str::to_owned));
+                    }
+                }
+            }
+        }
+        found
     }
 
     #[test]

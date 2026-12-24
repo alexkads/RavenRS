@@ -29,9 +29,10 @@ pub trait FrameObserver {
 
 impl E2e {
     /// Tells `observer` about everything the session draws and does from now on, starting with
-    /// the frame on the screen; it replaces any other.
+    /// the frame on the screen; it replaces any other. Of an app with more than one window, it
+    /// sees the one the app opened with.
     pub fn observe(&mut self, mut observer: Box<dyn FrameObserver>) {
-        observer.frame(self.ui.scene().primitives());
+        observer.frame(self.app().scene().primitives());
         self.observer = Some(observer);
     }
 
@@ -49,7 +50,8 @@ impl E2e {
 
     /// The window's size, in logical pixels.
     pub fn size(&self) -> Size {
-        self.size
+        // With a desktop, each window has its own.
+        if self.desktop.is_some() { self.ui.viewport() } else { self.size }
     }
 
     /// The color behind everything the session draws.
@@ -64,19 +66,24 @@ impl E2e {
     }
 
     pub(crate) fn observed_frame(&mut self) {
-        if let Some(observer) = &mut self.observer {
-            observer.frame(self.ui.scene().primitives());
+        if let Some(mut observer) = self.observer.take() {
+            observer.frame(self.app().scene().primitives());
+            self.observer = Some(observer);
         }
     }
 
     pub(crate) fn observed_pointer(&mut self, at: Point) {
-        if let Some(observer) = &mut self.observer {
+        if self.in_app()
+            && let Some(observer) = &mut self.observer
+        {
             observer.pointer(at);
         }
     }
 
     pub(crate) fn observed_click(&mut self, at: Point) {
-        if let Some(observer) = &mut self.observer {
+        if self.in_app()
+            && let Some(observer) = &mut self.observer
+        {
             observer.click(at);
         }
     }
@@ -99,7 +106,7 @@ impl E2e {
 
     /// Presses the primary button at `at`.
     pub fn mouse_down(&mut self, at: Point) {
-        self.pointer = at;
+        self.pointer = self.on_desktop(at);
         self.observed_click(at);
         self.send(&ravenrs_core::Event::PointerDown {
             position: at,
@@ -109,7 +116,7 @@ impl E2e {
 
     /// Lets go of the primary button at `at`.
     pub fn mouse_up(&mut self, at: Point) {
-        self.pointer = at;
+        self.pointer = self.on_desktop(at);
         self.send(&ravenrs_core::Event::PointerUp {
             position: at,
             button: ravenrs_core::PointerButton::Primary,
@@ -119,6 +126,7 @@ impl E2e {
     /// Presses `key` with `modifiers`, without letting it go.
     pub fn key_down(&mut self, key: ravenrs_core::Key, modifiers: ravenrs_core::Modifiers) {
         self.observed_key();
+        let modifiers = self.with_held(modifiers);
         self.send(&ravenrs_core::Event::KeyDown { key, modifiers });
     }
 
@@ -129,6 +137,7 @@ impl E2e {
 
     /// Gives the keyboard focus to the node `id` of the tree, as assistive technology does.
     pub fn focus(&mut self, id: u64) {
+        self.take_keyboard();
         self.ui.perform_action(id, ravenrs_core::AccessAction::Focus);
         self.frame();
     }
@@ -137,7 +146,7 @@ impl E2e {
     /// script that keeps its own pace calls once per frame of its film.
     pub fn frame_at(&mut self, seconds: f64) {
         self.clock = self.clock.max(seconds);
-        self.ui.set_time(self.clock);
+        self.tell_time();
         self.frame();
     }
 

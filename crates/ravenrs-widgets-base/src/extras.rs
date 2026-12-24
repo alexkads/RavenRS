@@ -1460,7 +1460,7 @@ pub mod validate {
         out
     }
 
-    fn words() -> Rc<Labels> {
+    pub(super) fn words() -> Rc<Labels> {
         WORDS.with(|w| w.borrow().clone()).unwrap_or_else(|| ENGLISH.with(Rc::clone))
     }
 
@@ -1493,10 +1493,36 @@ pub mod validate {
 /// A validation rule: `Ok(())` or a message for the user.
 pub type Rule = Rc<dyn Fn(&str) -> Result<(), String>>;
 
+/// What is wrong with the value of a [`FormField`], as [`FormField::problem`] tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "variants"))]
+pub enum FieldProblem {
+    /// It must be filled in, and is empty.
+    Required,
+    /// It was started and is not finished yet, as half a phone number in a mask.
+    Incomplete,
+    /// A rule refused it, with this message for the user.
+    Invalid(String),
+}
+
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl FieldProblem {
+    /// What to say about it, in the words of the part of the app being drawn.
+    fn message(self) -> String {
+        match self {
+            Self::Required => validate::words().required.clone(),
+            Self::Incomplete => validate::words().incomplete.clone(),
+            Self::Invalid(message) => message,
+        }
+    }
+}
+
 /// A labeled form field with a hint and validation messages.
 ///
 /// Errors appear once the value is non-empty or the form was submitted
-/// (see [`FormField::show_errors`]), so empty forms do not start out red.
+/// (see [`FormField::show_errors`]), so empty forms do not start out red. A value that is not
+/// finished yet (see [`FormField::complete`]) waits for the keyboard to leave the field.
 ///
 /// ```
 /// use ravenrs_reactive::State;
@@ -1519,6 +1545,7 @@ pub struct FormField<V> {
     content: V,
     hint: Option<String>,
     value: Option<Binding<String>>,
+    complete: Option<Binding<bool>>,
     rules: Vec<Rule>,
     show_errors: bool,
     required: bool,
@@ -1544,6 +1571,7 @@ impl<V: View> FormField<V> {
             content,
             hint: None,
             value: None,
+            complete: None,
             rules: Vec::new(),
             show_errors: false,
             required: false,
@@ -1569,7 +1597,8 @@ impl<V: View> FormField<V> {
         self
     }
 
-    /// Marks the label with `*` and adds the [`validate::required`] rule (for the value set by [`FormField::validate`]).
+    /// Marks the label with `*` and adds the [`validate::required`] rule (for the value set by
+    /// [`FormField::validate`] or [`FormField::complete`]).
     pub fn required(mut self) -> Self {
         self.label = self.label.required();
         self.required = true;
@@ -1617,21 +1646,55 @@ impl<V: View> FormField<V> {
         self
     }
 
+    /// Follows whether `value` is finished, by the binding that `MaskedField::complete` keeps.
+    ///
+    /// A value started and not finished is [`FieldProblem::Incomplete`], which comes before the
+    /// rules. It is not wrong while it is being typed: the message shows once the keyboard leaves
+    /// the field, or with [`FormField::show_errors`].
+    ///
+    /// ```
+    /// use ravenrs_reactive::State;
+    /// use ravenrs_widgets::{FieldProblem, FormField, MaskedField};
+    ///
+    /// let (phone, done) = (State::new("1198".to_string()), State::new(false));
+    /// let mask = MaskedField::new(phone.binding(), "(00) 00000-0000").complete(done.binding());
+    /// let field = FormField::new("Phone", mask).complete(phone.binding(), done.binding());
+    /// assert_eq!(field.problem(), Some(FieldProblem::Incomplete));
+    ///
+    /// phone.set(String::new());
+    /// assert_eq!(field.problem(), None, "it is not required");
+    /// ```
+    pub fn complete(mut self, value: Binding<String>, complete: Binding<bool>) -> Self {
+        self.value = Some(value);
+        self.complete = Some(complete);
+        self
+    }
+
     /// Shows errors even for empty values (e.g. after a submit attempt).
     pub fn show_errors(mut self, show: bool) -> Self {
         self.show_errors = show;
         self
     }
 
-    /// The first error for the current value, if any.
+    /// The first error for the current value, if any: what to say about its
+    /// [`problem`](FormField::problem).
     pub fn error(&self) -> Option<String> {
-        let v = self.value.as_ref()?.get();
-        if self.required
-            && let Err(e) = validate::required(&v)
-        {
-            return Some(e);
+        self.problem().map(FieldProblem::message)
+    }
+
+    /// What is wrong with the current value, if anything, even before the message shows.
+    ///
+    /// The first of these, in order: it is required and empty, it is not finished, a rule refuses it.
+    pub fn problem(&self) -> Option<FieldProblem> {
+        let value = self.value.as_ref()?.get();
+        let blank = value.trim().is_empty();
+        if blank && self.required {
+            return Some(FieldProblem::Required);
         }
-        self.rules.iter().find_map(|r| r(&v).err())
+        if !blank && self.complete.as_ref().is_some_and(|complete| !complete.get()) {
+            return Some(FieldProblem::Incomplete);
+        }
+        self.rules.iter().find_map(|r| r(&value).err()).map(FieldProblem::Invalid)
     }
 }
 
@@ -1642,20 +1705,22 @@ impl<V: View> View for FormField<V> {
         let content = cx.child(&self.content);
         let mut children = vec![label, content];
         let value = self.value.as_ref().map(Binding::get).unwrap_or_default();
-        let blank = self.required && self.value.is_some() && value.trim().is_empty();
+        // A value not finished yet is not wrong while it is being typed.
+        let typing = !self.show_errors && cx.is_focus_within();
         // The same check as `error`, in the words of this part of the app.
         let error = self.told_error.clone().or_else(|| {
-            (self.show_errors || !value.is_empty())
-                .then(|| {
-                    if blank {
-                        Some(cx.labels().required.clone())
-                    } else {
-                        validate::with_labels(cx.labels(), || self.error())
-                    }
-                })
-                .flatten()
+            if !self.show_errors && value.is_empty() {
+                return None;
+            }
+            validate::with_labels(cx.labels(), || {
+                let problem = self.problem().filter(|p| !typing || *p != FieldProblem::Incomplete);
+                problem.map(FieldProblem::message)
+            })
         });
         let note = self.told_note.as_ref().map(|(note, _)| note.as_str());
+        // What the control says of itself, as a code editor says how to leave it: it comes after
+        // what the field says, in both ways of describing it below.
+        let said = cx.control_description(content);
         cx.label_control(content, self.label.text(), error.as_deref().or(note).or(self.hint.as_deref()));
         if self.accessible_name.is_some() || self.accessible_description.is_some() {
             let told = error.as_deref().or(note);
@@ -1664,6 +1729,7 @@ impl<V: View> View for FormField<V> {
                 (None, Some(own)) => Some(own.to_owned()),
                 (_, None) => None,
             };
+            let description = description.map(|d| crate::context::before_own(&d, said.as_deref()));
             cx.rename_control(content, self.accessible_name.as_deref(), description.as_deref());
         }
         if let Some(e) = error {
@@ -1763,7 +1829,9 @@ impl<V: View> View for AccessibleControl<V> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate;
+    use ravenrs_reactive::State;
+
+    use super::{FieldProblem, FormField, validate};
 
     #[test]
     fn validators() {
@@ -1773,5 +1841,30 @@ mod tests {
         assert!(validate::email("").is_ok(), "emptiness is required()'s job");
         assert!(validate::min_length(8)("short").is_err());
         assert!(validate::min_length(8)("long enough").is_ok());
+    }
+
+    #[test]
+    fn a_missing_value_comes_before_an_unfinished_one_and_that_before_the_rules() {
+        let (value, done) = (State::new(String::new()), State::new(false));
+        let field = FormField::new("Phone", crate::TextField::new(value.binding()))
+            .validate(value.binding(), validate::min_length(4))
+            .complete(value.binding(), done.binding());
+        assert_eq!(field.problem(), None, "empty and not required is never unfinished");
+
+        value.set("119".into());
+        assert_eq!(field.problem(), Some(FieldProblem::Incomplete));
+        assert_eq!(field.error().as_deref(), Some("Finish filling in this field."));
+        done.set(true);
+        assert_eq!(field.problem(), Some(FieldProblem::Invalid("Use at least 4 characters.".into())));
+        assert_eq!(field.error().as_deref(), Some("Use at least 4 characters."));
+        value.set("1198".into());
+        assert_eq!(field.problem(), None);
+        assert_eq!(field.error(), None);
+
+        let field = field.required();
+        value.set("  ".into());
+        done.set(false);
+        assert_eq!(field.problem(), Some(FieldProblem::Required), "blank is missing");
+        assert_eq!(field.error().as_deref(), Some("This field is required."));
     }
 }

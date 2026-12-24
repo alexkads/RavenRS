@@ -574,6 +574,9 @@ pub fn closing_versions(
 /// Approves a period: checks what it requires, keeps the document and writes the next version,
 /// current, with its hash, in one commit. Gives the version kept. Whatever is waiting in the space
 /// is committed with it.
+///
+/// A commit that fails takes the document away with it. One that gets no answer
+/// ([`SpaceError::Unknown`]) leaves the document, because the version may have been kept.
 pub fn approve(
     space: &mut dyn ObjectSpace,
     files: &dyn AttachmentStore,
@@ -614,7 +617,10 @@ pub fn approve(
     let kept = space.insert(version.clone()).and_then(|()| space.commit());
     if let Err(error) = kept {
         space.rollback();
-        let _ = files.remove(&stored);
+        // A version that may be there points to it, and a file nothing points to only takes room.
+        if !error.may_have_happened() {
+            let _ = files.remove(&stored);
+        }
         return Err(error.into());
     }
     Ok(version)

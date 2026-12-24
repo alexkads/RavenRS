@@ -146,8 +146,8 @@ pub use display::{
 pub use dock_side::DockSide;
 pub use drive::{Driving, UiDriver};
 pub use extras::{
-    AccessibleControl, Carousel, FormField, InputOtp, Menubar, Rule, Spinner, SplitHandle, SplitPane,
-    SplitPanes, Splitter, validate,
+    AccessibleControl, Carousel, FieldProblem, FormField, InputOtp, Menubar, Rule, Spinner, SplitHandle,
+    SplitPane, SplitPanes, Splitter, validate,
 };
 pub use field_drag::{FIELD_DRAG, FieldDrag, field_expression};
 pub use file_picker::{FilePicker, FilePickerProvider, FileRequest, NoFilePicker, PickedFile};
@@ -194,7 +194,7 @@ pub use text::Text;
 pub use text_field::{Cursor, TextField, TextHistory};
 pub use time_link::TimeLink;
 pub use turn::{QuarterTurn, Turn};
-pub use ui::{HOLD_TO_CARRY, Ui, UiStats};
-pub use view::{AnyView, Component, FnView, Keyed, Responsive, View, ViewSeq, responsive, view_fn};
+pub use ui::{HOLD_TO_CARRY, LayoutAudit, LayoutFinding, LayoutIssue, Ui, UiStats};
+pub use view::{AnyView, Component, FnView, Keyed, Nothing, Responsive, View, ViewSeq, responsive, view_fn};
 pub use windows::{ScreenId, ScreenInfo, WindowKey, WindowPlace, Windows};
 pub use zoom::{ZoomControl, ZoomView};

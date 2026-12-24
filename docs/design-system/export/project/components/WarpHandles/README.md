@@ -48,4 +48,23 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `disabled`, `grow`, `label`, `new`, `on_cancel`, `on_commit`, `size`, `space`, `stage`.
 
+## Example
+
+```rust
+fn warp_handles() -> impl View {
+    let mesh = State::new(WarpMesh::grid(Rect::new(30.0, 20.0, 200.0, 120.0), 2, 2));
+    let told = State::new(String::from("Drag a point, then Enter or Escape"));
+    let (done, back) = (told.clone(), told.clone());
+    VStack::new((
+        // Bending the layer by the mesh is the app's.
+        WarpHandles::new(mesh.binding())
+            .on_commit(move |_mesh| done.set(String::from("Committed")))
+            .on_cancel(move || back.set(String::from("Put back")))
+            .stage(Image::new(picture(0.6)).size(260.0, 160.0)),
+        Text::bound(&told, Clone::clone).foreground(Semantic::InkMuted),
+    ))
+    .spacing(8.0)
+}
+```
+
 Every number above is in `WarpHandles.json` beside this card.

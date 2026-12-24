@@ -64,7 +64,7 @@ impl View for ThermalDialog {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let e = &self.editor;
         if !e.thermal_open.get() {
-            return cx.child(&VStack::new(Vec::<AnyView>::new()));
+            return cx.empty();
         }
         let settings = settings_of(e);
         let result: State<Option<Result<String, String>>> = cx.use_state(|| None);

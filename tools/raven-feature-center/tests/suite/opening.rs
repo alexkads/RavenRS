@@ -219,3 +219,23 @@ fn the_news_of_the_version_fit_a_phone_with_the_dialog_open() {
         .collect();
     assert!(tops.windows(2).all(|w| (w[0] - w[1]).abs() < 0.5), "one line on a desktop: {tops:?}");
 }
+
+/// A page whose layout went wrong is told by its id, with where and how many pixels (#1232).
+#[test]
+fn every_page_passes_the_layout_audit() {
+    let mut said = Vec::new();
+    for width in [1400.0, 700.0] {
+        for page in raven_feature_center::widgets::PAGES {
+            let asked = Opening { page: Some(page.id.into()), embedded: true, ..opening(Mode::Components) };
+            let mut ui = Ui::new(raven_feature_center::view(&asked), Theme::raven_dark());
+            ui.set_viewport(Size::new(width, 900.0), 1.0);
+            for frame in 0..6 {
+                ui.set_time(f64::from(frame) / 60.0);
+                ui.update();
+            }
+            let audit = ui.layout_audit();
+            said.extend(audit.findings().iter().map(|found| format!("{}, {width} wide: {found}", page.id)));
+        }
+    }
+    assert!(said.is_empty(), "\n{}", said.join("\n"));
+}

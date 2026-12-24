@@ -81,6 +81,8 @@ fn command_code(command: &Command) -> String {
         Command::Expect { target, state } => {
             format!("Command::Expect {{ target: {}, state: {} }}", s(target), s(state))
         }
+        Command::Layout => "Command::Layout".to_owned(),
+        Command::Still => "Command::Still".to_owned(),
         Command::Fill { target, text } => {
             format!("Command::Fill {{ target: {}, text: {} }}", s(target), s(text))
         }
@@ -142,4 +144,19 @@ fn fold(c: char) -> Option<char> {
         c => c,
     };
     Some(plain)
+}
+
+#[cfg(test)]
+mod tests {
+    use ravenrs_e2e_wire::Scenario;
+
+    #[test]
+    fn a_check_of_the_whole_screen_becomes_its_command() {
+        let file =
+            "cenário: A loja\nabrir Loja\nconferir layout | Nada sobra\nconferir parado | Nada se mexe\n";
+        let code = super::test(&Scenario::parse(file).unwrap(), "loja", "tests/e2e/loja.raventest").unwrap();
+        for step in [r#""Nada sobra", &Command::Layout"#, r#""Nada se mexe", &Command::Still"#] {
+            assert!(code.contains(&format!("step(&mut app, {step});")), "{code}");
+        }
+    }
 }

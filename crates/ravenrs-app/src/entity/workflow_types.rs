@@ -45,7 +45,8 @@ pub struct Transition {
 pub struct StateMachine {
     /// The field that holds the state: options, text or a reference.
     pub field: String,
-    /// The states, as stored and as people see them.
+    /// The states, as stored and as people see them. With none, [`EntityInfo::state_machine`] takes
+    /// the options of the field.
     pub states: Vec<(String, String)>,
     /// Where a new record has to start; nothing means any state.
     pub start: Option<String>,

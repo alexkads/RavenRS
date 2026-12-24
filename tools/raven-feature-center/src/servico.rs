@@ -7,8 +7,9 @@
 //! a setting per person, an endpoint of the center's own, a signed webhook, the description with an
 //! entity kept out, and a route of its own that changes while it runs (`fallback`), answered as text
 //! (`ApiResponse::raw`). Staying signed in goes as a browser does it, with the token in a cookie that turns at
-//! each use, and the first access of a server with nobody in it runs on a service of its own. Desktop only: the
-//! server does not run in a browser.
+//! each use, and the first access of a server with nobody in it runs on a service of its own. A key for another
+//! system is made, used and revoked, and the center hears of it. Desktop only: the server does not run in a
+//! browser.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -20,8 +21,8 @@ use ravenrs_app::{
     PermissionPolicy, Role, RoleMerge, RuleWords, UserDirectory,
 };
 use ravenrs_app_server::{
-    ApiRequest, ApiResponse, ApiService, Failure, FirstAccess, ORGANIZATION_HEADER, SIGNATURE_HEADER,
-    SettingAccess, Webhook, remembered_device_entity, sign, webhook_event_entity,
+    ApiRequest, ApiResponse, ApiService, Failure, FirstAccess, KeyAct, ORGANIZATION_HEADER, SIGNATURE_HEADER,
+    SettingAccess, Webhook, api_key_use_entity, remembered_device_entity, sign, webhook_event_entity,
 };
 use serde_json::json;
 
@@ -88,12 +89,16 @@ impl Authenticator for Invitation {
     }
 }
 
-/// The service of the page: how the roles add up as `merge` says, and the route `/api/hora` on
-/// while `clock` is.
-pub fn service(merge: RoleMerge, clock: Rc<Cell<bool>>) -> Result<ApiService, String> {
+/// What the center heard of the keys of other systems, in the order it happened.
+pub type Heard = Rc<RefCell<Vec<String>>>;
+
+/// The service of the page: how the roles add up as `merge` says, the route `/api/hora` on while `clock` is,
+/// and what happens to the keys told to `heard`.
+pub fn service(merge: RoleMerge, clock: Rc<Cell<bool>>, heard: Heard) -> Result<ApiService, String> {
     let mut entities = crate::storage_entities()?;
     entities.push(webhook_event_entity());
     entities.push(remembered_device_entity());
+    entities.push(api_key_use_entity());
     let database = MemoryDatabase::new(entities).map_err(|e| e.0)?;
     let maker: ravenrs_app::SpaceMaker = Rc::new(move || Box::new(database.space()) as Box<dyn ObjectSpace>);
     let roles =
@@ -125,6 +130,15 @@ pub fn service(merge: RoleMerge, clock: Rc<Cell<bool>>) -> Result<ApiService, St
         .access_lifetime(ACCESS)
         // Two windows may renew at once, and get some seconds for it; here the page shows what comes after.
         .refresh_leeway(Duration::ZERO)
+        .on_key_change(move |change| {
+            let did = match change.act {
+                KeyAct::Made => "fez",
+                KeyAct::Rotated => "trocou",
+                KeyAct::Revoked => "revogou",
+                _ => "mudou",
+            };
+            heard.borrow_mut().push(format!("{} {did} {}", change.by, change.name));
+        })
         .setting("tema", SettingAccess::PerPerson)
         .webhook(HOOK.0, hook)
         .endpoint("somar", |context, body| {
@@ -164,6 +178,7 @@ struct Demo {
     token: RefCell<Option<String>>,
     /// The cookie of the device, and the one before it.
     cookies: RefCell<(String, String)>,
+    heard: Heard,
 }
 
 impl Demo {
@@ -216,12 +231,13 @@ impl View for ApiServicePage {
                 clock: Rc::new(Cell::new(false)),
                 token: RefCell::new(None),
                 cookies: RefCell::default(),
+                heard: Heard::default(),
             })
         });
         let demo_now = demo.get();
         if built_for.get() != merge.get() {
             let chosen = if merge.get() == 1 { RoleMerge::AllRoles } else { RoleMerge::AnyRole };
-            *demo_now.service.borrow_mut() = service(chosen, demo_now.clock.clone());
+            *demo_now.service.borrow_mut() = service(chosen, demo_now.clock.clone(), demo_now.heard.clone());
             *demo_now.token.borrow_mut() = None;
             built_for.set(merge.get());
         }
@@ -325,6 +341,33 @@ impl View for ApiServicePage {
             "Abrir um servidor novo",
             Rc::new(|_: &Demo| ("Primeiro acesso".to_owned(), first_access().unwrap_or_else(|why| why))),
         );
+        let keys = action(
+            "Fazer, usar e revogar uma chave",
+            Rc::new(|d: &Demo| {
+                d.heard.borrow_mut().clear();
+                let made = d.ask(ApiRequest::new("POST", "/api/auth/keys").json(&json!({ "name": "ERP" })));
+                let text = |field: &str| made.body[field].as_str().unwrap_or_default().to_owned();
+                let (id, key) = (text("id"), text("key"));
+                // Another system asks with the key, and not with the session of whoever is on the page.
+                let by_key = || match d.service.borrow_mut().as_mut() {
+                    Ok(service) => service.handle(ApiRequest::new("GET", "/api/me").bearer(&key)).status,
+                    Err(_) => 500,
+                };
+                let before = by_key();
+                let listed = d.ask(ApiRequest::new("GET", "/api/auth/keys"));
+                let of_it =
+                    listed.body["items"].as_array().into_iter().flatten().find(|one| one["id"] == *id);
+                let used = of_it.is_some_and(|one| one["created"].is_string() && one["used"].is_string());
+                let used = if used { "a lista diz o último uso" } else { "a lista não diz o último uso" };
+                d.ask(ApiRequest::new("DELETE", &format!("/api/auth/keys/{id}")));
+                let after = by_key();
+                let heard = d.heard.borrow().join(", ");
+                (
+                    "Chave".to_owned(),
+                    format!("com ela: {before}; {used}; revogada: {after}; o centro ouviu: {heard}"),
+                )
+            }),
+        );
         let theme = action(
             "Guardar o tema escuro",
             Rc::new(|d: &Demo| {
@@ -418,6 +461,18 @@ impl View for ApiServicePage {
                     )
                     .foreground(Semantic::InkMuted),
                     first,
+                ))
+                .spacing(8.0)
+                .align(Align::Start),
+                VStack::new((
+                    Text::new("Chaves de outros sistemas").style(TextStyle::Headline),
+                    Text::new(
+                        "Um sistema entra com uma chave no lugar da senha. A lista diz quando cada uma foi criada e \
+                         usada, revogar vale no pedido seguinte, e a aplicação ouve cada mudança para a auditoria \
+                         dela.",
+                    )
+                    .foreground(Semantic::InkMuted),
+                    keys,
                 ))
                 .spacing(8.0)
                 .align(Align::Start),

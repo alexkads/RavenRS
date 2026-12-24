@@ -4,65 +4,69 @@
 /// gets them when it opens the app with `--e2e-serve`, and the tests play them.
 pub const SCENARIOS: [&str; 1] = [include_str!("../tests/e2e/abrir.raventest")];
 
-use ravenrs_app::{
-    AppearanceRule, EntityInfo, EnumOption, FieldInfo, FieldKind, ObjectSpace, Reminder, StateMachine, Value,
-    ViewVariant,
-};
+use ravenrs_app::{BusinessEnum, BusinessObject, ObjectSpace, Value};
 use ravenrs_app_report::{
     ANALYTICS_DASHBOARD, ANALYTICS_TILE, AnalyticsModule, PT_BR, REPORT_DEFINITION, ReportWords,
     StoredReportsModule,
 };
-use ravenrs_app_ui::{App, CALENDAR_EDITOR, CHART_EDITOR, Language, SCHEDULER_EDITOR, TREE_EDITOR};
+use ravenrs_app_ui::{App, Language};
 use ravenrs_criteria::DateTime;
 
-fn person() -> EntityInfo {
-    EntityInfo::new("Person")
-        .caption("Pessoas")
-        .navigation("Plano")
-        .icon("users")
-        .field(FieldInfo::new("id", FieldKind::Integer).key())
-        .field(FieldInfo::new("name", FieldKind::Text).caption("Nome").default_property())
+#[derive(BusinessObject)]
+#[object(caption = "Pessoas", navigation = "Plano", icon = "users")]
+struct Person {
+    #[field(key)]
+    id: i64,
+    #[field(caption = "Nome", default_property)]
+    name: String,
 }
 
-fn task() -> EntityInfo {
-    let state = vec![
-        EnumOption::new("open", "Aberta"),
-        EnumOption::new("late", "Atrasada"),
-        EnumOption::new("done", "Concluída"),
-    ];
-    EntityInfo::new("Task")
-        .caption("Tarefas")
-        .navigation("Plano")
-        .icon("list")
-        .field(FieldInfo::new("id", FieldKind::Integer).key())
-        .field(FieldInfo::new("title", FieldKind::Text).caption("Título").default_property())
-        .field(FieldInfo::new("owner", FieldKind::Reference("Person".into())).caption("Responsável"))
-        .field(FieldInfo::new("parent", FieldKind::Reference("Task".into())).caption("Dentro de"))
-        .field(FieldInfo::new("starts", FieldKind::DateTime).caption("Início"))
-        .field(FieldInfo::new("ends", FieldKind::DateTime).caption("Fim"))
-        .field(FieldInfo::new("cost", FieldKind::Money).caption("Custo"))
-        .field(FieldInfo::new("state", FieldKind::Enum(state)).caption("Situação"))
-        .field(FieldInfo::new("remind_at", FieldKind::DateTime).caption("Lembrar em").in_list(false))
-        .state_machine(
-            StateMachine::new("state")
-                .state("open", "Aberta")
-                .state("late", "Atrasada")
-                .state("done", "Concluída")
-                .transition("open", "late", "Atrasar")
-                .transition("open", "done", "Concluir")
-                .transition("late", "done", "Concluir atrasada"),
-        )
-        .state_appearance("state", "done", AppearanceRule::new("done_locked", ["cost"]).enabled(false))
-        .reminder(Reminder::new("remind_at"))
-        .editor_setting("ChartSettings", "Argument", "owner")
-        .editor_setting("ChartSettings", "Series", "cost:Sum")
-        .editor_setting("CalendarSettings", "Tone", "state")
-        .editor_setting("SchedulerSettings", "Tone", "state")
-        .variant(ViewVariant::new("grid", "Lista"))
-        .variant(ViewVariant::new("chart", "Gráfico").editor(CHART_EDITOR))
-        .variant(ViewVariant::new("month", "Mês").editor(CALENDAR_EDITOR))
-        .variant(ViewVariant::new("timeline", "Linha do tempo").editor(SCHEDULER_EDITOR))
-        .variant(ViewVariant::new("tree", "Árvore").editor(TREE_EDITOR))
+#[derive(BusinessEnum)]
+enum Situation {
+    #[option(code = "open", caption = "Aberta")]
+    Open,
+    #[option(code = "late", caption = "Atrasada")]
+    Late,
+    #[option(code = "done", caption = "Concluída")]
+    Done,
+}
+
+#[derive(BusinessObject)]
+#[object(caption = "Tarefas", navigation = "Plano", icon = "list")]
+#[state_machine(
+    field = "state",
+    transition("open", "late", "Atrasar"),
+    transition("open", "done", "Concluir"),
+    transition("late", "done", "Concluir atrasada")
+)]
+#[appearance(names = "cost", criteria = "[state] = 'done'", enabled = false)]
+#[reminder(field = "remind_at")]
+#[editor_setting(ChartSettings(Argument = "owner", Series = "cost:Sum"))]
+#[editor_setting(CalendarSettings(Tone = "state"), SchedulerSettings(Tone = "state"))]
+#[variant(id = "grid", caption = "Lista")]
+#[variant(id = "chart", caption = "Gráfico", editor = "Chart")]
+#[variant(id = "month", caption = "Mês", editor = "Calendar")]
+#[variant(id = "timeline", caption = "Linha do tempo", editor = "Scheduler")]
+#[variant(id = "tree", caption = "Árvore", editor = "Tree")]
+struct Task {
+    #[field(key)]
+    id: i64,
+    #[field(caption = "Título", default_property)]
+    title: String,
+    #[field(caption = "Responsável", reference = "Person")]
+    owner: Option<i64>,
+    #[field(caption = "Dentro de", reference = "Task")]
+    parent: Option<i64>,
+    #[field(caption = "Início")]
+    starts: Option<DateTime>,
+    #[field(caption = "Fim")]
+    ends: Option<DateTime>,
+    #[field(caption = "Custo", money)]
+    cost: i64,
+    #[field(caption = "Situação")]
+    state: Situation,
+    #[field(caption = "Lembrar em", no_list)]
+    remind_at: Option<DateTime>,
 }
 
 fn seed(space: &mut dyn ObjectSpace) -> Result<(), String> {
@@ -132,13 +136,31 @@ fn seed(space: &mut dyn ObjectSpace) -> Result<(), String> {
 pub fn app() -> ravenrs::prelude::AnyView {
     App::new("Raven Plano")
         .language(Language::BrazilianPortuguese)
-        .entity_info(task())
-        .entity_info(person())
+        .entity::<Task>()
+        .entity::<Person>()
         .module(StoredReportsModule::new(ReportWords::pt_br()))
         .module(AnalyticsModule::new(ReportWords::pt_br()))
         .translation("pt-BR", PT_BR)
         .seed(seed)
         .into_view()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ravenrs_app_ui::{CALENDAR_EDITOR, CHART_EDITOR, SCHEDULER_EDITOR, TREE_EDITOR};
+
+    /// A name no editor has would show the grid, and nothing would say so.
+    #[test]
+    fn the_ways_to_see_the_list_name_editors_that_exist() {
+        let task = Task::entity_info();
+        task.check().expect("valid");
+        let editors: Vec<Option<&str>> = task.variants.iter().map(|way| way.editor.as_deref()).collect();
+        assert_eq!(
+            editors,
+            [None, Some(CHART_EDITOR), Some(CALENDAR_EDITOR), Some(SCHEDULER_EDITOR), Some(TREE_EDITOR)]
+        );
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

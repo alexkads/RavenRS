@@ -6,7 +6,8 @@ workspace Cargo fora do da raiz: a que tem `pasta` é um workspace naquela pasta
 `um_workspace_por_pacote` faz de cada pacote um workspace na pasta dele.
 
     scripts/camadas.py check            todo pacote numa camada só; nenhuma dependência (normal, de
-                                        build ou de teste) sobe de camada
+                                        build ou de teste) sobe de camada; e nenhum pacote que outro
+                                        workspace usa como biblioteca é `cdylib` ou `dylib`
     scripts/camadas.py deps             os workspaces separados têm a cópia em dia do que vem do
                                         Cargo.toml da raiz (versão, dependências, lints e perfis), e
                                         nenhum Cargo.lock resolve um crate externo noutra versão
@@ -104,6 +105,22 @@ def conferir(camadas, pacotes):
     return problemas
 
 
+def sobrescritas(donos, pacotes, dinamicos):
+    """`donos`: {pacote: pasta do workspace dele}; `pacotes`: como em `conferir`; `dinamicos`: {pacote:
+    formato} dos que são `cdylib` ou `dylib`. O Cargo não põe o hash no nome da biblioteca de um
+    pacote local assim, e todos os workspaces compilam no mesmo target/: o que compila por último
+    grava por cima do arquivo dos outros, que deixam de compilar sem ninguém ter mudado nada (#1418)."""
+    problemas = []
+    for pacote, formato in sorted(dinamicos.items()):
+        usam = sorted({donos[p] for p, dependencias in pacotes.items() for d, _ in dependencias if d == pacote} - {donos[pacote]})
+        if usam:
+            problemas.append(
+                f"{pacote} é {formato} e biblioteca de outro workspace ({', '.join(usam)}): os dois gravam o mesmo "
+                f"arquivo em target/. Tire o `crate-type` de {donos[pacote]}/Cargo.toml; o `cargo xtask web` já pede o cdylib"
+            )
+    return problemas
+
+
 def metadados(pasta):
     saida = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"],
@@ -113,13 +130,19 @@ def metadados(pasta):
 
 
 def pacotes_do_repositorio(camadas):
-    """Os pacotes de todos os workspaces: o da raiz e cada um dos separados."""
+    """Os pacotes de todos os workspaces, o da raiz e cada um dos separados: as dependências de caminho
+    de cada um, a pasta do workspace dele, e o formato dos que são biblioteca dinâmica."""
     tipos = {None: "normal", "dev": "de teste", "build": "de build"}
-    pacotes = {}
-    for pasta in [root] + [root / p for p in workspaces(camadas)]:
-        for p in metadados(pasta)["packages"]:
-            pacotes[p["name"]] = [(d["name"], tipos.get(d["kind"], d["kind"])) for d in p["dependencies"] if d.get("path")]
-    return pacotes
+    pacotes, donos, dinamicos = {}, {}, {}
+    for pasta in [".", *workspaces(camadas)]:
+        for p in metadados(root / pasta)["packages"]:
+            nome = p["name"]
+            pacotes[nome] = [(d["name"], tipos.get(d["kind"], d["kind"])) for d in p["dependencies"] if d.get("path")]
+            donos[nome] = pasta
+            formatos = {formato for alvo in p["targets"] for formato in alvo["crate_types"]} & {"cdylib", "dylib"}
+            if formatos:
+                dinamicos[nome] = " e ".join(sorted(formatos))
+    return pacotes, donos, dinamicos
 
 
 # --- os workspaces separados ---------------------------------------------------------------------
@@ -479,6 +502,13 @@ def autoteste():
     assert faltando == ["d não está em camada nenhuma: ponha-o numa seção de camadas.toml"], faltando
     sobrando = conferir(camadas[:2], {"a": [], "b": []})
     assert sobrando == ["camadas.toml: c não é pacote do repositório"], sobrando
+    # Um app `cdylib` que só ele usa passa; um que outro workspace usa como biblioteca, não (#1418).
+    donos = {"galeria": "examples/galeria", "centro": "tools/centro", "solto": "examples/solto", "testes": "examples/solto"}
+    usos = {"galeria": [], "centro": [("galeria", "normal")], "solto": [], "testes": [("solto", "de teste")]}
+    assert sobrescritas(donos, usos, {"solto": "cdylib"}) == []
+    gravada = sobrescritas(donos, usos, {"solto": "cdylib", "galeria": "cdylib"})
+    assert len(gravada) == 1 and gravada[0].startswith("galeria é cdylib e biblioteca de outro workspace (tools/centro)"), gravada
+    assert "Tire o `crate-type` de examples/galeria/Cargo.toml" in gravada[0], gravada
 
     pastas = {"a": "crates/a", "b": "crates/b", "c": "examples/c", "ci": "tools/ci", "ci-core": "tools/ci/crates/ci-core"}
     assert separados(camadas, pastas) == [("examples/c", []), ("tools/ci", ["crates/ci-core"])], separados(camadas, pastas)
@@ -622,8 +652,8 @@ def main():
     comando = args[0] if args else "check"
     camadas = camadas_do_repositorio()
     if comando == "check":
-        pacotes = pacotes_do_repositorio(camadas)
-        problemas = conferir(camadas, pacotes)
+        pacotes, donos, dinamicos = pacotes_do_repositorio(camadas)
+        problemas = conferir(camadas, pacotes) + sobrescritas(donos, pacotes, dinamicos)
         if problemas:
             sys.exit("\n".join(problemas))
         print(f"{len(pacotes)} pacotes em {len(camadas)} camadas, nenhuma dependência sobe de camada")
@@ -641,7 +671,7 @@ def main():
         for linha in publicacao(camadas, pastas, publicaveis(pastas)):
             print(linha)
     elif comando == "pesos":
-        pacotes = pacotes_do_repositorio(camadas)
+        pacotes, _, _ = pacotes_do_repositorio(camadas)
         pesos = {}
         for camada, campos in camadas:
             if str(campos.get("pasta", "")).startswith("camadas/"):

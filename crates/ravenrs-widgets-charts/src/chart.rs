@@ -242,7 +242,8 @@ impl Picture {
             }
             self.parts = Some(Parts {
                 backdrop: image(plot.layers[..backdrop].to_vec()),
-                data: image(data),
+                // The arcs of a radial chart draw in live, so nothing would show their picture.
+                data: if plot.arcs.is_empty() { image(data) } else { None },
                 notes: image(notes),
             });
         }
@@ -260,6 +261,9 @@ enum DrawIn {
     Grow { horizontal: bool },
     /// Clockwise from the first slice, with the labels coming in at the end.
     Sweep { separator: f32 },
+    /// Each arc along its ring from where the chart starts, over a grid and tracks that
+    /// stay put, with the labels coming in at the end.
+    Trace,
     /// Out of the center, over rings and spokes that stay put.
     Spread,
 }
@@ -272,7 +276,7 @@ struct Appear {
 }
 
 /// How far into a sweep the labels and their guides start to come in, once the
-/// slices are mostly there.
+/// slices or the arcs are mostly there.
 const LABELS_COME_IN: f32 = 0.7;
 /// How far before the first point a reveal starts, so a dot there shows whole as
 /// soon as the reveal reaches it.
@@ -388,9 +392,25 @@ fn paint_swept_slices(plot: &Plot, frame: Rect, t: f32, separator: f32, cx: &mut
     }
 }
 
+/// The arcs of a radial chart `t` of the way into their sweep, all from where the chart starts.
+fn paint_swept_arcs(plot: &Plot, frame: Rect, t: f32, cx: &mut PaintCx<'_>) {
+    // An arc that goes nowhere yet would still show its round ends.
+    let Some(first) = plot.arcs.first().filter(|_| t > 0.0) else { return };
+    for arc in &plot.arcs {
+        let mut arc = *arc;
+        (arc.from, arc.to) = swept(arc.from, arc.to, first.from, t);
+        cx.scene.push_path(PathFill {
+            transform: [1.0, 0.0, 0.0, 1.0, frame.x(), frame.y()],
+            ..PathFill::solid(path_elements(&arc.outline()), arc.color)
+        });
+    }
+}
+
 /// The data while it draws in, with its labels and notes, but not the labels of the axes.
 fn paint_drawing_in(appear: Appear, picture: &mut Picture, frame: Rect, cx: &mut PaintCx<'_>) {
     let t = appear.progress.clamp(0.0, 1.0);
+    // How strong the labels of a sweep are.
+    let late = ((t - LABELS_COME_IN) / (1.0 - LABELS_COME_IN)).clamp(0.0, 1.0);
     // The grid is there from the first frame. Only bars, as they grow, cut it anew.
     if !matches!(appear.how, DrawIn::Grow { .. }) {
         paint_rules(&picture.drawing.rules, frame, cx);
@@ -432,10 +452,16 @@ fn paint_drawing_in(appear: Appear, picture: &mut Picture, frame: Rect, cx: &mut
         }
         DrawIn::Sweep { separator } => {
             paint_swept_slices(&picture.drawing, frame, t, separator, cx);
-            let late = ((t - LABELS_COME_IN) / (1.0 - LABELS_COME_IN)).clamp(0.0, 1.0);
             let notes = picture.parts().notes.clone();
             paint_image(notes.as_ref(), frame, late, None, cx);
             paint_labels(picture, frame, Some(true), late, cx);
+        }
+        DrawIn::Trace => {
+            let backdrop = picture.parts().backdrop.clone();
+            paint_image(backdrop.as_ref(), frame, 1.0, None, cx);
+            paint_swept_arcs(&picture.drawing, frame, t, cx);
+            paint_labels(picture, frame, Some(true), late, cx);
+            paint_dot_icons(picture, frame, late, cx);
         }
         DrawIn::Spread => {
             let parts = picture.parts();
@@ -1856,14 +1882,14 @@ impl Chart {
         self
     }
 
-    /// How its data draws in, or `None` when it only fades in.
-    fn draw_in(&self, separator: f32) -> Option<DrawIn> {
+    /// How its data draws in.
+    fn draw_in(&self, separator: f32) -> DrawIn {
         match self.kind {
-            ChartKind::Bar => Some(DrawIn::Grow { horizontal: self.look.horizontal }),
-            ChartKind::Pie | ChartKind::Doughnut => Some(DrawIn::Sweep { separator }),
-            ChartKind::Radar => Some(DrawIn::Spread),
-            ChartKind::RadialBar => None,
-            _ => Some(DrawIn::Reveal),
+            ChartKind::Bar => DrawIn::Grow { horizontal: self.look.horizontal },
+            ChartKind::Pie | ChartKind::Doughnut => DrawIn::Sweep { separator },
+            ChartKind::RadialBar => DrawIn::Trace,
+            ChartKind::Radar => DrawIn::Spread,
+            _ => DrawIn::Reveal,
         }
     }
 
@@ -2235,7 +2261,7 @@ impl Chart {
         let active: State<Option<usize>> = cx.use_state(|| None::<usize>);
         let hovered = cx.is_hover_within();
         let focused = cx.is_focused();
-        let draw_in = self.draw_in(style.separator).filter(|_| self.appear);
+        let draw_in = self.appear.then(|| self.draw_in(style.separator));
         let m = theme.motion;
         // Asked for on every build, so the states after it keep their places.
         let progress =
@@ -2425,8 +2451,8 @@ impl Chart {
             semantics = semantics.value(panel.spoken());
         }
         cx.semantics(node, semantics);
-        // What does not draw in fades in.
-        if appear.is_none() {
+        // What does not draw in fades in, except rings, which are whole from the first frame.
+        if appear.is_none() && self.kind != ChartKind::RadialBar {
             cx.motion(node, Motion::new().enter(Effect::hidden(), m.base));
         }
 

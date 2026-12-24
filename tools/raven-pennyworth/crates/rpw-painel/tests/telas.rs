@@ -124,6 +124,12 @@ fn pictures_of_the_screens() {
     snap(&mut ui, "6-pagina-de-plugin");
     press(&mut ui, "Usuários e papéis");
     snap(&mut ui, "7-usuarios");
+    press(&mut ui, "Chaves de caio");
+    snap(&mut ui, "7a-chaves");
+    press(&mut ui, "Revogar painel da sala");
+    snap(&mut ui, "7a-chaves-revogar");
+    press(&mut ui, "Cancelar");
+    press(&mut ui, "Fechar");
     press(&mut ui, "Credenciais");
     snap(&mut ui, "7b-credenciais");
     press(&mut ui, "Histórico");

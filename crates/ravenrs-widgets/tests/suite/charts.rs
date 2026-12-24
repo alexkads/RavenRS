@@ -3,7 +3,7 @@
 #![cfg(feature = "charts")]
 #![allow(clippy::expect_used, reason = "test helpers fail loudly")]
 
-use ravenrs_core::{ImageData, ImageQuad, Point, Primitive, Rect, Size};
+use ravenrs_core::{Color, ImageData, ImageQuad, PathElement, PathPaint, Point, Primitive, Rect, Size};
 use ravenrs_layout::Align;
 use ravenrs_reactive::State;
 use ravenrs_style::{Semantic, Theme};
@@ -1177,6 +1177,190 @@ fn a_pie_sweeps_and_a_radar_spreads_over_its_rings() {
     assert_eq!(images(&ui).len(), 1);
 }
 
+fn rings_of(values: [f64; 3]) -> Chart {
+    Chart::new(ChartKind::RadialBar).categories(["A", "B", "C"]).series("S", values).tracks().hide_legend()
+}
+
+/// A whole turn, two thirds and a third, over their tracks.
+fn rings() -> Chart {
+    rings_of([3.0, 2.0, 1.0])
+}
+
+/// The center of [`rings`] on these screens: the middle of a chart 800 wide and 220 tall.
+const RINGS_CENTER: Point = Point::new(400.0, 110.0);
+
+/// An arc of a radial chart while it draws in: how far from the center it reaches, where it
+/// starts and how far it goes, in degrees clockwise.
+#[derive(Debug)]
+struct LiveArc {
+    color: Color,
+    reach: f32,
+    from: f32,
+    turn: f32,
+}
+
+/// The arcs on the screen, read from the outlines that fill them.
+fn live_arcs(ui: &Ui, center: Point) -> Vec<LiveArc> {
+    let mut arcs = Vec::new();
+    for primitive in ui.scene().primitives() {
+        let Primitive::Path(path) = primitive else { continue };
+        let polar = |p: Point| {
+            let (x, y) = (p.x + path.transform[4] - center.x, p.y + path.transform[5] - center.y);
+            (x.hypot(y), y.atan2(x).to_degrees())
+        };
+        let PathPaint::Solid(color) = path.paint else { panic!("not one color: {:?}", path.paint) };
+        let PathElement::MoveTo(start) = path.elements[0] else { panic!("not an outline: {path:?}") };
+        let (reach, from) = polar(start);
+        let (mut turn, mut last) = (0.0, from);
+        // The outer edge comes first, up to where the round end leaves it.
+        for element in &path.elements[1..] {
+            let PathElement::CubicTo(_, _, end) = *element else { break };
+            let (away, angle) = polar(end);
+            if (away - reach).abs() > 0.5 {
+                break;
+            }
+            turn += (angle - last + 180.0).rem_euclid(360.0) - 180.0;
+            last = angle;
+        }
+        arcs.push(LiveArc { color, reach, from, turn });
+    }
+    arcs
+}
+
+/// All that is on the screen, to compare with another one. Each `Ui` has its own copy of the
+/// fonts, which is all that tells their text apart.
+fn painted(ui: &Ui) -> Vec<Primitive> {
+    let mut primitives = ui.scene().primitives().to_vec();
+    for primitive in &mut primitives {
+        if let Primitive::Glyphs(run) = primitive {
+            run.font.id = 0;
+        }
+    }
+    primitives
+}
+
+#[test]
+fn rings_draw_in_over_tracks_that_are_there_from_the_start() {
+    let mut ui = drawing_in(rings());
+    let tracks = images(&ui);
+    assert_eq!((tracks.len(), opacity(&ui), paths(&ui)), (1, 1.0, 0), "with nothing on them yet");
+
+    at_time(&mut ui, 0.1);
+    assert_eq!(images(&ui), tracks, "they stay put");
+    let arcs = live_arcs(&ui, RINGS_CENTER);
+    let theme = Theme::raven_dark();
+    let colors = [Semantic::Chart1, Semantic::Chart2, Semantic::Chart3].map(|role| theme.color(role));
+    assert_eq!(arcs.iter().map(|arc| arc.color).collect::<Vec<_>>(), colors);
+    // The outermost goes along the edge of its track, 4 in from that of the chart.
+    assert!((arcs[0].reach - 106.0).abs() < 0.1, "{arcs:?}");
+    let t = arcs[0].turn / 360.0;
+    assert!(t > 0.1 && t < 0.9, "on its way: {t}");
+    for (arc, whole) in arcs.iter().zip([360.0, 240.0, 120.0]) {
+        assert!((arc.from + 90.0).abs() < 0.1, "from the top: {arc:?}");
+        assert!((arc.turn - whole * t).abs() < 0.1, "{t} of {whole}: {arc:?}");
+    }
+
+    settle(&mut ui, 0.1);
+    assert!(painted(&ui) == painted(&drawing_in(rings().no_appear())), "as if it had not drawn in");
+}
+
+#[test]
+fn the_pieces_of_a_stacked_ring_draw_in_one_after_the_other_along_the_same_turn() {
+    let chart = || {
+        Chart::new(ChartKind::RadialBar)
+            .categories(["Plan"])
+            .series("Done", [3.0])
+            .series("Running", [1.0])
+            .stack(ChartStack::Normal)
+            .value_domain(0.0, 6.0)
+            .center_text("4/6", "steps")
+            .hide_legend()
+    };
+    let mut ui = drawing_in(chart());
+    assert_eq!((images(&ui).len(), paths(&ui)), (0, 0), "with no track, nothing is there yet");
+
+    at_time(&mut ui, 0.1);
+    let [done, running] = live_arcs(&ui, RINGS_CENTER).try_into().expect("an arc for each piece");
+    let theme = Theme::raven_dark();
+    assert_eq!(done.color, theme.color(Semantic::Chart1));
+    assert_eq!(running.color, theme.color(Semantic::Chart2));
+    let t = done.turn / 180.0;
+    assert!(t > 0.1 && t < 0.9, "on its way: {t}");
+    assert!((done.from + 90.0).abs() < 0.1, "from the top: {done:?}");
+    assert!((running.from - done.from - done.turn).abs() < 0.1, "from the end of the other: {running:?}");
+    assert!((running.turn - 60.0 * t).abs() < 0.1, "{t} of a sixth of the ring: {running:?}");
+
+    settle(&mut ui, 0.1);
+    assert!(painted(&ui) == painted(&drawing_in(chart().no_appear())), "as if it had not drawn in");
+}
+
+#[test]
+fn a_ring_draws_in_from_where_it_starts_and_the_way_it_turns() {
+    // A gauge goes from the left over the top, around a center that sits lower. The other one
+    // goes from the right, against the clock.
+    for (start, sweep, center, first) in
+        [(-90.0, 180.0, Point::new(400.0, 165.0), -180.0), (90.0, -270.0, RINGS_CENTER, 0.0)]
+    {
+        let chart = || rings().angles(start, sweep);
+        let mut ui = drawing_in(chart());
+        assert_eq!((images(&ui).len(), paths(&ui)), (1, 0), "its tracks alone");
+
+        at_time(&mut ui, 0.1);
+        let arcs = live_arcs(&ui, center);
+        assert_eq!(arcs.len(), 3);
+        let t = arcs[0].turn / sweep;
+        assert!(t > 0.1 && t < 0.9, "on its way: {t}");
+        for (arc, share) in arcs.iter().zip([1.0, 2.0 / 3.0, 1.0 / 3.0]) {
+            let off = (arc.from - first + 180.0).rem_euclid(360.0) - 180.0;
+            assert!(off.abs() < 0.1, "from {first}: {arc:?}");
+            assert!((arc.turn - sweep * share * t).abs() < 0.1, "{t} of {share}: {arc:?}");
+        }
+
+        settle(&mut ui, 0.1);
+        assert!(painted(&ui) == painted(&drawing_in(chart().no_appear())), "as if it had not drawn in");
+    }
+}
+
+#[test]
+fn no_frame_of_rings_drawing_in_makes_a_picture() {
+    let mut ui = drawing_in(rings());
+    let tracks = images(&ui)[0].image.id();
+    let mut live = 0;
+    for frame in 1..=90 {
+        at_time(&mut ui, f64::from(frame) / 60.0);
+        if paths(&ui) > 0 {
+            live += 1;
+            let shown: Vec<u64> = images(&ui).iter().map(|i| i.image.id()).collect();
+            assert_eq!(shown, [tracks], "frame {frame}");
+        }
+    }
+    assert!(live > 50, "{live} frames on their way");
+    // Pictures are numbered as they are made: the whole one was there before the tracks were.
+    assert!(images(&ui)[0].image.id() < tracks);
+}
+
+#[test]
+fn the_text_of_rings_comes_in_once_they_are_nearly_whole() {
+    let strengths = |ui: &Ui| -> Vec<f32> {
+        ui.scene()
+            .primitives()
+            .iter()
+            .filter_map(|p| if let Primitive::Glyphs(run) = p { Some(run.color.a) } else { None })
+            .collect()
+    };
+    let mut ui = drawing_in(rings().category_labels(ChartLabelAt::Outside).center_text("6", "in all"));
+    assert!(strengths(&ui).is_empty());
+    at_time(&mut ui, 0.1);
+    assert!(strengths(&ui).is_empty(), "the arcs have a long way to go");
+    run_to(&mut ui, 0.1, 0.4);
+    assert_eq!(paths(&ui), 3, "they are not whole yet");
+    let coming = strengths(&ui);
+    settle(&mut ui, 0.4);
+    let whole = strengths(&ui);
+    assert_eq!((coming.len(), whole.len()), (5, 5), "a name for each ring and two lines in the middle");
+    assert!(coming.iter().zip(&whole).all(|(now, end)| *now > 0.0 && now < end), "{coming:?} of {whole:?}");
+}
+
 #[test]
 fn the_tooltip_waits_until_the_data_is_whole() {
     let mut ui = drawing_in(bars());
@@ -1202,6 +1386,34 @@ fn less_motion_or_no_appear_shows_the_data_whole_at_once() {
 }
 
 #[test]
+fn less_motion_or_no_appear_shows_rings_whole_at_once_and_with_no_fade() {
+    let mut ui = drawing_in(rings());
+    settle(&mut ui, 0.0);
+    let whole = painted(&ui);
+
+    assert!(painted(&drawing_in(rings().no_appear())) == whole);
+    let mut ui = Ui::new(VStack::new((rings(),)).align(Align::Stretch), Theme::raven_dark());
+    ui.set_viewport(Size::new(800.0, 600.0), 1.0);
+    ui.set_reduced_motion(true);
+    ui.set_time(0.0);
+    ui.update();
+    assert!(painted(&ui) == whole);
+
+    // The same for rings that come up on a screen that was already there.
+    for reduced in [false, true] {
+        let shown = State::new(false);
+        let s = shown.clone();
+        let mut ui =
+            drawing_in(view_fn(move || s.get().then(|| if reduced { rings() } else { rings().no_appear() })));
+        ui.set_reduced_motion(reduced);
+        at_time(&mut ui, 0.1);
+        shown.set(true);
+        at_time(&mut ui, 0.2);
+        assert!(painted(&ui) == whole, "with less motion: {reduced}");
+    }
+}
+
+#[test]
 fn a_new_key_draws_the_data_in_again() {
     let period = State::new(0_u32);
     let p = period.clone();
@@ -1211,6 +1423,21 @@ fn a_new_key_draws_the_data_in_again() {
     period.set(1);
     ui.update();
     assert!(clip_of_picture(&ui).is_some(), "it draws in again");
+}
+
+#[test]
+fn a_new_key_draws_rings_in_again() {
+    let period = State::new(0_u32);
+    let p = period.clone();
+    let mut ui = drawing_in(view_fn(move || rings().appear_key(p.get())));
+    let tracks = images(&ui);
+    let time = settle(&mut ui, 0.0);
+    assert_ne!(images(&ui), tracks, "whole");
+    period.set(1);
+    ui.update();
+    assert_eq!((images(&ui), paths(&ui)), (tracks, 0), "its tracks alone again");
+    at_time(&mut ui, time + 0.05);
+    assert_eq!(paths(&ui), 3);
 }
 
 #[test]
@@ -1284,6 +1511,21 @@ fn a_chart_goes_from_its_old_data_to_the_new() {
     assert!((turned[0] - early[0]).abs() < 4.0, "no jump: {early:?} {turned:?}");
     run_to(&mut ui, 2.17, 3.5);
     assert_eq!(bar_heights(&ui), before, "and it lands where it began");
+}
+
+#[test]
+fn rings_go_from_their_old_data_to_the_new_without_drawing_in_again() {
+    let values = State::new([3.0, 2.0, 1.0]);
+    let v = values.clone();
+    let mut ui = drawing_in(view_fn(move || rings_of(v.get()).animate_changes()));
+    let time = settle(&mut ui, 0.0);
+    let before = images(&ui);
+    values.set([1.0, 2.0, 3.0]);
+    run_to(&mut ui, time, time + 0.1);
+    assert_eq!((images(&ui).len(), paths(&ui)), (1, 0));
+    assert_ne!(images(&ui), before, "on their way");
+    run_to(&mut ui, time + 0.1, time + 2.0);
+    assert!(painted(&ui) == painted(&drawing_in(rings_of([1.0, 2.0, 3.0]).no_appear())), "the new ones");
 }
 
 #[test]

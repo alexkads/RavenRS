@@ -116,6 +116,18 @@ impl LayoutStyle {
         Self::default()
     }
 
+    /// Whether a stack in this style, with nothing inside, asks its parent for no place at all. A
+    /// least size counts as asking even when it is zero: whoever gives one means the box to be there.
+    fn gives_no_room(&self) -> bool {
+        self.axis.is_some()
+            && self.absolute.is_none()
+            && self.grow == 0.0
+            && self.padding == Insets::default()
+            && [self.width, self.height, self.min_width, self.min_height, self.aspect_ratio]
+                .iter()
+                .all(Option::is_none)
+    }
+
     fn to_taffy(self) -> taffy::Style {
         let len = LengthPercentage::length;
         let dim = |v: Option<f32>| v.map_or(Dimension::auto(), Dimension::length);
@@ -258,6 +270,9 @@ pub struct LayoutTree<C> {
     taffy: TaffyTree<C>,
     /// Nodes whose `align_self` is [`Align::Fit`], until their parent is known.
     fit: std::collections::HashSet<LayoutId>,
+    /// Stacks with nothing to show and no size of their own, until their parent is known: it takes
+    /// them out of its flow.
+    blank: std::collections::HashSet<LayoutId>,
 }
 
 impl<C> Default for LayoutTree<C> {
@@ -295,17 +310,37 @@ impl<C> LayoutTree<C> {
     /// assert_eq!(tree.frame(child).unwrap().height(), 20.0);
     /// ```
     pub fn new() -> Self {
-        Self { taffy: TaffyTree::new(), fit: std::collections::HashSet::new() }
+        Self {
+            taffy: TaffyTree::new(),
+            fit: std::collections::HashSet::new(),
+            blank: std::collections::HashSet::new(),
+        }
     }
 
     /// Removes every node, keeping allocations for the next build.
     pub fn clear(&mut self) {
         self.taffy.clear();
         self.fit.clear();
+        self.blank.clear();
     }
 
     /// Adds a container (or a fixed-size leaf) with the given children.
+    ///
+    /// A stack with no children, and with no size, least size, padding or growth of its own, stays
+    /// out of its parent's flow: it takes no place and adds no spacing, as if it were not there.
+    /// [`Self::keep_place`] keeps it in.
     pub fn node(&mut self, style: LayoutStyle, children: &[LayoutId]) -> Result<LayoutId, LayoutError> {
+        if !self.blank.is_empty() {
+            for &child in children {
+                if self.blank.remove(&child) {
+                    let mut own = self.taffy.style(child)?.clone();
+                    own.position = taffy::Position::Absolute;
+                    own.inset.left = LengthPercentageAuto::length(0.0);
+                    own.inset.top = LengthPercentageAuto::length(0.0);
+                    self.taffy.set_style(child, own)?;
+                }
+            }
+        }
         if matches!(style.align, Align::Center | Align::End) {
             for &child in children {
                 if self.fit.contains(&child) {
@@ -339,7 +374,23 @@ impl<C> LayoutTree<C> {
         if style.align_self == Some(Align::Fit) {
             self.fit.insert(id);
         }
+        if children.is_empty() && style.gives_no_room() {
+            self.blank.insert(id);
+        }
         Ok(id)
+    }
+
+    /// Keeps `node` in its parent's flow even when it is an empty stack with no size: something
+    /// depends on where it is, such as a fill painted on it or a layer anchored to it. Ask before
+    /// making its parent; on any other node it changes nothing.
+    pub fn keep_place(&mut self, node: LayoutId) {
+        self.blank.remove(&node);
+    }
+
+    /// Whether `node` takes a place in its parent's flow, with the parent's spacing around it. False
+    /// for a box placed at an offset of its own and, once its parent is made, for an empty stack.
+    pub fn in_flow(&self, node: LayoutId) -> bool {
+        self.taffy.style(node).is_ok_and(|style| !style.position.is_out_of_flow())
     }
 
     /// How much of the free space `node` takes in its parent stack (its `grow`), and whether it
@@ -359,6 +410,35 @@ impl<C> LayoutTree<C> {
         self.taffy
             .style(node)
             .map_or((false, false), |style| (style.min_size.width == zero, style.min_size.height == zero))
+    }
+
+    /// Whether `node` was given a width and a height of its own, instead of taking those its content
+    /// and the stack around it come to.
+    pub fn sized(&self, node: LayoutId) -> (bool, bool) {
+        self.taffy.style(node).map_or((false, false), |style| {
+            (style.size.width != Dimension::auto(), style.size.height != Dimension::auto())
+        })
+    }
+
+    /// How `node` stacks its children: the direction, the spacing between them and where they go when
+    /// there is room left. `None` for a grid of columns.
+    pub fn stack_of(&self, node: LayoutId) -> Option<(Axis, f32, Justify)> {
+        let style = self.taffy.style(node).ok()?;
+        if style.display != taffy::Display::Flex {
+            return None;
+        }
+        let (axis, spacing) = if style.flex_direction == FlexDirection::Row {
+            (Axis::Horizontal, style.gap.width)
+        } else {
+            (Axis::Vertical, style.gap.height)
+        };
+        let justify = match style.justify_content {
+            taffy::JustifyContent::CENTER => Justify::Center,
+            taffy::JustifyContent::FLEX_END => Justify::End,
+            taffy::JustifyContent::SPACE_BETWEEN => Justify::SpaceBetween,
+            _ => Justify::Start,
+        };
+        Some((axis, spacing.into_raw().value(), justify))
     }
 
     /// Sets how much `node` gives up, against its siblings, when its stack has no room for all of
@@ -502,6 +582,108 @@ mod tests {
         tree.compute(root, Size::new(200.0, 100.0), |_, _| Size::ZERO).unwrap();
         assert_eq!(tree.frame(pinned).unwrap(), Rect::new(50.0, 70.0, 30.0, 12.0));
         assert_eq!(tree.frame(flow).unwrap().origin, Point::new(8.0, 8.0), "the flow ignores absolute boxes");
+    }
+
+    #[test]
+    fn an_empty_stack_between_two_children_adds_no_spacing() {
+        let mut tree = LayoutTree::<()>::new();
+        let a = fixed(&mut tree, 100.0, 20.0);
+        let empty = tree.node(LayoutStyle::stack(Axis::Vertical), &[]).unwrap();
+        let cells = LayoutStyle { grid_columns: Some(2), ..LayoutStyle::stack(Axis::Vertical) };
+        let empty_grid = tree.node(cells, &[]).unwrap();
+        let b = fixed(&mut tree, 50.0, 30.0);
+        let style = LayoutStyle {
+            spacing: 24.0,
+            padding: Insets::uniform(8.0),
+            align: Align::Stretch,
+            width: Some(200.0),
+            ..LayoutStyle::stack(Axis::Vertical)
+        };
+        let root = tree.node(style, &[a, empty, empty_grid, b]).unwrap();
+        tree.compute(root, Size::new(200.0, 200.0), |_, _| Size::ZERO).unwrap();
+        assert_eq!(tree.frame(b).unwrap().origin, Point::new(8.0, 52.0), "one spacing, not three");
+        assert_eq!(tree.frame(root).unwrap().size, Size::new(200.0, 90.0));
+        for empty in [empty, empty_grid] {
+            assert_eq!(tree.frame(empty).unwrap(), Rect::ZERO, "nothing to stretch either");
+            assert!(!tree.in_flow(empty));
+        }
+        assert!(tree.in_flow(a) && tree.in_flow(b));
+    }
+
+    #[test]
+    fn an_empty_stack_with_a_size_a_minimum_padding_or_growth_keeps_its_place() {
+        let stack = LayoutStyle::stack(Axis::Vertical);
+        for (what, style) in [
+            ("a width", LayoutStyle { width: Some(10.0), ..stack }),
+            ("a height", LayoutStyle { height: Some(0.0), ..stack }),
+            ("a least width", LayoutStyle { min_width: Some(0.0), ..stack }),
+            ("a least height", LayoutStyle { min_height: Some(0.0), ..stack }),
+            ("a ratio", LayoutStyle { aspect_ratio: Some(1.0), ..stack }),
+            ("padding", LayoutStyle { padding: Insets::uniform(1.0), ..stack }),
+            ("growth", LayoutStyle { grow: 1.0, ..stack }),
+            ("a leaf", LayoutStyle::leaf()),
+        ] {
+            let mut tree = LayoutTree::<()>::new();
+            let a = fixed(&mut tree, 100.0, 20.0);
+            let empty = tree.node(style, &[]).unwrap();
+            let b = fixed(&mut tree, 50.0, 30.0);
+            let column = LayoutStyle { spacing: 24.0, ..LayoutStyle::stack(Axis::Vertical) };
+            let root = tree.node(column, &[a, empty, b]).unwrap();
+            tree.compute(root, Size::new(200.0, 200.0), |_, _| Size::ZERO).unwrap();
+            let empty_height = tree.frame(empty).unwrap().height();
+            assert_eq!(tree.frame(b).unwrap().y(), 68.0 + empty_height, "{what} asks for a place");
+            assert!(tree.in_flow(empty), "{what} asks for a place");
+        }
+    }
+
+    #[test]
+    fn an_empty_stack_told_to_keep_its_place_does() {
+        let mut tree = LayoutTree::<()>::new();
+        let a = fixed(&mut tree, 100.0, 20.0);
+        let empty = tree.node(LayoutStyle::stack(Axis::Vertical), &[]).unwrap();
+        let b = fixed(&mut tree, 50.0, 30.0);
+        tree.keep_place(empty);
+        let column = LayoutStyle {
+            spacing: 24.0,
+            align: Align::Stretch,
+            width: Some(200.0),
+            ..LayoutStyle::stack(Axis::Vertical)
+        };
+        let root = tree.node(column, &[a, empty, b]).unwrap();
+        tree.compute(root, Size::new(200.0, 200.0), |_, _| Size::ZERO).unwrap();
+        assert_eq!(tree.frame(empty).unwrap(), Rect::new(0.0, 44.0, 200.0, 0.0), "it still stretches");
+        assert_eq!(tree.frame(b).unwrap().y(), 68.0);
+        assert!(tree.in_flow(empty));
+    }
+
+    #[test]
+    fn a_stack_tells_how_it_places_its_children() {
+        let mut tree = LayoutTree::<()>::new();
+        for (axis, justify) in [
+            (Axis::Vertical, Justify::Start),
+            (Axis::Horizontal, Justify::Center),
+            (Axis::Vertical, Justify::End),
+            (Axis::Horizontal, Justify::SpaceBetween),
+        ] {
+            let style = LayoutStyle { spacing: 12.5, justify, ..LayoutStyle::stack(axis) };
+            let stack = tree.node(style, &[]).unwrap();
+            assert_eq!(tree.stack_of(stack), Some((axis, 12.5, justify)));
+        }
+        let cells = LayoutStyle { grid_columns: Some(2), ..LayoutStyle::stack(Axis::Vertical) };
+        let grid = tree.node(cells, &[]).unwrap();
+        assert_eq!(tree.stack_of(grid), None, "a grid has columns instead");
+    }
+
+    #[test]
+    fn a_size_of_its_own_is_told_from_the_one_the_content_comes_to() {
+        let mut tree = LayoutTree::<()>::new();
+        let block = fixed(&mut tree, 100.0, 20.0);
+        let style = LayoutStyle { width: Some(200.0), ..LayoutStyle::stack(Axis::Vertical) };
+        let column = tree.node(style, &[block]).unwrap();
+        tree.compute(column, Size::new(300.0, 300.0), |_, _| Size::ZERO).unwrap();
+        assert_eq!(tree.frame(column).unwrap().size, Size::new(200.0, 20.0));
+        assert_eq!(tree.sized(column), (true, false), "the block makes its height");
+        assert_eq!(tree.sized(block), (true, true));
     }
 
     #[test]

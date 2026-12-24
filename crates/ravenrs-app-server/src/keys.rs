@@ -1,12 +1,22 @@
 //! Keys for other systems, which present them in place of a token from signing in. A key acts as a
 //! user, and never as more: with roles of its own, it gets those the user still has and no others.
+//!
+//! # When each was made and last used
+//!
+//! Who looks at a list of keys to end one asks which is still in use. Over a storage that knows
+//! [`api_key_use_entity`], the list says when each key was made and last used (#1382). That is a record of
+//! its own, beside the key: noting a use never writes the key again, so it cannot bring back one that was
+//! revoked, or the secret of one that was rotated, in between.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use ravenrs_app::{
-    AuditTrail, Identity, Object, Permissions, Query, Role, RoleMerge, SECURITY_API_KEY, SecurityContext,
-    SpaceMaker, UserDirectory, Value, local_now,
+    AuditTrail, EntityInfo, FieldInfo, FieldKind, Identity, Object, ObjectSpace, Permissions, Query, Role,
+    RoleMerge, SECURITY_API_KEY, SECURITY_USER, SecurityContext, SpaceError, SpaceMaker, UserDirectory,
+    Value, local_now,
 };
+use ravenrs_criteria::DateTime;
 use serde_json::{Map, Value as Json, json};
 use sha2::{Digest, Sha256};
 
@@ -14,6 +24,29 @@ use crate::{ApiRequest, ApiService, Failure, body_of};
 
 const PREFIX: &str = "rvk_";
 const MOST_DAYS: i64 = 3650;
+/// How long a key in use goes without its last use being written again, in seconds.
+const USE_EVERY: i64 = 5 * 60;
+
+/// The entity of when each key was made and last used, which storage has to know for the list to say it.
+pub const API_KEY_USE: &str = "SecurityApiKeyUse";
+
+/// When each key was made and last used, by the id of the key. The last use is written at most every five
+/// minutes, so a program that asks all the time does not write all the time.
+pub fn api_key_use_entity() -> EntityInfo {
+    EntityInfo::new(API_KEY_USE)
+        .caption("Use of the API keys")
+        .field(FieldInfo::new("id", FieldKind::Guid).key())
+        .field(FieldInfo::new("created", FieldKind::DateTime))
+        .field(FieldInfo::new("used", FieldKind::DateTime))
+}
+
+/// Whether `space` keeps when keys are used.
+fn keeps_use(space: &dyn ObjectSpace) -> bool {
+    space.entities().iter().any(|entity| entity.name == API_KEY_USE)
+}
+
+/// What an application does when it hears of a change to a key.
+pub(crate) type Heard = Rc<dyn Fn(&KeyChange)>;
 
 pub(crate) type Who = (Rc<SecurityContext>, Option<Rc<AuditTrail>>);
 
@@ -34,13 +67,16 @@ pub(crate) fn new_secret() -> String {
     format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
 }
 
-fn public(key: &Object) -> Json {
-    let text = |name: &str| match key.get(name) {
+/// `key` as the API says it, with when it was made and last used when `kept` knows.
+fn public(key: &Object, kept: Option<&Object>) -> Json {
+    let said = |value: Value| match value {
         Value::Text(text) => Json::String(text),
         Value::Date(date) => Json::String(date.to_string()),
         Value::Bool(on) => Json::Bool(on),
         _ => Json::Null,
     };
+    let text = |name: &str| said(key.get(name));
+    let when = |name: &str| said(kept.map_or(Value::Null, |kept| kept.get(name)));
     json!({
         "id": text("id"),
         "name": text("name"),
@@ -48,7 +84,38 @@ fn public(key: &Object) -> Json {
         "roles": text("roles"),
         "active": text("active"),
         "expires": text("expires"),
+        "created": when("created"),
+        "used": when("used"),
     })
+}
+
+/// The records of use there are, by the id of the key; none when `space` does not keep them.
+fn uses(space: &dyn ObjectSpace) -> Result<BTreeMap<String, Object>, SpaceError> {
+    if !keeps_use(space) {
+        return Ok(BTreeMap::new());
+    }
+    let kept = space.query(API_KEY_USE, &Query::all())?;
+    Ok(kept.into_iter().map(|record| (text_of(&record, "id"), record)).collect())
+}
+
+/// The record of use of the key `id`. Read after the key was kept: a failure here only leaves the dates out,
+/// since the answer has the new key, which shows once.
+fn use_of(space: &dyn ObjectSpace, id: &str) -> Option<Object> {
+    if !keeps_use(space) {
+        return None;
+    }
+    space.find(API_KEY_USE, &Value::Text(id.to_owned())).ok().flatten()
+}
+
+/// Whether `key` still opens the door at `now`: on, and not past its date.
+fn works(key: &Object, now: DateTime) -> bool {
+    key.get("active") == Value::Bool(true)
+        && match key.get("expires") {
+            Value::Null => true,
+            Value::Date(expires) => (expires.days, expires.seconds) > (now.days, now.seconds),
+            // A date nobody can read is not a key that lasts forever.
+            _ => false,
+        }
 }
 
 fn stored(failed: ravenrs_app::SpaceError) -> Failure {
@@ -59,25 +126,15 @@ impl ApiService {
     pub(crate) fn session_of_key(&self, token: &str) -> Result<Who, Failure> {
         let parts = token.strip_prefix(PREFIX).and_then(|rest| rest.split_once('_'));
         let (id, secret) = parts.ok_or_else(Failure::unauthorized)?;
-        let space = (self.space)();
+        let mut space = (self.space)();
         let key = space
             .find(SECURITY_API_KEY, &Value::Text(id.to_owned()))
             .map_err(stored)?
             .ok_or_else(Failure::unauthorized)?;
         let Value::Text(hash) = key.get("secret_hash") else { return Err(Failure::unauthorized()) };
-        if !same(&hash, &hash_of(secret)) || key.get("active") != Value::Bool(true) {
+        let now = local_now();
+        if !same(&hash, &hash_of(secret)) || !works(&key, now) {
             return Err(Failure::unauthorized());
-        }
-        match key.get("expires") {
-            Value::Null => {}
-            Value::Date(expires) => {
-                let now = local_now();
-                if (expires.days, expires.seconds) <= (now.days, now.seconds) {
-                    return Err(Failure::unauthorized());
-                }
-            }
-            // A date nobody can read is not a key that lasts forever.
-            _ => return Err(Failure::unauthorized()),
         }
         // Who the user is now: losing a role or being turned off counts at once for their keys.
         let owner = self
@@ -85,6 +142,13 @@ impl ApiService {
             .identity_by_key(&key.get("user_id"))
             .map_err(stored)?
             .ok_or_else(Failure::unauthorized)?;
+        if self.keeps_key_use
+            && let Err(why) = note_use(&mut *space, id, now)
+        {
+            // Two threads may note the same use, and the key may have been revoked a moment ago: what
+            // was asked goes on, and the next use is noted.
+            tracing::debug!(error = %why, "the use of a key was not noted");
+        }
         let identity = narrowed(owner, &key, self.merge);
         let name = format!("{} ({})", identity.name, text_of(&key, "name"));
         let mut context =
@@ -132,7 +196,8 @@ impl ApiService {
         };
         let (key, secret) = insert_key(&self.space, &owner, name, &roles, days)?;
         note(who, &key, "API key made");
-        let mut answer = public(&key);
+        self.tell_key(KeyAct::Made, &key, who);
+        let mut answer = public(&key, use_of(&*(self.space)(), &text_of(&key, "id")).as_ref());
         if let Some(object) = answer.as_object_mut() {
             object.insert("key".to_owned(), json!(secret));
         }
@@ -141,8 +206,11 @@ impl ApiService {
 
     pub(crate) fn list_keys(&self, who: &Who) -> Result<(u16, Json), Failure> {
         self.only_administrators(who)?;
-        let found = (self.space)().query(SECURITY_API_KEY, &Query::all()).map_err(stored)?;
-        Ok((200, json!({ "items": found.iter().map(public).collect::<Vec<_>>() })))
+        let space = (self.space)();
+        let found = space.query(SECURITY_API_KEY, &Query::all()).map_err(stored)?;
+        let kept = uses(&*space).map_err(stored)?;
+        let items: Vec<Json> = found.iter().map(|key| public(key, kept.get(&text_of(key, "id")))).collect();
+        Ok((200, json!({ "items": items })))
     }
 
     pub(crate) fn rotate_key(&self, id: &str, who: &Who) -> Result<(u16, Json), Failure> {
@@ -157,7 +225,8 @@ impl ApiService {
         space.save(key.clone()).map_err(stored)?;
         space.commit().map_err(stored)?;
         note(who, &key, "API key rotated");
-        let mut answer = public(&key);
+        self.tell_key(KeyAct::Rotated, &key, who);
+        let mut answer = public(&key, use_of(&*space, id).as_ref());
         if let Some(object) = answer.as_object_mut() {
             object.insert("key".to_owned(), json!(format!("{PREFIX}{id}_{secret}")));
         }
@@ -167,15 +236,95 @@ impl ApiService {
     pub(crate) fn revoke_key(&self, id: &str, who: &Who) -> Result<(u16, Json), Failure> {
         self.only_administrators(who)?;
         let mut space = (self.space)();
-        let key = space
-            .find(SECURITY_API_KEY, &Value::Text(id.to_owned()))
-            .map_err(stored)?
-            .ok_or_else(Failure::not_found)?;
-        space.delete(SECURITY_API_KEY, &key.get("id")).map_err(stored)?;
-        space.commit().map_err(stored)?;
+        let key = forget(&mut *space, id).map_err(stored)?.ok_or_else(Failure::not_found)?;
         note(who, &key, "API key revoked");
+        self.tell_key(KeyAct::Revoked, &key, who);
         Ok((200, json!({})))
     }
+
+    /// Tells `heard` each key made, rotated or revoked at `/api/auth/keys`, once it is kept, for an
+    /// application that keeps a history of its own. What the application itself does with [`issue_key`] and
+    /// [`revoke_key`] is not told: it knows.
+    pub fn on_key_change(mut self, heard: impl Fn(&KeyChange) + 'static) -> Self {
+        self.key_heard = Some(Rc::new(heard));
+        self
+    }
+
+    fn tell_key(&self, act: KeyAct, key: &Object, who: &Who) {
+        let Some(heard) = &self.key_heard else { return };
+        let owner = (self.space)().find(SECURITY_USER, &key.get("user_id")).ok().flatten();
+        heard(&KeyChange {
+            act,
+            id: text_of(key, "id"),
+            name: text_of(key, "name"),
+            user: owner.map(|owner| text_of(&owner, "name")).unwrap_or_default(),
+            by: who.0.identity().name,
+        });
+    }
+}
+
+/// What happened to a key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum KeyAct {
+    /// It was made.
+    Made,
+    /// It has a new secret, and the one before opens nothing.
+    Rotated,
+    /// It is gone.
+    Revoked,
+}
+
+/// A key made, rotated or revoked, as [`ApiService::on_key_change`] tells it. The key itself is not in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct KeyChange {
+    /// What happened.
+    pub act: KeyAct,
+    /// The id of the key.
+    pub id: String,
+    /// What it is called.
+    pub name: String,
+    /// The name of the user it acts as.
+    pub user: String,
+    /// The name of who did it.
+    pub by: String,
+}
+
+/// Writes that the key `id` was used at `now`, unless that was written a moment ago.
+fn note_use(space: &mut dyn ObjectSpace, id: &str, now: DateTime) -> Result<(), SpaceError> {
+    let kept = space.find(API_KEY_USE, &Value::Text(id.to_owned()))?;
+    if let Some(Value::Date(used)) = kept.as_ref().map(|kept| kept.get("used")) {
+        let ago = (now.days - used.days) * 24 * 60 * 60 + i64::from(now.seconds) - i64::from(used.seconds);
+        // A last use ahead of now, from a clock put back, is written again too.
+        if (0..USE_EVERY).contains(&ago) {
+            return Ok(());
+        }
+    }
+    let mut record = match kept {
+        Some(kept) => kept,
+        // A key from before storage kept this: when it was made, nobody knows.
+        None => {
+            let mut new = space.new_object(API_KEY_USE)?;
+            new.set("id", id);
+            new
+        }
+    };
+    record.set("used", Value::Date(now));
+    space.save(record)?;
+    space.commit()
+}
+
+/// Deletes the key `id`, with the record of its use, and gives it back; `None` when it is not there.
+fn forget(space: &mut dyn ObjectSpace, id: &str) -> Result<Option<Object>, SpaceError> {
+    let id = Value::Text(id.to_owned());
+    let Some(key) = space.find(SECURITY_API_KEY, &id)? else { return Ok(None) };
+    space.delete(SECURITY_API_KEY, &id)?;
+    if keeps_use(space) && space.find(API_KEY_USE, &id)?.is_some() {
+        space.delete(API_KEY_USE, &id)?;
+    }
+    space.commit()?;
+    Ok(Some(key))
 }
 
 fn text_of(key: &Object, field: &str) -> String {
@@ -185,6 +334,11 @@ fn text_of(key: &Object, field: &str) -> String {
     }
 }
 
+/// The names of roles a key keeps, from how they are kept: joined by commas.
+fn names_in(kept: &str) -> impl Iterator<Item = &str> {
+    kept.split(',').map(str::trim).filter(|name| !name.is_empty())
+}
+
 /// The roles of the user that the key may use: all of them, if it names none. When every role has
 /// to allow something, leaving one out would take away what it denies, so a key keeps them all.
 fn narrowed(mut owner: Identity, key: &Object, merge: RoleMerge) -> Identity {
@@ -192,7 +346,7 @@ fn narrowed(mut owner: Identity, key: &Object, merge: RoleMerge) -> Identity {
     if wanted.is_empty() || merge != RoleMerge::default() {
         return owner;
     }
-    let named: Vec<&str> = wanted.split(',').map(str::trim).filter(|name| !name.is_empty()).collect();
+    let named: Vec<&str> = names_in(&wanted).collect();
     owner.roles.retain(|role| named.contains(&role.name()));
     owner
 }
@@ -246,14 +400,17 @@ fn insert_key(
     key.set("roles", roles);
     key.set("active", true);
     key.set("secret_hash", hash_of(&secret));
+    let now = local_now();
     if let Some(days) = days {
-        let now = local_now();
-        key.set(
-            "expires",
-            Value::Date(ravenrs_criteria::DateTime { days: now.days + days, seconds: now.seconds }),
-        );
+        key.set("expires", Value::Date(DateTime { days: now.days + days, seconds: now.seconds }));
     }
     space.insert(key.clone()).map_err(stored)?;
+    if keeps_use(&*space) {
+        let mut made = space.new_object(API_KEY_USE).map_err(stored)?;
+        made.set("id", id.clone());
+        made.set("created", Value::Date(now));
+        space.insert(made).map_err(stored)?;
+    }
     space.commit().map_err(stored)?;
     Ok((key, format!("{PREFIX}{id}_{secret}")))
 }
@@ -323,10 +480,76 @@ pub fn issue_key(
 /// Forgets the key `id` that [`issue_key`] made, so it no longer works: a build agent removed.
 /// A key that is not there is not an error.
 pub fn revoke_key(space: &SpaceMaker, id: &str) -> Result<(), Failure> {
-    let mut space = space();
-    if space.find(SECURITY_API_KEY, &Value::Text(id.to_owned())).map_err(stored)?.is_some() {
-        space.delete(SECURITY_API_KEY, &Value::Text(id.to_owned())).map_err(stored)?;
-        space.commit().map_err(stored)?;
-    }
-    Ok(())
+    forget(&mut *space(), id).map(|_| ()).map_err(stored)
+}
+
+/// A key there is, with everything but the key: what [`list_keys`] gives.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct KeyInfo {
+    /// Its id: what [`revoke_key`] takes.
+    pub id: String,
+    /// What it is called.
+    pub name: String,
+    /// The user it acts as, by the key of their record.
+    pub user_id: Value,
+    /// The roles it keeps, by name; empty for all of the user's.
+    pub roles: Vec<String>,
+    /// When it stops working, if it has a date.
+    pub expires: Option<DateTime>,
+    /// Whether it is on and not past its date. Its user may still be turned off.
+    pub works: bool,
+    /// When it was made, if storage kept it ([`api_key_use_entity`]).
+    pub created: Option<DateTime>,
+    /// When it was last used, give or take five minutes, if storage kept it.
+    pub used: Option<DateTime>,
+}
+
+/// The keys there are, over what `space` keeps, for the application itself to show: as an administrator
+/// reads at `GET /api/auth/keys`, with nobody signed in. By the name of the key.
+///
+/// ```
+/// # use std::rc::Rc;
+/// # use ravenrs_app::{MemoryDatabase, ObjectSpace, Role, UserDirectory, security_entities};
+/// # use ravenrs_app_server::{api_key_use_entity, issue_key, list_keys, revoke_key};
+/// let entities = security_entities().into_iter().chain([api_key_use_entity()]).collect();
+/// let database = MemoryDatabase::new(entities).expect("entities");
+/// let space: ravenrs_app::SpaceMaker = Rc::new(move || Box::new(database.space()) as Box<dyn ObjectSpace>);
+/// let roles = vec![Role::new("agent")];
+/// let directory = UserDirectory::new(space.clone(), roles.clone()).expect("directory");
+/// directory.create_first_administrator("ana", "a-long-password").expect("first");
+/// issue_key(&space, roles, "ana", "nightly job", &[], Some(30)).expect("made");
+/// let keys = list_keys(&space).expect("read");
+/// assert!(keys[0].works && keys[0].created.is_some() && keys[0].used.is_none());
+/// revoke_key(&space, &keys[0].id).expect("revoked");
+/// assert!(list_keys(&space).expect("read").is_empty());
+/// ```
+pub fn list_keys(space: &SpaceMaker) -> Result<Vec<KeyInfo>, Failure> {
+    let space = space();
+    let found = space.query(SECURITY_API_KEY, &Query::all()).map_err(stored)?;
+    let kept = uses(&*space).map_err(stored)?;
+    let date = |record: &Object, field: &str| match record.get(field) {
+        Value::Date(date) => Some(date),
+        _ => None,
+    };
+    let now = local_now();
+    let mut keys: Vec<KeyInfo> = found
+        .iter()
+        .map(|key| {
+            let id = text_of(key, "id");
+            let of_use = kept.get(&id);
+            KeyInfo {
+                name: text_of(key, "name"),
+                user_id: key.get("user_id"),
+                roles: names_in(&text_of(key, "roles")).map(str::to_owned).collect(),
+                expires: date(key, "expires"),
+                works: works(key, now),
+                created: of_use.and_then(|kept| date(kept, "created")),
+                used: of_use.and_then(|kept| date(kept, "used")),
+                id,
+            }
+        })
+        .collect();
+    keys.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+    Ok(keys)
 }

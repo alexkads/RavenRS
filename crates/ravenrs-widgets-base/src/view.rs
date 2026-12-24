@@ -73,6 +73,33 @@ impl<V: View> View for Option<V> {
     }
 }
 
+/// A view with nothing to show, to give where one is asked for: an arm of a `match` that shows
+/// nothing, a part a screen leaves out. It takes no place, and its stack adds no spacing for it.
+///
+/// ```
+/// use ravenrs_widgets::{AnyView, Nothing, Text, VStack};
+///
+/// fn warning(stock: u32) -> AnyView {
+///     match stock {
+///         0 => Box::new(Text::new("Out of stock")),
+///         1..=5 => Box::new(Text::new("Only a few left")),
+///         _ => Box::new(Nothing),
+///     }
+/// }
+///
+/// // With plenty in stock, the price stands 12 pixels below the name.
+/// let card = VStack::new((Text::new("Raven mug"), warning(80), Text::new("$ 12.00"))).spacing(12.0);
+/// ```
+#[derive(Clone, Copy, Debug, Default)]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
+pub struct Nothing;
+
+impl View for Nothing {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        cx.empty()
+    }
+}
+
 /// Gives a view an explicit identity, like SwiftUI's `.id()`: when the key
 /// changes, the view is treated as new (its local state and scroll position
 /// start over).

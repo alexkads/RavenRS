@@ -18,6 +18,7 @@ mod atualizacao;
 mod bandeja;
 mod build;
 mod casca;
+mod chaves;
 mod config;
 mod fila;
 mod historico;
@@ -123,6 +124,8 @@ pub(crate) struct S {
     atualizacao: atualizacao::Estado,
     /// Where people are signed in (#1175).
     aparelhos: aparelhos::Estado,
+    /// The keys of a user (#1382).
+    chaves: chaves::Estado,
     history: State<Json>,
     // How wide the window is, read at each build: the pages lay out by it (I7).
     width: Cell<f32>,
@@ -230,6 +233,7 @@ impl Painel {
             live_lost: Cell::new(false),
             shell_read: Cell::new(0.0),
             aparelhos: aparelhos::Estado::default(),
+            chaves: chaves::Estado::default(),
             key_pending: Cell::new(false),
             roles: State::new(Vec::new()),
             me: State::new(String::new()),
@@ -834,6 +838,8 @@ impl View for Painel {
                 .spacing(0.0)
                 .align(Align::Stretch)
                 .grow(1.0),
+                // Under the question "Revogar a chave?", which it asks.
+                chaves::dialog(s),
                 s.confirm.clone(),
                 jobs::dispatch_dialog(s),
                 self.palette(),

@@ -58,6 +58,14 @@
       "does": "Gera uma senha provisória para quem esqueceu a sua, trocada na próxima entrada. Só administradores."
     },
     {
+      "command": "rpw usuario chaves NOME [--servidor URL] [--format json]",
+      "does": "As chaves de programa de um usuário: o começo do id, quando cada uma foi criada, o último uso, quando vence e o nome; nunca o valor. Só administradores."
+    },
+    {
+      "command": "rpw usuario revogar-chave NOME CHAVE [--servidor URL]",
+      "does": "Revoga uma chave do usuário, pelo nome ou pelo começo do id: ela deixa de entrar na hora e as outras seguem valendo. Só administradores."
+    },
+    {
       "command": "rpw agentes listar|token|remover|modelos|modelo|modelo-apagar [--servidor URL] [--format json]",
       "does": "Os agentes e os modelos que os sobem; com --servidor (ou RPW_SERVIDOR), pela API do servidor no ar, com o estado real de cada conexão."
     },

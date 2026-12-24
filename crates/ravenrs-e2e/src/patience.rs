@@ -21,7 +21,9 @@ impl E2e {
     /// at the system's time, so that a scenario sees the same screen every day; from there on it goes
     /// with [`Self::clock`].
     pub fn set_wall_ms(&mut self, ms: f64) {
-        self.ui.set_wall_ms(ms);
+        for ui in self.every_ui() {
+            ui.set_wall_ms(ms);
+        }
         self.frame();
     }
 
@@ -32,8 +34,8 @@ impl E2e {
         let end = self.clock + seconds.max(0.0);
         while self.clock < end {
             self.clock = (self.clock + FRAME).min(end);
-            self.ui.set_time(self.clock);
-            self.ui.update();
+            self.tell_time();
+            self.draw();
             // A film sees the animation, not only where it ends.
             self.observed_frame();
         }

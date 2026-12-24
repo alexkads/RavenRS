@@ -4,8 +4,9 @@ use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Tokens;
 use quote::{quote, quote_spanned};
 use ravenrs_app_spec::{
-    ActionSpec, AppearancePiece, AppearanceSpec, ChoiceSpec, ContextSpec, DataAccessSpec, FieldSpec,
-    KindSpec, RuleKindSpec, RuleSpec, SelectionSpec, SeveritySpec, TintSpec, parse_enum, parse_object,
+    ActionSpec, AppearancePiece, AppearanceSpec, ChoiceSpec, ContextSpec, DataAccessSpec, EditorSettingSpec,
+    FieldSpec, KindSpec, ReminderSpec, RuleKindSpec, RuleSpec, SelectionSpec, SeveritySpec, StateMachineSpec,
+    TintSpec, parse_enum, parse_object,
 };
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Error, Result, parse_macro_input};
@@ -56,11 +57,35 @@ use syn::{DeriveInput, Error, Result, parse_macro_input};
 ///   selected, each read from the record as it was, and keeps them once they meet the rules.
 ///   `selection` is `one`, `many` (the default) or `any`; `enabled` is what every record selected
 ///   has to meet for it to be on. Both expressions are checked here.
-/// * `#[variant(id = "...", caption = "...", filter = "...", columns = "a,b")]` and
+/// * `#[variant(id = "...", caption = "...", filter = "...", columns = "a,b", editor = "Chart")]` and
 ///   `#[list_filter(id = "...", caption = "...", filter = "...")]`, for people to pick on the list.
+///   The `editor` of a variant is the list editor that shows it, by name.
+/// * `#[editor_setting(ChartSettings(Argument = "owner", Series = "cost:Sum"))]`: what a list editor is
+///   told, under the node it reads. One attribute takes as many nodes and settings as needed.
+/// * `#[state_machine(field = "state", start = "draft", transition("draft", "done", "Finish"))]`: the
+///   states of a field and the only ways between them, each one an action. The states are the options
+///   of the field, by their codes; a field with no options, of text or a reference, says them as
+///   `state("draft", "Draft")`. A way takes `when = "[cost] < 100"` after its caption, checked here. In
+///   the states of `locked = "done"` a record changes in nothing but its state, and the fields of
+///   `unlocked_with = "a,b"` may change as it leaves one.
+///
+/// And once, `#[reminder(field = "due", message = "title", criteria = "[owner] = ?CurrentUserId")]`:
+/// people are reminded of a record at the date in `field`, with what `message` holds, or else what
+/// names the record. The `criteria`, checked here, says for whom.
 #[proc_macro_derive(
     BusinessObject,
-    attributes(object, field, rule, appearance, variant, list_filter, action)
+    attributes(
+        object,
+        field,
+        rule,
+        appearance,
+        variant,
+        list_filter,
+        action,
+        state_machine,
+        reminder,
+        editor_setting
+    )
 )]
 pub fn derive_business_object(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -278,10 +303,11 @@ fn field_tokens(field: &FieldSpec) -> Tokens {
 
 fn choice_tokens(choice: &ChoiceSpec) -> Tokens {
     match choice {
-        ChoiceSpec::Variant { id, caption, filter, columns } => {
+        ChoiceSpec::Variant { id, caption, filter, columns, editor, .. } => {
             let filter = filter.as_ref().map(|text| quote!(.filter(#text)));
             let shown = (!columns.is_empty()).then(|| quote!(.columns([#(#columns),*])));
-            quote!(.variant(::ravenrs_app::ViewVariant::new(#id, #caption) #filter #shown))
+            let editor = editor.as_ref().map(|name| quote!(.editor(#name)));
+            quote!(.variant(::ravenrs_app::ViewVariant::new(#id, #caption) #filter #shown #editor))
         }
         ChoiceSpec::ListFilter { id, caption, filter } => {
             let filter = filter.as_ref().map(|text| quote!(.criteria(#text)));
@@ -316,6 +342,33 @@ fn action_tokens(action: &ActionSpec) -> Tokens {
     tokens
 }
 
+fn machine_tokens(machine: &StateMachineSpec) -> Tokens {
+    let (field, locked, fields) = (&machine.field, &machine.locked, &machine.unlocked_with);
+    let states = machine.states.iter().map(|(code, caption)| quote!(.state(#code, #caption)));
+    let start = machine.start.as_ref().map(|code| quote!(.start(#code)));
+    let ways = machine.transitions.iter().map(|way| {
+        let (from, to, caption) = (&way.from, &way.to, &way.caption);
+        let when = way.when.as_ref().map(|expression| quote!(.when(#expression)));
+        quote!(.transition(#from, #to, #caption) #when)
+    });
+    let unlocked = (!fields.is_empty()).then(|| quote!(.unlocked_with([#(#fields),*])));
+    quote!(
+        ::ravenrs_app::StateMachine::new(#field) #(#states)* #start #(#ways)* #(.locked(#locked))* #unlocked
+    )
+}
+
+fn reminder_tokens(reminder: &ReminderSpec) -> Tokens {
+    let field = &reminder.field;
+    let message = reminder.message.as_ref().map(|name| quote!(.message(#name)));
+    let criteria = reminder.criteria.as_ref().map(|expression| quote!(.criteria(#expression)));
+    quote!(.reminder(::ravenrs_app::Reminder::new(#field) #message #criteria))
+}
+
+fn setting_tokens(setting: &EditorSettingSpec) -> Tokens {
+    let (node, name, value) = (&setting.node, &setting.name, &setting.value);
+    quote!(.editor_setting(#node, #name, #value))
+}
+
 fn business_object(input: &DeriveInput) -> Result<Tokens> {
     let spec = parse_object(input)?;
     let name = &spec.name;
@@ -325,6 +378,9 @@ fn business_object(input: &DeriveInput) -> Result<Tokens> {
     let appearance: Vec<Tokens> = spec.appearance.iter().map(appearance_tokens).collect();
     let choices: Vec<Tokens> = spec.choices.iter().map(choice_tokens).collect();
     let actions: Vec<Tokens> = spec.actions.iter().map(action_tokens).collect();
+    let machines: Vec<Tokens> = spec.state_machines.iter().map(machine_tokens).collect();
+    let reminder = spec.reminder.as_ref().map(reminder_tokens);
+    let settings: Vec<Tokens> = spec.editor_settings.iter().map(setting_tokens).collect();
     let to_values = spec.fields.iter().map(|field| {
         let (ident, ty) = (&field.ident, &field.ty);
         let text = ident.to_string();
@@ -406,6 +462,7 @@ fn business_object(input: &DeriveInput) -> Result<Tokens> {
         impl ::ravenrs_app::BusinessObject for #name {
             fn entity_info() -> ::ravenrs_app::EntityInfo {
                 #info #(.field(#infos))* #(.rule(#rules))* #(.appearance(#appearance))* #(#choices)* #(.action(#actions))*
+                #(.state_machine(#machines))* #reminder #(#settings)*
             }
 
             fn to_object(&self) -> ::ravenrs_app::Object {

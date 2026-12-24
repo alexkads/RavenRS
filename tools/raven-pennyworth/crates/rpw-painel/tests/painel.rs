@@ -45,6 +45,7 @@ fn every_page_reads_what_it_shows() {
         "/api/ci/plugins",
         "/api/ci/credentials",
         "/api/ci/users",
+        "/api/ci/users/keys?name=caio",
         "/api/ci/audit?limit=5",
         "/api/ci/build?job=apps%2Fsite&number=2",
         "/api/ci/log?job=apps%2Fsite&number=2&after=0",

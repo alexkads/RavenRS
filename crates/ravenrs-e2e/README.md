@@ -31,6 +31,8 @@ While a modal dialog is open, only the dialog is in the tree. A query for someth
 
 `locator.expect()` gives `to_have_value`, `to_have_name`, `to_be_checked`, `to_be_disabled`, `to_be_enabled`, `to_be_focused`, `to_be_visible` and `to_have_count`. A secret value (a password field) is never compared or shown: `to_have_value` fails with `E2E_PROTECTED_VALUE`, and the snapshot writes `value=protected`.
 
+Two checks look at the whole screen. `e2e.expect_layout()` fails when something spoils its layout with no error to tell it, such as a part with no size that still costs its stack's spacing or a data grid that ends before its page does, and says where, how many pixels and how to fix it (`Ui::layout_audit`). `e2e.expect_still()` moves the session's clock until no animation runs, for 2 s at most, and fails with what still slides.
+
 ## The screen as text
 
 `E2e::snapshot()` writes one line per node, children indented under their parents:
@@ -106,6 +108,16 @@ Rows with keys have test ids that stay with the data when it sorts, filters or s
 `E2e::observe` hands a `FrameObserver` every frame the session draws, each pointer move, click and key, and each step a test marks with `E2e::mark_step`. `ravenrs-movie`'s `SessionFilm` uses it to film a test, and its `Recorder` scripts a training on a session with the raw input (`pointer_to`, `mouse_down`, `mouse_up`, `key_down`, `scroll_at`, `focus`, `frame_at`) and `find_all`. With no observer nothing is called and nothing is kept.
 
 `E2e::primitives()` reads the current display list without advancing time or changing the observer. It is what the channel's frame adapter encodes with the same `SessionFilm` writer; protected fields are already hidden in the drawing.
+
+## More than one window
+
+A view can open other windows with `BuildCx::window`. A session has one window until it gets screens with `E2e::with_desktop(screens, at)`, where `at` is the place of the app's window. From then on it plays the desktop: it opens, moves and closes the windows the views ask for, and `E2e::windows` lists those open, with their titles and places.
+
+`E2e::window("Preview")?` takes the session into one of them: queries, actions and drivers work there until that value is dropped, and then the session is back where it was. A window that opens or is clicked gets the keyboard, and so does the one the session was taken into, when a key is pressed there. From the app's window, keys go to the one that has it, as on a real desktop.
+
+`Locator::drag_to_desktop` drags a part to a point of the desktop, on another screen too; `desktop_down`, `desktop_to` and `desktop_up` do it step by step. `InWindow::close` and `InWindow::place` do what the system does to a window.
+
+A point of the desktop is a logical pixel on every screen, a film shows the app's window only, and the real windows of `--headed` are not driven this way.
 
 ## Finding a target's declaration
 

@@ -10,7 +10,7 @@ use ravenrs_reactive::{Binding, State};
 use ravenrs_style::{Semantic, TextStyle, Theme, Weight};
 use ravenrs_widgets::{
     Alert, AnyView, Breadcrumb, BuildCx, Button, ButtonSize, ButtonStyle, Divider, IconButton, IconName,
-    KeyBar, KeyBarItem, Keyed, NodeId, Paint, ScrollView, Sidebar, SidebarCollapse, SidebarItem,
+    KeyBar, KeyBarItem, Keyed, NodeId, Nothing, Paint, ScrollView, Sidebar, SidebarCollapse, SidebarItem,
     SidebarSection, SidebarState, SidebarTrigger, Text, TextField, ThemePicker, Tone, VStack, View, ViewExt,
 };
 
@@ -719,7 +719,7 @@ impl AppShell {
                     .spacing(0.0)
                     .align(Align::Stretch),
                 ),
-                None => Box::new(VStack::new(Vec::<AnyView>::new())),
+                None => Box::new(Nothing),
             };
         }
         // One place is a title; only going deeper makes it a way back.

@@ -34,10 +34,8 @@ struct Screens {
     selection: State<FlowSelection>,
     view: State<FlowViewport>,
     arrivals: State<Option<FlowNode>>,
-    /// The parameters of the selected node, as typed.
-    parameters: State<String>,
-    /// The node whose parameters are in `parameters`.
-    parameters_of: State<Option<String>>,
+    /// Which way the panel of a node shows what reached it, the same from node to node.
+    input_mode: State<usize>,
     /// The name of the next flow.
     name: State<String>,
     flow_keys: State<BTreeSet<String>>,
@@ -79,8 +77,7 @@ impl RavenFlows {
             selection: State::new(FlowSelection::default()),
             view: State::new(FlowViewport::fit()),
             arrivals: State::new(None),
-            parameters: State::new(String::new()),
-            parameters_of: State::new(None),
+            input_mode: State::new(0),
             name: State::new(String::new()),
             flow_keys: State::new(BTreeSet::new()),
             run_keys: State::new(BTreeSet::new()),

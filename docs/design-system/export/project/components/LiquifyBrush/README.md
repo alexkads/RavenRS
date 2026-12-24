@@ -50,4 +50,22 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `disabled`, `label`, `new`, `on_stroke`, `pressure`, `radius_range`, `space`, `stage`.
 
+## Example
+
+```rust
+fn liquify_brush() -> impl View {
+    let (tool, radius) = (State::new(LiquifyTool::Push), State::new(28.0_f32));
+    let told = State::new(String::from("Drag over the picture"));
+    let said = told.clone();
+    VStack::new((
+        // Moving the pixels is the app's: it hears each stroke whole, when it ends.
+        LiquifyBrush::new(tool.binding(), radius.binding())
+            .on_stroke(move |stroke| said.set(format!("Pushed along {} points", stroke.points.len())))
+            .stage(Image::new(picture(0.6)).size(260.0, 160.0)),
+        Text::bound(&told, Clone::clone).foreground(Semantic::InkMuted),
+    ))
+    .spacing(8.0)
+}
+```
+
 Every number above is in `LiquifyBrush.json` beside this card.

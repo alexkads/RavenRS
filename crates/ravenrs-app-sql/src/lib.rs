@@ -93,6 +93,9 @@ pub struct SqlWords {
     pub rule: String,
     /// Anything else, where `{0}` is what the database said.
     pub failed: String,
+    /// A commit that got no answer, so its records may have been kept, where `{0}` is what the
+    /// connection said.
+    pub unknown: String,
 }
 
 impl Default for SqlWords {
@@ -109,6 +112,7 @@ impl SqlWords {
             in_use: texts.get("sqlite.in_use"),
             rule: texts.get("sqlite.rule"),
             failed: texts.get("sqlite.failed"),
+            unknown: texts.get("sqlite.unknown"),
         }
     }
 
@@ -132,6 +136,9 @@ pub enum SqlError {
     Other(String),
     /// The database is held by another connection right now, which passes: trying later may work.
     Busy(String),
+    /// The connection dropped before the answer, in its own words. What a `COMMIT` did may have
+    /// been kept; before it, the transaction is undone.
+    NoAnswer(String),
 }
 
 impl SqlError {
@@ -148,6 +155,7 @@ impl fmt::Display for SqlError {
             Self::ForeignKey => f.write_str("something else points to this record"),
             Self::Constraint => f.write_str("a rule of the table refused it"),
             Self::Other(why) | Self::Busy(why) => f.write_str(why),
+            Self::NoAnswer(why) => write!(f, "no answer came back, so it may have happened: {why}"),
         }
     }
 }
@@ -208,7 +216,8 @@ pub trait SqlBackend {
     fn columns_of(&self, table: &str) -> Result<Vec<String>, SqlError>;
     /// Runs a statement, saying how many rows it changed.
     fn execute(&self, sql: &str, values: &[Value]) -> Result<u64, SqlError>;
-    /// Runs statements with no values, for the schema and for transactions.
+    /// Runs statements with no values, for the schema and for transactions. A `COMMIT` whose
+    /// connection drops before the answer fails with [`SqlError::NoAnswer`].
     fn batch(&self, sql: &str) -> Result<(), SqlError>;
     /// Reads rows.
     fn query(&self, sql: &str, values: &[Value]) -> Result<SqlRows, SqlError>;
@@ -394,7 +403,8 @@ impl<B: SqlBackend> SqlBuilder<B> {
     }
 
     /// Runs this once in the life of the database, for what adding a column cannot do, such as
-    /// renaming one or moving data. A migration that fails leaves everything as it was.
+    /// renaming one or moving data. A migration that fails leaves everything as it was; one whose
+    /// commit got no answer may have run, and asking for it again runs it only if it did not.
     pub fn migration(self, id: &str, sql: &str) -> Result<Self, ModelError> {
         let wrong = |e: SqlError| ModelError(format!("the migration {id}: {e}"));
         let backend = &self.backend;
@@ -520,7 +530,8 @@ impl<B: SqlBackend> SqlDatabase<B> {
     }
 }
 
-/// A unit of work over a [`SqlDatabase`]. A commit is one transaction.
+/// A unit of work over a [`SqlDatabase`]. A commit is one transaction. When the connection drops
+/// before its answer, it fails with [`SpaceError::Unknown`]: the records may have been kept.
 pub struct SqlObjectSpace<B> {
     shared: Rc<Shared<B>>,
     environment: Environment,
@@ -558,7 +569,9 @@ impl<B: SqlBackend> SqlObjectSpace<B> {
                 SpaceError::Refused(words.unique.replace("{0}", &caption))
             }
             SqlError::Constraint => SpaceError::Refused(words.rule.clone()),
-            SqlError::Other(why) => SpaceError::Storage(words.failed.replace("{0}", why)),
+            SqlError::Other(why) | SqlError::NoAnswer(why) => {
+                SpaceError::Storage(words.failed.replace("{0}", why))
+            }
             SqlError::Busy(why) => SpaceError::Temporary(words.failed.replace("{0}", why)),
         }
     }
@@ -995,6 +1008,8 @@ impl<B: SqlBackend> ObjectSpace for SqlObjectSpace<B> {
         let shared = self.shared.clone();
         let storage = |e: SqlError| match e {
             SqlError::Busy(why) => SpaceError::Temporary(why),
+            // The COMMIT was not even asked for, so nothing was kept.
+            SqlError::NoAnswer(why) => SpaceError::Storage(why),
             other => SpaceError::Storage(other.to_string()),
         };
         shared.backend.batch("BEGIN").map_err(storage)?;
@@ -1004,7 +1019,11 @@ impl<B: SqlBackend> ObjectSpace for SqlObjectSpace<B> {
         }
         if let Err(error) = shared.backend.batch("COMMIT") {
             let _ = shared.backend.batch("ROLLBACK");
-            return Err(storage(error));
+            return Err(match error {
+                // The database may have kept it all before the connection dropped.
+                SqlError::NoAnswer(why) => SpaceError::Unknown(shared.words.unknown.replace("{0}", &why)),
+                other => storage(other),
+            });
         }
         self.changes.clear();
         let _ = self.tell(SpaceEvent::Committed(&changes));

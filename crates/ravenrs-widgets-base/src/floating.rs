@@ -63,6 +63,7 @@ impl<V: View> View for ContextMenu<V> {
             &[child],
             Paint::None,
         );
+        cx.shell(node);
         // Opened by a screen reader or a test, with no pointer: the menu shows below the content.
         let below: State<bool> = cx.use_state(|| false);
         let open = at.clone();
@@ -125,6 +126,7 @@ impl<A: View, C: View> View for HoverCard<A, C> {
             &[child],
             Paint::None,
         );
+        cx.shell(node);
         cx.cursor(node, CursorIcon::Default);
         if cx.is_hover_within() {
             cx.overlay(node, Placement::Below, &PanelOf(&self.content), None);

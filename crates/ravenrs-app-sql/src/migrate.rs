@@ -149,7 +149,9 @@ impl MigrationReport {
     }
 }
 
-/// Why a tenant was not exported or imported. Whatever it is, the destination is as it was.
+/// Why a tenant was not exported or imported. Whatever it is, the destination is as it was, unless
+/// the connection dropped on the commit: [`MigrationError::Storage`] then says it may have
+/// happened, and importing again stops at [`MigrationError::NotEmpty`] if it did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MigrationError {

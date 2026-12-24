@@ -463,6 +463,8 @@ pub struct Labels {
     pub increase: String,
     /// The error of an empty [`FormField`](crate::FormField) marked as required.
     pub required: String,
+    /// The error of a [`FormField`](crate::FormField) started and not finished.
+    pub incomplete: String,
     /// A date picker with no date.
     pub pick_date: String,
     /// A combobox with no choice.
@@ -958,6 +960,8 @@ pub struct Labels {
     pub param_retry: String,
     /// A required `ParameterForm` field with no value, with `{0}` its name.
     pub param_required: String,
+    /// A pair of a `ParameterForm` whose name another pair before it already has, with `{0}` the name.
+    pub param_repeated: String,
     /// A choice of a `ParameterForm` with nothing chosen.
     pub param_none: String,
     /// What screen readers call the switch between the ways a `DataInspector` shows its items.
@@ -1714,6 +1718,7 @@ impl Labels {
             decrease: texts.get("widgets.decrease"),
             increase: texts.get("widgets.increase"),
             required: texts.get("widgets.required"),
+            incomplete: texts.get("widgets.incomplete"),
             pick_date: texts.get("widgets.pick_date"),
             select: texts.get("widgets.select"),
             search: texts.get("widgets.search"),
@@ -1957,6 +1962,7 @@ impl Labels {
             param_load_failed: texts.get("widgets.param_load_failed"),
             param_retry: texts.get("widgets.param_retry"),
             param_required: texts.get("widgets.param_required"),
+            param_repeated: texts.get("widgets.param_repeated"),
             param_none: texts.get("widgets.param_none"),
             inspector_mode: texts.get("widgets.inspector_mode"),
             inspector_table: texts.get("widgets.inspector_table"),

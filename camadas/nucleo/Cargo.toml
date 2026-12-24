@@ -4,7 +4,7 @@
 # >>> camadas.py: gerado do Cargo.toml da raiz por `python3 scripts/camadas.py deps --write`; não edite à mão
 [workspace]
 resolver = "3"
-members = ["../../crates/ravenrs-animation", "../../crates/ravenrs-app-i18n", "../../crates/ravenrs-barcode", "../../crates/ravenrs-core", "../../crates/ravenrs-criteria", "../../crates/ravenrs-graphics", "../../crates/ravenrs-layout", "../../crates/ravenrs-live", "../../crates/ravenrs-live-derive", "../../crates/ravenrs-lottie", "../../crates/ravenrs-perifericos", "../../crates/ravenrs-process", "../../crates/ravenrs-reactive", "../../crates/ravenrs-style", "../../crates/ravenrs-text"]
+members = ["../../crates/ravenrs-animation", "../../crates/ravenrs-app-i18n", "../../crates/ravenrs-barcode", "../../crates/ravenrs-core", "../../crates/ravenrs-criteria", "../../crates/ravenrs-graphics", "../../crates/ravenrs-layout", "../../crates/ravenrs-live", "../../crates/ravenrs-live-derive", "../../crates/ravenrs-lottie", "../../crates/ravenrs-perifericos", "../../crates/ravenrs-process", "../../crates/ravenrs-progress", "../../crates/ravenrs-reactive", "../../crates/ravenrs-style", "../../crates/ravenrs-text"]
 
 [workspace.package]
 version = "27.1.28"

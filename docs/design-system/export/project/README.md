@@ -138,7 +138,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Actions and inputs | `LookupField` | Picks a record from a list searched on demand | 3 |
 | Actions and inputs | `MaskedField` | Text that follows a pattern, like a phone number | 3 |
 | Actions and inputs | `NumberField` | A typed number or amount of money, formatted when you leave | 5 |
-| Actions and inputs | `ParameterForm` | A form made from a schema of parameters: groups, lists of rows, options that depend on another field, and a value or an expression in each field | 3 |
+| Actions and inputs | `ParameterForm` | A form made from a schema of parameters: groups, lists of rows, pairs of a name and a value, JSON written as text, options that depend on another field, and a value or an expression in each field | 4 |
 | Actions and inputs | `SplitButton` | A main command with a menu of alternatives | 8 |
 | Actions and inputs | `StepBadge` | The round mark of a step | 4 |
 | Actions and inputs | `StepIndicator` | Where a task in steps stands, for an app's own layout | 1 |
@@ -155,7 +155,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Forms | `Calendar` | Month grid to pick a date | 1 |
 | Forms | `Combobox` | Select with a search box that filters the options | 3 |
 | Forms | `DatePicker` | Field that opens a calendar in a popover | 3 |
-| Forms | `FormField` | Labeled field with a hint and validation messages | 4 |
+| Forms | `FormField` | Labeled field with a hint and validation messages | 5 |
 | Forms | `InputOtp` | Separate boxes for a one-time code | 2 |
 | Forms | `Label` | Form label with an optional required marker and hint | 1 |
 | Forms | `StatusBar` | One fixed line at the foot of an app window | 5 |
@@ -239,6 +239,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Layout | `GlassCard` | Translucent card for Raven Glass compositions | 1 |
 | Layout | `Grid` | Equal-width columns that wrap into rows | 2 |
 | Layout | `Link` | Text that opens an address, or scrolls to an anchor | 2 |
+| Layout | `Nothing` | A view with nothing to show: it takes no place and adds no spacing | 2 |
 | Layout | `PageHeader` | Title, description, badges and actions at the top of a page | 3 |
 | Layout | `PropertyRow` | A label on the left and its value on the right | 3 |
 | Layout | `QuarterTurn` | A view turned a quarter, with its box turned too | 1 |
@@ -256,7 +257,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Layout | `QuadField` | A plane of squares that waves like a floor and stands up into a picture as the page scrolls | 4 |
 | Layout | `TileLayout` | A dashboard of tiles to drag and resize | 2 |
 | Layout | `DockArea` | Panels in a tree of splits and tabs that move by a drag, by keys or by a menu, resize, collapse, close, and save their arrangement as text | 7 |
-| Display and feedback | `Badge` | Short label for a state or a count, in a tone that says what it means | 7 |
+| Display and feedback | `Badge` | Short label for a state or a count, in a tone that says what it means | 8 |
 | Display and feedback | `Alert` | A message about the page, with a tone, an icon and an optional title | 5 |
 | Display and feedback | `Avatar` | A person's initials or picture, in a circle or a rounded square | 4 |
 | Display and feedback | `ProgressBar` | How far a task is, with an optional label, percent and detail | 6 |
@@ -281,7 +282,7 @@ RavenComponentBook writes every file of this system from the RavenRS code, and t
 | Media | `Carousel` | Slides with buttons, position dots and optional autoplay | 2 |
 | Media | `Icon` | Vector icon from the built-in Lucide set | 2 |
 | Media | `Image` | Shows an image, with fit modes | 5 |
-| Media | `ZoomControl` | Fit, 1:1, the percentage and buttons that zoom in and out | 4 |
+| Media | `ZoomControl` | Fit, 1:1, the percentage and buttons that zoom in and out | 5 |
 | Media | `Filmstrip` | A strip of thumbnails of any length, whose cells come from the app | 4 |
 | Media | `ImageGrid` | A grid of thumbnails of any length, built a row at a time, whose cells come from the app | 6 |
 | Media | `PagedDocumentView` | A bar with page and zoom over pages built only when they show | 1 |

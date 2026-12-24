@@ -187,6 +187,7 @@ pub struct ZoomControl {
     #[doc(hidden)]
     pub most: f32,
     size: ButtonSize,
+    fit_buttons: bool,
     label: Option<String>,
 }
 
@@ -199,6 +200,7 @@ impl ZoomControl {
             least: ZOOM_STOPS[0],
             most: ZOOM_STOPS[ZOOM_STOPS.len() - 1],
             size: ButtonSize::Small,
+            fit_buttons: true,
             label: None,
         }
     }
@@ -214,6 +216,24 @@ impl ZoomControl {
     /// The size of its buttons.
     pub fn size(mut self, size: ButtonSize) -> Self {
         self.size = size;
+        self
+    }
+
+    /// Whether "Fit" and "1:1" are there (they are by default).
+    ///
+    /// Without them what is left is the percentage between the buttons that zoom out and in, for a
+    /// zoom with nothing to frame, such as the size of the thumbnails of a grid. A view with `fit`
+    /// on still shows its scale, and the first step out or in turns `fit` off, as it does with them.
+    ///
+    /// ```
+    /// use ravenrs_reactive::State;
+    /// use ravenrs_widgets::{ZoomControl, ZoomView};
+    ///
+    /// let thumbnails = State::new(ZoomView::at(1.0));
+    /// let control = ZoomControl::new(thumbnails.binding()).range(0.5, 2.0).fit_buttons(false);
+    /// ```
+    pub fn fit_buttons(mut self, show: bool) -> Self {
+        self.fit_buttons = show;
         self
     }
 
@@ -234,17 +254,26 @@ impl View for ZoomControl {
             let view = self.view.clone();
             move || view.update(|v| f(v, least, most))
         };
-        let fit = Button::new(labels.zoom_fit.clone())
-            .style(ButtonStyle::Ghost)
-            .size(self.size)
-            .selected(current.fit)
-            .on_click(change(|v, _, _| v.fit = true));
-        let actual = Button::new("1:1")
-            .accessible_name(labels.zoom_actual.clone())
-            .style(ButtonStyle::Ghost)
-            .size(self.size)
-            .selected(!current.fit && (current.scale - 1.0).abs() < 0.001)
-            .on_click(change(|v, _, _| *v = ZoomView { scale: 1.0, fit: false, ..*v }));
+        let mut parts = Vec::with_capacity(6);
+        if self.fit_buttons {
+            let fit = Button::new(labels.zoom_fit.clone())
+                .style(ButtonStyle::Ghost)
+                .size(self.size)
+                .selected(current.fit)
+                .on_click(change(|v, _, _| v.fit = true));
+            let actual = Button::new("1:1")
+                .accessible_name(labels.zoom_actual.clone())
+                .style(ButtonStyle::Ghost)
+                .size(self.size)
+                .selected(!current.fit && (current.scale - 1.0).abs() < 0.001)
+                .on_click(change(|v, _, _| *v = ZoomView { scale: 1.0, fit: false, ..*v }));
+            parts.extend([cx.child(&fit), cx.child(&actual)]);
+            parts.push(cx.container(
+                LayoutStyle { width: Some(1.0), height: Some(16.0), ..LayoutStyle::leaf() },
+                &[],
+                Paint::Quad(QuadPaint::new(theme.color(Semantic::Border))),
+            ));
+        }
         let out = IconButton::new(IconName::Minus)
             .label(labels.zoom_out.clone())
             .size(self.size)
@@ -259,19 +288,13 @@ impl View for ZoomControl {
             .on_click(change(|v, _, most| {
                 *v = ZoomView { scale: zoom_stop(v.scale, true).min(most), fit: false, ..*v };
             }));
-        let nodes = [cx.child(&fit), cx.child(&actual)];
-        let line = cx.container(
-            LayoutStyle { width: Some(1.0), height: Some(16.0), ..LayoutStyle::leaf() },
-            &[],
-            Paint::Quad(QuadPaint::new(theme.color(Semantic::Border))),
-        );
-        let out = cx.child(&out);
+        parts.push(cx.child(&out));
         let percent = zoom_percent(current.scale, labels.decimal_separator);
         let attrs = util::attrs(&theme, TextStyle::Callout, None);
         // As wide as the widest percentage, so the buttons do not move as it changes.
         let widest = cx.measure_text("1600%", &attrs).width.ceil();
         let text = util::label(cx, &percent, TextStyle::Callout, None, theme.color(Semantic::Ink));
-        let number = cx.container(
+        parts.push(cx.container(
             LayoutStyle {
                 min_width: Some(widest),
                 justify: Justify::Center,
@@ -279,8 +302,8 @@ impl View for ZoomControl {
             },
             &[text],
             Paint::None,
-        );
-        let more = cx.child(&more);
+        ));
+        parts.push(cx.child(&more));
         let node = cx.container(
             LayoutStyle {
                 spacing: theme.spacing.s1,
@@ -288,7 +311,7 @@ impl View for ZoomControl {
                 align_self: Some(Align::Fit),
                 ..LayoutStyle::stack(Axis::Horizontal)
             },
-            &[nodes[0], nodes[1], line, out, number, more],
+            &parts,
             Paint::None,
         );
         let name = self.label.clone().unwrap_or_else(|| labels.zoom.clone());

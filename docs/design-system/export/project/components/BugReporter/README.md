@@ -24,20 +24,20 @@ The dialog that turns the last minutes on screen into a bug report: its kind, wh
 - **Without the film**: 716 × 1050 pt, settings `{"errors":false,"include_film":false,"kind":"Something is wrong","language":"pt-BR","marked":false,"open":true}`
 - **With errors**: 716 × 1050 pt, settings `{"errors":true,"include_film":true,"kind":"Something is wrong","language":"pt-BR","marked":false,"open":true}`
 - **English**: 716 × 1050 pt, settings `{"errors":false,"include_film":true,"kind":"Something is wrong","language":"en","marked":false,"open":true}`
-- **Closed**: 185 × 29 pt, settings `{"errors":false,"include_film":true,"kind":"Something is wrong","language":"pt-BR","marked":false,"open":false}`
+- **Closed**: 177 × 29 pt, settings `{"errors":false,"include_film":true,"kind":"Something is wrong","language":"pt-BR","marked":false,"open":false}`
 
 ## Sizing
 
 Hugs its content: 704 × 1032 pt in a parent of 760 pt; in a parent of 320 pt it narrows to 288 pt; its height follows the width, as its content wraps.
 
-- **Closed**: Hugs its content: 185 × 29 pt in a parent of 760 pt; in a parent that stretches its children, as a form column, it takes the whole width.
+- **Closed**: Hugs its content: 177 × 29 pt in a parent of 760 pt; in a parent that stretches its children, as a form column, it takes the whole width.
 
 ## Interaction
 
 The pointer over the first control, the focus brought to it with Tab and the button held down on it, measured in Raven Dark on the story Describing:
 
 - **Hover** on "Close": fill transparent → ink@7.
-- **Focus** on "Close": adds a rect (border 2.0 focus-ring); color ink → on-accent.
+- **Focus** on "Close": adds a rect (border 2.0 focus-ring).
 - **Pressed** on "Close": fill transparent → ink@12, rect [660.0,42.0,32.0,32.0] → [660.48,42.48,31.04,31.04].
 
 ## Behavior
@@ -52,7 +52,7 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 | Story | Part | Size | Radius | Fill | Border | Text | Icon | Left padding |
 |---|---|---|---|---|---|---|---|---|
-| Describing | Dialog "Relatar um problema" | 704.0 × 1032.0 | radius-xl | bg-200 | 1.0 border | Inter 600 12.0px ink | circle-alert 12.0px ink | 36.0 |
+| Describing | Dialog "Relatar um problema" | 704.0 × 1032.0 | radius-xl | bg-200 | 1.0 border | Inter 600 12.0px ink | circle-alert 12.0px ink | 28.0 |
 | Describing | Heading "Relatar um problema" | 612.0 × 28.0 | — | — | — | Inter 600 22.0px ink | — | 0.0 |
 | Describing | Button "Close" | 32.0 × 32.0 | radius-md | transparent | — | — | x 14.0px ink | 9.0 |
 | Describing | Label "Conte à equipe o que aconteceu. Você vê tudo antes de sair daqui." | 656.0 × 22.0 | — | — | — | Inter 400 15.0px ink-muted | — | 0.0 |

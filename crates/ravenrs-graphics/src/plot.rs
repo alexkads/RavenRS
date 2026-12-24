@@ -4,7 +4,7 @@
 //!
 //! [`crate::chart`] stays as it is, so documents already printed keep their looks.
 
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::rc::Rc;
 
 use ravenrs_core::{Color, LinearGradient, Point, Rect, monotone_slopes};
@@ -365,8 +365,59 @@ impl Sector {
         if distance < self.inner || distance > self.outer {
             return false;
         }
-        let past_start = (dy.atan2(dx) - self.from).rem_euclid(TAU);
-        past_start <= self.to - self.from
+        // How far past its start, the way it turns.
+        let turn = self.to - self.from;
+        let past_start = ((dy.atan2(dx) - self.from) * turn.signum()).rem_euclid(TAU);
+        past_start <= turn.abs()
+    }
+}
+
+/// What a value draws along its ring in a [`ChartKind::RadialBar`], for drawing it again
+/// while it grows. The pointer finds it by its [`Sector`], which may be the whole ring.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct RingArc {
+    /// Which series.
+    pub series: usize,
+    /// Which category.
+    pub index: usize,
+    /// The center of its ring.
+    pub center: Point,
+    /// From the center to the middle of its width.
+    pub radius: f32,
+    /// How wide it is.
+    pub width: f32,
+    /// Where it starts, in radians clockwise from the right.
+    pub from: f32,
+    /// Where it ends: before `from` when the chart turns the other way.
+    pub to: f32,
+    /// Its ends are round, each going half its width past its angle.
+    pub round: bool,
+    /// Its color.
+    pub color: Color,
+}
+
+impl RingArc {
+    /// Its outline, to fill: what a stroke of its width along the ring covers.
+    pub fn outline(&self) -> Vec<PathSegment> {
+        if self.width <= 0.0 {
+            return Vec::new();
+        }
+        let half = self.width / 2.0;
+        let (inner, outer) = (self.radius - half, self.radius + half);
+        if !self.round {
+            return slice_path(self.center, inner, outer, self.from, self.to);
+        }
+        let at = |r: f32, a: f32| Point::new(self.center.x + r * a.cos(), self.center.y + r * a.sin());
+        // Each end is half a circle, ahead of where the arc stops and behind where it starts.
+        let turn = if self.to < self.from { -PI } else { PI };
+        let mut path = vec![PathSegment::Move(at(outer, self.from))];
+        arc(&mut path, self.center, outer, self.from, self.to);
+        arc(&mut path, at(self.radius, self.to), half, self.to, self.to + turn);
+        arc(&mut path, self.center, inner, self.to, self.from);
+        arc(&mut path, at(self.radius, self.from), half, self.from + PI, self.from + PI + turn);
+        path.push(PathSegment::Close);
+        path
     }
 }
 
@@ -439,6 +490,9 @@ pub struct Plot {
     pub marks: Vec<Mark>,
     /// The slices of a round chart.
     pub sectors: Vec<Sector>,
+    /// What each value of a [`ChartKind::RadialBar`] draws along its ring: its layers past
+    /// [`Self::backdrop`], in the same order.
+    pub arcs: Vec<RingArc>,
     /// Where the data is, inside the axes.
     pub area: Rect,
     /// The bars of a bar chart.
@@ -451,7 +505,8 @@ pub struct Plot {
     /// Lines of reference, over the layers, when [`PlotStyle::rules_apart`] asks for them.
     pub top_rules: Vec<Rule>,
     /// How many of the first layers are the backdrop the data is drawn over, such as
-    /// the rings and spokes of a radar, which stay put while the data draws in.
+    /// the rings and spokes of a radar or the tracks of a radial chart, which stay put
+    /// while the data draws in.
     pub backdrop: usize,
     /// The layers that only point at the data, such as the guide from a slice to its
     /// label: they come in with the labels, once the data is nearly whole.
@@ -611,7 +666,11 @@ fn layout(data: &ChartData, rect: Rect, style: &PlotStyle, ruler: Ruler<'_>) -> 
     match style.kind {
         ChartKind::Pie | ChartKind::Doughnut => pie(data, rect, style, ruler, &mut plot),
         ChartKind::Radar => radar(data, rect, style, &mut plot),
-        ChartKind::RadialBar => radial(data, rect, style, &mut plot),
+        ChartKind::RadialBar => {
+            radial(data, rect, style, &mut plot);
+            // It has no axis: all its text is about the data.
+            plot.data_labels = (0..plot.labels.len()).collect();
+        }
         _ => cartesian(data, rect, style, ruler, &mut plot),
     }
     plot
@@ -2026,6 +2085,16 @@ fn radar(data: &ChartData, rect: Rect, style: &PlotStyle, plot: &mut Plot) {
     }
 }
 
+/// Draws an arc of a radial chart, and says where it goes.
+fn push_arc(plot: &mut Plot, ring: RingArc) {
+    let (from, radius) = (ring.from, ring.radius);
+    let start = Point::new(ring.center.x + radius * from.cos(), ring.center.y + radius * from.sin());
+    let mut path = vec![PathSegment::Move(start)];
+    arc(&mut path, ring.center, radius, from, ring.to);
+    plot.layers.push(stroke(path, ring.width, ring.color));
+    plot.arcs.push(ring);
+}
+
 fn radial(data: &ChartData, rect: Rect, style: &PlotStyle, plot: &mut Plot) {
     // An arc over its center, like a gauge, has room to sit lower and grow.
     let gauge = style.sweep <= 180.0 && (style.start_angle + 90.0).abs() < f32::EPSILON;
@@ -2043,19 +2112,35 @@ fn radial(data: &ChartData, rect: Rect, style: &PlotStyle, plot: &mut Plot) {
     let stacking = style.stack != Stack::None;
     let Some(first) = data.series.first() else { return };
     let at = |r: f32, a: f32| Point::new(center.x + r * a.cos(), center.y + r * a.sin());
+    // The line around a ring and its track, which stay put behind the arcs.
+    let behind = |plot: &mut Plot, middle: f32, width: f32| {
+        if style.polar_grid != PolarGrid::None {
+            let line = circle_path(center, middle + width / 2.0 + RING_GAP / 2.0);
+            plot.layers.push(stroke(line, 1.0, style.grid));
+        }
+        if style.tracks {
+            // The track goes all the way around, unless the chart is a gauge.
+            let around = if gauge { sweep } else { TAU };
+            let mut path = vec![PathSegment::Move(at(middle, start))];
+            arc(&mut path, center, middle, start, start + around);
+            plot.layers.push(stroke(path, width, style.track));
+        }
+    };
 
     if stacking {
-        // Every series is a piece of the same ring.
-        let width = radius - hole;
-        let middle = hole + width / 2.0;
+        // Every series is a piece of the same ring, a little narrower than the room it has.
+        let room = radius - hole;
+        let (middle, width) = (hole + room / 2.0, room - 2.0);
         let total: f64 = data
             .series
             .iter()
             .map(|s| s.values.first().copied().filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0))
             .sum();
-        if total <= 0.0 {
+        if total <= 0.0 && !style.tracks {
             return;
         }
+        behind(plot, middle, width);
+        plot.backdrop = plot.layers.len();
         // With a domain, the full ring is its length: 3 of 6 is half a ring. Without one, the
         // pieces share the ring by their sum. What goes past the domain is cut at its end.
         let domain =
@@ -2069,17 +2154,18 @@ fn radial(data: &ChartData, rect: Rect, style: &PlotStyle, plot: &mut Plot) {
                 "a stacked radial bar adds up past its domain; the ring stops at its end"
             );
         }
-        let total = domain.unwrap_or(total);
+        let total = domain.unwrap_or(total).max(f64::EPSILON);
         let end_of_ring = start + sweep;
         let mut angle = start;
-        // Each round end reaches into the next piece, and the first one is on top.
+        // Each round end reaches into the piece beside it, and the later one is on top.
         let pieces: Vec<(usize, f32, f32, Color)> = data
             .series
             .iter()
             .enumerate()
             .map(|(s, series)| {
                 let value = series.values.first().copied().filter(|v| v.is_finite()).unwrap_or(0.0);
-                let end = (angle + (value.max(0.0) / total) as f32 * sweep).min(end_of_ring);
+                let end = angle + (value.max(0.0) / total) as f32 * sweep;
+                let end = if sweep < 0.0 { end.max(end_of_ring) } else { end.min(end_of_ring) };
                 let piece = (
                     s,
                     angle,
@@ -2091,9 +2177,23 @@ fn radial(data: &ChartData, rect: Rect, style: &PlotStyle, plot: &mut Plot) {
             })
             .collect();
         for (s, from, to, color) in &pieces {
-            let mut path = vec![PathSegment::Move(at(middle, *from))];
-            arc(&mut path, center, middle, *from, *to);
-            plot.layers.push(stroke(path, width - 2.0, *color));
+            // A round cap alone would look like a value here too.
+            if from != to {
+                push_arc(
+                    plot,
+                    RingArc {
+                        series: *s,
+                        index: 0,
+                        center,
+                        radius: middle,
+                        width,
+                        from: *from,
+                        to: *to,
+                        round: true,
+                        color: *color,
+                    },
+                );
+            }
             plot.sectors.push(Sector {
                 series: *s,
                 index: 0,
@@ -2118,28 +2218,35 @@ fn radial(data: &ChartData, rect: Rect, style: &PlotStyle, plot: &mut Plot) {
     }
     let max = max.max(f64::EPSILON);
     let width = ((radius - hole) - RING_GAP * (count - 1) as f32) / count as f32;
+    let middle_of = |i: usize| radius - (width + RING_GAP) * i as f32 - width / 2.0;
+    // The grid and the tracks of every ring come first, for the arcs to draw in over them.
+    for i in 0..first.values.len() {
+        behind(plot, middle_of(i), width);
+    }
+    plot.backdrop = plot.layers.len();
     for (i, value) in first.values.iter().enumerate() {
-        let middle = radius - (width + RING_GAP) * i as f32 - width / 2.0;
+        let middle = middle_of(i);
         let (inner, outer) = (middle - width / 2.0, middle + width / 2.0);
-        if style.polar_grid != PolarGrid::None {
-            plot.layers.push(stroke(circle_path(center, outer + RING_GAP / 2.0), 1.0, style.grid));
-        }
-        if style.tracks {
-            // The track goes all the way around, unless the chart is a gauge.
-            let around = if gauge { sweep } else { TAU };
-            let mut path = vec![PathSegment::Move(at(middle, start))];
-            arc(&mut path, center, middle, start, start + around);
-            plot.layers.push(stroke(path, width, style.track));
-        }
         let value = if value.is_finite() { value.max(0.0) } else { 0.0 };
         let share = (value / max) as f32;
         let end = start + share * sweep;
         let color = style.item_color(style.color_of(i), i);
         // Nothing yet is no ring at all: a round cap alone would look like a value.
         if share > 0.0 {
-            let mut path = vec![PathSegment::Move(at(middle, start))];
-            arc(&mut path, center, middle, start, end);
-            plot.layers.push(stroke(path, width, color));
+            push_arc(
+                plot,
+                RingArc {
+                    series: 0,
+                    index: i,
+                    center,
+                    radius: middle,
+                    width,
+                    from: start,
+                    to: end,
+                    round: true,
+                    color,
+                },
+            );
         }
         plot.sectors.push(Sector {
             series: 0,
@@ -2867,6 +2974,200 @@ mod tests {
         style.domain = Some((6.0, 6.0));
         let plot = draw(&data(&[("done", &[3.0]), ("now", &[1.0])]), AREA, &style);
         assert!((degrees(&plot).iter().sum::<f32>() - 360.0).abs() < 0.01);
+    }
+
+    /// How far an arc goes, in degrees: below zero when it turns the other way.
+    fn turn_of(arc: &RingArc) -> f32 {
+        (arc.to - arc.from).to_degrees()
+    }
+
+    #[test]
+    fn each_ring_says_where_the_arc_of_its_value_goes() {
+        let style = PlotStyle { sweep: 270.0, ..PlotStyle::new(ChartKind::RadialBar) };
+        let plot = draw(&data(&[("a", &[10.0, 5.0, 2.5])]), AREA, &style);
+        assert_eq!(plot.arcs.len(), 3);
+        for (i, (arc, degrees)) in plot.arcs.iter().zip([270.0, 135.0, 67.5]).enumerate() {
+            let ring = plot.sectors[i];
+            assert_eq!((arc.series, arc.index, arc.color), (0, i, ring.color));
+            assert_eq!((arc.center, arc.from, arc.round), (ring.center, ring.from, true));
+            assert!((turn_of(arc) - degrees).abs() < 0.01, "{arc:?}");
+            assert!((arc.radius - (ring.inner + ring.outer) / 2.0).abs() < 0.01, "{arc:?}");
+            assert!((arc.width - (ring.outer - ring.inner)).abs() < 0.01, "{arc:?}");
+            // The pointer still finds the whole ring, and not only what its value covers.
+            assert!(((ring.to - ring.from).to_degrees() - 270.0).abs() < 0.01, "{ring:?}");
+        }
+        assert_ne!(plot.arcs[0].color, plot.arcs[1].color);
+    }
+
+    #[test]
+    fn a_ring_with_nothing_has_a_track_but_no_arc() {
+        let style = PlotStyle { tracks: true, ..PlotStyle::new(ChartKind::RadialBar) };
+        let plot = draw(&data(&[("a", &[0.0, 4.0, f64::NAN, -1.0])]), AREA, &style);
+        assert_eq!(plot.arcs.iter().map(|arc| arc.index).collect::<Vec<_>>(), [1]);
+        assert_eq!((plot.sectors.len(), plot.backdrop, plot.layers.len()), (4, 4, 5));
+        // With nothing at all, only the tracks.
+        let plot = draw(&data(&[("a", &[0.0, 0.0])]), AREA, &style);
+        assert!(plot.arcs.is_empty());
+        assert_eq!((plot.backdrop, plot.layers.len()), (2, 2));
+    }
+
+    #[test]
+    fn the_pieces_of_a_stacked_ring_follow_each_other_up_to_its_end() {
+        // The same with the clock and against it.
+        for way in [1.0, -1.0] {
+            let style = PlotStyle {
+                stack: Stack::Normal,
+                domain: Some((0.0, 6.0)),
+                sweep: 360.0 * way,
+                ..PlotStyle::new(ChartKind::RadialBar)
+            };
+            // 5 and 3 of 6: the second one gets the sixth that is left, and the others nothing.
+            let steps = data(&[("a", &[5.0]), ("b", &[3.0]), ("c", &[0.0]), ("d", &[1.0])]);
+            let plot = draw(&steps, AREA, &style);
+            let turns: Vec<f32> = plot.arcs.iter().map(turn_of).collect();
+            assert_eq!(turns.len(), 2, "with no length, not even its round ends: {turns:?}");
+            for (turn, degrees) in turns.iter().zip([300.0, 60.0]) {
+                assert!((turn - degrees * way).abs() < 0.01, "{turns:?}");
+            }
+            assert_eq!(plot.arcs[1].from, plot.arcs[0].to);
+            // The tooltip still has all of them.
+            assert_eq!((plot.sectors.len(), plot.marks.len()), (4, 4));
+            for (s, (arc, piece)) in plot.arcs.iter().zip(&plot.sectors).enumerate() {
+                assert_eq!((arc.series, arc.index, arc.color), (s, 0, piece.color));
+                assert_eq!((arc.from, arc.to), (piece.from, piece.to));
+                // A little narrower than its ring.
+                assert!((arc.width - (piece.outer - piece.inner - 2.0)).abs() < 0.01, "{arc:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_stacked_ring_has_its_grid_and_its_track_behind_the_pieces() {
+        let plain = PlotStyle {
+            stack: Stack::Normal,
+            domain: Some((0.0, 6.0)),
+            center: Some(("4/6".to_owned(), "steps".to_owned())),
+            ..PlotStyle::new(ChartKind::RadialBar)
+        };
+        let tracked = PlotStyle { tracks: true, polar_grid: PolarGrid::Circle, ..plain.clone() };
+        let steps = data(&[("done", &[3.0]), ("running", &[1.0])]);
+        let (bare, plot) = (draw(&steps, AREA, &plain), draw(&steps, AREA, &tracked));
+        assert_eq!((bare.backdrop, bare.layers.len()), (0, 2), "nothing that was not asked for");
+        assert_eq!((plot.backdrop, plot.layers.len()), (2, 4));
+        assert_eq!(plot.arcs, bare.arcs, "over the same pieces");
+
+        // With nothing done yet, the track says how much there is to do.
+        let nothing = data(&[("done", &[0.0]), ("running", &[0.0])]);
+        let (bare, plot) = (draw(&nothing, AREA, &plain), draw(&nothing, AREA, &tracked));
+        assert!(bare.layers.is_empty() && bare.labels.is_empty());
+        assert_eq!((plot.backdrop, plot.layers.len(), plot.labels.len()), (2, 2, 2));
+        assert!(plot.arcs.is_empty());
+    }
+
+    #[test]
+    fn the_pointer_finds_a_ring_whichever_way_it_turns() {
+        // Three quarters of a turn from the right, against the clock: all but the lower right.
+        let ring = PlotStyle { start_angle: 90.0, sweep: -270.0, ..PlotStyle::new(ChartKind::RadialBar) };
+        let stacked = PlotStyle { stack: Stack::Normal, ..ring.clone() };
+        for (name, style, values, found) in [
+            ("one ring", ring, data(&[("a", &[1.0])]), [Some(0), Some(0), Some(0), None]),
+            ("stacked", stacked, data(&[("a", &[2.0]), ("b", &[1.0])]), [Some(0), Some(0), Some(1), None]),
+        ] {
+            let plot = draw(&values, AREA, &style);
+            let ring = plot.sectors[0];
+            let under = [-45.0_f32, -135.0, -225.0, 45.0].map(|degrees| {
+                let (angle, r) = (degrees.to_radians(), (ring.inner + ring.outer) / 2.0);
+                let spot = Point::new(ring.center.x + r * angle.cos(), ring.center.y + r * angle.sin());
+                plot.hit(spot).and_then(|hit| hit.series)
+            });
+            assert_eq!(under, found, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_arc_keeps_the_start_and_the_direction_of_its_chart() {
+        let arcs = |start_angle: f32, sweep: f32| {
+            let style = PlotStyle { start_angle, sweep, ..PlotStyle::new(ChartKind::RadialBar) };
+            draw(&data(&[("a", &[2.0, 1.0])]), AREA, &style).arcs
+        };
+        // A gauge goes from the left over the top, around a center that sits lower.
+        let gauge = arcs(-90.0, 180.0);
+        assert!(gauge[0].center.y > AREA.center().y);
+        assert!((gauge[0].from.to_degrees() + 180.0).abs() < 0.01, "{gauge:?}");
+        assert!((turn_of(&gauge[0]) - 180.0).abs() < 0.01 && (turn_of(&gauge[1]) - 90.0).abs() < 0.01);
+        // And this one from the right, the other way.
+        let back = arcs(90.0, -180.0);
+        assert!(back[0].from.abs() < 0.01, "{back:?}");
+        assert!((turn_of(&back[0]) + 180.0).abs() < 0.01 && (turn_of(&back[1]) + 90.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_grid_and_the_tracks_of_the_rings_are_the_backdrop_and_change_no_pixel() {
+        let style =
+            PlotStyle { tracks: true, polar_grid: PolarGrid::Circle, ..PlotStyle::new(ChartKind::RadialBar) };
+        let plot = draw(&data(&[("a", &[3.0, 2.0, 1.0])]), AREA, &style);
+        assert_eq!((plot.backdrop, plot.arcs.len(), plot.layers.len()), (6, 3, 9));
+        // Rings never touch, so each one whole before the next gives the same picture.
+        let by_ring = [0, 1, 6, 2, 3, 7, 4, 5, 8].map(|at: usize| plot.layers[at].clone());
+        for scale in [1.0, 2.0] {
+            let image = |layers: &[Layer]| vector::rasterize_layers(layers, AREA, scale).expect("a picture");
+            assert!(image(&plot.layers).pixels() == image(&by_ring).pixels(), "at {scale}");
+        }
+    }
+
+    #[test]
+    fn the_outline_of_an_arc_covers_what_its_layer_draws() {
+        let area = Rect::new(0.0, 0.0, 160.0, 160.0);
+        let rings = PlotStyle::new(ChartKind::RadialBar);
+        let gauge = PlotStyle { start_angle: -90.0, sweep: 180.0, ..rings.clone() };
+        let back = PlotStyle { start_angle: 90.0, sweep: -300.0, ..rings.clone() };
+        let stacked = PlotStyle { stack: Stack::Normal, domain: Some((0.0, 6.0)), ..rings.clone() };
+        // As long as they get, shorter, and little more than their round ends.
+        let values = data(&[("a", &[20.0, 9.0, 0.1])]);
+        let pieces = data(&[("a", &[3.0]), ("b", &[1.0]), ("c", &[0.0])]);
+        for (name, style, data) in [
+            ("rings", rings, &values),
+            ("a gauge", gauge, &values),
+            ("the other way", back, &values),
+            ("stacked", stacked, &pieces),
+        ] {
+            let plot = draw(data, area, &style);
+            let outlines: Vec<Layer> = plot.arcs.iter().map(|arc| fill(arc.outline(), arc.color)).collect();
+            let alphas = |layers: &[Layer]| -> Vec<u8> {
+                let image = vector::rasterize_layers(layers, area, 4.0).expect("a picture");
+                image.pixels().iter().skip(3).step_by(4).copied().collect()
+            };
+            let (drawn, filled) = (alphas(&plot.layers), alphas(&outlines));
+            assert!(drawn.contains(&255), "{name}");
+            // At four pixels per unit, no pixel is solid in one and empty in the other: their
+            // edges are nowhere a quarter of a unit apart.
+            let apart = drawn.iter().zip(&filled).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(apart < Some(255), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_arc_with_square_ends_stops_at_its_angles_and_one_with_no_width_is_nothing() {
+        let plot = draw(&data(&[("a", &[2.0, 1.0])]), AREA, &PlotStyle::new(ChartKind::RadialBar));
+        let mut arc = plot.arcs[1];
+        let half = arc.width / 2.0;
+        arc.round = false;
+        let slice = slice_path(arc.center, arc.radius - half, arc.radius + half, arc.from, arc.to);
+        assert_eq!(arc.outline(), slice);
+        arc.width = 0.0;
+        assert!(arc.outline().is_empty());
+    }
+
+    #[test]
+    fn all_the_text_of_a_radial_chart_is_about_its_data() {
+        let style = PlotStyle {
+            category_labels: Some(LabelAt::Outside),
+            center: Some(("3".to_owned(), "of 6".to_owned())),
+            ..PlotStyle::new(ChartKind::RadialBar)
+        };
+        let plot = draw(&data(&[("a", &[2.0, 1.0])]), AREA, &style);
+        assert_eq!(plot.labels.len(), 2 + 2);
+        assert_eq!(plot.data_labels, [0, 1, 2, 3]);
     }
 
     #[test]

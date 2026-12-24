@@ -25,6 +25,7 @@ fn render(args: &Args) -> AnyView {
         let arg_required = args.bool("required");
         let arg_hint = args.text("hint");
         let arg_show_errors = args.bool("show_errors");
+        let arg_incomplete = args.bool("incomplete");
 
         let email = State::new(args.text("value"));
         {
@@ -36,6 +37,9 @@ fn render(args: &Args) -> AnyView {
             }
             it = it.hint(arg_hint.clone());
             it = it.show_errors(arg_show_errors);
+            if arg_incomplete {
+                it = it.complete(email.binding(), Binding::constant(false));
+            }
             if !args.text("server_error").is_empty() {
                 it = it.error_text(Some(args.text("server_error")));
             }
@@ -59,9 +63,17 @@ impl ComponentBook for FormField<AnyView> {
             .arg(ArgType::bool("required", true))
             .arg(ArgType::text("hint", "We send the invoice here."))
             .arg(ArgType::bool("show_errors", false))
+            .arg(
+                ArgType::bool("incomplete", false)
+                    .description("What is typed is not finished yet, as a mask tells."),
+            )
             .story("Example", Args::new())
             .story("Filled", Args::new().with("value", "ana@company.com"))
             .story("Error", Args::new().with("value", "ana@").with("show_errors", true))
+            .story(
+                "Incomplete",
+                Args::new().with("value", "ana@company").with("incomplete", true).with("show_errors", true),
+            )
             .story(
                 "Server error",
                 Args::new()

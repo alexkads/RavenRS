@@ -506,6 +506,66 @@ fn zoom_control_words_follow_the_language() {
     assert!(tree.nodes.iter().any(|n| n.name.as_deref() == Some("12,5%")), "decimal comma");
 }
 
+/// The names of the buttons there are, in reading order.
+fn button_names(ui: &mut Ui) -> Vec<String> {
+    let tree = ui.access_tree();
+    tree.nodes.into_iter().filter(|n| n.role == Role::Button).filter_map(|n| n.name).collect()
+}
+
+#[test]
+fn zoom_control_without_fit_buttons_is_the_percentage_between_the_two_that_step_in_its_range() {
+    let view = State::new(ZoomView::at(1.0));
+    let control = ZoomControl::new(view.binding()).range(0.5, 2.0).fit_buttons(false);
+    let mut ui = self::ui(Localized::new(Labels::pt_br(), control));
+    assert_eq!(button_names(&mut ui), ["Afastar", "Aproximar"]);
+    let tree = ui.access_tree();
+    let says = |text: &str| tree.nodes.iter().any(|n| n.name.as_deref() == Some(text));
+    assert!(!says("Encaixar") && !says("Tamanho real") && !says("1:1"), "nothing to frame");
+    assert!(says("100%"), "the percentage stays");
+
+    let mut step = |name: &str| {
+        let at = center_of(&mut ui, Role::Button, name);
+        click(&mut ui, at);
+        view.get().scale
+    };
+    assert_eq!(["Aproximar"; 3].map(&mut step), [1.5, 2.0, 2.0], "in, to the end of the range");
+    assert_eq!(["Afastar"; 5].map(&mut step), [1.5, 1.0, 0.67, 0.5, 0.5], "and out, to the other end");
+}
+
+#[test]
+fn zoom_control_has_fit_and_actual_size_before_a_line_unless_told_otherwise() {
+    let view = State::new(ZoomView::at(1.0));
+    let control = || ZoomControl::new(view.binding());
+    // Nothing else in it is one pixel wide.
+    let line = |ui: &Ui| quads(ui).iter().map(|(rect, _)| *rect).find(|rect| rect.width() == 1.0);
+    let mut plain = ui(control());
+    assert_eq!(button_names(&mut plain), ["Fit", "Actual size", "Zoom out", "Zoom in"]);
+    let at = line(&plain).expect("the line").x();
+    assert!(center_of(&mut plain, Role::Button, "Actual size").x < at);
+    assert!(at < center_of(&mut plain, Role::Button, "Zoom out").x);
+
+    let mut asked = ui(control().fit_buttons(true));
+    assert_eq!(button_names(&mut asked), button_names(&mut plain));
+    assert_eq!(quads(&asked), quads(&plain), "asking for them changes nothing");
+    assert_eq!(line(&ui(control().fit_buttons(false))), None, "no line with nothing before it");
+}
+
+#[test]
+fn zoom_control_steps_out_of_a_fitted_view_the_same_with_and_without_fit_buttons() {
+    for fit_buttons in [true, false] {
+        for (name, scale) in [("Zoom in", 0.5), ("Zoom out", 0.33)] {
+            // As `ZoomPanView` leaves it: fitted, at the scale that takes.
+            let view = State::new(ZoomView { scale: 0.4, ..ZoomView::fit() });
+            let mut ui = self::ui(ZoomControl::new(view.binding()).fit_buttons(fit_buttons));
+            let shown = ui.access_tree().nodes.iter().any(|n| n.name.as_deref() == Some("40%"));
+            assert!(shown, "the scale it is at, fitted or not");
+            let at = center_of(&mut ui, Role::Button, name);
+            click(&mut ui, at);
+            assert_eq!(view.get(), ZoomView::at(scale), "{name}: the next stop, no longer fitted");
+        }
+    }
+}
+
 // ----------------------------------------------------------------------------- ZoomPanView
 
 /// 1000 x 500 of content in a 400 x 200 view at the top left: fit is 40%.

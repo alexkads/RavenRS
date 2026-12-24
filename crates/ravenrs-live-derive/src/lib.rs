@@ -1104,7 +1104,8 @@ fn large_record(ty: &syn::Ident, name: &str, literal: &[(syn::Ident, String, Typ
 }
 
 /// A struct's public fields: read with `value.field`, changed with `value.field = ..`, and the
-/// whole struct written as `Name { field: .., ..base }` when every field is public.
+/// whole struct written as `Name { field: .., ..base }` when every field is public. One with no
+/// fields at all is written as its name alone.
 fn expose_struct(declared: &syn::ItemStruct, options: &Options) -> syn::Result<Tokens> {
     if !declared.generics.params.is_empty() {
         return Ok(Tokens::new());
@@ -1124,6 +1125,12 @@ fn expose_struct(declared: &syn::ItemStruct, options: &Options) -> syn::Result<T
             }
         });
     }];
+    if matches!(declared.fields, syn::Fields::Unit) {
+        let made = to_value(&parse_quote!(#ty), &quote!(#ty));
+        registrations.push(quote! {
+            registry.constant("", #name, || #made);
+        });
+    }
     let empty = syn::punctuated::Punctuated::new();
     let named = match &declared.fields {
         syn::Fields::Named(fields) => &fields.named,

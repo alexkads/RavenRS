@@ -7,9 +7,6 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
 [features]
 default = ["entry"]
 # Its own page in the browser. The feature center uses the examples as a library, with its own page,

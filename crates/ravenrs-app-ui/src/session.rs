@@ -166,8 +166,9 @@ struct SessionInner {
     model_store: Rc<RefCell<Option<Rc<dyn ModelStore>>>>,
     /// What the list of the popup about to open has to meet.
     popup_filter: RefCell<Option<Criteria>>,
-    /// Records that come with the one on the form, kept when it is.
-    pending: RefCell<Vec<Object>>,
+    /// Records that come with the one on the form, kept when it is, each with its field that points to
+    /// that one. What belongs to another of them has none, as it points to it already.
+    pending: RefCell<Vec<(Object, Option<String>)>>,
     /// The fields the keyboard has left, whose errors a form that checks on leaving shows.
     left: State<BTreeSet<String>>,
     /// The day fixed for tests and demonstrations; none follows the clock.
@@ -793,12 +794,13 @@ impl Session {
         Ok(())
     }
 
-    /// A new record with what this one holds; what belongs to it goes in `pending`, pointing to it.
+    /// A new record with what this one holds; what belongs to it goes in `pending`, pointing to it,
+    /// with the field that does.
     fn copy_of(
         &self,
         entity: &EntityInfo,
         source: &Object,
-        pending: &mut Vec<Object>,
+        pending: &mut Vec<(Object, Option<String>)>,
     ) -> Result<Object, String> {
         let space = self.0.frame.space();
         let mut copy = space.borrow_mut().new_object(&entity.name).map_err(|e| e.to_string())?;
@@ -820,9 +822,12 @@ impl Session {
             let filter = Criteria::property(&back).equals(Criteria::value(source.get(&key_name)));
             let found = space.borrow().query(target, &Query::all().filter(filter));
             for record in found.map_err(|e| e.to_string())? {
-                let mut child_copy = self.copy_of(&child, &record, pending)?;
+                let mut inside = Vec::new();
+                let mut child_copy = self.copy_of(&child, &record, &mut inside)?;
                 child_copy.set(&back, copy.get(&key_name));
-                pending.push(child_copy);
+                pending.push((child_copy, Some(back.clone())));
+                // What is inside it goes after it, and points to it already.
+                pending.extend(inside.into_iter().map(|(record, _)| (record, None)));
             }
         }
         Ok(copy)
@@ -1466,14 +1471,21 @@ impl Session {
             let mut space = space.borrow_mut();
             let mut kept =
                 if form.is_new { space.insert(object.clone()) } else { space.save(object.clone()) };
-            // After the record, which they point to.
-            for record in self.0.pending.borrow_mut().drain(..) {
+            // After the record, which they point to. They stay here until they are kept, because what
+            // is refused is fixed and saved again.
+            for (record, owner) in self.0.pending.borrow().iter() {
+                let mut record = record.clone();
+                // The key may have been typed after the copy was made.
+                if let (Some(owner), Some(key)) = (owner, form.entity.key_field()) {
+                    record.set(owner, object.get(&key.name));
+                }
                 kept = kept.and_then(|()| space.insert(record));
             }
             kept.and_then(|()| space.commit())
         };
         match done {
             Ok(()) => {
+                self.0.pending.borrow_mut().clear();
                 self.0.error.set(None);
                 self.0.conflict.set(None);
                 self.0.announcer.polite(self.access_words().saved(&Self::spoken_name(&form.entity, &object)));

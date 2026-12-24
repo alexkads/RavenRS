@@ -46,7 +46,7 @@ impl Locator<'_> {
         if node.role == Role::Cell {
             return e2e.edit_cell(&query, point, text);
         }
-        if e2e.tree.focus != Some(node.id) {
+        if !e2e.has_focus(node.id) {
             e2e.button(point, PointerButton::Primary);
         }
         if node.numeric.is_some() {
@@ -269,7 +269,7 @@ impl E2e {
             self.act(query, wanted)?;
         } else if node.role == Role::TreeItem {
             // A tree item opens with the arrow keys once it has the focus.
-            if self.tree.focus != Some(node.id) {
+            if !self.has_focus(node.id) {
                 self.button(point, PointerButton::Primary);
             }
             if self.find(query)?.expanded != Some(open) {

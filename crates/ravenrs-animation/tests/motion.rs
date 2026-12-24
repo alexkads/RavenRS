@@ -97,6 +97,26 @@ fn asking_for_the_same_target_changes_nothing() {
 }
 
 #[test]
+fn carrying_a_value_keeps_what_is_under_way() {
+    for t in [Transition::snappy(), Transition::base()] {
+        let mut a = Animated::new(0.0_f32);
+        a.set_target(100.0, t, 0.0);
+        let (x, v) = (a.value(0.08), a.velocity(0.08)[0]);
+        a.carry(130.0);
+        assert_eq!(a.target(), 130.0);
+        assert!((a.value(0.08) - (x + 30.0)).abs() < 1e-3, "{t:?} goes along at once");
+        assert!((a.velocity(0.08)[0] - v).abs() < 1e-3, "{t:?} keeps its speed");
+        assert!(a.step(0.08), "{t:?} is still on its way");
+        assert!(!a.step(5.0), "{t:?} comes to rest");
+        assert_eq!(a.value(5.0), 130.0);
+    }
+    let mut still = Animated::new(7.0_f32);
+    still.carry(9.0);
+    assert!(!still.is_moving(), "what is at rest stays at rest");
+    assert_eq!(still.value(0.0), 9.0);
+}
+
+#[test]
 fn css_curves_match_published_values() {
     let ease = CubicBezier::new(0.25, 0.1, 0.25, 1.0);
     assert!((ease.sample(0.5) - 0.8024).abs() < 0.002);

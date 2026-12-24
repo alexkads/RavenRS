@@ -4,6 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
+use std::ops::Range;
 use std::rc::Rc;
 
 use ravenrs_animation::{Easing, Transition};
@@ -106,10 +107,19 @@ pub(super) fn unsaved_dot(cx: &mut BuildCx<'_>) -> NodeId {
 const QUICK_SWITCH: f64 = 0.15;
 /// How wide the list of Ctrl+Tab is.
 const SWITCHER_WIDTH: f32 = 560.0;
+/// How tall a line of that list is with the room after it, and what is around the lines. The
+/// heading takes the room of one.
+const SWITCHER_LINE: f32 = 38.0;
+const SWITCHER_FRAME: f32 = 32.0;
+/// The least there is between the list and the edges of the window.
+const SWITCHER_MARGIN: f32 = 16.0;
 
 /// Ctrl+Tab while Ctrl is held: the panels by how lately they were used, and the one chosen.
 #[derive(Clone, Debug, PartialEq)]
 struct Switch {
+    /// The window it started in, which shows the list and is the only one that decides: to the
+    /// others, which hear their own keys, Ctrl is not held.
+    on: Over,
     order: Vec<String>,
     /// Past the last panel, the arrangement the app starts with.
     index: usize,
@@ -333,6 +343,12 @@ pub enum DockTabBar {
 /// Without a pointer, the arrows walk between tabs, Alt with an arrow moves one within its group, Alt and Shift with an arrow send it to the dock on
 /// that side (and with Enter, to the center), the menu of a tab or of the button at the end of the
 /// strip has "Move to…", and Delete closes.
+///
+/// Ctrl+Tab goes back to the panel used before. While Ctrl stays held, a list shows the panels by
+/// how lately they were used: Tab and Shift+Tab walk it, letting Ctrl go opens the one chosen, and
+/// Escape gives it up. It works in every window, with one order for all of them: the list shows in
+/// the window where the keys were pressed, and choosing a panel of another window brings that window
+/// to the front, with the keyboard.
 ///
 /// Before each change a person makes, [`on_change`](Self::on_change) asks the app, which can refuse
 /// it and say why; a panel with unsaved work stays open that way.
@@ -610,6 +626,10 @@ impl DockArea {
         self.panel(id).map_or(id, |panel| panel.title.as_str())
     }
 
+    fn is_document(&self, id: &str) -> bool {
+        self.panel(id).is_some_and(|panel| panel.kind == DockPanelKind::Document)
+    }
+
     fn strip_height(&self, panels: usize) -> f32 {
         strip_height(self.tab_bar, panels)
     }
@@ -774,6 +794,8 @@ pub(super) struct Actions {
     pub(super) places: Places,
     /// The panels, the most lately used first, for Ctrl+Tab. Not saved.
     recent: Rc<RefCell<Vec<String>>>,
+    /// Ctrl+Tab while Ctrl is held, in whichever window.
+    switch: State<Option<Switch>>,
     pub(super) labels: Rc<Labels>,
     pub(super) metrics: Metrics,
 }
@@ -829,6 +851,7 @@ impl Actions {
         }
         self.opened.set(None);
         *self.focus.borrow_mut() = front;
+        self.desk.call(Over::Area);
         self.spoken.set(self.labels.dock_restored.clone());
         if let Some(on_restore) = &self.on_restore {
             on_restore();
@@ -842,31 +865,50 @@ impl Actions {
         recent.insert(0, id.to_owned());
     }
 
+    /// The order Ctrl+Tab walks, starting with a panel of this window. The pointer goes to another
+    /// window without using a panel there, and a quick press still leaves the one the person is in.
+    fn order_from_here(&self, known: &[String]) -> Vec<String> {
+        let mut order = switch_order(known, &self.layout.get(), &self.recent.borrow());
+        let shown = self.as_shown();
+        let is_here = |id: &String| self.desk.window_of(&shown, id) == self.desk.here;
+        if order.first().is_some_and(|id| !is_here(id))
+            && let Some(at) = order.iter().position(|id| is_here(id) && shown.is_active(id))
+        {
+            self.remember(&order[at]);
+            order[..=at].rotate_right(1);
+        }
+        order
+    }
+
     /// Brings a panel up wherever it is, for Ctrl+Tab: the front of its group, open over the
-    /// rest if it is hidden, in front if it floats.
+    /// rest if it is hidden, in front if it floats, and its window with the keyboard.
     fn go_to(&self, id: &str) {
         let layout = self.as_shown();
+        let window = self.desk.window_of(&layout, id);
+        let bring_up =
+            || self.apply(DockChange::Activate { panel: id.to_owned() }, |layout| layout.activate(id));
         if layout.is_auto_hidden(id) {
             self.focus_open.set(true);
             self.opened.set(Some(Opened { panel: id.to_owned(), by_hover: false }));
-            self.remember(id);
         } else if layout.is_floating(id) {
-            self.raise(id);
-            if let Some(Tree::Window(window)) = layout.tree_of(id)
-                && layout.screen_rect(id).is_some()
-            {
-                self.desk.call(window);
+            // Coming to the front is not a change to ask about; showing another tab is.
+            if !layout.is_active(id) && !bring_up() {
+                return;
             }
+            self.raise(id);
             *self.focus.borrow_mut() = Some(id.to_owned());
-            self.remember(id);
         } else {
-            *self.focus.borrow_mut() = Some(id.to_owned());
-            let shown =
-                self.apply(DockChange::Activate { panel: id.to_owned() }, |layout| layout.activate(id));
-            if shown {
-                self.remember(id);
+            let shown = bring_up();
+            // Refused, the reason shows by its tab, unless that is in another window.
+            if shown || window == self.desk.here {
+                *self.focus.borrow_mut() = Some(id.to_owned());
+            }
+            if !shown {
+                return;
             }
         }
+        self.remember(id);
+        self.desk.call(window);
     }
 
     /// Whether the app lets this change happen. A refusal shows its reason.
@@ -1262,7 +1304,7 @@ pub(super) fn panel_items(
             closer.close(&owned, None, &title);
         }));
     }
-    let document = area.panel(id).is_some_and(|panel| panel.kind == DockPanelKind::Document);
+    let document = area.is_document(id);
     let own_group = arranged.group_of(id);
     let others: Vec<(String, String)> = own_group
         .map(|group| {
@@ -1940,6 +1982,7 @@ impl View for DockArea {
             hover_tab,
             places: Places::of(self),
             recent: recent.clone(),
+            switch,
             labels: labels.clone(),
             metrics: self.metrics,
         };
@@ -1997,7 +2040,7 @@ impl View for DockArea {
         let lifted = self.build_windows(cx, parts, &settling, hand.as_ref(), &mut nodes);
         self.build_guide(cx, parts, &mut nodes);
         self.build_flying(cx, &settling, &arranged, &mut nodes);
-        self.switch_panels(cx, &layout, &actions, &switch, &mut nodes);
+        self.switch_panels(cx, parts, &mut nodes);
         self.build_notice(cx, &actions, &mut nodes);
         let announcement = spoken.get();
         nodes.push(reorder::announcer(cx, announcement));
@@ -2023,6 +2066,9 @@ impl View for DockArea {
         );
         cx.report_frame(node);
         cx.clip(node);
+        if self.height.is_none() {
+            cx.fills(node);
+        }
         let name = self.label.clone().unwrap_or_else(|| labels.dock_area_name.clone());
         cx.semantics(node, Semantics::new(Role::Group).name(name));
         node
@@ -2052,39 +2098,36 @@ impl DockArea {
         nodes.push(util::bubble(cx, IconName::TriangleAlert, tone, &shown.reason, shown.at, ink, fill));
     }
 
-    /// Ctrl+Tab and Ctrl+Shift+Tab: a quick press goes back to the panel used before, a longer one
-    /// shows the list, Tab walks it while Ctrl is held, and letting Ctrl go opens what is chosen.
-    /// The way back to the arrangement the app starts with is after the last panel, and only a list
-    /// that was on the screen gets there.
-    fn switch_panels(
-        &self,
-        cx: &mut BuildCx<'_>,
-        layout: &DockLayout,
-        actions: &Actions,
-        switch: &State<Option<Switch>>,
-        nodes: &mut Vec<NodeId>,
-    ) {
+    /// Ctrl+Tab and Ctrl+Shift+Tab, in the window of the area and in those of the system: a quick
+    /// press goes back to the panel used before, a longer one shows the list, Tab walks it while
+    /// Ctrl is held, and letting Ctrl go opens what is chosen. The way back to the arrangement the
+    /// app starts with is after the last panel, and only a list that was on the screen gets there.
+    pub(super) fn switch_panels(&self, cx: &mut BuildCx<'_>, parts: Parts<'_>, nodes: &mut Vec<NodeId>) {
+        let Parts { layout, actions, arranged, .. } = parts;
+        let (switch, here) = (&actions.switch, actions.desk.here);
         let known: Vec<String> = self.panels.iter().map(|panel| panel.id.clone()).collect();
         let restores = self.start.is_some();
         let step = {
-            let (switch, binding, recent) = (switch.clone(), self.layout.clone(), actions.recent.clone());
+            let actions = actions.clone();
             move |by: isize| {
-                let now = switch.get();
+                // One left in another window is over: the keyboard is here now.
+                let now = actions.switch.get().filter(|going| going.on == here);
                 match now {
                     None => {
-                        let order = switch_order(&known, &binding.get(), &recent.borrow());
+                        let order = actions.order_from_here(&known);
                         if order.len() < 2 {
                             return;
                         }
                         let index = if by > 0 { 1 } else { order.len() - 1 };
-                        switch.set(Some(Switch { order, index, since: None, shown: false }));
+                        let started = Switch { on: here, order, index, since: None, shown: false };
+                        actions.switch.set(Some(started));
                     }
                     Some(mut going) => {
                         let stops = going.order.len() + usize::from(restores && going.shown);
                         let count = stops as isize;
                         going.index = (going.index as isize + by).rem_euclid(count) as usize;
                         going.shown = true;
-                        switch.set(Some(going));
+                        actions.switch.set(Some(going));
                     }
                 }
             }
@@ -2095,6 +2138,14 @@ impl DockArea {
         cx.shortcut_with_shift(Key::Tab, true, Rc::new(move || back(-1)));
         cx.shortcut(Key::Tab, true, Rc::new(move || step(1)));
         let Some(mut going) = switch.get() else { return };
+        if going.on != here {
+            let open = arranged.natives.iter().any(|native| going.on == Over::Window(native.inner.id));
+            // The window it was in closed, and nobody is left there to end it.
+            if here == Over::Area && !open {
+                switch.set(None);
+            }
+            return;
+        }
         for command in [true, false] {
             let stop = switch.clone();
             cx.shortcut(Key::Escape, command, Rc::new(move || stop.set(None)));
@@ -2121,16 +2172,38 @@ impl DockArea {
         }
         if going.shown {
             let window = cx.viewport();
-            let rows = going.order.len() as f32 + if restores { 2.0 } else { 1.0 };
-            let height = rows * 38.0 + 32.0;
-            let at =
-                Point::new((window.width - SWITCHER_WIDTH) / 2.0, ((window.height - height) / 2.0).max(16.0));
+            let (width, only) = match here {
+                Over::Area => (SWITCHER_WIDTH, None),
+                _ => self.switcher_room(window, &going),
+            };
+            let lines = going.order.len() + usize::from(restores);
+            let lines = only.as_ref().map_or(lines, |only| only.len());
+            let height = (lines + 1) as f32 * SWITCHER_LINE + SWITCHER_FRAME;
+            let top = ((window.height - height) / 2.0).max(SWITCHER_MARGIN);
+            let at = Point::new((window.width - width) / 2.0, top);
             let anchor = cx.empty();
             nodes.push(anchor);
-            let list = Switcher { area: self, layout, switch: going, state: switch.clone(), actions };
+            let list = Switcher { area: self, layout, switch: going, actions, width, only };
             let stop = switch.clone();
             cx.overlay(anchor, Placement::At(at), &list, Some(Rc::new(move || stop.set(None))));
         }
+    }
+
+    /// The room the list of Ctrl+Tab has in a window of the system, which may be much smaller than
+    /// that of the app: how wide it is there and, when not all of it fits, the lines that show, with
+    /// the one chosen among them.
+    fn switcher_room(&self, window: Size, switch: &Switch) -> (f32, Option<Range<usize>>) {
+        let width = SWITCHER_WIDTH.min(window.width - 2.0 * SWITCHER_MARGIN);
+        let restores = usize::from(self.start.is_some());
+        let documents = switch.order.iter().filter(|id| self.is_document(id)).count();
+        let tallest = documents.max(switch.order.len() - documents) + restores;
+        let fits = (window.height - 2.0 * SWITCHER_MARGIN - SWITCHER_FRAME) / SWITCHER_LINE - 1.0;
+        let fits = fits.max(1.0) as usize;
+        if width >= SWITCHER_WIDTH && tallest <= fits {
+            return (width, None);
+        }
+        let first = (switch.index + 1).saturating_sub(fits);
+        (width, Some(first..(first + fits).min(switch.order.len() + restores)))
     }
 
     /// The hidden panel that is open, over the rest beside its rail, if it is still hidden.
@@ -2708,12 +2781,19 @@ struct Switcher<'a> {
     area: &'a DockArea,
     layout: &'a DockLayout,
     switch: Switch,
-    state: State<Option<Switch>>,
     actions: &'a Actions,
+    width: f32,
+    /// The lines that show, in one column, where not all of them fit.
+    only: Option<Range<usize>>,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
 impl Switcher<'_> {
+    /// Whether a line is among those that show.
+    fn shows(&self, index: usize) -> bool {
+        self.only.as_ref().is_none_or(|only| only.contains(&index))
+    }
+
     /// Where a panel is, in a few words.
     fn whereabouts(&self, labels: &Labels, id: &str) -> String {
         if self.layout.is_floating(id) {
@@ -2758,7 +2838,7 @@ impl Switcher<'_> {
             parts,
             Paint::Quad(QuadPaint { corner_radius: theme.radii.md, ..QuadPaint::new(fill) }),
         );
-        let state = self.state.clone();
+        let state = self.actions.switch.clone();
         cx.on_click(
             row,
             Rc::new(move || {
@@ -2801,12 +2881,9 @@ impl View for Switcher<'_> {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
         let labels = cx.labels();
-        let is_document =
-            |id: &str| self.area.panel(id).is_some_and(|panel| panel.kind == DockPanelKind::Document);
-        let documents: Vec<(usize, &String)> =
-            self.switch.order.iter().enumerate().filter(|(_, id)| is_document(id)).collect();
-        let tools: Vec<(usize, &String)> =
-            self.switch.order.iter().enumerate().filter(|(_, id)| !is_document(id)).collect();
+        let rows = self.switch.order.iter().enumerate().filter(|(index, _)| self.shows(*index));
+        let (documents, tools): (Vec<(usize, &String)>, Vec<_>) =
+            rows.partition(|(_, id)| self.only.is_none() && self.area.is_document(id));
         let mut columns = Vec::new();
         let named: Vec<(String, Vec<(usize, &String)>)> = if documents.is_empty() {
             vec![(labels.dock_tabs_name.clone(), tools)]
@@ -2865,7 +2942,7 @@ impl View for Switcher<'_> {
             columns.push(column);
         }
         let mut axis = Axis::Horizontal;
-        if self.actions.start.is_some() {
+        if self.actions.start.is_some() && self.shows(self.switch.order.len()) {
             let across = LayoutStyle {
                 spacing: theme.spacing.s3,
                 align_self: Some(Align::Stretch),
@@ -2877,7 +2954,7 @@ impl View for Switcher<'_> {
         }
         let node = cx.container(
             LayoutStyle {
-                width: Some(SWITCHER_WIDTH),
+                width: Some(self.width),
                 padding: Insets::uniform(theme.spacing.s4),
                 spacing: theme.spacing.s3,
                 ..LayoutStyle::stack(axis)

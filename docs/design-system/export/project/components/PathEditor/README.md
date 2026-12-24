@@ -48,4 +48,25 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `disabled`, `grow`, `label`, `new`, `on_change`, `size`, `space`, `stage`.
 
+## Example
+
+```rust
+fn path_editor() -> impl View {
+    let corner = |x: f32, y: f32| PenPoint::corner(Point::new(x, y));
+    let curve = PenPoint::smooth(Point::new(130.0, 45.0), Point::new(170.0, 45.0));
+    // Open, so a click goes on drawing it, and one on its first point closes it.
+    let path = State::new(PenPath::new([corner(50.0, 120.0), curve, corner(210.0, 120.0)], false));
+    let shown = path.clone();
+    VStack::new((
+        PathEditor::new(path.binding()).stage(Image::new(picture(0.6)).size(260.0, 160.0)),
+        Text::bound(&shown, |path| {
+            let state = if path.closed { "closed" } else { "open" };
+            format!("{} points, {state}", path.points.len())
+        })
+        .foreground(Semantic::InkMuted),
+    ))
+    .spacing(8.0)
+}
+```
+
 Every number above is in `PathEditor.json` beside this card.

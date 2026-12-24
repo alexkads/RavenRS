@@ -980,7 +980,8 @@ impl View for ListView {
             return cx.child(body.as_ref());
         }
         above.push(body);
-        cx.child(&VStack::new(above).spacing(12.0).align(Align::Stretch))
+        // Grows as the grid would on its own, so the grid still takes the rest of the page.
+        cx.child(&VStack::new(above).spacing(12.0).align(Align::Stretch).grow(1.0))
     }
 }
 

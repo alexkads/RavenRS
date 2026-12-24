@@ -9,10 +9,11 @@
 //! and what it was made from, and the same flow, items and clock always give the same run.
 //!
 //! No screen and no GPU: the crate runs on a server or a worker thread. The bridge to the
-//! canvas ([`FlowDefinition::to_graph`], [`FlowDefinition::from_graph`] and
-//! [`Catalog::run_rules`]) speaks the `ravenrs-graphics` model the `FlowCanvas` draws; it is the
-//! feature `canvas`, on by default. With `default-features = false` the crate runs flows with no
-//! drawing in its tree, as a plugin of Raven Pennyworth compiled on its own does.
+//! canvas ([`FlowDefinition::to_graph`], [`FlowDefinition::from_graph`],
+//! [`Catalog::refresh_ports`] and [`Catalog::run_rules`]) speaks the `ravenrs-graphics` model the
+//! `FlowCanvas` draws; it is the feature `canvas`, on by default. With `default-features = false`
+//! the crate runs flows with no drawing in its tree, as a plugin of Raven Pennyworth compiled on
+//! its own does.
 //!
 //! ```
 //! use ravenrs_flows::{

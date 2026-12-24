@@ -57,7 +57,9 @@ impl Step {
             block.kind,
             Kind::Type | Kind::Check | Kind::Mention | Kind::Expect | Kind::Fill | Kind::Select | Kind::Drag
         );
-        if needs_text && block.text.is_none() {
+        // `check layout` and `check still` look at the whole screen, with no text to find.
+        let whole_screen = matches!(block.command(), Some(Command::Layout | Command::Still));
+        if needs_text && block.text.is_none() && !whole_screen {
             return Err(if block.kind == Kind::Drag {
                 "Diga para onde arrastar: #de = #até".to_owned()
             } else if block.kind == Kind::Expect {
@@ -263,5 +265,22 @@ pub fn summary(outcomes: &[Outcome], total: usize) -> String {
         Some(i) => format!("Falhou no passo {} de {total}", i + 1),
         None if passed == total => format!("{passed} de {total} passos passaram"),
         None => format!("{passed} de {total} passos até agora"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_check_of_the_whole_screen_needs_no_text() {
+        let check = |target: &str| {
+            let (target, title) = (target.to_owned(), String::new());
+            Step::of(&Block { kind: Kind::Check, target, text: None, title })
+        };
+        assert_eq!(check("layout"), Ok(Step::Do(Command::Layout)));
+        assert_eq!(check("still"), Ok(Step::Do(Command::Still)));
+        assert_eq!(check("parado"), Ok(Step::Do(Command::Still)));
+        assert!(check("#nome").unwrap_err().contains("texto"), "any other check says what it must find");
     }
 }

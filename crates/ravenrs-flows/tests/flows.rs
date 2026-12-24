@@ -9,7 +9,9 @@ use ravenrs_flows::{
     NodeError, NodeKind, NodeSpec, NodeStatus, Plan, PlanError, Ports, Run, RunError,
 };
 #[cfg(feature = "canvas")]
-use ravenrs_graphics::flow::{FlowGate, FlowNode, FlowNodeStatus, FlowRun, PortDirection};
+use ravenrs_graphics::flow::{
+    FlowGate, FlowGraph, FlowNode, FlowNodeStatus, FlowPort, FlowRun, PortDirection,
+};
 use serde_json::{Value, json};
 
 fn main_port(items: Vec<Item>) -> Ports {
@@ -522,4 +524,105 @@ fn an_input_and_an_output_of_one_name_are_drawn_as_two_ports_and_read_back_as_on
     assert!(graph.edges.iter().all(|e| (rules.follows)(e)), "the debugger follows every connection");
     let manual = catalog.specs().into_iter().find(|s| s.kind == "manual").expect("a start");
     assert_eq!(ravenrs_flows::card(&manual, "x", "X").ports.len(), 1, "a start has no input");
+}
+
+/// A switch by state, with the cases SP and RJ and a node after each way out.
+#[cfg(feature = "canvas")]
+fn by_state() -> FlowDefinition {
+    let state = NodeDef::new("state", "switch")
+        .parameter("value", json!("[uf]"))
+        .parameter("cases", json!(["SP", "RJ"]));
+    FlowDefinition::new("f", "By state")
+        .node(NodeDef::new("start", "manual"))
+        .node(state)
+        .node(NodeDef::new("sp", "set"))
+        .node(NodeDef::new("rj", "set"))
+        .node(NodeDef::new("rest", "set"))
+        .connect("start", "main", "state", "main")
+        .connect("state", "SP", "sp", "main")
+        .connect("state", "RJ", "rj", "main")
+        .connect("state", "otherwise", "rest", "main")
+}
+
+/// Sets the switch of [`by_state`] up with other cases, as an app does on Apply.
+#[cfg(feature = "canvas")]
+fn set_cases(graph: &mut FlowGraph, catalog: &Catalog, cases: Value) {
+    let card = graph.find_node_mut("state").expect("drawn");
+    card.data[ravenrs_flows::GRAPH_KEY]["parameters"]["cases"] = cases;
+    catalog.refresh_ports(graph, "state");
+}
+
+/// The ports of the switch, in the order they are drawn.
+#[cfg(feature = "canvas")]
+fn state_ports(graph: &FlowGraph) -> Vec<&str> {
+    graph.find_node("state").expect("drawn").ports.iter().map(|p| p.id.as_str()).collect()
+}
+
+#[cfg(feature = "canvas")]
+#[test]
+fn a_switch_is_drawn_with_an_output_for_each_case_and_reads_back_as_the_same_flow() {
+    let catalog = Catalog::builtin();
+    let graph = by_state().to_graph(&catalog);
+    assert_eq!(state_ports(&graph), ["main", "SP", "RJ", "otherwise"]);
+    for edge in &graph.edges {
+        assert!(graph.port(&edge.from).is_some(), "{} leaves a port its card has", edge.id);
+        assert!(graph.port(&edge.to).is_some(), "{} reaches a port its card has", edge.id);
+    }
+    assert_eq!(FlowDefinition::from_graph(&graph, &catalog), by_state());
+}
+
+#[cfg(feature = "canvas")]
+#[test]
+fn a_card_takes_the_outputs_of_its_new_cases_and_a_case_that_leaves_takes_its_connection() {
+    let catalog = Catalog::builtin();
+    let flow = by_state().connect("state", ravenrs_flows::ERROR_PORT, "rest", "main");
+    let mut graph = flow.to_graph(&catalog);
+    set_cases(&mut graph, &catalog, json!(["MG", "SP"]));
+    assert_eq!(state_ports(&graph), ["main", "MG", "SP", "otherwise"]);
+    let kept: Vec<_> = flow.connections.into_iter().filter(|c| c.from.port != "RJ").collect();
+    let read = FlowDefinition::from_graph(&graph, &catalog).connections;
+    assert_eq!(read, kept, "only the connection of RJ left; the one of the items that fail stays");
+}
+
+#[cfg(feature = "canvas")]
+#[test]
+fn a_case_named_as_the_input_or_as_another_case_does_not_cut_the_way_in() {
+    let catalog = Catalog::builtin();
+    let mut graph = by_state().to_graph(&catalog);
+    for (cases, ports) in [
+        (json!(["main", "SP", "SP"]), &["in:main", "main", "SP", "otherwise"][..]),
+        (json!(["SP"]), &["main", "SP", "otherwise"][..]),
+    ] {
+        set_cases(&mut graph, &catalog, cases);
+        assert_eq!(state_ports(&graph), ports);
+        let into = graph.edges.iter().find(|e| e.to.node == "state").expect("the way in");
+        assert_eq!(graph.port(&into.to).map(|p| p.direction), Some(PortDirection::Input));
+
+        let drawn = FlowDefinition::from_graph(&graph, &catalog).to_graph(&catalog);
+        assert_eq!(state_ports(&drawn), ports, "the ports to_graph gives");
+        assert_eq!(drawn.edges, graph.edges, "and its connections");
+    }
+}
+
+#[cfg(feature = "canvas")]
+#[test]
+fn a_port_that_stays_keeps_its_label_and_a_card_the_catalog_does_not_know_stays_as_it_is() {
+    let catalog = Catalog::builtin();
+    let mut graph = by_state().to_graph(&catalog);
+    graph.nodes.push(FlowNode::new("note", "note", "A note", 0.0, 400.0).port(FlowPort::output("out")));
+    let card = graph.find_node_mut("state").expect("drawn");
+    card.ports[0].label = Some("Orders".to_owned());
+    card.ports[1].label = Some("São Paulo".to_owned());
+
+    let drawn = graph.clone();
+    for id in ["state", "note", "gone"] {
+        catalog.refresh_ports(&mut graph, id);
+        assert_eq!(graph, drawn, "{id} is set up as it was");
+    }
+
+    set_cases(&mut graph, &catalog, json!(["main", "SP"]));
+    let card = graph.find_node("state").expect("drawn");
+    let labels: Vec<_> = card.ports.iter().map(|p| (p.id.as_str(), p.label.as_deref())).collect();
+    let named = [("in:main", Some("Orders")), ("main", None), ("SP", Some("São Paulo")), ("otherwise", None)];
+    assert_eq!(labels, named);
 }

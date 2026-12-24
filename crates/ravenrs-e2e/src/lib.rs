@@ -42,9 +42,16 @@
 //! [`Locator::collapse`]) and scrolls a part into sight ([`Locator::scroll_into_view`]), even a
 //! row a long list has not built yet. Lists, grids and trees with keys give their rows the test
 //! ids `row:<key>` and `item:<key>`, which stay with the data when it moves.
+//!
+//! An app can have more windows than one, opened with `BuildCx::window`. A session has one until
+//! [`E2e::with_desktop`] gives it screens; from then on it opens the others too, moves and closes
+//! them as the views ask, and passes the keyboard from one to another. [`E2e::window`] takes the
+//! session into one of them, and [`Locator::drag_to_desktop`] drags a part to any screen.
 
 mod actions;
+mod desktop;
 mod error;
+mod layout;
 mod observe;
 mod patience;
 mod query;
@@ -56,8 +63,10 @@ use ravenrs_core::{
     AccessNode, AccessTree, Event, Key, Modifiers, Point, PointerButton, Rect, Role, Size, Toggled,
 };
 use ravenrs_style::Theme;
-use ravenrs_widgets_base::{Ui, View};
+use ravenrs_widgets_base::{Nothing, Ui, View};
 
+use desktop::Desktop;
+pub use desktop::{InWindow, WindowInfo};
 pub use error::{E2eError, E2eResult, ErrorCode};
 pub use observe::FrameObserver;
 pub use query::Query;
@@ -72,22 +81,13 @@ const SCREEN_LINES: usize = 80;
 const DRAG_STEPS: u32 = 8;
 /// How far the pointer moves, on each axis, before a drag looks for where to drop.
 const DRAG_START: f32 = 6.0;
-/// Frames past the first a step may take to settle, so a screen that keeps asking for one
-/// does not hang the test.
 /// Frames of the session's clock a busy node is given to get free, 5 s at 60 a second.
 const BUSY_FRAMES: usize = 300;
 /// Real time a busy node is given after that, for work away from the screen.
 const BUSY_REAL: std::time::Duration = std::time::Duration::from_secs(5);
+/// Frames past the first a step may take to settle, so a screen that keeps asking for one
+/// does not hang the test.
 const SETTLE_FRAMES: u32 = 4;
-
-/// What a session for a window holds until it borrows the window's interface.
-struct Nothing;
-
-impl View for Nothing {
-    fn build(&self, cx: &mut ravenrs_widgets_base::BuildCx<'_>) -> ravenrs_widgets_base::NodeId {
-        cx.empty()
-    }
-}
 
 /// A view running with no window, driven by a test. See the [crate documentation](crate).
 pub struct E2e {
@@ -95,10 +95,15 @@ pub struct E2e {
     tree: AccessTree,
     refs: HashMap<u64, u32>,
     next_ref: u32,
+    /// Where the pointer is: on the desktop, or in the only window.
     pointer: Point,
+    /// The keys [`Self::hold`] keeps down.
+    held: Modifiers,
     clock: f64,
     size: Size,
     observer: Option<Box<dyn FrameObserver>>,
+    /// The other windows and what goes on between them, once [`Self::with_desktop`] gives screens.
+    desktop: Option<Box<Desktop>>,
 }
 
 impl std::fmt::Debug for E2e {
@@ -119,9 +124,11 @@ impl E2e {
             refs: HashMap::new(),
             next_ref: 1,
             pointer: Point::ZERO,
+            held: Modifiers::default(),
             clock: 0.0,
             size: DEFAULT_VIEWPORT,
             observer: None,
+            desktop: None,
         };
         session.frame();
         session
@@ -141,6 +148,8 @@ impl E2e {
     /// while they wait, as they hold the test's in a session with no window.
     pub fn in_window<R>(&mut self, ui: &mut Ui, now: f64, steps: impl FnOnce(&mut Self) -> R) -> R {
         std::mem::swap(&mut self.ui, ui);
+        // A real window is on the system's desktop, not on one this session plays.
+        let desktop = self.desktop.take();
         self.size = self.ui.viewport();
         // The window's clock may be ahead of the session's; the session's only moves forward.
         self.clock = self.clock.max(now);
@@ -148,6 +157,7 @@ impl E2e {
         self.frame();
         let result = steps(self);
         std::mem::swap(&mut self.ui, ui);
+        self.desktop = desktop;
         result
     }
 
@@ -159,7 +169,7 @@ impl E2e {
         self
     }
 
-    /// The running interface, for what this session does not cover.
+    /// The running interface of the window the session is in, for what this session does not cover.
     pub fn ui_mut(&mut self) -> &mut Ui {
         &mut self.ui
     }
@@ -230,11 +240,12 @@ impl E2e {
     }
 
     /// Presses and releases `key` with modifiers held, such as Command for a shortcut. They are let
-    /// go with the key, so what comes next has none.
+    /// go with the key, so what comes next has none but those of [`Self::hold`].
     pub fn press_with(&mut self, key: Key, modifiers: Modifiers) {
         self.observed_key();
+        let modifiers = self.with_held(modifiers);
         self.send(&Event::KeyDown { key: key.clone(), modifiers });
-        self.send(&Event::KeyUp { key, modifiers: Modifiers::default() });
+        self.send(&Event::KeyUp { key, modifiers: self.held });
     }
 
     /// Types `text` where the keyboard focus is, one key per character.
@@ -245,28 +256,22 @@ impl E2e {
     }
 
     fn send(&mut self, event: &Event) {
-        self.ui.handle_event(event);
+        self.deliver(event);
         self.frame();
     }
 
     /// Builds the frames the latest input asks for, until the screen settles (some components,
     /// such as a diagram, need a second frame for their layout), and reads the tree again.
     fn frame(&mut self) {
-        self.ui.update();
+        self.draw();
         for _ in 0..SETTLE_FRAMES {
-            if !self.ui.needs_redraw() {
+            if !self.unsettled() {
                 break;
             }
-            self.ui.update();
+            self.draw();
         }
         self.observed_frame();
-        self.tree = self.ui.access_tree();
-        for node in &self.tree.nodes {
-            if node.id != self.tree.root && !self.refs.contains_key(&node.id) {
-                self.refs.insert(node.id, self.next_ref);
-                self.next_ref += 1;
-            }
-        }
+        self.read();
     }
 
     /// A failure with `code`, `message` and the screen as it is now: what a driver of a
@@ -296,22 +301,8 @@ impl E2e {
             Some(parent) => Some(descendants(&self.tree, self.resolve(parent)?.id)),
             None => None,
         };
-        let reference = match query.reference() {
-            Some(r) => {
-                let number = r.trim_start_matches('e').parse::<u32>().ok();
-                Some(self.refs.iter().find(|(_, n)| Some(**n) == number).map(|(id, _)| *id))
-            }
-            None => None,
-        };
-        Ok(self
-            .tree
-            .nodes
-            .iter()
-            .filter(|n| n.id != self.tree.root)
-            .filter(|n| scope.as_ref().is_none_or(|s| s.contains(&n.id)))
-            .filter(|n| reference.is_none_or(|r| r == Some(n.id)))
-            .filter(|n| query.matches(n))
-            .collect())
+        let found = matching(&self.tree, &self.refs, query);
+        Ok(found.filter(|n| scope.as_ref().is_none_or(|s| s.contains(&n.id))).collect())
     }
 
     /// The one node `query` finds, or why there is not exactly one.
@@ -340,6 +331,9 @@ impl E2e {
     }
 
     fn not_found(&self, query: &Query) -> E2eError {
+        if let Some(elsewhere) = self.elsewhere(query) {
+            return elsewhere;
+        }
         let mut close: Vec<(u32, &AccessNode)> = self
             .tree
             .nodes
@@ -467,7 +461,7 @@ impl E2e {
     }
 
     fn move_to(&mut self, point: Point) {
-        self.pointer = point;
+        self.pointer = self.on_desktop(point);
         self.observed_pointer(point);
         self.send(&Event::PointerMove { position: point });
     }
@@ -480,6 +474,38 @@ impl E2e {
         self.send(&Event::PointerDown { position: point, button });
         self.send(&Event::PointerUp { position: point, button });
     }
+}
+
+/// The nodes of `tree` that `query` matches, whatever they are inside of.
+fn matching<'a>(
+    tree: &'a AccessTree,
+    refs: &HashMap<u64, u32>,
+    query: &Query,
+) -> impl Iterator<Item = &'a AccessNode> {
+    let reference = query.reference().map(|r| {
+        let number = r.trim_start_matches('e').parse::<u32>().ok();
+        refs.iter().find(|(_, n)| Some(**n) == number).map(|(id, _)| *id)
+    });
+    let parts = tree.nodes.iter().filter(move |n| n.id != tree.root);
+    parts.filter(move |n| reference.is_none_or(|r| r == Some(n.id))).filter(move |n| query.matches(n))
+}
+
+/// Gives each node of `tree` seen for the first time the `next` reference.
+fn refer(tree: &AccessTree, refs: &mut HashMap<u64, u32>, next: &mut u32) {
+    for node in &tree.nodes {
+        if node.id != tree.root && !refs.contains_key(&node.id) {
+            refs.insert(node.id, *next);
+            *next += 1;
+        }
+    }
+}
+
+/// The points the pointer goes through as it drags something, up to where it lets go.
+fn way(from: Point, to: Point) -> impl Iterator<Item = Point> {
+    (1..=DRAG_STEPS).map(move |step| {
+        let t = step as f32 / DRAG_STEPS as f32;
+        Point::new(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t)
+    })
 }
 
 /// Every node inside `id`, not counting it.
@@ -571,7 +597,7 @@ impl<'a> Locator<'a> {
     /// Clicks the node unless it has the keyboard focus, then types `text` into it.
     pub fn type_text(self, text: &str) -> E2eResult {
         let (node, point) = self.e2e.target(&self.query)?;
-        if self.e2e.tree.focus != Some(node.id) {
+        if !self.e2e.has_focus(node.id) {
             self.e2e.button(point, PointerButton::Primary);
         }
         self.e2e.type_text(text);
@@ -581,7 +607,7 @@ impl<'a> Locator<'a> {
     /// Clicks the node unless it has the keyboard focus, then presses `key`.
     pub fn press(self, key: Key) -> E2eResult {
         let (node, point) = self.e2e.target(&self.query)?;
-        if self.e2e.tree.focus != Some(node.id) {
+        if !self.e2e.has_focus(node.id) {
             self.e2e.button(point, PointerButton::Primary);
         }
         self.e2e.press(key);
@@ -608,10 +634,8 @@ impl<'a> Locator<'a> {
                 return Err(e);
             }
         };
-        for step in 1..=DRAG_STEPS {
-            let t = step as f32 / DRAG_STEPS as f32;
-            let p = Point::new(from.x + (end.x - from.x) * t, from.y + (end.y - from.y) * t);
-            self.e2e.move_to(p);
+        for point in way(from, end) {
+            self.e2e.move_to(point);
         }
         self.e2e.send(&Event::PointerUp { position: end, button });
         Ok(())
@@ -720,11 +744,15 @@ impl Expect<'_> {
         if self.node()?.disabled { Err(self.fail("expected enabled, it is disabled".into())) } else { Ok(()) }
     }
 
-    /// The node has the keyboard focus.
+    /// The node has the keyboard focus, and its window the keyboard.
     pub fn to_be_focused(&self) -> E2eResult {
         let node = self.node()?;
-        if self.e2e.tree.focus == Some(node.id) {
+        if self.e2e.has_focus(node.id) {
             return Ok(());
+        }
+        if !self.e2e.has_keyboard() {
+            let window = self.e2e.keyboard_window();
+            return Err(self.fail(format!("expected the focus, but the keyboard is in {window}")));
         }
         let focused = self.e2e.tree.focused().map(|n| self.e2e.line_of(n));
         Err(self.fail(format!("expected the focus, which is on {}", focused.as_deref().unwrap_or("nothing"))))

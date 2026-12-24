@@ -1,8 +1,10 @@
 //! `Alert`, `Toaster` and `Badge`, every feature: alerts in each tone, with and without a title, a
 //! button and the thin strip; toasts that come and go in any corner; and badges for status, counts
-//! and categories. A line says what was done last.
+//! and categories, solid over a photo. A line says what was done last.
 
 use ravenrs::prelude::*;
+
+use crate::widgets::imagem::{photo, picture};
 
 /// The control's name, as the session knows it.
 pub const ID: &str = "AlertsDemo";
@@ -45,6 +47,7 @@ impl View for AlertsPage {
         let toasts = cx.use_state(Toasts::new).get();
         let place = cx.use_state(|| 5_usize);
         let lifted = cx.use_state(|| false);
+        let photos = cx.use_state(|| [0.0, 0.5, 1.0].map(|warmth| photo(160, 100, warmth))).get();
 
         let retry = said.clone();
         let review = said.clone();
@@ -124,6 +127,22 @@ impl View for AlertsPage {
         let sample = Badge::new("Fatura paga").tone(Tone::Success);
         let badge_line = format!("A etiqueta diz: {}", sample.text());
 
+        let approved = Badge::new("Aprovada").tone(Tone::Success).icon(IconName::CircleCheck);
+        let rejected = Badge::new("Rejeitada").tone(Tone::Danger);
+        // A translucent color, which a solid badge takes as opaque.
+        let cover = Badge::new("Capa do álbum").color(Color::hex_alpha(0xF5C51899));
+        let over = |image, alt: &str, badge: Badge| {
+            ZStack::new((picture(image, 160.0, 100.0, alt), badge.solid())).align(Align::Center)
+        };
+        let [day, afternoon, sunset] = photos;
+        let over_photos = HStack::new((
+            over(day, "Colinas de dia", approved),
+            over(afternoon, "Colinas à tarde", rejected),
+            over(sunset, "Colinas ao pôr do sol", cover),
+        ))
+        .spacing(12.0)
+        .wrap();
+
         cx.child(
             &VStack::new((
                 VStack::new((heading("Alertas"), alerts)).spacing(8.0).align(Align::Stretch),
@@ -136,7 +155,14 @@ impl View for AlertsPage {
                 ))
                 .spacing(8.0)
                 .align(Align::Start),
-                VStack::new((heading("Etiquetas"), badges, Text::new(badge_line))).spacing(8.0),
+                VStack::new((
+                    heading("Etiquetas"),
+                    badges,
+                    Text::new(badge_line),
+                    Text::new("Sólidas, sobre uma foto: cobrem o fundo e escrevem em preto ou branco."),
+                    over_photos,
+                ))
+                .spacing(8.0),
                 Text::new(said.get()),
             ))
             .spacing(16.0)

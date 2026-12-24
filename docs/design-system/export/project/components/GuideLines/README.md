@@ -49,4 +49,26 @@ Measured from what RavenRS paints, in points. Colors are tokens; `token@N` is th
 
 Builder methods: `disabled`, `grow`, `label`, `loupe`, `max`, `new`, `on_change`, `size`, `space`, `stage`.
 
+## Example
+
+```rust
+fn guide_lines() -> impl View {
+    let guides = State::new(vec![
+        GuideLine::new(Point::new(65.0, 140.0), Point::new(85.0, 20.0)),
+        GuideLine::new(Point::new(195.0, 140.0), Point::new(175.0, 20.0)),
+    ]);
+    let (shown, photo) = (guides.clone(), picture(0.6));
+    VStack::new((
+        // While an end is dragged, the loupe shows the picture larger beside it.
+        GuideLines::new(guides.binding()).loupe(photo.clone()).stage(Image::new(photo).size(260.0, 160.0)),
+        Text::bound(&shown, |all| {
+            let leans: Vec<String> = all.iter().map(|line| format!("{:.1}°", line.lean())).collect();
+            format!("Lean: {}", leans.join(", "))
+        })
+        .foreground(Semantic::InkMuted),
+    ))
+    .spacing(8.0)
+}
+```
+
 Every number above is in `GuideLines.json` beside this card.

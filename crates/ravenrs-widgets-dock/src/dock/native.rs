@@ -154,11 +154,30 @@ impl Desk {
         self.kept.borrow_mut().frames.entry(id).or_default().clone()
     }
 
-    /// Brings a window to the front, with the keyboard.
-    pub(super) fn call(&self, id: u32) {
-        let mut called = self.called.get();
-        *called.entry(id).or_default() += 1;
-        self.called.set(called);
+    /// The window a panel shows in: one of the system, or the one the area is in.
+    pub(super) fn window_of(&self, layout: &DockLayout, id: &str) -> Over {
+        match layout.tree_of(id) {
+            Some(Tree::Window(window)) if self.supported() && layout.screen_rect(id).is_some() => {
+                Over::Window(window)
+            }
+            _ => Over::Area,
+        }
+    }
+
+    /// Brings a window to the front, with the keyboard, unless this part is in it.
+    pub(super) fn call(&self, window: Over) {
+        if window == self.here {
+            return;
+        }
+        match window {
+            Over::Area => self.windows.call(self.main),
+            Over::Window(id) => {
+                let mut called = self.called.get();
+                *called.entry(id).or_default() += 1;
+                self.called.set(called);
+            }
+            Over::Desktop => {}
+        }
     }
 
     /// Where a window let go at `rect` stays: whole on a screen.
@@ -385,6 +404,7 @@ impl View for NativeView {
         let look = Rect { origin: Point::ZERO, size: native.screen.size };
         let mut nodes = vec![self.area.build_native(cx, parts, native, look, self.carries)];
         self.area.build_guide(cx, parts, &mut nodes);
+        self.area.switch_panels(cx, parts, &mut nodes);
         self.area.build_notice(cx, &actions, &mut nodes);
         let held = parts.drag.get().filter(|drag| drag.moving && drag.over == here && !self.carries);
         if let Some(held) = held {

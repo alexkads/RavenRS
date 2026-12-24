@@ -53,7 +53,8 @@ echo "$CHAVE" | rpw ia instalar --chave -
 A house with two servers (the Mac and the fedora) is seen from one. The server of this computer
 lists the other in `[[remote_servers]]` with a credential that holds the key of a **reader**
 there, made on that server's machine with `rpw usuario chave NOME` (a user of Leitores; the key
-shows once: pipe it into `rpw credencial criar NOME --tipo token`); it passes readings on to it (`GET /api/ci/remote?server=NOME&path=/api/ci/...`, only the
+shows once: pipe it into `rpw credencial criar NOME --tipo token`; `rpw usuario revogar-chave`
+ends it, [Operations](operations.md#who-may-do-what)); it passes readings on to it (`GET /api/ci/remote?server=NOME&path=/api/ci/...`, only the
 paths of jobs, queue, builds, a build, its summary and log, history, occupancy, placement and a
 machine). The MCP reads through it: `resumo_geral` brings `outros_servidores`, and `build`, `log`,
 `historico` and `placement` take `servidor`. Nothing acts on the other server this way: `explicar`

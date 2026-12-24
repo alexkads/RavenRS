@@ -217,6 +217,24 @@ impl<T: Animatable> Animated<T> {
         self.exact = target;
     }
 
+    /// Moves the target to `target` and the value along with it by the same amount, with no time in
+    /// between: what the value is part of moved. A value at rest lands there at once, and one on its
+    /// way keeps its distance to the target and its speed, so it arrives when it was going to.
+    ///
+    /// ```
+    /// use ravenrs_animation::{Animated, Transition};
+    ///
+    /// let mut x = Animated::new(0.0_f32);
+    /// x.set_target(100.0, Transition::snappy(), 0.0);
+    /// let before = x.value(0.05);
+    /// x.carry(130.0);
+    /// assert!((x.value(0.05) - (before + 30.0)).abs() < 0.001);
+    /// ```
+    pub fn carry(&mut self, target: T) {
+        self.target = target.to_components();
+        self.exact = target;
+    }
+
     /// The value at time `now`.
     pub fn value(&self, now: f64) -> T {
         if self.is_moving() { T::from_components(self.components(now)) } else { self.exact }

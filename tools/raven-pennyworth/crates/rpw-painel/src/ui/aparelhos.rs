@@ -19,7 +19,7 @@ pub(super) struct Estado {
 }
 
 /// `2026-12-03T08:12:00`, in the time of the server, as `03/12 às 08:12`.
-fn when(date: &Json) -> Option<String> {
+pub(super) fn when(date: &Json) -> Option<String> {
     let (day, time) = date.as_str()?.split_once(['T', ' '])?;
     let mut parts = day.split('-').skip(1);
     let (month, day) = (parts.next()?, parts.next()?);
