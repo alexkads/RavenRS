@@ -34,7 +34,7 @@ cargo xtask web flow-design-board
 python3 -m http.server -d examples/flow-design-board/web 8080
 ```
 
-On Linux and Windows, run `cargo run --manifest-path examples/flow-design-board/Cargo.toml --release` and check that you can drag a shape onto a frame and turn it by its handle; hide a piece in Camadas and show it again; Exportar as PNG; Salvar, close and open again.
+On Linux and Windows, run `cargo run --manifest-path examples/flow-design-board/Cargo.toml` and check that you can drag a shape onto a frame and turn it by its handle; hide a piece in Camadas and show it again; Exportar as PNG; Salvar, close and open again.
 
 ## End-to-end tests (Raven Test Studio)
 

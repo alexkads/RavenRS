@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 
+pub use pen::{PathEditor, PenPath, PenPoint, PenSegment};
 use ravenrs_animation::Spring;
 use ravenrs_core::{
     AccessAction, Color, CursorIcon, ImageData, ImageQuad, Key, PathElement, PathFill, Point, Quad, Rect,
@@ -22,18 +23,33 @@ use crate::context::{BuildCx, Drag, DragPhase, NodeId, Paint, PaintCx, Semantics
 use crate::util::{self, stroke_outline};
 use crate::zoom::{ZoomRange, ZoomView, zoom_percent, zoom_stop};
 
+mod brush;
+mod gradient;
+mod guides;
+mod liquify;
 mod overlays;
+mod parametric;
+mod pen;
+mod ruler_guides;
 mod transform;
 mod video;
 mod viewing;
+mod warp;
 
+pub use brush::BrushOverlay;
+pub use gradient::{Gradient, GradientHandles, GradientKind};
+pub use guides::{GuideLine, GuideLines};
+pub use liquify::{LiquifyBrush, LiquifyStroke, LiquifyTool};
 pub use overlays::{
     CompositionGuide, ContentSpace, Eyedropper, EyedropperArea, EyedropperState, Marquee, RubberBand,
     RuleOfThirdsGrid,
 };
+pub use parametric::{ParametricCurve, ToneRegion, ToneRegions};
+pub use ruler_guides::{GuideAxis, RulerGuide, RulerGuides};
 pub use transform::{BoxHandle, BoxTransform, CropArea, CropOverlay, Protractor, TransformHandles};
 pub use video::{FrameSource, VideoPreview};
 pub use viewing::{CompareMode, CompareSide, CompareView, ImageLightbox, LightboxItem};
+pub use warp::{WarpHandles, WarpMesh};
 
 // ---------------------------------------------------------------------------------------------
 // Histogram

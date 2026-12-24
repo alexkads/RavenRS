@@ -31,6 +31,26 @@ const REMOTE_LIMIT: Duration = Duration::from_secs(5);
 pub const FLEET_PATH: &str = "/api/ci/fleet";
 /// The key of the core's file where the other servers are.
 const SETTING: &str = "remote_servers";
+/// Where a server passes a reading on to another server it reads (#1370):
+/// `GET /api/ci/remote?server=NOME&path=/api/ci/...&...`.
+pub const REMOTE_PATH: &str = "/api/ci/remote";
+/// The paths of another server that this one passes on, all of them only reading: the jobs, the
+/// queue, the builds, a build with its summary and its log, the history and the placement.
+pub const REMOTE_READS: [&str; 11] = [
+    "/api/ci/jobs",
+    "/api/ci/queue",
+    "/api/ci/builds",
+    "/api/ci/build",
+    "/api/ci/build/summary",
+    "/api/ci/log",
+    "/api/ci/history",
+    "/api/ci/occupancy",
+    "/api/ci/placement",
+    "/api/ci/machine",
+    "/api/ci/overview",
+];
+/// How long another server has to answer a reading passed on: a log can be long.
+const READ_LIMIT: Duration = Duration::from_secs(30);
 
 /// What a machine is to this server.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -326,7 +346,85 @@ fn ask(url: &str, key: &str) -> Result<Fleet, NoAnswer> {
     }
 }
 
+/// `text` as a value of a query: what is not a letter, a digit or `-._~` goes as `%XX`.
+fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 impl Ci {
+    /// What the other server `name` answers the reading `path` with `query` (#1370), asked with
+    /// the key of a reader that the configuration gives it. Only the paths of [`REMOTE_READS`] go:
+    /// a session that reads through this server never acts on the other one.
+    pub fn read_remote(
+        &self,
+        name: &str,
+        path: &str,
+        query: &[(&str, &str)],
+    ) -> Result<serde_json::Value, CiError> {
+        if !REMOTE_READS.contains(&path) {
+            let paths = REMOTE_READS.join(", ");
+            return Err(CiError::settings("path", format!("{path} não se lê de outro servidor; só {paths}")));
+        }
+        let servers = self.remote_servers()?;
+        let Some(server) = servers.iter().find(|server| server.name == name) else {
+            let known: Vec<&str> = servers.iter().map(|server| server.name.as_str()).collect();
+            let said = if known.is_empty() { "nenhum".to_owned() } else { known.join(", ") };
+            return Err(CiError::unavailable(format!(
+                "este servidor não lê nenhum servidor chamado {name} (lê: {said}); acrescente-o em [[remote_servers]]"
+            )));
+        };
+        let Some(key) = self.credential(&server.key) else {
+            return Err(CiError::unavailable(format!("a credencial {} não está no cofre", server.key)));
+        };
+        let mut url = format!("{}{path}", server.url.trim_end_matches('/'));
+        for (i, (field, value)) in query.iter().enumerate() {
+            url.push(if i == 0 { '?' } else { '&' });
+            url.push_str(&format!("{}={}", encode(field), encode(value)));
+        }
+        let client = ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(READ_LIMIT))
+            .build()
+            .new_agent();
+        let mut answer =
+            client
+                .get(&url)
+                .header("Authorization", &format!("Bearer {}", key.trim()))
+                .call()
+                .map_err(|e| CiError::unavailable(format!("o servidor {name} não respondeu: {e}")))?;
+        let body = answer
+            .body_mut()
+            .with_config()
+            .limit(16 * 1024 * 1024)
+            .read_to_string()
+            .map_err(|e| CiError::failed(format!("a resposta de {name}: {e}")))?;
+        let status = answer.status().as_u16();
+        let said = || {
+            serde_json::from_str::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|value| value.get("message").and_then(|m| m.as_str()).map(str::to_owned))
+                .unwrap_or_else(|| body.chars().take(200).collect())
+        };
+        match status {
+            200..=299 => serde_json::from_str(&body)
+                .map_err(|e| CiError::failed(format!("{name} respondeu o que este servidor não lê: {e}"))),
+            401 | 403 => {
+                Err(CiError::failed(format!("{name} não aceita a chave: faça uma chave de leitor lá")))
+            }
+            404 => Err(CiError::unavailable(format!("{name}: {}", said()))),
+            400 => Err(CiError::settings("consulta", format!("{name}: {}", said()))),
+            status => Err(CiError::failed(format!("{name} respondeu {status}: {}", said()))),
+        }
+    }
+
     /// The machines of this server, its own first: those of the agents, and those a template may
     /// bring one up on. `executors` and `version` are this server's.
     pub fn machines(&self, executors: usize, version: &str) -> Result<Vec<FleetMachine>, CiError> {

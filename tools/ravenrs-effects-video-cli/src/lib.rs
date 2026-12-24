@@ -25,6 +25,7 @@
 
 pub mod agent;
 pub mod engine;
+pub mod gpu;
 pub mod pieces;
 pub mod pipeline;
 pub mod projector;

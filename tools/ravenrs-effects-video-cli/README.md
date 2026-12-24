@@ -21,7 +21,7 @@ ravenrs-effects-video-cli doctor
 
 `doctor` says the embedded engine's version and how many commands and effects it has. It also says whether `claude` is installed and logged in, which local models there are, and whether the open window (`--window`) can be driven: only that needs the EffectCraft app's `effectcraft-cli`, looked for in `RAVENRS_EFFECTCRAFT_CLI`, then `PATH`, then `~/Projects/effectcraft/target/release`, then `/Applications/EffectCraft.app`.
 
-`RAVENRS_EFFECTCRAFT_CLI` set to an `effectcraft-cli` makes every session run that program instead of the embedded engine (to compare the two, or to try a newer fork). Set to a program that is not there, `doctor` and `prompt` say so and exit with 2. The embedded engine renders on the CPU: `--gpu` says so and goes on; it takes effect only with the program.
+`RAVENRS_EFFECTCRAFT_CLI` set to an `effectcraft-cli` makes every session run that program instead of the embedded engine (to compare the two, or to try a newer fork). Set to a program that is not there, `doctor` and `prompt` say so and exit with 2. `--gpu` (and `Start { gpu: true }` for a library) attaches the engine's own GPU compositor to the embedded session: wgpu, so Metal on a Mac, Vulkan or Direct3D 12 elsewhere. It prints the adapter, and at the end how many frames the GPU rendered (`Session::gpu`); with no usable adapter it says why and renders on the CPU. A program engine gets `--gpu` passed on.
 
 ## Commands
 
@@ -29,8 +29,8 @@ ravenrs-effects-video-cli doctor
 |---|---|
 | `prompt "<texto>" --out video.mp4 [--size 1280x720] [--fps 30] [--duration 5] [--lottie] [--engine local\|claude] [--model M] [--max-turns 40] [--budget-usd 1] [--workdir DIR] [--window]` | The agent edits `video.ecproj`; then the CLI renders `video.mp4`, checks it and draws `video.frames.png`; with `--lottie` it exports `video.json` and prints the export's warnings and what `ravenrs-lottie` does not draw. |
 | `mcp [--workdir DIR] [--project P.ecproj] [--autosave] [--allow-scripts] [--window]` | The MCP server on stdio. With `--allow-scripts`, `run_script` runs JavaScript in the engine, held to the folder like everything else: each command the script runs is checked, and its files are read and written only inside the folder (it needs the fork's `--automation-allow-scripts`). Without it, `run_script` says how to turn it on. |
-| `projector <pasta> --out galeria.mp4 [--style quente\|desbotado\|prata] [--seconds 5] [--order nome\|data\|aleatória] [--format 16:9\|9:16\|1:1] [--burn-last] [--music trilha.mp3] [--captions legendas.csv] [--lens] [--dust] [--wall escuro\|parede\|tela\|sala-3d] [--gpu] [--window] [--workdir DIR]` | The projector gallery, rendered, with its project and contact sheet. |
-| `projector --template modelo.ecproj [--style …] [--seconds 5] [--format …] [--burn-last] [--lens] [--dust] [--wall …]` | The gallery as a template to open in EffectCraft, with grey slides to replace and no file named ([below](#the-template)). |
+| `projector <pasta> --out galeria.mp4 [--style quente\|desbotado\|prata] [--seconds 5] [--order nome\|data\|aleatória] [--format 16:9\|9:16\|4:5\|1:1] [--burn-last] [--music trilha.mp3] [--captions legendas.csv] [--lens] [--dust] [--no-grain] [--wall escuro\|parede\|tela\|sala-3d] [--gpu] [--window] [--workdir DIR]` | The projector gallery, rendered, with its project and contact sheet. |
+| `projector --template modelo.ecproj [--style …] [--seconds 5] [--format …] [--burn-last] [--lens] [--dust] [--no-grain] [--wall …]` | The gallery as a template to open in EffectCraft, with grey slides to replace and no file named ([below](#the-template)). |
 | `storyboard <cenas.json> --out video.mp4 [--workdir DIR] [--window]` | Scenes in order, each a title over a colour or a photo, joined by a dissolve; rendered and checked ([below](#the-storyboard)). |
 | `render <projeto.ecproj> --out x.mp4 [--gpu]` | Renders a project, with no AI. |
 | `frames <projeto.ecproj> --times 0,1,2 --out folha.png` | A contact sheet of a project. |
@@ -202,6 +202,16 @@ What it showed:
 
 `--gpu` is about 14% slower here: `Camera Lens Blur` (the focus) and `Film Dust` run on the CPU, so each frame goes to the GPU and back. It stays off by default.
 
+The embedded engine on the GPU (#1388), MacBook Pro M2 Pro (Metal), 20/12/2026, dev profile, while another job kept the machine at a load of 10 to 16: `render` of the four-photo test gallery (4 s, 120 frames at 1920x1080), alternating, twice each:
+
+| | Render |
+|---|---|
+| CPU | 11.3 s, 14.6 s |
+| `--gpu` (compositor fixed to the GPU, `EFFECTCRAFT_RQ_RENDERER=gpu`) | 14.2 s, 11.9 s |
+| `--gpu` (the engine measures and picks) | 15.6 s, 11.9 s |
+
+Every frame went through the GPU (`120 quadros renderizados na GPU`), and the whole export still takes the same time: the H.264 encoder is software (about 9 s of it), and the projector's focus and dust run on the CPU. Rendering alone is faster: the export's own measurement on its first frames gives 104 ms a frame on the GPU against 214 ms on the CPU, cold, and 75 against 120 with the pipelines built. A preview frame (`render_frame`, 1280 px, PNG over the pipe) takes about 146 ms on the GPU and 181 ms on the CPU. The preview follows the project's Auto renderer: the first frames of a comp alternate between the two, CPU first, then it stays on the faster one.
+
 
 ## As a library
 
@@ -240,7 +250,7 @@ A request that does not finish (cancelled, out of turns, over budget, failed) le
 - the agent: "deixa desbotado e o último slide queima" with a recorded model gives the steps in order, changes the style and puts `Film Burn` on the last slide only, keeping the same slide layers; cancelling and running out of turns leave the project as it was;
 - the MCP server: the same commands as `effectcraft-cli` (all of them), the prompts with their arguments, the resources, and a path outside the folder refused;
 - the Claude brain through `fake/claude.rs`, a CLI that reads `--mcp-config` and calls the real server as the real one does: the steps as they happen, the cost, the video checked; refused before running when logged out or missing; stopped past the budget with no MP4;
-- with no `effectcraft-cli` on the computer (no variable, a bare `PATH`, an empty home): `doctor` says "motor embutido" with its commands and effects, and `projector` makes the gallery; `--gpu` warns and renders on the CPU; a session runs in this process and refuses a path outside its folder;
+- with no `effectcraft-cli` on the computer (no variable, a bare `PATH`, an empty home): `doctor` says "motor embutido" with its commands and effects, and `projector` makes the gallery; `--gpu` says where it renders (on a Mac, the Metal adapter, and every frame of the video through the GPU compositor); a frame and an export of the embedded engine on the GPU match the CPU's (within the compositor's tolerance), or skip, saying why, without an adapter; a session runs in this process and refuses a path outside its folder;
 - against the `effectcraft-cli` of the fork, when there is one: the same commands, and the same gallery (size, frames, length, and mean light within 1% at eight moments);
 - `RAVENRS_EFFECTCRAFT_CLI` naming a program that is not there: `doctor` and `prompt` say so and exit with 2;
 - the pieces: a colour that is not `#rrggbb` refused; the brand kept and given back; the lower third with its name, line and the brand's colour over a photo, the preview background gone; the logo reveal with the brand's picture, which follows the hidden shape and shows above the name at the end; every format of `export` written; the resources with every effect and command of the engine; the new prompts;

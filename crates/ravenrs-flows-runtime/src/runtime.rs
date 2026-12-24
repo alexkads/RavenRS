@@ -583,6 +583,19 @@ impl Runtime {
         Ok(Held { held, cancel })
     }
 
+    /// Gives back `id`, which `worker` holds but does not run: it goes to the queue again, due now
+    /// for any worker, from the steps it kept. What a host does when the worker it gave the run to
+    /// never got it (the answer was lost on the way). Whether `worker` held it; when it did not,
+    /// nothing changes.
+    pub fn release(&self, id: &str, worker: &str) -> Result<bool, StoreError> {
+        let changed = self.db().execute(
+            "UPDATE runs SET status = 'queued', worker = NULL, lease_until = NULL
+             WHERE id = ?1 AND worker = ?2 AND status = 'running'",
+            params![id, worker],
+        )?;
+        Ok(changed == 1)
+    }
+
     /// Ends `id`, which `worker` ran elsewhere, as `outcome` says; its status after.
     /// [`StoreError::NotHeld`] when `worker` no longer holds it, and then nothing changes.
     pub fn finish(&self, id: &str, worker: &str, outcome: &RunOutcome) -> Result<RunStatus, StoreError> {

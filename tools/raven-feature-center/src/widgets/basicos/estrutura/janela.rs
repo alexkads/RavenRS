@@ -48,7 +48,8 @@ impl View for WindowBarsPage {
             .menu("Exibir")
             .item(item("Tela cheia", "⌃⌘F"));
 
-        // A rail of tools: one with variants and a key, a line between groups, a drag out of it.
+        // A rail of tools: one with variants and a key that works (R, and Shift+R for the next of
+        // the group), a line between groups, a drag out of it.
         let said_drag = event.clone();
         let rail =
             ToolRail::new(tool.binding(), [(IconName::MousePointer, TOOLS[0]), (IconName::Type, TOOLS[1])])
@@ -60,6 +61,7 @@ impl View for WindowBarsPage {
                 )
                 .tool(ToolRailItem::new(IconName::Ruler, TOOLS[4]).shortcut("U"))
                 .width(88.0)
+                .shortcut_keys(true)
                 .on_drag_tool(move |index, drag| {
                     if drag.phase == DragPhase::End {
                         said_drag.set(format!(

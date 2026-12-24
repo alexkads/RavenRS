@@ -28,6 +28,7 @@
 mod agentes;
 mod app;
 mod apply;
+mod avisos;
 mod backup;
 mod chave;
 mod cli;
@@ -39,6 +40,7 @@ mod machines;
 mod mcp;
 mod no_servidor;
 mod plugins;
+mod rede;
 mod remote;
 mod saida;
 mod self_test;

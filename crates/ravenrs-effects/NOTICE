@@ -6,9 +6,9 @@ alexkads/effectcraft fork carries it (https://github.com/alexkads/effectcraft, a
 https://github.com/storytold/effectcraft), commit b3ec3885ee883b8465c77684b5473776d33192e3
 (version 0.26.0, branch claude/filmdust-testes of alexkads/effectcraft#2): its crates time, geom, color, raster, path, keyframe, project, text, effects,
 track, segment, sam2, model, render, media, export, expr, lottie, interchange, pdf, psd, aep,
-svg, engine, host, automation, script, plugin and helper-host, brought together as modules of
-this one crate by scripts/storytold/convert.py. Its window (ui-egui), its GPU compositor (gpu),
-its apps and its xtask are not here.
+svg, engine, host, automation, script, plugin, helper-host and gpu (the GPU compositor, on the
+native targets), brought together as modules of this one crate by scripts/storytold/convert.py.
+Its window (ui-egui), its apps and its xtask are not here.
 
 EffectCraft
 Copyright (c) 2026 ArtCraft Team and the EffectCraft contributors.

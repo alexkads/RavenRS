@@ -9,7 +9,7 @@ use ravenrs_app::{ActionInput, Object, ObjectSpace, Query, SpaceError, Value};
 use ravenrs_app_ui::Session;
 use ravenrs_core::{AccessAction, Event, Point, PointerButton, Primitive, Quad, Rect, Role, Size, Toggled};
 use ravenrs_style::{Semantic, Theme};
-use ravenrs_widgets::{Ui, WindowKey};
+use ravenrs_widgets::{ScreenId, ScreenInfo, Ui, WindowKey};
 
 use raven_feature_center::seed::PASSWORD;
 use raven_feature_center::{memory_database, watched};
@@ -2234,10 +2234,12 @@ fn the_chat_sends_interrupts_an_answer_and_shows_one_with_a_link_and_a_document(
     // An example is sent, and the button that sends becomes the one that interrupts.
     c.press("Como eu começo?");
     assert!(c.says("Enviado: Como eu começo?"), "{:?}", c.texts());
-    assert!(c.has_name("Interromper a resposta") && !c.has_name("Enviar"), "{:?}", c.texts());
+    // The two chats of the same conversation, further down, keep their own buttons.
+    let sends = |c: &mut Center| c.texts().iter().filter(|t| t.as_str() == "Enviar").count();
+    assert!(c.has_name("Interromper a resposta") && sends(&mut c) == 2, "{:?}", c.texts());
     c.press("Interromper a resposta");
     assert!(c.says("Respostas interrompidas: 1"), "{:?}", c.texts());
-    assert!(c.has_name("Enviar") && !c.has_name("Interromper a resposta"), "{:?}", c.texts());
+    assert!(sends(&mut c) == 3 && !c.has_name("Interromper a resposta"), "{:?}", c.texts());
 
     // Written and sent with Enter, and interrupted with Escape.
     c.type_into("Pergunte algo", "oi");
@@ -3704,4 +3706,147 @@ fn the_video_preview_plays_pauses_and_goes_to_a_frame() {
             .find(|n| n.role == Role::Slider && n.value.as_deref() == Some("0:01.04 / 0:02.00"))
             .is_some();
     assert!(position, "{:?}", c.texts());
+}
+
+#[test]
+fn the_same_conversation_reads_from_the_phone_and_from_the_inbox() {
+    let mut c = Center::memory("ana");
+    c.press("Conversa");
+    c.settle();
+    // participants, viewer: the two sides of one list, with names and the line of the conversation.
+    assert!(c.says("Celular da Maria") && c.says("Caixa de entrada da Ana"), "{:?}", c.texts());
+    assert!(c.says("Ana assumiu · bot pausado"));
+    assert!(c.says("Bot da sessão"));
+    // internal, receipt: the note of the team and where the messages stand.
+    assert!(c.says("Nota interna"), "{:?}", c.texts());
+    assert!(c.says("Lida") && c.says("Não enviada"));
+    // on_retry: the failed message goes again, once, for both sides.
+    c.press("Tentar de novo");
+    assert!(c.says("De novo: a mensagem 5"), "{:?}", c.texts());
+    assert!(!c.says("Não enviada") && c.says("Entregue"));
+}
+
+#[test]
+fn the_document_tabs_say_their_color_with_the_tab() {
+    let mut c = Center::memory("ana");
+    c.press("Documentos abertos");
+    c.settle();
+    // color_name: the color that tells the tabs apart is said with each one, not only shown.
+    let tree = c.ui.access_tree();
+    let tabs: Vec<_> = tree.nodes.iter().filter(|n| n.role == Role::Tab).collect();
+    assert!(!tabs.is_empty(), "{:?}", c.texts());
+    for tab in tabs {
+        let said = tab.description.as_deref().unwrap_or_default();
+        assert!(said.starts_with("etiqueta "), "{:?} says {said:?}", tab.name);
+    }
+}
+
+/// ImageGrid (#1340): the contact sheet of 5 000 photos that builds only the rows in view, the zoom
+/// that lays out the columns again, the choice of several, of one and of none, and the opening,
+/// the right click and the cells in view, each written on a line.
+#[test]
+fn the_image_grid_builds_the_rows_in_view_and_selects_by_click_and_keyboard() {
+    let mut c = Center::memory("ana");
+    c.press("Grade de miniaturas");
+    c.settle();
+    // new, label, mode, height: the three grids, under their names.
+    for grid in ["Fotos do ensaio", "Escolha da capa", "Só para ver"] {
+        assert!(c.ui.access_tree().find(Role::ListBox, grid).is_some(), "{grid}: {:?}", c.texts());
+    }
+    // key, cell_name, cell_size, cell_height, spacing: only what shows is built.
+    let built = c
+        .ui
+        .access_tree()
+        .nodes
+        .iter()
+        .filter(|n| {
+            n.role == Role::ListBoxOption && n.name.as_deref().is_some_and(|name| name.starts_with("Foto "))
+        })
+        .count();
+    assert!(built > 0 && built < 200, "{built} of 5 000");
+    // on_visible: the cells in view, from the first.
+    assert!(c.says("À vista: 1 a"), "{:?}", c.texts());
+    // selection with Shift: from the first to the third.
+    let third = c.bounds(Role::ListBoxOption, "Foto 3").center();
+    c.ui.handle_event(&Event::KeyUp {
+        key: ravenrs_core::Key::Other("none".into()),
+        modifiers: ravenrs_core::Modifiers { shift: true, ..ravenrs_core::Modifiers::default() },
+    });
+    c.ui.handle_event(&Event::PointerMove { position: third });
+    c.ui.handle_event(&Event::PointerDown { position: third, button: PointerButton::Primary });
+    c.ui.handle_event(&Event::PointerUp { position: third, button: PointerButton::Primary });
+    c.ui.handle_event(&Event::KeyUp {
+        key: ravenrs_core::Key::Other("none".into()),
+        modifiers: ravenrs_core::Modifiers::default(),
+    });
+    c.settle();
+    assert!(c.says("Escolhidas: 3"), "{:?}", c.texts());
+    // on_context_menu: a right click on a photo outside the selection takes it alone.
+    let tenth = c.bounds(Role::ListBoxOption, "Foto 10").center();
+    c.ui.handle_event(&Event::PointerMove { position: tenth });
+    c.ui.handle_event(&Event::PointerDown { position: tenth, button: PointerButton::Secondary });
+    c.ui.handle_event(&Event::PointerUp { position: tenth, button: PointerButton::Secondary });
+    c.settle();
+    assert!(c.says("Menu da foto 10") && c.says("Escolhidas: 1"), "{:?}", c.texts());
+    // on_activate: Enter opens the photo the keyboard is on.
+    let grid = c.ui.access_tree().find(Role::ListBox, "Fotos do ensaio").map(|n| n.id).expect("the grid");
+    c.ui.perform_action(grid, AccessAction::Focus);
+    c.key(ravenrs_core::Key::Enter);
+    assert!(c.says("Aberta a foto 10"), "{:?}", c.texts());
+    // The zoom lays the columns out again and keeps the selection.
+    c.press("Maior");
+    assert!(c.says("Zoom: 160") && c.says("Escolhidas: 1"), "{:?}", c.texts());
+    // Mode Single in the cover picker; mode None ignores the click.
+    let cover = c.bounds(Role::ListBoxOption, "Capa 4").center();
+    c.ui.handle_event(&Event::PointerMove { position: cover });
+    c.ui.handle_event(&Event::PointerDown { position: cover, button: PointerButton::Primary });
+    c.ui.handle_event(&Event::PointerUp { position: cover, button: PointerButton::Primary });
+    c.settle();
+    assert!(c.says("Capa: 4"), "{:?}", c.texts());
+}
+
+#[test]
+fn the_screens_are_listed_by_name_and_a_window_fills_the_one_picked() {
+    let mut c = Center::memory("ana");
+    c.press("Telas e janelas");
+    assert!(c.says("Sem outras janelas"), "no platform, no screens: {:?}", c.texts());
+    let windows = c.ui.windows();
+    windows.set_supported(true);
+    windows.set_screen_info(vec![
+        ScreenInfo::new(
+            "Built-in Retina Display",
+            Rect::new(0.0, 0.0, 1512.0, 982.0),
+            (3024, 1964),
+            2.0,
+            true,
+        ),
+        ScreenInfo::new("EPSON PJ", Rect::new(1512.0, 0.0, 1920.0, 1080.0), (1920, 1080), 1.0, false),
+    ]);
+    windows.set_place(WindowKey::MAIN, Point::new(100.0, 100.0), Size::new(1200.0, 800.0), 1.0);
+    c.settle();
+    assert!(c.says("Built-in Retina Display · 1512 × 982"), "{:?}", c.texts());
+    assert!(c.says("Onde está o app") && c.says("Principal"), "{:?}", c.texts());
+    assert!(c.says("Nenhuma janela aberta"));
+    c.press("Abrir em EPSON PJ · 1920 × 1080");
+    assert!(c.says("Tela cheia em EPSON PJ · 1920 × 1080"), "{:?}", c.texts());
+    assert!(c.says("Id guardado: EPSON PJ · 1920 × 1080"));
+    let request = c.ui.child_windows()[0].clone();
+    assert_eq!(request.full_screen().map(ScreenId::as_str), Some("EPSON PJ · 1920 × 1080"));
+    c.press("Janela");
+    assert!(c.says("Janela no retângulo"), "{:?}", c.texts());
+    assert_eq!(c.ui.child_windows()[0].full_screen(), None);
+    // The projector is unplugged: the id stays, and the window waits in its rectangle.
+    c.press("Tela cheia");
+    windows.set_screen_info(vec![ScreenInfo::new(
+        "Built-in Retina Display",
+        Rect::new(0.0, 0.0, 1512.0, 982.0),
+        (3024, 1964),
+        2.0,
+        true,
+    )]);
+    c.press("Tela cheia");
+    assert!(c.says("A tela guardada não está ligada"), "{:?}", c.texts());
+    c.press("Fechar a janela");
+    assert!(c.says("Nenhuma janela aberta"));
+    assert!(c.ui.child_windows().is_empty());
 }

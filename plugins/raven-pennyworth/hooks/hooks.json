@@ -1,0 +1,16 @@
+{
+  "description": "Antes de cada mensagem, conta à sessão os builds do Raven Pennyworth que quebraram desde a última (rpw avisos --hook). Nunca segura a mensagem.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rpw avisos --hook",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -176,3 +176,21 @@ fn each_step_keeps_when_it_started_and_ended_even_under_a_second() {
     let compile = times.iter().find(|(node, ..)| node == "compile").expect("compile kept its times");
     assert_eq!((compile.1, compile.2), (1_000, Some(1_340)));
 }
+
+/// The worker never got the run (the answer to its claim was lost): the host gives it back, and
+/// another worker takes it; the first one, if it shows up, holds nothing.
+#[test]
+fn a_run_given_back_is_due_again_for_any_worker() {
+    let host = Runtime::in_memory(Catalog::builtin()).expect("opens");
+    let id = host.enqueue(Request::new(flow())).expect("asked for");
+    assert!(host.claim_id(&id, "agent/a/1").expect("claims"));
+    assert!(!host.release(&id, "agent/b/1").expect("asks"), "only the worker that holds it");
+    assert!(host.due().expect("due").is_empty());
+
+    assert!(host.release(&id, "agent/a/1").expect("given back"));
+    assert_eq!(host.get(&id).expect("run").status, RunStatus::Queued);
+    assert_eq!(host.due().expect("due"), vec![id.clone()]);
+    assert!(host.claim_id(&id, "agent/b/1").expect("claims"));
+    assert!(!host.renew(&id, "agent/a/1").expect("asks").held, "the first worker holds nothing");
+    assert!(!host.release(&id, "agent/a/1").expect("asks"));
+}

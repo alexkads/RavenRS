@@ -27,7 +27,8 @@ impl Drop for Running {
 
 pub(crate) fn raven(dir: &PathBuf) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rpw"));
-    command.arg("--dados").arg(dir);
+    // A test speaks to the servers it starts, never to one of the house found on the network.
+    command.env("RPW_SEM_DESCOBERTA", "1").arg("--dados").arg(dir);
     command
 }
 
@@ -645,4 +646,90 @@ fn a_server_told_not_to_look_asks_nobody() {
     let (status, view) = get(&running, "/api/ci/update", Some(&ana));
     assert_eq!((status, &view["status"]), (200, &json!("off")), "{view}");
     assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_key_of_a_program_is_made_on_the_folder_of_the_server_and_reads_only_as_its_user() {
+    // What a server that reads another keeps in remote_servers (#1370): no password, no session.
+    let running = start("chave-de-programa");
+    create_user(&running.dir, "leitor-mac", "Leitores");
+    let made = raven(&running.dir)
+        .args(["usuario", "chave", "leitor-mac", "--nome", "o Mac lê este"])
+        .env("RPW_SERVIDOR", "http://nao-vai-ao-servidor:1")
+        .output()
+        .expect("runs");
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stdout));
+    let key = String::from_utf8_lossy(&made.stdout).trim().to_owned();
+    assert!(key.starts_with("rvk_"), "{key}");
+    let (status, me) = get(&running, "/api/me", Some(&key));
+    assert_eq!((status, &me["roles"]), (200, &json!(["Leitores"])), "{me}");
+    let missing = raven(&running.dir).args(["usuario", "chave", "nao-ha"]).output().expect("runs");
+    assert_eq!(missing.status.code(), Some(2));
+}
+
+/// A second port for the local network (#1380), served by the same core: the Mac keeps 127.0.0.1:8090 for
+/// the `tailscale serve` that holds the 8090 of its address on the tailnet, and is found on the network at
+/// another port. A sign-in on one counts on the other, and a port already taken is refused at once.
+#[test]
+fn a_second_port_for_the_network_is_the_same_server() {
+    let dir = std::env::temp_dir().join(format!("rpw-servir-duas-portas-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    create_user(&dir, "ana", "Leitores");
+    let mut child = raven(&dir)
+        .args(["servir", "--endereco", "127.0.0.1:0", "--endereco-rede", "127.0.0.1:0", "--sem-atualizacao"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the server starts");
+    let mut reader = BufReader::new(child.stdout.take().expect("stdout"));
+    let address_in = |line: &str| {
+        line.split_whitespace()
+            .find_map(|word| word.strip_prefix("http://"))
+            .map(|at| at.trim_end_matches(',').to_owned())
+            .unwrap_or_else(|| panic!("no address in {line:?}"))
+    };
+    let (mut first, mut second) = (String::new(), String::new());
+    reader.read_line(&mut first).expect("it says where");
+    reader.read_line(&mut second).expect("it says the network port");
+    assert!(second.contains("rede local"), "{second}");
+    let main = Running { child, address: address_in(&first), dir };
+    let network = address_in(&second);
+    assert_ne!(main.address, network);
+    let on_the_network = |path: &str, token: Option<&str>| {
+        let mut request = agent().get(&format!("http://{network}{path}"));
+        if let Some(token) = token {
+            request = request.header("Authorization", &format!("Bearer {token}"));
+        }
+        let mut answer = request.call().expect("answered");
+        let status = answer.status().as_u16();
+        (
+            status,
+            serde_json::from_str::<Value>(&answer.body_mut().read_to_string().unwrap_or_default())
+                .unwrap_or(Value::Null),
+        )
+    };
+    assert_eq!(on_the_network("/health", None).0, 200);
+    let signed = token(&main, "ana");
+    assert_eq!(
+        on_the_network("/api/ci/jobs", Some(&signed)),
+        (200, json!([])),
+        "the token of one port counts on the other"
+    );
+
+    // The port for the network taken: refused, saying which.
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let busy = taken.local_addr().expect("its address").to_string();
+    let other = std::env::temp_dir().join(format!("rpw-servir-porta-ocupada-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&other);
+    std::fs::create_dir_all(&other).expect("a folder");
+    let refused = raven(&other)
+        .args(["servir", "--endereco", "127.0.0.1:0", "--endereco-rede", &busy, "--sem-atualizacao"])
+        .output()
+        .expect("runs");
+    assert!(!refused.status.success());
+    let said =
+        String::from_utf8_lossy(&refused.stderr).into_owned() + &String::from_utf8_lossy(&refused.stdout);
+    assert!(said.contains("--endereco-rede") && said.contains(&busy), "{said}");
+    let _ = std::fs::remove_dir_all(&other);
+    drop(main);
 }

@@ -157,9 +157,9 @@ pub(super) fn picture_inks(theme: &Theme) -> (Color, Color) {
 /// laid over.
 #[derive(Default)]
 pub(super) struct OverlayBox {
-    width: Option<f32>,
+    pub width: Option<f32>,
     height: Option<f32>,
-    grow: Option<f32>,
+    pub grow: Option<f32>,
     stage: Option<AnyView>,
     pub space: ContentSpace,
 }

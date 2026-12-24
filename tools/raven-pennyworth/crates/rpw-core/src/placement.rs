@@ -1288,15 +1288,31 @@ fn best_of<'a>(strategy: Strategy, open: &[&'a Estimate]) -> Option<&'a Estimate
     }
 }
 
-/// How far the estimates of a machine were off, on average, from what the builds took: 0.5 is 50%.
-/// Of each pair, the first is what was expected and the second what it was.
+/// The shortest build whose time says something of a forecast: a cron with nothing to do, or a
+/// command that ends at once, takes less, whatever the machine (#1370).
+pub const LEAST_MEASURED_MS: u64 = 10_000;
+
+/// How far the estimates of a machine were off from what the builds took, as the build in the
+/// middle was: 0.5 is 50%. Of each pair, the first is what was expected and the second what it
+/// was. Builds shorter than [`LEAST_MEASURED_MS`] are left out, and the median, not the mean, is
+/// taken: one build forecast at 7 minutes that ended in a third of a second was 1421 times off,
+/// and alone it made the mean of fifty of them 64, the "6402%" of #1370.
 pub fn mean_error(pairs: &[(u64, u64)]) -> Option<f64> {
-    let errors: Vec<f64> = pairs
+    let mut errors: Vec<f64> = pairs
         .iter()
-        .filter(|(_, real)| *real > 0)
+        .filter(|(_, real)| *real >= LEAST_MEASURED_MS)
         .map(|(expected, real)| (*expected as f64 - *real as f64).abs() / *real as f64)
         .collect();
-    (!errors.is_empty()).then(|| errors.iter().sum::<f64>() / errors.len() as f64)
+    if errors.is_empty() {
+        return None;
+    }
+    errors.sort_by(f64::total_cmp);
+    let middle = errors.len() / 2;
+    Some(if errors.len().is_multiple_of(2) {
+        (errors[middle - 1] + errors[middle]) / 2.0
+    } else {
+        errors[middle]
+    })
 }
 
 /// Over how much error a machine is only suggested.
@@ -1805,8 +1821,15 @@ mod tests {
         );
         assert_eq!(view.machine.as_deref(), Some("mac"));
         assert_eq!(view.suggestion.unwrap().machine, "fedora");
-        assert_eq!(mean_error(&[(10, 20), (30, 20)]), Some(0.5));
+        assert_eq!(mean_error(&[(10_000, 20_000), (30_000, 20_000)]), Some(0.5));
         assert_eq!(mean_error(&[]), None);
+        // A build that ends at once says nothing of the forecast, and one far off does not
+        // make the error of all the others (#1370).
+        let mac =
+            [(416_664, 293), (5_391_968, 31_962), (435_375, 454_229), (410_676, 419_151), (402_420, 451_600)];
+        let error = mean_error(&mac).expect("an error");
+        assert!(error < 0.2, "{error}");
+        assert_eq!(mean_error(&[(60_000, 2_000)]), None, "only builds of seconds");
         assert_eq!(error_words(0.32), "erro médio da previsão 32%");
     }
 

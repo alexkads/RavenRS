@@ -1,7 +1,9 @@
 //! `CropOverlay`, `Protractor`, `RuleOfThirdsGrid` and `TransformHandles`, every feature: a crop
 //! with its proportions, guides and limit of turn, straightened by a protractor that shares its
 //! angle, the composition guides side by side, and the handles of a layer with each of their
-//! rules. Every commit writes what it did in a line.
+//! rules. Every commit writes what it did in a line. And `GuideLines`: up to a most of straight
+//! guides over the photo, drawn, moved by their ends, chosen and removed, with a loupe at the end
+//! being dragged.
 
 use ravenrs::prelude::*;
 
@@ -209,7 +211,7 @@ impl View for CropPage {
                 })
                 .disabled(frozen.get())
                 .label("Camada do logotipo")
-                .stage(picture(image, shown.width, shown.height, "Paisagem sob a camada"))
+                .stage(picture(image.clone(), shown.width, shown.height, "Paisagem sob a camada"))
                 .space(ContentSpace::Fit(PHOTO)),
             turning,
             Text::new(layer_line),
@@ -217,8 +219,121 @@ impl View for CropPage {
         .spacing(8.0)
         .align(Align::Start);
 
+        // Guides of perspective: the app would straighten the photo from them.
+        let lines = cx.use_state(Vec::<GuideLine>::new);
+        let most = cx.use_state(|| 4_usize);
+        let lines_off = cx.use_state(|| false);
+        let with_loupe = cx.use_state(|| true);
+        let told_lines = said.clone();
+        let mut drawn = GuideLines::new(lines.binding())
+            .max(most.get())
+            .disabled(lines_off.get())
+            .on_change(move |all| told_lines.set(format!("Guias: {}", all.len())))
+            .label("Guias de perspectiva")
+            .stage(picture(image.clone(), shown.width, shown.height, "Paisagem para as guias"))
+            .space(ContentSpace::Fit(PHOTO));
+        if let Some(photo) = image.clone().filter(|_| with_loupe.get()) {
+            drawn = drawn.loupe(photo);
+        }
+        let leans: Vec<String> = lines.get().iter().map(|l| format!("{}°", decimal(l.lean(), 1))).collect();
+        let (two, four, cleared) = (most.clone(), most.clone(), lines.clone());
+        let perspective = VStack::new((
+            heading("Guias de perspectiva"),
+            note("Arraste para criar; as pontas movem, a linha move inteira; Delete apaga a escolhida."),
+            HStack::new((
+                Button::new("Até 2").style(ButtonStyle::Secondary).on_click(move || two.set(2)),
+                Button::new("Até 4").style(ButtonStyle::Secondary).on_click(move || four.set(4)),
+                Toggle::new(with_loupe.binding()).label("Lupa"),
+                Toggle::new(lines_off.binding()).label("Desligar as guias"),
+                Button::new("Apagar as guias")
+                    .style(ButtonStyle::Secondary)
+                    .on_click(move || cleared.set(Vec::new())),
+            ))
+            .spacing(12.0)
+            .wrap(),
+            drawn,
+            Text::new(if leans.is_empty() {
+                format!("Nenhuma guia, até {}", most.get())
+            } else {
+                format!("Inclinações: {} (até {})", leans.join(", "), most.get())
+            })
+            .foreground(Semantic::InkMuted),
+        ))
+        .spacing(8.0);
+        // The guides of the rulers: pulled out, moved, dropped back to go, locked.
+        let ruler_guides = cx.use_state(|| vec![RulerGuide::horizontal(PHOTO.height / 3.0)]);
+        let guides_locked = cx.use_state(|| false);
+        let pulled = said.clone();
+        let all = ruler_guides.get();
+        let where_they_are = if all.is_empty() {
+            "Nenhuma guia".to_string()
+        } else {
+            all.iter()
+                .map(|g| match g.axis {
+                    GuideAxis::Horizontal => format!("horizontal em {}", g.at.round()),
+                    _ => format!("vertical em {}", g.at.round()),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let cleared = ruler_guides.clone();
+        let rulers = VStack::new((
+            heading("Guias da régua"),
+            note("Arraste da régua de cima ou da esquerda para pôr uma guia; arraste-a de volta à régua para tirar."),
+            HStack::new((
+                Toggle::new(guides_locked.binding()).label("Travar guias"),
+                Button::new("Limpar guias").style(ButtonStyle::Secondary).on_click(move || cleared.set(Vec::new())),
+            ))
+            .spacing(12.0)
+            .wrap(),
+            RulerGuides::new(ruler_guides.binding())
+                .locked(guides_locked.get())
+                .on_change(move |all| pulled.set(format!("{} guias na régua", all.len())))
+                .label("Guias da régua")
+                .thickness(20.0)
+                .disabled(locked.get())
+                .stage(picture(image.clone(), shown.width, shown.height, "Paisagem com guias"))
+                .space(ContentSpace::Fit(PHOTO)),
+            Text::new(format!("Guias: {where_they_are}")),
+        ))
+        .spacing(8.0)
+        .align(Align::Start);
+
+        // The warp of a layer: a mesh to bend, Enter commits and Escape puts it back.
+        let warp_mesh = cx.use_state(|| WarpMesh::grid(Rect::new(0.0, 0.0, PHOTO.width, PHOTO.height), 3, 3));
+        let warp_locked = cx.use_state(|| false);
+        let (warped, cancelled, flattened) = (said.clone(), said.clone(), warp_mesh.clone());
+        let bent = {
+            let flat = WarpMesh::grid(Rect::new(0.0, 0.0, PHOTO.width, PHOTO.height), 3, 3);
+            let now = warp_mesh.get();
+            now.points.iter().zip(&flat.points).filter(|(a, b)| a != b).count()
+                + now.handles.iter().zip(&flat.handles).filter(|(a, b)| a != b).count()
+        };
+        let warping = VStack::new((
+            heading("Deformar a camada"),
+            note("Arraste os pontos e as alças da malha. Enter aplica, Esc volta ao que estava; as setas movem o ponto escolhido."),
+            HStack::new((
+                Toggle::new(warp_locked.binding()).label("Travar a malha"),
+                Button::new("Malha reta").style(ButtonStyle::Secondary).on_click(move || {
+                    flattened.set(WarpMesh::grid(Rect::new(0.0, 0.0, PHOTO.width, PHOTO.height), 3, 3))
+                }),
+            ))
+            .spacing(12.0)
+            .wrap(),
+            WarpHandles::new(warp_mesh.binding())
+                .disabled(warp_locked.get())
+                .on_commit(move |_| warped.set("Deformação aplicada".to_string()))
+                .on_cancel(move || cancelled.set("Deformação cancelada".to_string()))
+                .label("Malha da camada")
+                .stage(picture(image.clone(), shown.width, shown.height, "Paisagem para deformar"))
+                .space(ContentSpace::Fit(PHOTO)),
+            Text::new(format!("Malha: {bent} pontos e alças fora do lugar")),
+        ))
+        .spacing(8.0)
+        .align(Align::Start);
+
         cx.child(
-            &VStack::new((cropping, guides, handles, Text::new(said.get())))
+            &VStack::new((cropping, guides, handles, perspective, rulers, warping, Text::new(said.get())))
                 .spacing(24.0)
                 .padding(if narrow { 0.0 } else { 16.0 })
                 .align(Align::Stretch),

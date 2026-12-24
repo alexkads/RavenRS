@@ -145,6 +145,21 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Fri Dec 18 2026 Alex <alexkads@users.noreply.github.com> - 0.1.33-1
+- The desktop panel shows the version the server runs now, also after a restart it did not follow
+
+* Thu Dec 17 2026 Alex <alexkads@users.noreply.github.com> - 0.1.32-1
+- A build whose answer was lost on the way goes back to the queue, and cancelling one no agent runs ends it at once
+
+* Thu Dec 17 2026 Alex <alexkads@users.noreply.github.com> - 0.1.31-1
+- A second port for the local network, beside the one a proxy uses
+
+* Thu Dec 17 2026 Alex <alexkads@users.noreply.github.com> - 0.1.30-1
+- The memory of a control group leaves out the cache of files the kernel gives back
+
+* Thu Dec 17 2026 Alex <alexkads@users.noreply.github.com> - 0.1.29-1
+- Every session of AI sees every server, and is told when a build breaks
+
 * Sun Dec 13 2026 Alex <alexkads@users.noreply.github.com> - 0.1.28-1
 - Nothing of a build outlives it, not even what detached from its step
 

@@ -32,7 +32,7 @@ cargo xtask web flow-chat-bot
 python3 -m http.server -d examples/flow-chat-bot/web 8080
 ```
 
-On Linux and Windows, run `cargo run --manifest-path examples/flow-chat-bot/Cargo.toml --release` and check that you can drag a block from the left onto the conversation; join two blocks; Testar conversa, then Próximo passo until the end; Salvar, close and open again: the conversation is there.
+On Linux and Windows, run `cargo run --manifest-path examples/flow-chat-bot/Cargo.toml` and check that you can drag a block from the left onto the conversation; join two blocks; Testar conversa, then Próximo passo until the end; Salvar, close and open again: the conversation is there.
 
 ## End-to-end tests (Raven Test Studio)
 

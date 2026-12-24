@@ -81,6 +81,21 @@ impl<T: Transport> Transport for Back<T> {
             let body = serde_json::json!({ "status": "up_to_date", "version": "0.2.0", "message": "" });
             return done(Ok(RemoteResponse::new(200, body.to_string())));
         }
+        if self.back.get() && request.url.ends_with("/api/ci/server") {
+            // Restarted from outside the panel: the server answers as the new version.
+            return self.inner.send(
+                request,
+                Box::new(move |answer| {
+                    done(answer.map(|mut response| {
+                        if let Ok(mut body) = serde_json::from_str::<serde_json::Value>(&response.body) {
+                            body["version"] = serde_json::json!("0.2.0");
+                            response.body = body.to_string();
+                        }
+                        response
+                    }));
+                }),
+            );
+        }
         self.inner.send(request, done);
     }
 }
@@ -206,5 +221,25 @@ fn a_server_of_the_package_shows_the_command_and_no_button() {
         "click Como atualizar | Ver como\nwait sudo dnf upgrade rpw | O comando do pacote\n",
     );
     assert!(!seen.session.snapshot().contains("Atualizar para 0.2.0"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_server_restarted_from_outside_shows_its_new_version_within_a_minute() {
+    let dir = folder("atualiza-por-fora");
+    let mut seen = opened(&dir, InstalledBy::Installer, "ana");
+    let footer = |version: &str| format!("Raven Pennyworth {version} · painel {}", rpw_painel::VERSION);
+    play(&mut seen.session, &format!("wait {} | O rodapé diz a versão de agora\n", footer("0.1.0")));
+    // Restarted by `rpw/atualizar` or `systemctl restart`: the panel did not follow it (#1384).
+    seen.back.set(true);
+    seen.session.advance(61.0);
+    play(
+        &mut seen.session,
+        &format!(
+            "wait {} | O rodapé passa à versão nova sozinho\nwait O servidor agora roda a 0.2.0 | E avisa a troca\n",
+            footer("0.2.0")
+        ),
+    );
+    assert!(!seen.session.snapshot().contains(&footer("0.1.0")));
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -153,6 +153,20 @@ pub struct Labels {
     pub chat_open: String,
     /// The button of a `Chat` that interrupts the answer on its way.
     pub chat_stop: String,
+    /// A note of the team, which the customer does not see, over it.
+    pub chat_internal_note: String,
+    /// Under a message on its way.
+    pub chat_sending: String,
+    /// Under a message that left.
+    pub chat_sent: String,
+    /// Under a message that reached whoever it was for.
+    pub chat_delivered: String,
+    /// Under a message that was read.
+    pub chat_read: String,
+    /// Under a message that did not leave.
+    pub chat_failed: String,
+    /// The button that sends a failed message again.
+    pub chat_retry: String,
     /// The column of dates of a `FileBrowser`.
     pub file_modified: String,
     /// What a `FileBrowser` says of a folder.
@@ -1079,6 +1093,50 @@ pub struct Labels {
     pub flow_pick_port: String,
     /// A `RubberBand`'s name.
     pub rubber_band: String,
+    /// The name of a `WarpHandles`.
+    pub warp_mesh: String,
+    /// The point chosen in a `WarpHandles`.
+    pub warp_mesh_point: String,
+    /// The name of a `PathEditor`.
+    pub pen_path: String,
+    /// How many points a `PathEditor` has and whether it is closed.
+    pub pen_path_points: String,
+    /// Said of an open path of a `PathEditor`.
+    pub pen_path_open: String,
+    /// Said of a closed path of a `PathEditor`.
+    pub pen_path_closed: String,
+    /// The name of a `RulerGuides`.
+    pub ruler_guides: String,
+    /// How many guides a `RulerGuides` has.
+    pub ruler_guides_count: String,
+    /// Said of the guides of a `RulerGuides` when they are locked.
+    pub ruler_guides_locked: String,
+    /// The name of a `ParametricCurve`.
+    pub parametric_curve: String,
+    /// The darkest region of a `ParametricCurve`.
+    pub tone_shadows: String,
+    /// The dark middle of a `ParametricCurve`.
+    pub tone_darks: String,
+    /// The light middle of a `ParametricCurve`.
+    pub tone_lights: String,
+    /// The lightest region of a `ParametricCurve`.
+    pub tone_highlights: String,
+    /// The strip of dividers of a `ParametricCurve`.
+    pub tone_splits: String,
+    /// The name of `GuideLines`.
+    pub guide_lines: String,
+    /// What `GuideLines` says of how many there are, with `{count}` and `{max}`.
+    pub guide_lines_count: String,
+    /// The name of `GradientHandles` over a linear gradient.
+    pub gradient_linear: String,
+    /// The name of `GradientHandles` over a radial gradient.
+    pub gradient_radial: String,
+    /// What `GradientHandles` adds to a radial gradient turned inside out.
+    pub gradient_inverted: String,
+    /// The name of a `BrushOverlay`.
+    pub brush: String,
+    /// What a `BrushOverlay` says of its size, with `{size}` for the radius.
+    pub brush_size: String,
     /// A `Marquee`'s name.
     pub marquee: String,
     /// A `TransformHandles`'s name.
@@ -1504,6 +1562,13 @@ impl Labels {
             chat_photo_loading: texts.get("widgets.chat_photo_loading"),
             chat_open: texts.get("widgets.chat_open"),
             chat_stop: texts.get("widgets.chat_stop"),
+            chat_internal_note: texts.get("widgets.chat_internal_note"),
+            chat_sending: texts.get("widgets.chat_sending"),
+            chat_sent: texts.get("widgets.chat_sent"),
+            chat_delivered: texts.get("widgets.chat_delivered"),
+            chat_read: texts.get("widgets.chat_read"),
+            chat_failed: texts.get("widgets.chat_failed"),
+            chat_retry: texts.get("widgets.chat_retry"),
             file_modified: texts.get("widgets.file_modified"),
             folder_word: texts.get("widgets.folder_word"),
             folder_empty: texts.get("widgets.folder_empty"),
@@ -1959,6 +2024,28 @@ impl Labels {
             flow_output: texts.get("widgets.flow_output"),
             flow_pick_port: texts.get("widgets.flow_pick_port"),
             rubber_band: texts.get("widgets.rubber_band"),
+            warp_mesh: texts.get("widgets.warp_mesh"),
+            warp_mesh_point: texts.get("widgets.warp_mesh_point"),
+            pen_path: texts.get("widgets.pen_path"),
+            pen_path_points: texts.get("widgets.pen_path_points"),
+            pen_path_open: texts.get("widgets.pen_path_open"),
+            pen_path_closed: texts.get("widgets.pen_path_closed"),
+            ruler_guides: texts.get("widgets.ruler_guides"),
+            ruler_guides_count: texts.get("widgets.ruler_guides_count"),
+            ruler_guides_locked: texts.get("widgets.ruler_guides_locked"),
+            parametric_curve: texts.get("widgets.parametric_curve"),
+            tone_shadows: texts.get("widgets.tone_shadows"),
+            tone_darks: texts.get("widgets.tone_darks"),
+            tone_lights: texts.get("widgets.tone_lights"),
+            tone_highlights: texts.get("widgets.tone_highlights"),
+            tone_splits: texts.get("widgets.tone_splits"),
+            guide_lines: texts.get("widgets.guide_lines"),
+            guide_lines_count: texts.get("widgets.guide_lines_count"),
+            gradient_linear: texts.get("widgets.gradient_linear"),
+            gradient_radial: texts.get("widgets.gradient_radial"),
+            gradient_inverted: texts.get("widgets.gradient_inverted"),
+            brush: texts.get("widgets.brush"),
+            brush_size: texts.get("widgets.brush_size"),
             marquee: texts.get("widgets.marquee"),
             transform: texts.get("widgets.transform"),
             crop: texts.get("widgets.crop"),

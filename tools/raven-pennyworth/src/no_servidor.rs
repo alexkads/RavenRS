@@ -41,6 +41,10 @@ pub fn run(words: &[String], json: bool, out: &mut dyn Write) -> Option<Result<i
     if !matches!(first, "agentes" | "plugins" | "usuario") || !crate::apply::to_server(words) {
         return None;
     }
+    // A key of a program is made on the folder of data of the server's machine (#1370).
+    if first == "usuario" && words.get(1).is_some_and(|w| w == "chave") {
+        return None;
+    }
     // `plugins info` and `plugins compilar` read and write this disk: they stay local.
     if first == "plugins"
         && !matches!(words.get(1).map(String::as_str), Some("listar" | "ligar" | "desligar"))

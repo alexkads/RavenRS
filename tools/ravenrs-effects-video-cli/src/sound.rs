@@ -1,5 +1,5 @@
-//! The projector's sound, calculated: the clack of the carousel at each change of slide and the
-//! fan underneath. The engine makes no such sound (it only has `Tone`), so the CLI writes it as a
+//! The projector's sound, calculated: at each change of slide the motor winding, the ratchet of the
+//! carousel turning and the clack of the latch; underneath, the fan and the gears of the drive. The engine makes no such sound (it only has `Tone`), so the CLI writes it as a
 //! WAV, the same in every run: the noise comes from a fixed seed.
 
 use std::path::Path;
@@ -42,8 +42,10 @@ pub fn projector_sound(length: f64, clacks: &[f64], fan: bool) -> Vec<f32> {
                 + (t * 240.0 * std::f32::consts::TAU).sin() * 0.005;
             *sample = brown * 0.05 + hum;
         }
+        gears_turning(&mut samples);
     }
     for (k, &at) in clacks.iter().enumerate() {
+        carousel_advance(&mut samples, at, k as u64);
         let mut noise = Noise::new(1000 + k as u64);
         let start = (at * f64::from(RATE)).round() as usize;
         // The latch: a burst of noise and a ring of metal at 2.4 kHz, at its loudest on the
@@ -63,6 +65,61 @@ pub fn projector_sound(length: f64, clacks: &[f64], fan: bool) -> Vec<f32> {
         *sample = sample.clamp(-1.0, 1.0);
     }
     samples
+}
+
+/// The gears of the drive under the fan, all the time: the teeth meshing (a soft click at 14 Hz,
+/// a little off beat, ringing low) and the train rumbling with them.
+fn gears_turning(samples: &mut [f32]) {
+    let mut noise = Noise::new(31);
+    let period = RATE as f32 / 14.2;
+    let mut next = 0.0f32;
+    let mut tooth = 0usize;
+    while (next as usize) < samples.len() {
+        let start = next as usize;
+        // Every fourth tooth is the worn one, a little louder.
+        let gain = if tooth.is_multiple_of(4) { 0.045 } else { 0.028 };
+        for j in 0..(RATE as usize / 60) {
+            let Some(sample) = samples.get_mut(start + j) else { break };
+            let t = j as f32 / RATE as f32;
+            let body = (t * 1300.0 * std::f32::consts::TAU).sin() * 0.5 + noise.value() * 0.5;
+            *sample += gain * (-t * 520.0).exp() * body;
+        }
+        next += period * (1.0 + noise.value() * 0.06);
+        tooth += 1;
+    }
+}
+
+/// The carousel advancing around a change at `at` seconds: the motor winds up from 0.14 s before
+/// it and down 0.3 s after, and the ratchet ticks while the tray turns. Quieter than the latch, so
+/// the clack stays the loudest moment.
+fn carousel_advance(samples: &mut [f32], at: f64, seed: u64) {
+    let mut noise = Noise::new(5000 + seed);
+    let (before, after) = (0.14f32, 0.30f32);
+    let start = ((at - f64::from(before)).max(0.0) * f64::from(RATE)).round() as usize;
+    let len = ((before + after) * RATE as f32) as usize;
+    let mut phase = 0.0f32;
+    for j in 0..len {
+        let Some(sample) = samples.get_mut(start + j) else { break };
+        let x = j as f32 / len as f32;
+        // The motor: a buzzing whine that rises and falls in pitch with the load.
+        let pitch = 150.0 + 90.0 * (x * std::f32::consts::PI).sin();
+        phase += pitch / RATE as f32;
+        let buzz = (phase.fract() * 2.0 - 1.0) * 0.6 + (phase * std::f32::consts::TAU * 2.0).sin() * 0.4;
+        let envelope = (x * std::f32::consts::PI).sin().powf(0.6);
+        *sample += 0.07 * envelope * buzz;
+    }
+    // The ratchet: a tick every 30 ms while the tray turns.
+    let tick = (0.030 * RATE as f32) as usize;
+    let mut at_tick = start;
+    while at_tick < start + len {
+        for j in 0..(RATE as usize / 100) {
+            let Some(sample) = samples.get_mut(at_tick + j) else { break };
+            let t = j as f32 / RATE as f32;
+            let body = (t * 3100.0 * std::f32::consts::TAU).cos() * 0.5 + noise.value() * 0.5;
+            *sample += 0.16 * (-t * 900.0).exp() * body;
+        }
+        at_tick += tick;
+    }
 }
 
 /// Writes mono samples as a 16-bit WAV.

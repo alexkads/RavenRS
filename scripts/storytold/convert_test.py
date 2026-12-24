@@ -100,6 +100,7 @@ class Rules(unittest.TestCase):
                 "#[cfg(any(feature = \"x\", test))]\npub mod helper;\n"
                 "#[cfg_attr(not(unix), test)]\nfn t() {}\n"
                 "fn exact() { let _ = [\"--exact\", \"gpu::tests::a\"]; }\n"
+                "fn ignored() { let _ = [\"--exact\", \"--ignored\", \"gpu::tests::b\"]; }\n"
                 "#[cfg(test)]\nmod gone;\n"
                 "#[cfg(test)]\n#[path = \"../tests/far.rs\"]\nmod far;\n"
                 "#[doc = include_str!(\"../README.md\")]\npub struct ReadmeExamples;\n"
@@ -146,6 +147,7 @@ class Rules(unittest.TestCase):
         self.assertIn("#[cfg(any())]\npub mod helper;", text)
         self.assertIn("#[cfg_attr(not(unix), test)]", text)
         self.assertIn('"--exact", "one::gpu::tests::a"', text)
+        self.assertIn('"--exact", "--ignored", "one::gpu::tests::b"', text)
         self.assertIn('"other.png"', text)
         # The README beside the module even with the tests off, its example named from our crate.
         self.assertIn('include_str!("README.md")', text)

@@ -69,6 +69,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     ravenrs_core::FontRef::__live_expose(registry);
     ravenrs_core::PositionedGlyph::__live_expose_fields(registry);
     ravenrs_core::GlyphRun::__live_expose_fields(registry);
+    ravenrs_core::PixelFormat::__live_expose_variants(registry);
     ravenrs_core::ImageData::__live_expose_fields(registry);
     ravenrs_core::ImageData::__live_expose(registry);
     ravenrs_core::ImageQuad::__live_expose_fields(registry);
@@ -558,6 +559,10 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::WindowKey::__live_expose(registry);
     crate::WindowPlace::__live_expose_fields(registry);
     crate::WindowPlace::__live_expose(registry);
+    crate::ScreenId::__live_expose_fields(registry);
+    crate::ScreenId::__live_expose(registry);
+    crate::ScreenInfo::__live_expose_fields(registry);
+    crate::ScreenInfo::__live_expose(registry);
     crate::Windows::__live_expose_fields(registry);
     crate::Windows::__live_expose(registry);
     crate::ZoomView::__live_expose_fields(registry);
@@ -748,6 +753,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::ChatMedia::__live_expose_fields(registry);
     crate::ChatMedia::__live_expose(registry);
     crate::ChatAuthor::__live_expose_variants(registry);
+    crate::ChatParticipant::__live_expose_fields(registry);
+    crate::ChatParticipant::__live_expose(registry);
+    crate::ChatReceipt::__live_expose_variants(registry);
     crate::ChatMessage::__live_expose_fields(registry);
     crate::ChatMessage::__live_expose(registry);
     crate::ChatMessage::__live_expose_part1(registry);
@@ -928,6 +936,27 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::TrackMap::__live_expose_fields(registry);
     #[cfg(feature = "charts")]
     crate::TrackMap::__live_expose(registry);
+    crate::BrushOverlay::__live_expose_fields(registry);
+    crate::BrushOverlay::__live_expose(registry);
+    crate::BrushOverlay::__live_expose_builders(registry);
+    crate::BrushOverlay::__live_expose_part1(registry);
+    crate::Gradient::__live_expose_variants(registry);
+    crate::Gradient::__live_expose(registry);
+    crate::GradientKind::__live_expose_variants(registry);
+    crate::GradientHandles::__live_expose_fields(registry);
+    crate::GradientHandles::__live_expose(registry);
+    crate::GradientHandles::__live_expose_builders(registry);
+    crate::GradientHandles::__live_expose_part1(registry);
+    crate::GuideLine::__live_expose_fields(registry);
+    crate::GuideLine::__live_expose(registry);
+    crate::GuideLines::__live_expose_fields(registry);
+    crate::GuideLines::__live_expose(registry);
+    crate::GuideLines::__live_expose_builders(registry);
+    crate::LiquifyTool::__live_expose_variants(registry);
+    crate::LiquifyTool::__live_expose(registry);
+    crate::LiquifyStroke::__live_expose_fields(registry);
+    crate::LiquifyBrush::__live_expose_fields(registry);
+    crate::LiquifyBrush::__live_expose(registry);
     crate::ContentSpace::__live_expose_variants(registry);
     crate::ContentSpace::__live_expose(registry);
     crate::CompositionGuide::__live_expose_variants(registry);
@@ -949,6 +978,27 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::EyedropperArea::__live_expose_fields(registry);
     crate::EyedropperArea::__live_expose(registry);
     crate::EyedropperArea::__live_expose_builders(registry);
+    crate::ToneRegion::__live_expose_variants(registry);
+    crate::ToneRegion::__live_expose(registry);
+    crate::ToneRegions::__live_expose_fields(registry);
+    crate::ToneRegions::__live_expose(registry);
+    crate::ParametricCurve::__live_expose_fields(registry);
+    crate::ParametricCurve::__live_expose(registry);
+    crate::PenPoint::__live_expose_fields(registry);
+    crate::PenPoint::__live_expose(registry);
+    crate::PenSegment::__live_expose_variants(registry);
+    crate::PenSegment::__live_expose(registry);
+    crate::PenPath::__live_expose_fields(registry);
+    crate::PenPath::__live_expose(registry);
+    crate::PathEditor::__live_expose_fields(registry);
+    crate::PathEditor::__live_expose(registry);
+    crate::PathEditor::__live_expose_builders(registry);
+    crate::GuideAxis::__live_expose_variants(registry);
+    crate::RulerGuide::__live_expose_fields(registry);
+    crate::RulerGuide::__live_expose(registry);
+    crate::RulerGuides::__live_expose_fields(registry);
+    crate::RulerGuides::__live_expose(registry);
+    crate::RulerGuides::__live_expose_builders(registry);
     crate::BoxTransform::__live_expose_fields(registry);
     crate::BoxTransform::__live_expose(registry);
     crate::BoxHandle::__live_expose_variants(registry);
@@ -973,6 +1023,11 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::LightboxItem::__live_expose(registry);
     crate::ImageLightbox::__live_expose_fields(registry);
     crate::ImageLightbox::__live_expose(registry);
+    crate::WarpMesh::__live_expose_fields(registry);
+    crate::WarpMesh::__live_expose(registry);
+    crate::WarpHandles::__live_expose_fields(registry);
+    crate::WarpHandles::__live_expose(registry);
+    crate::WarpHandles::__live_expose_builders(registry);
     crate::HistogramScale::__live_expose_variants(registry);
     crate::HistogramChannel::__live_expose_fields(registry);
     crate::HistogramChannel::__live_expose(registry);
@@ -1082,6 +1137,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::FilmstripCell::__live_expose_fields(registry);
     crate::Filmstrip::__live_expose_fields(registry);
     crate::Filmstrip::__live_expose(registry);
+    crate::ImageGridCell::__live_expose_fields(registry);
+    crate::ImageGrid::__live_expose_fields(registry);
+    crate::ImageGrid::__live_expose(registry);
     crate::LogBuffer::__live_expose_fields(registry);
     crate::LogBuffer::__live_expose(registry);
     crate::LogView::__live_expose_fields(registry);
@@ -1175,6 +1233,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     #[cfg(feature = "charts")]
     crate::live::view::<crate::Barcode>(registry);
     crate::live::view::<crate::Breadcrumb>(registry);
+    crate::live::view::<crate::BrushOverlay>(registry);
     crate::live::view::<crate::Button>(registry);
     crate::live::view::<crate::ButtonGroup>(registry);
     crate::live::view::<crate::Calendar>(registry);
@@ -1249,7 +1308,9 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::FormField<crate::AnyView>>(registry);
     crate::live::view::<crate::FormLayout>(registry);
     crate::live::view::<crate::GlassCard<crate::AnyView>>(registry);
+    crate::live::view::<crate::GradientHandles>(registry);
     crate::live::view::<crate::Grid<Vec<crate::AnyView>>>(registry);
+    crate::live::view::<crate::GuideLines>(registry);
     crate::live::view::<crate::HelpTip>(registry);
     crate::live::view::<crate::HeroBanner>(registry);
     crate::live::view::<crate::Histogram>(registry);
@@ -1260,6 +1321,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::Image>(registry);
     #[cfg(feature = "decode")]
     crate::live::view::<crate::ImageField>(registry);
+    crate::live::view::<crate::ImageGrid>(registry);
     crate::live::view::<crate::ImageLightbox>(registry);
     crate::live::view::<crate::InlineRename>(registry);
     crate::live::view::<crate::InputOtp>(registry);
@@ -1269,6 +1331,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::Label>(registry);
     crate::live::view::<crate::LedBar>(registry);
     crate::live::view::<crate::Link>(registry);
+    crate::live::view::<crate::LiquifyBrush>(registry);
     crate::live::view::<crate::List<Vec<crate::AnyView>>>(registry);
     crate::live::view::<crate::ListItem>(registry);
     crate::live::view::<crate::Localized<crate::AnyView>>(registry);
@@ -1289,9 +1352,11 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::PagedDocumentView>(registry);
     crate::live::view::<crate::Pagination>(registry);
     crate::live::view::<crate::ParameterForm>(registry);
+    crate::live::view::<crate::ParametricCurve>(registry);
     #[cfg(feature = "charts")]
     crate::live::view::<crate::ParticleField>(registry);
     crate::live::view::<crate::PatchPanel>(registry);
+    crate::live::view::<crate::PathEditor>(registry);
     #[cfg(feature = "code")]
     crate::live::view::<crate::Playground>(registry);
     crate::live::view::<crate::Popover<crate::AnyView, crate::AnyView>>(registry);
@@ -1310,6 +1375,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::RubberBand>(registry);
     crate::live::view::<crate::RuleOfThirdsGrid>(registry);
     crate::live::view::<crate::Ruler>(registry);
+    crate::live::view::<crate::RulerGuides>(registry);
     #[cfg(feature = "charts")]
     crate::live::view::<crate::SankeyChart>(registry);
     crate::live::view::<crate::ScanField>(registry);
@@ -1383,6 +1449,7 @@ pub(crate) fn expose_all(registry: &mut Registry) {
     crate::live::view::<crate::ValueSlider>(registry);
     crate::live::view::<crate::VideoPreview>(registry);
     crate::live::view::<crate::VirtualList>(registry);
+    crate::live::view::<crate::WarpHandles>(registry);
     crate::live::view::<crate::Wizard>(registry);
     crate::live::view::<crate::YearView>(registry);
     crate::live::view::<crate::ZStack<Vec<crate::AnyView>>>(registry);

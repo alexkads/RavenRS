@@ -44,7 +44,7 @@ pub mod prelude {
     pub use ravenrs_animation::{Animated, Easing, Spring, Transition};
     pub use ravenrs_core::{
         AccessAction, AccessTree, Color, CursorIcon, Effect, ImageData, ImageQuad, Insets, LinearGradient,
-        Point, Quad, Rect, Role, Scene, Shadow, Size, Toggled,
+        PixelFormat, Point, Quad, Rect, Role, Scene, Shadow, Size, Toggled,
     };
     pub use ravenrs_layout::{Align, Justify};
     pub use ravenrs_reactive::{Binding, Derived, State};

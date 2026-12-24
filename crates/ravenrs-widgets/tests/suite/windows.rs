@@ -141,3 +141,45 @@ fn a_window_whose_screen_is_gone_comes_back_to_one_that_can_be_seen() {
     let large = windows.visible(Rect::new(-50.0, -50.0, 1500.0, 900.0), 1.0, 0.0);
     assert_eq!((large.x(), large.y()), (0.0, 0.0));
 }
+
+/// What a projector or a client's screen needs: a window that fills the screen picked by its id.
+struct Presenter(State<Option<ScreenId>>);
+
+impl View for Presenter {
+    fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
+        let rect = Rect::new(80.0, 80.0, 640.0, 360.0);
+        cx.window(ChildWindow::new(1, "Slides", rect, Text::new("Slide 1")).full_screen(self.0.get()));
+        cx.child(&Text::new("Presenter"))
+    }
+}
+
+#[test]
+fn a_child_window_fills_the_screen_picked_by_its_id_and_comes_back() {
+    let screen = State::new(None);
+    let mut ui = Ui::new(Presenter(screen.clone()), Theme::raven_dark());
+    let windows = ui.windows();
+    assert!(windows.screen_info().is_empty(), "no platform, no screens");
+    windows.set_supported(true);
+    windows.set_screen_info(vec![
+        ScreenInfo::new(
+            "Built-in Retina Display",
+            Rect::new(0.0, 0.0, 1512.0, 982.0),
+            (3024, 1964),
+            2.0,
+            true,
+        ),
+        ScreenInfo::new("EPSON PJ", Rect::new(1512.0, 0.0, 1920.0, 1080.0), (1920, 1080), 1.0, false),
+    ]);
+    let projector = windows.screen_info()[1].clone();
+    assert_eq!(projector.label(), "EPSON PJ · 1920 × 1080");
+    ui.update();
+    assert_eq!(ui.child_windows()[0].full_screen(), None);
+    screen.set(Some(projector.id.clone()));
+    ui.update();
+    let request = ui.child_windows()[0].clone();
+    assert_eq!(request.full_screen(), Some(&projector.id));
+    assert_eq!(request.rect(), Rect::new(80.0, 80.0, 640.0, 360.0), "the rectangle waits for its return");
+    screen.set(None);
+    ui.update();
+    assert_eq!(ui.child_windows()[0].full_screen(), None);
+}

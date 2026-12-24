@@ -69,6 +69,13 @@ pub const PAGES: &[Page] = &[
         make: || Box::new(basicos::cartoes::CardsPage),
     },
     Page {
+        id: basicos::telas_e_janelas::ID,
+        caption: basicos::telas_e_janelas::PAGE,
+        group: "Básicos",
+        icon: IconName::Monitor,
+        make: || Box::new(basicos::telas_e_janelas::ScreensPage),
+    },
+    Page {
         id: basicos::chaves::ID,
         caption: basicos::chaves::PAGE,
         group: "Básicos",
@@ -214,6 +221,13 @@ pub const PAGES: &[Page] = &[
         group: "Listas e árvores",
         icon: IconName::Image,
         make: || Box::new(listas::tira_de_filme::FilmstripPage),
+    },
+    Page {
+        id: listas::grade_de_miniaturas::ID,
+        caption: listas::grade_de_miniaturas::PAGE,
+        group: "Listas e árvores",
+        icon: IconName::Grid3x3,
+        make: || Box::new(listas::grade_de_miniaturas::ImageGridPage),
     },
     Page {
         id: listas::inspetor::ID,

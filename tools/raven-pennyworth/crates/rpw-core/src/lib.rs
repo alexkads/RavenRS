@@ -775,7 +775,11 @@ impl Ci {
     /// Cancels the build `number` of `job`, saying `reason`; where it is after.
     pub fn cancel(&self, job: &str, number: u64, reason: &str) -> Result<BuildStatus, CiError> {
         let row = model::build(&self.db(), job, number)?;
-        self.runtime().cancel(&row.run_id, reason).map_err(runtime_error)?;
+        let status = self.runtime().cancel(&row.run_id, reason).map_err(runtime_error)?;
+        // An agent that holds it and does not run it would never stop it (#1374).
+        if status == ravenrs_flows_runtime::RunStatus::Running {
+            self.cancel_not_run(&row.run_id, reason)?;
+        }
         Ok(self.build(job, number)?.status)
     }
 

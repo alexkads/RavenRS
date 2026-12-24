@@ -1,7 +1,7 @@
 [package]
 name = "rpw"
 description = "Raven Pennyworth: a small CI/CD server whose every function is a plugin, with the queue, the model of builds and the register of plugins in its core."
-version = "0.1.28"
+version = "0.1.33"
 edition.workspace = true
 # ravenrs-flows-runtime (rusqlite 0.41) needs 1.89, one above the workspace.
 rust-version = "1.89"
@@ -42,7 +42,7 @@ ravenrs-app-update.workspace = true
 # The calendar, for the name of a backup.
 ravenrs-core.workspace = true
 # Whether there is room on the disk to compile a new version (#1168).
-ravenrs-metrics = { workspace = true, features = ["disk"] }
+ravenrs-metrics = { workspace = true, features = ["disk", "machine"] }
 # plugins compilar: runs cargo and the plugin it built.
 ravenrs-process.workspace = true
 # plugins compilar: reads the Cargo.toml of the plugin and the plugin.toml it writes.
@@ -53,6 +53,9 @@ serde.workspace = true
 serde_json.workspace = true
 # The commands that speak to a server (src/remote.rs).
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+# The server says where it is on the local network, and `rpw descobrir` finds it (#1370): mDNS,
+# Bonjour, with no runtime of its own.
+mdns-sd = "0.23"
 # rpw mcp: the MCP server for sessions of AI (src/mcp.rs, #941), as ravenrs-mcp is made.
 rmcp.workspace = true
 

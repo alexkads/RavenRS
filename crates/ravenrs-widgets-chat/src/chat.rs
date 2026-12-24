@@ -20,8 +20,8 @@ use crate::modifiers::ViewExt;
 use crate::motion::Motion;
 use crate::view::{AnyView, View};
 use crate::{
-    AudioPlayerButton, Button, ButtonSize, ButtonStyle, HStack, Icon, IconButton, IconName, Image, RichText,
-    Spinner, Text, TextField, VStack, util,
+    AudioPlayerButton, Avatar, Button, ButtonSize, ButtonStyle, HStack, Icon, IconButton, IconName, Image,
+    RichText, Spinner, Text, TextField, VStack, util,
 };
 
 /// The widest a message gets, in logical pixels.
@@ -259,6 +259,62 @@ pub enum ChatAuthor {
     Assistant,
 }
 
+/// Someone who writes in a [`Chat`]: a customer, a bot, someone on the team. Their messages
+/// come with [`ChatMessage::from`], and [`Chat::viewer`] says which of them is the one at this
+/// screen.
+#[derive(Clone)]
+#[non_exhaustive]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
+pub struct ChatParticipant {
+    /// What identifies them in [`ChatMessage::from`] and [`Chat::viewer`].
+    pub id: String,
+    /// What they are called, shown over their messages.
+    pub name: String,
+    /// Their picture, in place of the initials of the name.
+    pub image: Option<ImageData>,
+}
+
+impl fmt::Debug for ChatParticipant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChatParticipant")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg_attr(feature = "live", ravenrs_live::expose)]
+impl ChatParticipant {
+    /// `id`, called `name`.
+    pub fn new(id: impl Into<String>, name: impl Into<String>) -> Self {
+        Self { id: id.into(), name: name.into(), image: None }
+    }
+
+    /// Their picture, in place of the initials of the name.
+    #[must_use]
+    pub fn image(mut self, image: ImageData) -> Self {
+        self.image = Some(image);
+        self
+    }
+}
+
+/// Where a message the app sent stands: what [`ChatMessage::receipt`] says under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+#[cfg_attr(feature = "live", ravenrs_live::expose(part = "variants"))]
+pub enum ChatReceipt {
+    /// On its way.
+    Sending,
+    /// It left.
+    Sent,
+    /// It reached whoever it was for.
+    Delivered,
+    /// They read it.
+    Read,
+    /// It did not leave: [`Chat::on_retry`] offers to send it again.
+    Failed,
+}
+
 /// One message of a [`Chat`].
 #[derive(Clone)]
 #[cfg_attr(feature = "live", ravenrs_live::expose(part = "fields"))]
@@ -268,6 +324,13 @@ pub struct ChatMessage {
     card: Option<Rc<dyn Fn() -> AnyView>>,
     media: Option<ChatMedia>,
     formatted: bool,
+    /// The [`ChatParticipant`] who wrote it, when the chat has more than its two default authors.
+    from: Option<String>,
+    /// A line of the conversation itself, centered and without a bubble.
+    system: bool,
+    /// Seen only by the team.
+    internal: bool,
+    receipt: Option<ChatReceipt>,
     /// What to do once a message being written is over, and whether it was done.
     finished: Option<Finished>,
 }
@@ -325,7 +388,18 @@ impl ChatMessage {
     }
 
     fn of(author: ChatAuthor, text: Arc<Mutex<String>>) -> Self {
-        Self { author, text, card: None, media: None, formatted: false, finished: None }
+        Self {
+            author,
+            text,
+            card: None,
+            media: None,
+            formatted: false,
+            from: None,
+            system: false,
+            internal: false,
+            receipt: None,
+            finished: None,
+        }
     }
 
     /// For a message being written: once its writer sets `done`, `then` gets the whole text,
@@ -340,6 +414,48 @@ impl ChatMessage {
         self.finished =
             Some(Finished { done, ran: Rc::new(std::cell::Cell::new(false)), then: Rc::new(then) });
         self
+    }
+
+    /// What the [`ChatParticipant`] `id` wrote. Without [`Chat::viewer`] it shows as an answer, on
+    /// the left; with it, on the right when `id` is the viewer.
+    #[allow(clippy::should_implement_trait, reason = "it takes who wrote it and what: not a conversion")]
+    pub fn from(id: impl Into<String>, text: impl Into<String>) -> Self {
+        let mut message = Self::of(ChatAuthor::Assistant, Arc::new(Mutex::new(text.into())));
+        message.from = Some(id.into());
+        message
+    }
+
+    /// A line of the conversation itself, centered and without a bubble: "Ana took over · bot
+    /// paused".
+    pub fn system(text: impl Into<String>) -> Self {
+        let mut message = Self::of(ChatAuthor::Assistant, Arc::new(Mutex::new(text.into())));
+        message.system = true;
+        message
+    }
+
+    /// A note the team writes for itself, which the customer never sees: it is set apart and
+    /// says so.
+    #[must_use]
+    pub fn internal(mut self) -> Self {
+        self.internal = true;
+        self
+    }
+
+    /// Where a message the app sent stands, said under it.
+    #[must_use]
+    pub fn receipt(mut self, receipt: ChatReceipt) -> Self {
+        self.receipt = Some(receipt);
+        self
+    }
+
+    /// Who wrote it: the [`ChatParticipant`] of [`Self::from`], or `"person"` and `"assistant"`
+    /// for the two default authors.
+    pub fn sender(&self) -> &str {
+        match (&self.from, self.author) {
+            (Some(id), _) => id,
+            (None, ChatAuthor::Person) => "person",
+            (None, ChatAuthor::Assistant) => "assistant",
+        }
     }
 
     /// A photo, a document or a recording in the bubble, above the text, which may be empty.
@@ -402,7 +518,11 @@ pub struct Chat {
     on_listen: Option<Rc<dyn Fn(String)>>,
     on_link: Option<Rc<dyn Fn(String)>>,
     on_stop: Option<Rc<dyn Fn()>>,
+    on_retry: Option<Rc<dyn Fn(usize)>>,
     busy: bool,
+    participants: Rc<Vec<ChatParticipant>>,
+    viewer: Option<String>,
+    controlled: bool,
 }
 
 impl fmt::Debug for Chat {
@@ -424,8 +544,44 @@ impl Chat {
             on_listen: None,
             on_link: None,
             on_stop: None,
+            on_retry: None,
             busy: false,
+            participants: Rc::new(Vec::new()),
+            viewer: None,
+            controlled: false,
         }
+    }
+
+    /// Who writes in it, so their messages ([`ChatMessage::from`]) show their names and pictures.
+    #[must_use]
+    pub fn participants(mut self, participants: impl IntoIterator<Item = ChatParticipant>) -> Self {
+        self.participants = Rc::new(participants.into_iter().collect());
+        self
+    }
+
+    /// The participant at this screen: their messages go on the right, everyone else's on the left
+    /// with the name over them when the writer changes. The same messages read from the customer's
+    /// phone and from the team's inbox each have their own viewer.
+    #[must_use]
+    pub fn viewer(mut self, id: impl Into<String>) -> Self {
+        self.viewer = Some(id.into());
+        self
+    }
+
+    /// Whether the app keeps the messages itself: what is sent only reaches [`Self::on_send`], and
+    /// the chat adds nothing. Two chats over the same messages then show it once.
+    #[must_use]
+    pub fn controlled(mut self, controlled: bool) -> Self {
+        self.controlled = controlled;
+        self
+    }
+
+    /// Puts a button to send again under a message whose [`ChatReceipt`] is `Failed`; `handler`
+    /// gets its place in the messages.
+    #[must_use]
+    pub fn on_retry(mut self, handler: impl Fn(usize) + 'static) -> Self {
+        self.on_retry = Some(Rc::new(handler));
+        self
     }
 
     /// Muted text inside the empty field.
@@ -481,7 +637,7 @@ impl Chat {
         self
     }
 
-    /// Called with what the person sent, after it joined the messages.
+    /// Called with what the person sent, after it joined the messages (unless [`Self::controlled`]).
     #[must_use]
     pub fn on_send(mut self, handler: impl Fn(String) + 'static) -> Self {
         self.on_send = Some(Rc::new(handler));
@@ -496,6 +652,7 @@ struct Send {
     draft: State<String>,
     on_send: Option<Rc<dyn Fn(String)>>,
     busy: bool,
+    controlled: bool,
 }
 
 #[cfg_attr(feature = "live", ravenrs_live::expose)]
@@ -506,7 +663,9 @@ impl Send {
             return;
         }
         self.draft.set(String::new());
-        self.messages.update(|messages| messages.push(ChatMessage::person(text)));
+        if !self.controlled {
+            self.messages.update(|messages| messages.push(ChatMessage::person(text)));
+        }
         if let Some(on_send) = &self.on_send {
             on_send(text.to_owned());
         }
@@ -559,6 +718,9 @@ struct Conversation {
     empty: Option<AnyView>,
     on_listen: Option<Rc<dyn Fn(String)>>,
     on_link: Option<Rc<dyn Fn(String)>>,
+    on_retry: Option<Rc<dyn Fn(usize)>>,
+    participants: Rc<Vec<ChatParticipant>>,
+    viewer: Option<String>,
 }
 
 impl View for Conversation {
@@ -569,10 +731,32 @@ impl View for Conversation {
         if let Some(empty) = &self.empty {
             children.push(cx.child(empty.as_ref()));
         }
+        let mut last_sender: Option<&str> = None;
         for (i, message) in self.messages.iter().enumerate() {
+            let mine = match &self.viewer {
+                Some(viewer) => message.sender() == viewer,
+                None => message.author == ChatAuthor::Person,
+            };
+            // The name goes over the first of a run of messages from someone else.
+            let writer = (!message.system && !mine)
+                .then(|| self.participants.iter().find(|p| p.id == message.sender()))
+                .flatten()
+                .filter(|_| last_sender != Some(message.sender()))
+                .cloned();
+            last_sender = (!message.system).then(|| message.sender());
             let bubble = cx.keyed_child(
                 i as u64,
-                &Bubble(message.clone(), self.on_listen.clone(), self.on_link.clone()),
+                &Bubble {
+                    message: message.clone(),
+                    index: i,
+                    mine,
+                    // With a viewer every writer is someone, and gets a bubble.
+                    framed: mine || self.viewer.is_some() || message.from.is_some(),
+                    writer,
+                    on_listen: self.on_listen.clone(),
+                    on_link: self.on_link.clone(),
+                    on_retry: self.on_retry.clone(),
+                },
             );
             // A conversation only grows at its end: the number of a message is its key.
             cx.test_id(bubble, &format!("message:{}", i + 1));
@@ -607,18 +791,50 @@ impl View for Conversation {
 }
 
 /// One message.
-struct Bubble(ChatMessage, Option<Rc<dyn Fn(String)>>, Option<Rc<dyn Fn(String)>>);
+struct Bubble {
+    message: ChatMessage,
+    /// Its place in the messages, which [`Chat::on_retry`] gets.
+    index: usize,
+    /// Written by the one at this screen: on the right.
+    mine: bool,
+    /// In a bubble of its own; an answer of the default assistant is the page itself.
+    framed: bool,
+    /// The one to name over it, at the start of a run of their messages.
+    writer: Option<ChatParticipant>,
+    on_listen: Option<Rc<dyn Fn(String)>>,
+    on_link: Option<Rc<dyn Fn(String)>>,
+    on_retry: Option<Rc<dyn Fn(usize)>>,
+}
 
 impl View for Bubble {
     fn build(&self, cx: &mut BuildCx<'_>) -> NodeId {
         let theme = *cx.theme();
-        let person = self.0.author == ChatAuthor::Person;
-        let words = self.0.text();
-        let media = self.0.media.as_ref().map(|media| cx.child(media));
+        let labels = cx.labels();
+        let message = &self.message;
+        let words = message.text();
+        if message.system {
+            let line = Text::new(words).style(TextStyle::Caption).foreground(Semantic::InkMuted);
+            let node = cx.child(&line);
+            return cx.container(
+                LayoutStyle { align: Align::Center, ..LayoutStyle::stack(Axis::Vertical) },
+                &[node],
+                Paint::None,
+            );
+        }
+        let mine = self.mine;
+        let media = message.media.as_ref().map(|media| cx.child(media));
+        let note = message.internal.then(|| {
+            cx.child(
+                &Text::new(labels.chat_internal_note.clone())
+                    .style(TextStyle::Caption)
+                    .font_weight(Weight::SEMIBOLD)
+                    .foreground(Semantic::Warning),
+            )
+        });
         let text = if !words.is_empty() {
-            Some(if self.0.formatted {
+            Some(if message.formatted {
                 let rich = RichText::new(words.clone()).foreground(Semantic::Ink);
-                cx.child(&match self.2.clone() {
+                cx.child(&match self.on_link.clone() {
                     Some(on_link) => rich.on_link(move |address| on_link(address)),
                     None => rich,
                 })
@@ -630,10 +846,18 @@ impl View for Bubble {
         } else {
             None
         };
-        let inside: Vec<NodeId> = media.into_iter().chain(text).collect();
+        let inside: Vec<NodeId> = note.into_iter().chain(media).chain(text).collect();
+        let framed = self.framed || message.internal;
+        let fill = if message.internal {
+            theme.color(Semantic::Warning).with_alpha(0.12)
+        } else if mine {
+            theme.color(Semantic::Control)
+        } else {
+            theme.color(Semantic::SurfaceElevated)
+        };
         let bubble = cx.container(
             LayoutStyle {
-                padding: if person {
+                padding: if framed {
                     Insets::symmetric(theme.spacing.s2, theme.spacing.s3)
                 } else {
                     Insets::symmetric(theme.spacing.s1, 0.0)
@@ -641,34 +865,77 @@ impl View for Bubble {
                 max_width: Some(MESSAGE_WIDTH),
                 spacing: if inside.len() > 1 { theme.spacing.s2 } else { 0.0 },
                 align: Align::Stretch,
-                align_self: Some(if person { Align::End } else { Align::Start }),
+                align_self: Some(if mine { Align::End } else { Align::Start }),
                 ..LayoutStyle::stack(Axis::Vertical)
             },
             &inside,
             // What someone asked is set apart; the answer is the page itself.
-            if person {
+            if framed {
                 Paint::Quad(QuadPaint {
                     corner_radius: theme.radii.lg,
-                    ..QuadPaint::new(theme.color(Semantic::Control))
+                    // A note for the team is outlined too: it never reaches the customer.
+                    border: message.internal.then(|| Border {
+                        width: 1.0,
+                        color: theme.color(Semantic::Warning).with_alpha(0.6),
+                    }),
+                    ..QuadPaint::new(fill)
                 })
             } else {
                 Paint::None
             },
         );
+        let mut children = Vec::new();
+        if let Some(writer) = &self.writer {
+            let mut avatar = Avatar::new(writer.name.clone()).size(20.0);
+            if let Some(image) = &writer.image {
+                avatar = avatar.image(Image::new(image.clone()));
+            }
+            let name =
+                Text::new(writer.name.clone()).style(TextStyle::Caption).foreground(Semantic::InkMuted);
+            children
+                .push(cx.child(&HStack::new((avatar, name)).spacing(theme.spacing.s2).align(Align::Center)));
+        }
+        children.push(bubble);
         // A card takes the whole width, outside the bubble: it has its own surface.
-        let mut children = vec![bubble];
-        if let Some(on_listen) = self.1.clone().filter(|_| !person && !words.is_empty()) {
+        if let Some(on_listen) = self.on_listen.clone().filter(|_| !mine && !words.is_empty()) {
             let listen = IconButton::new(IconName::Volume2)
-                .label(cx.labels().listen.clone())
+                .label(labels.listen.clone())
                 .style(ButtonStyle::Ghost)
                 .size(ButtonSize::Small)
                 .on_click(move || on_listen(words.clone()));
             let listen = HStack::new((listen,));
             children.push(cx.child(&listen));
         }
-        if let Some(card) = &self.0.card {
+        if let Some(card) = &message.card {
             let card = card();
             children.push(cx.child(card.as_ref()));
+        }
+        if let Some(receipt) = message.receipt {
+            let said = match receipt {
+                ChatReceipt::Sending => labels.chat_sending.clone(),
+                ChatReceipt::Sent => labels.chat_sent.clone(),
+                ChatReceipt::Delivered => labels.chat_delivered.clone(),
+                ChatReceipt::Read => labels.chat_read.clone(),
+                ChatReceipt::Failed => labels.chat_failed.clone(),
+            };
+            let tone = if receipt == ChatReceipt::Failed { Semantic::Danger } else { Semantic::InkMuted };
+            let said = Text::new(said).style(TextStyle::Caption).foreground(tone);
+            let retry = self.on_retry.clone().filter(|_| receipt == ChatReceipt::Failed).map(|retry| {
+                let index = self.index;
+                Button::new(labels.chat_retry.clone())
+                    .style(ButtonStyle::Ghost)
+                    .size(ButtonSize::Mini)
+                    .on_click(move || retry(index))
+            });
+            let line = cx.child(&HStack::new((said, retry)).spacing(theme.spacing.s2).align(Align::Center));
+            children.push(cx.container(
+                LayoutStyle {
+                    align: if mine { Align::End } else { Align::Start },
+                    ..LayoutStyle::stack(Axis::Vertical)
+                },
+                &[line],
+                Paint::None,
+            ));
         }
         let node = cx.container(
             LayoutStyle {
@@ -679,7 +946,7 @@ impl View for Bubble {
             &children,
             Paint::None,
         );
-        if !person {
+        if !mine {
             // Announced as it appears.
             cx.semantics(node, Semantics::new(Role::Status));
         }
@@ -704,6 +971,7 @@ impl View for Chat {
             draft: draft.clone(),
             on_send: self.on_send.clone(),
             busy: waiting,
+            controlled: self.controlled,
         };
         let stop = self.on_stop.clone().filter(|_| waiting);
         if let Some(stop) = &stop
@@ -740,6 +1008,9 @@ impl View for Chat {
             empty,
             on_listen: self.on_listen.clone(),
             on_link: self.on_link.clone(),
+            on_retry: self.on_retry.clone(),
+            participants: self.participants.clone(),
+            viewer: self.viewer.clone(),
         });
 
         let on_field = send.clone();

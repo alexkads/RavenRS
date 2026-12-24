@@ -30,7 +30,7 @@ cargo xtask web flow-whiteboard
 python3 -m http.server -d examples/flow-whiteboard/web 8080
 ```
 
-On Linux and Windows, run `cargo run --manifest-path examples/flow-whiteboard/Cargo.toml --release` and check that you can switch between Fluxograma and Mapa mental; Cmd/Ctrl+Enter on an idea makes the next one; drag a bend point of the loop; Salvar, close and open again.
+On Linux and Windows, run `cargo run --manifest-path examples/flow-whiteboard/Cargo.toml` and check that you can switch between Fluxograma and Mapa mental; Cmd/Ctrl+Enter on an idea makes the next one; drag a bend point of the loop; Salvar, close and open again.
 
 ## End-to-end tests (Raven Test Studio)
 

@@ -9,7 +9,8 @@
 //!
 //! # How it works
 //!
-//! - **The server** is `RPW_SERVIDOR` (or `http://127.0.0.1:8080`), and **the key**
+//! - **The server** is `RPW_SERVIDOR`, else the service installed on this computer, else
+//!   `http://127.0.0.1:8080`, and **the key**
 //!   `RPW_TOKEN` or the one `rpw ia instalar --chave -` saved: the same as the remote
 //!   commands ([`crate::remote`]), whose client every tool uses.
 //! - **The tools** (see [`RpwServer`]): to read, `resumo_geral`, `build` (the summary of
@@ -20,6 +21,10 @@
 //!   at the end), `cancelar` and `repetir`; for pipelines, with no server, `validar_pipeline`,
 //!   `converter_jenkinsfile`, `converter_azure_pipelines` and `esquema_pipeline`; and `evidencia`,
 //!   which downloads what a build kept, its log and its `resumo.md` to a folder.
+//! - **Other servers** (#1370): the server passes readings on to each server of its
+//!   `remote_servers`, with the key of a reader it keeps (`GET /api/ci/remote`). `resumo_geral`
+//!   brings their jobs in `outros_servidores`, and `resumo_geral`, `build`, `log`, `historico` and
+//!   `placement` take `servidor` to read one of them. Nothing acts on another server from here.
 //! - **The role of the key decides**: when the server says it is of a reader, the tools that act
 //!   are switched off, so they are neither listed nor run. The server refuses them anyway.
 //! - **No secret leaves**: the log comes hidden by the server, and there is no tool of credentials.
@@ -55,11 +60,19 @@ quando o resumo não bastar. Para rodar e esperar, use rodar com esperar = true:
 sempre o objetivo em rodar: para que serve aquele build, numa frase. Antes \
 de aplicar um .rpw.toml, confira com validar_pipeline; esquema_pipeline diz cada campo. evidencia baixa os \
 artefatos, o log e o resumo.md de um build para anexar a um PR. Para saber o que está rodando em todas as \
-máquinas, use overview; para saber por que um build espera, veja o motivo de espera (waiting em build, why na fila \
+máquinas, use overview; os jobs dos outros servidores que este lê vêm em outros_servidores do resumo_geral, \
+e build, log e historico os leem com servidor. Para saber por que um build espera, veja o motivo de espera (waiting em build, why na fila \
 do overview). machines diz a carga de cada máquina e machine a última hora de uma.";
 
 #[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
 struct Nothing {}
+
+#[derive(Debug, Default, Deserialize, schemars::JsonSchema)]
+struct OverviewOf {
+    /// Só os jobs deste outro servidor (o name de servers no overview). Sem ele: os deste servidor e,
+    /// em outros_servidores, os de cada servidor que este lê.
+    servidor: Option<String>,
+}
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 struct BuildOf {
@@ -67,6 +80,9 @@ struct BuildOf {
     job: String,
     /// O número do build; o último, quando não dito.
     numero: Option<u64>,
+    /// Outro servidor que este lê (o name de servers no overview), para ler os jobs dele por este;
+    /// este servidor quando não dito.
+    servidor: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -81,6 +97,9 @@ struct LogOf {
     depois: Option<u64>,
     /// Quantas das últimas linhas, até 400; 100 quando não dito.
     limite: Option<usize>,
+    /// Outro servidor que este lê (o name de servers no overview), para ler os jobs dele por este;
+    /// este servidor quando não dito.
+    servidor: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -116,6 +135,9 @@ struct StopOf {
 struct HistoryOf {
     /// Quantos builds, os mais novos primeiro; 20 quando não dito.
     limite: Option<u64>,
+    /// Outro servidor que este lê (o name de servers no overview), para ler os jobs dele por este;
+    /// este servidor quando não dito.
+    servidor: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -189,6 +211,9 @@ struct EvidenceOf {
     numero: u64,
     /// A pasta onde gravar: os artefatos, log.txt e resumo.md.
     pasta: String,
+    /// O PR (URL, ou número no repositório da pasta atual) que recebe o resumo.md como comentário,
+    /// pelo gh deste computador. Só quando a pessoa pediu: o comentário é público no PR.
+    pr: Option<String>,
 }
 
 /// The MCP server of Raven Pennyworth. See the [module](self).
@@ -217,7 +242,15 @@ fn converted(conversion: &rpw_plugin_format_toml::convert::Conversion) -> CallTo
 
 /// Runs `work`, which speaks HTTP and may wait, on a thread of its own.
 async fn blocking(work: impl FnOnce(&Server) -> Result<Value, Refused> + Send + 'static) -> CallToolResult {
-    let done = tokio::task::spawn_blocking(move || work(&Server::new(None))).await;
+    blocking_on(None, work).await
+}
+
+/// [`blocking`], reading the other server `via` through this one when it is said (#1370).
+async fn blocking_on(
+    via: Option<String>,
+    work: impl FnOnce(&Server) -> Result<Value, Refused> + Send + 'static,
+) -> CallToolResult {
+    let done = tokio::task::spawn_blocking(move || work(&Server::new(None).through(via))).await;
     match done {
         Ok(result) => answer(result),
         Err(e) => CallToolResult::structured_error(Refused::local_json(e.to_string())),
@@ -238,6 +271,34 @@ fn last(server: &Server, job: &str) -> Result<u64, Refused> {
     newest.ok_or_else(|| Refused::local(format!("o job {job} ainda não tem build")))
 }
 
+/// The jobs of this server and, in `outros_servidores`, those of each server it reads (#1370): a
+/// server that does not answer says why, and holds nothing back.
+fn everything(server: &Server) -> Result<Value, Refused> {
+    let mut said = crate::remote::overview(server)?;
+    let fleet = server.get(rpw_core::fleet::FLEET_PATH, &[]).unwrap_or(Value::Null);
+    let names: Vec<String> = fleet["servers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|other| other["name"].as_str().map(str::to_owned))
+        .collect();
+    if names.is_empty() {
+        return Ok(said);
+    }
+    let others: Vec<Value> = names
+        .into_iter()
+        .map(|name| {
+            let through = Server::new(None).through(Some(name.clone()));
+            match crate::remote::overview(&through) {
+                Ok(read) => json!({ "servidor": name, "jobs": read["jobs"], "queue": read["queue"] }),
+                Err(refused) => json!({ "servidor": name, "erro": refused.to_json()["mensagem"] }),
+            }
+        })
+        .collect();
+    said["outros_servidores"] = json!(others);
+    Ok(said)
+}
+
 fn summary(server: &Server, job: &str, number: u64) -> Result<Value, Refused> {
     server.get("/api/ci/build/summary", &[("job", job.to_owned()), ("number", number.to_string())])
 }
@@ -256,11 +317,14 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Cada job com para que serve (description), o número, o estado e o objetivo do último build, e os builds na fila.",
+        description = "Cada job com para que serve (description), o número, o estado e o objetivo do último build, e os builds na fila; em outros_servidores, o mesmo de cada servidor que este lê. Com servidor, só os daquele. Para ler um build de outro servidor, mande o mesmo servidor em build, log e historico.",
         annotations(read_only_hint = true, open_world_hint = false)
     )]
-    async fn resumo_geral(&self, Parameters(_): Parameters<Nothing>) -> CallToolResult {
-        blocking(crate::remote::overview).await
+    async fn resumo_geral(&self, Parameters(input): Parameters<OverviewOf>) -> CallToolResult {
+        match input.servidor.filter(|name| !name.trim().is_empty()) {
+            Some(name) => blocking_on(Some(name), crate::remote::overview).await,
+            None => blocking(everything).await,
+        }
     }
 
     #[tool(
@@ -269,7 +333,7 @@ impl RpwServer {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn build_summary(&self, Parameters(input): Parameters<BuildOf>) -> CallToolResult {
-        blocking(move |server| {
+        blocking_on(input.servidor.clone(), move |server| {
             let number = match input.numero {
                 Some(number) => number,
                 None => last(server, &input.job)?,
@@ -284,7 +348,7 @@ impl RpwServer {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn log(&self, Parameters(input): Parameters<LogOf>) -> CallToolResult {
-        blocking(move |server| {
+        blocking_on(input.servidor.clone(), move |server| {
             let lines = server.log(&input.job, input.numero, input.depois.unwrap_or(0))?;
             let wanted: Vec<&Value> = lines
                 .iter()
@@ -342,7 +406,7 @@ impl RpwServer {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn placement(&self, Parameters(input): Parameters<BuildOf>) -> CallToolResult {
-        blocking(move |server| {
+        blocking_on(input.servidor.clone(), move |server| {
             let number = match input.numero {
                 Some(number) => number,
                 None => last(server, &input.job)?,
@@ -365,7 +429,7 @@ impl RpwServer {
         annotations(read_only_hint = true, open_world_hint = false)
     )]
     async fn historico(&self, Parameters(input): Parameters<HistoryOf>) -> CallToolResult {
-        blocking(move |server| {
+        blocking_on(input.servidor.clone(), move |server| {
             let limit = input.limite.unwrap_or(20).clamp(1, 200);
             server.get("/api/ci/history", &[("limit", limit.to_string())])
         })
@@ -462,14 +526,14 @@ impl RpwServer {
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
     async fn explicar(&self, Parameters(input): Parameters<BuildOf>) -> CallToolResult {
-        blocking(move |server| {
+        // With another server, the POST is refused: through this one it is only read.
+        blocking_on(input.servidor.clone(), move |server| {
             let number = match input.numero {
                 Some(number) => number,
                 None => last(server, &input.job)?,
             };
-            let path =
-                format!("/api/ci/build/explain?job={}&number={number}", crate::cliente::encode(&input.job));
-            server.post(&path, &json!({}))
+            // The local AI takes minutes on a busy machine: asked again until it is kept (#1370).
+            crate::remote::explain_and_wait(server, &input.job, number)
         })
         .await
     }
@@ -580,12 +644,18 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Baixa para uma pasta os artefatos de um build, o log inteiro (log.txt) e o resumo (resumo.md), para anexar a um PR; responde os caminhos.",
+        description = "Baixa para uma pasta os artefatos de um build, o log inteiro (log.txt) e o resumo (resumo.md), para anexar a um PR; responde os caminhos. Com pr, também comenta o resumo.md nesse PR pelo gh deste computador (só quando a pessoa pediu).",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
     async fn evidencia(&self, Parameters(input): Parameters<EvidenceOf>) -> CallToolResult {
         blocking(move |server| {
-            crate::remote::evidencia_json(server, &input.job, input.numero, &PathBuf::from(&input.pasta))
+            crate::remote::evidencia_json(
+                server,
+                &input.job,
+                input.numero,
+                &PathBuf::from(&input.pasta),
+                input.pr,
+            )
         })
         .await
     }
