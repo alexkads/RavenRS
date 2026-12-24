@@ -65,7 +65,7 @@ impl Module for Telas {
 impl CiPlugin for Telas {}
 
 struct Painel {
-    _disk: OnDisk,
+    disk: OnDisk,
     ci: Arc<Ci>,
     api: ApiService,
     files: std::path::PathBuf,
@@ -95,7 +95,7 @@ fn painel(name: &str) -> Painel {
         keep_days: None,
     };
     let api = service_with(ci.clone(), &users, options).expect("the service");
-    Painel { _disk: disk, ci, api, files }
+    Painel { disk, ci, api, files }
 }
 
 impl Painel {
@@ -320,6 +320,96 @@ fn somebody_made_by_an_administrator_chooses_a_password_before_anything_else() {
     assert_eq!(enter(&mut painel, &provisional).1["must_change_password"], true);
     let (_, audit) = painel.get("/api/ci/audit", &ana);
     assert!(audit.to_string().contains("gerou uma senha provisória para eva"), "{audit}");
+}
+
+/// A key is chosen without a doubt or not at all (#1382), and what is done at `/api/auth/keys` is in the audit too.
+#[test]
+fn a_key_is_revoked_by_its_name_or_id_and_each_change_is_in_the_audit() {
+    let mut painel = painel("painel-chaves");
+    let (ana, bia) = (painel.token("ana"), painel.token("bia"));
+    let make = |painel: &mut Painel, name: &str| {
+        let (status, made) = painel.post("/api/auth/keys", &ana, json!({ "name": name, "user": "caio" }));
+        assert_eq!(status, 201, "{made}");
+        let text = |field: &str| made[field].as_str().expect("text").to_owned();
+        (text("id"), text("key"))
+    };
+    let (first, _) = make(&mut painel, "script");
+    let (second, key) = make(&mut painel, "script");
+    let (third, _) = make(&mut painel, "sala");
+    let revoke = |painel: &mut Painel, who: &str, asked: &str| {
+        painel.ask("DELETE", &format!("/api/ci/users/keys?name=caio&key={asked}"), Some(who), None)
+    };
+    assert_eq!(revoke(&mut painel, &bia, &second).0, 403, "an executor");
+    let (status, why) = revoke(&mut painel, &ana, "script");
+    assert_eq!(status, 400, "two are called that: {why}");
+    let said = why["message"].as_str().expect("why");
+    assert!(said.contains(&first[..8]) && said.contains(&second[..8]), "{said}");
+    assert_eq!(revoke(&mut painel, &ana, &second[..4]).0, 404, "too short to be sure");
+    let (status, why) = revoke(&mut painel, &ana, &key);
+    assert_eq!(status, 404, "the key itself is not how it is called");
+    assert!(!why.to_string().contains(&key), "and it is not said back: {why}");
+    assert_eq!(painel.get("/api/ci/users/keys?name=caio", &ana).1.as_array().map(Vec::len), Some(3));
+
+    assert_eq!(painel.get("/api/me", &key).0, 200);
+    let (status, ended) = revoke(&mut painel, &ana, &second[..8]);
+    assert_eq!((status, &ended["revoked"]["id"]), (200, &json!(second)), "{ended}");
+    assert_eq!(painel.get("/api/me", &key).0, 401);
+    assert_eq!(revoke(&mut painel, &ana, "sala").0, 200);
+    assert_eq!(painel.ask("DELETE", &format!("/api/auth/keys/{first}"), Some(&ana), None).0, 200);
+    let (_, left) = painel.get("/api/ci/users/keys?name=caio", &ana);
+    assert_eq!(left, json!([]), "none is left");
+    assert_eq!(painel.get("/api/ci/users/keys?name=eva", &ana).0, 404);
+    assert_eq!(painel.get("/api/ci/users/keys", &ana).0, 400);
+
+    let (_, audit) = painel.get("/api/ci/audit", &ana);
+    let lines: Vec<&str> =
+        audit.as_array().expect("lines").iter().filter_map(|line| line["what"].as_str()).collect();
+    for (id, name) in [(&first, "script"), (&second, "script"), (&third, "sala")] {
+        for did in ["criou", "revogou"] {
+            let line = format!("{did} a chave {name} ({}) de caio", &id[..8]);
+            assert_eq!(lines.iter().filter(|said| **said == line).count(), 1, "{line}: {lines:?}");
+        }
+    }
+}
+
+/// A folder of data from before the server kept when keys are used (#1382): its keys go on, say no date of
+/// making, and can be revoked.
+#[test]
+fn a_key_from_an_older_server_is_listed_used_and_revoked() {
+    let mut painel = painel("painel-chave-antiga");
+    let file = rpw_core::api::users_file(&painel.disk.dir);
+    let key = rpw_core::api::issue_user_key(&painel.ci, &file, "caio", "antiga", None, "ana").expect("made");
+    let old = rusqlite::Connection::open(&file).expect("the people");
+    old.execute_batch("DROP TABLE ci_securityapikeyuse").expect("as an older server left it");
+    drop(old);
+    let only = || rpw_core::api::user_keys(&file, "caio").expect("the keys").remove(0);
+    let before = only();
+    assert_eq!((before.works, before.created, before.used), (true, None, None));
+    assert_eq!(painel.get("/api/me", &key).0, 200);
+    let after = only();
+    assert_eq!((after.created, after.used.is_some()), (None, true), "used now, made nobody knows when");
+    rpw_core::api::revoke_user_key(&painel.ci, &file, "caio", "antiga", "ana").expect("revoked");
+    assert_eq!(painel.get("/api/me", &key).0, 401);
+}
+
+/// The key of an agent goes with the agent (#1382): ended alone, the machine would stay on the list with
+/// nothing that lets it in.
+#[test]
+fn the_key_of_an_agent_leaves_with_the_agent() {
+    let mut painel = painel("painel-chave-de-agente");
+    let ana = painel.token("ana");
+    let token = painel.ci.agent_token("linux-1", &["linux".to_owned()], 1).expect("a token");
+    let hello = rpw_core::agents::Hello::default();
+    let join = rpw_core::agents::Join { name: "linux-1".to_owned(), token, hello };
+    painel.ci.agent_join(&join).expect("it comes in");
+    let path = "/api/ci/users/keys?name=agente:linux-1";
+    let (_, keys) = painel.get(path, &ana);
+    let id = keys[0]["id"].as_str().expect("a key").to_owned();
+    let (status, why) = painel.ask("DELETE", &format!("{path}&key={id}"), Some(&ana), None);
+    assert_eq!(status, 400, "{why}");
+    assert!(why["message"].as_str().is_some_and(|why| why.contains("agentes remover linux-1")), "{why}");
+    painel.ci.remove_agent("linux-1").expect("removed");
+    assert_eq!(painel.get(path, &ana).1, json!([]));
 }
 
 /// The first administrator comes from the panel, with the code of this server, and only once (#1173).

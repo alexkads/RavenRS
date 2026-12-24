@@ -23,7 +23,7 @@ fn jobs(dir: &Path) {
     ci.save_job(JobSpec::new("amarelo", "toml", amarelo).settings(settings)).expect("amarelo");
 }
 
-fn remote(running: &Running, token: Option<&str>, args: &[&str]) -> Output {
+pub(crate) fn remote(running: &Running, token: Option<&str>, args: &[&str]) -> Output {
     let mut command = raven(&running.dir);
     command.args(args).args(["--servidor", &format!("http://{}", running.address)]);
     command.env_remove("RPW_SERVIDOR").stdin(std::process::Stdio::null());
@@ -34,7 +34,7 @@ fn remote(running: &Running, token: Option<&str>, args: &[&str]) -> Output {
     command.output().expect("runs")
 }
 
-fn said(output: &Output) -> String {
+pub(crate) fn said(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 

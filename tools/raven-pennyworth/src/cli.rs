@@ -62,6 +62,12 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
                           uma chave de programa para NOME, feita na pasta de dados, na máquina do
                           servidor: a de um Leitores é a que outro servidor guarda em
                           remote_servers; aparece só aqui
+  usuario chaves NOME     as chaves de NOME, sem os valores: id, quando foi criada, último uso e
+                          quando vence
+  usuario revogar-chave NOME CHAVE
+                          a chave, pelo nome ou pelo começo do id, deixa de valer na hora; as
+                          outras de NOME seguem (os dois vão ao servidor com --servidor URL ou
+                          RPW_SERVIDOR)
   credencial criar NOME --tipo token|user-password|ssh-key|arquivo [--descricao TEXTO]
                           guarda no cofre (ou gira); os campos vêm em JSON na entrada
   credencial listar       as credenciais, sem os valores, e quem as usa
@@ -335,7 +341,13 @@ impl Invocation {
                 crate::server::create_user(&self.data, name, args, input, out)
             }
             ["usuario", "senha", name] => crate::server::reset_password(&self.data, name, out),
-            ["usuario", "chave", name, args @ ..] => crate::server::user_key(&self.data, name, args, out),
+            ["usuario", "chave", name, args @ ..] => {
+                crate::server::user_key(&ci, &self.data, name, args, out)
+            }
+            ["usuario", "chaves", name] => crate::server::user_keys(&self.data, name, self.json, out),
+            ["usuario", "revogar-chave", name, key] => {
+                crate::server::revoke_user_key(&ci, &self.data, name, key, self.json, out)
+            }
             ["credencial", "criar", name, args @ ..] => {
                 let flag = |name: &str| args.iter().position(|a| *a == name).and_then(|at| args.get(at + 1));
                 let Some(kind) = flag("--tipo") else {

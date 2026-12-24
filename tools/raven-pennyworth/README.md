@@ -121,6 +121,8 @@ cargo run --manifest-path tools/raven-pennyworth/Cargo.toml -p rpw -- --plugins 
 | `rpw servir [--endereco HOST:PORTA] [--executores N]` | the server: HTTP with sign-in (`/health` open; `/api/ci/jobs`, `build`, `log?after=`, `queue` and the routes of the plugins behind a token), the executors and the triggers of the jobs; it stops on Ctrl+C or `SIGTERM` |
 | `[echo SENHA \|] rpw usuario criar NOME [--papel P] [--senha-definitiva]` | someone who may sign in, as `Executores` (asks for builds) or `Leitores` (reads). With no password in the input, the server makes a provisional one and says it once. Either way they choose their own on the first entry, but with `--senha-definitiva`, for automation. On a server with nobody, the first is an administrator and the password is needed |
 | `rpw usuario senha NOME` | a new provisional password, for who forgot theirs |
+| `rpw usuario chave NOME [--nome TEXTO] [--dias N]` | a key of a program that acts as `NOME`, made on the machine of the server; it shows once |
+| `rpw usuario chaves NOME` / `revogar-chave NOME CHAVE` | their keys, without the values, and one of them ended, by its name or the start of its id; the others go on |
 | `rpw --self-test` | a core in memory with a fake plugin for every point, and builds through them |
 | `rpw rodar JOB [--param NOME=VALOR]... [--esperar]` | asks a server for a build (`POST /api/ci/run`); `--esperar` follows its log and ends with 0 only when it passed |
 | `rpw status JOB [NUMERO]` / `log JOB NUMERO [--seguir]` / `resumo` | the build (the last one with no number), its log (followed to its end) and every job with its last build and the queue |

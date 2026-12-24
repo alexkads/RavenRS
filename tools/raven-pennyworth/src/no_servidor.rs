@@ -23,6 +23,8 @@
 //! | `plugins listar`, `ligar NOME`, `desligar NOME` | `GET /api/ci/plugins`, `POST /api/ci/plugins/enable|disable` |
 //! | `usuario criar NOME [--papel P] [--senha-definitiva]` | `POST /api/ci/users`, the password from the input, never an argument; with none there, the server makes a provisional one |
 //! | `usuario senha NOME` | `POST /api/ci/users/password`, for who forgot theirs |
+//! | `usuario chaves NOME` | `GET /api/ci/users/keys?name=`, the keys of programs of NOME, without their values (#1382) |
+//! | `usuario revogar-chave NOME CHAVE` | `DELETE /api/ci/users/keys?name=&key=`, by its name or the start of its id |
 //!
 //! Each says what it did in words, or the answer of the server with `--format json`, and ends with
 //! the codes of [`crate::saida::Exit`].
@@ -291,9 +293,19 @@ fn user(
             let words = crate::server::provisional_words(name, &text(&answer, "password"));
             return said(out, &answer, json, &words);
         }
+        ["chaves", name] => {
+            let keys = server.get("/api/ci/users/keys", &[("name", (*name).to_owned())])?;
+            return said(out, &keys, json, &crate::server::keys_words(name, &keys));
+        }
+        ["revogar-chave", name, key] => {
+            let asked = [("name", (*name).to_owned()), ("key", (*key).to_owned())];
+            let answer = server.delete("/api/ci/users/keys", &asked)?;
+            return said(out, &answer, json, &crate::server::revoked_words(&answer));
+        }
         _ => {
             return Err(Refused::usage(
-                "no servidor: usuario criar NOME [--papel PAPEL] [--senha-definitiva] | usuario senha NOME",
+                "no servidor: usuario criar NOME [--papel PAPEL] [--senha-definitiva] | usuario senha NOME | \
+                 usuario chaves NOME | usuario revogar-chave NOME CHAVE",
             ));
         }
     };

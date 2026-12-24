@@ -5,7 +5,7 @@
     "rpw"
   ],
   "package": "rpw",
-  "version": "0.1.33",
+  "version": "0.1.34",
   "summary": "A small CI/CD server whose core holds only the queue, the model of jobs and builds and the register of plugins; every function of a CI (pipeline formats, steps, git, providers, triggers, publishers, agents) is a plugin, compiled in or a program of any language over JSON-RPC.",
   "when_to_use": [
     "To see which plugins Raven Pennyworth has, whether each is on, and why one was refused.",
@@ -56,6 +56,14 @@
     {
       "command": "rpw usuario senha NOME [--servidor URL]",
       "does": "Gera uma senha provisória para quem esqueceu a sua, trocada na próxima entrada. Só administradores."
+    },
+    {
+      "command": "rpw usuario chaves NOME [--servidor URL] [--format json]",
+      "does": "As chaves de programa de um usuário: o começo do id, quando cada uma foi criada, o último uso, quando vence e o nome; nunca o valor. Só administradores."
+    },
+    {
+      "command": "rpw usuario revogar-chave NOME CHAVE [--servidor URL]",
+      "does": "Revoga uma chave do usuário, pelo nome ou pelo começo do id: ela deixa de entrar na hora e as outras seguem valendo. Só administradores."
     },
     {
       "command": "rpw agentes listar|token|remover|modelos|modelo|modelo-apagar [--servidor URL] [--format json]",

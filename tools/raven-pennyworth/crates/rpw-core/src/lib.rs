@@ -46,6 +46,7 @@ pub mod external;
 pub mod first_access;
 pub mod fleet;
 mod host;
+pub mod keys;
 pub mod leftovers;
 mod lifecycle;
 pub mod machines;

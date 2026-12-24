@@ -2129,6 +2129,11 @@ fn the_page_of_the_api_service_asks_each_feature_through_handle() {
     // new, handle and session_lifetime: ana signs in, and the session lasts 30 minutes.
     c.press("Entrar como ana");
     assert!(c.says("Entrar: 200: a sessão dura 1800 s"), "{:?}", c.texts());
+    // on_key_change: a key for another system works until it is revoked, and the center hears of both.
+    c.press("Fazer, usar e revogar uma chave");
+    let key =
+        "com ela: 200; a lista diz o último uso; revogada: 401; o centro ouviu: ana fez ERP, ana revogou ERP";
+    assert!(c.says(key), "{:?}", c.texts());
     // setting: a preference of her own, kept and read back.
     c.press("Guardar o tema escuro");
     assert!(c.says("Tema: 200: tema \"escuro\""), "{:?}", c.texts());

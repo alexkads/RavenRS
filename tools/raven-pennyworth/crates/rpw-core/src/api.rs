@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ravenrs_app::UserDirectory;
-use ravenrs_app_server::{ApiRequest, ApiResponse, ApiService, Caller};
+use ravenrs_app_server::{ApiRequest, ApiResponse, ApiService, Caller, KeyChange};
 use rpw_plugin_api::{CiError, HttpRequest, ROLE_ADMIN};
 use serde_json::{Value as Json, json};
 
@@ -47,9 +47,9 @@ use crate::Ci;
 /// The prefix of the paths that come in with no token: the webhooks of other services.
 pub const OPEN_PREFIX: &str = "/hooks/";
 
+pub use crate::keys::{UserKey, issue_user_key, revoke_user_key, user_keys};
 pub use crate::people::{
-    Created, GivenPassword, USERS_FILE, create_person, create_user, issue_user_key, reset_password, roles,
-    users,
+    Created, GivenPassword, USERS_FILE, create_person, create_user, reset_password, roles, users,
 };
 
 /// The service one thread of the server answers with: the people of `users_file`, and `ci` behind
@@ -57,8 +57,17 @@ pub use crate::people::{
 pub fn service(ci: Arc<Ci>, users_file: &Path) -> Result<ApiService, String> {
     let maker = users(users_file).map_err(|e| e.to_string())?;
     UserDirectory::new(maker.clone(), roles()).map_err(|e| e.to_string())?;
-    let service = ApiService::new(maker, roles()).map_err(|e| e.to_string())?.title("Raven Pennyworth");
+    let service = ApiService::new(maker, roles())
+        .map_err(|e| e.to_string())?
+        .title("Raven Pennyworth")
+        .on_key_change(audited(&ci));
     Ok(service.fallback(move |request, who| answer(&ci, request, who)))
+}
+
+/// What puts in the audit of `ci` each key made, rotated and revoked at `/api/auth/keys` (#1382).
+fn audited(ci: &Arc<Ci>) -> impl Fn(&KeyChange) + use<> {
+    let ci = ci.clone();
+    move |change| crate::keys::heard(&ci, change)
 }
 
 /// The service of [`service`], with what the panel needs besides: the routes of
@@ -75,7 +84,8 @@ pub fn service_with(
     let mut service = ApiService::new(maker, roles())
         .map_err(|e| e.to_string())?
         .title("Raven Pennyworth")
-        .first_access(crate::first_access::FirstAccessCode { ci: ci.clone(), data });
+        .first_access(crate::first_access::FirstAccessCode { ci: ci.clone(), data })
+        .on_key_change(audited(&ci));
     if let Some(days) = options.keep_days {
         service = service.remember_days(days);
     }

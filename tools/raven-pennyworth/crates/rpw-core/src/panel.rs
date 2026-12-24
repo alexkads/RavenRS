@@ -36,6 +36,8 @@
 //! | `GET /api/ci/agents/templates`, `POST`, `DELETE ?name=` | Administradores | the templates that bring agents up, saved whole (#929) |
 //! | `GET /api/ci/users`, `POST /api/ci/users` | Administradores | people and their roles; one made with no `password` gets a provisional one, said only in the answer, and every one is changed on the first entry but with `"definitive": true` |
 //! | `POST /api/ci/users/password` | Administradores | a provisional password for `name`, who forgot theirs |
+//! | `GET /api/ci/users/keys?name=` | Administradores | the keys of programs of `name`, each with when it was made, last used and ends, never its value ([`crate::keys`], #1382) |
+//! | `DELETE /api/ci/users/keys?name=&key=` | Administradores | one of them, by its name or the start of its id, stops working; the others go on |
 //! | `GET /api/ci/audit?plugin=&limit=` | Administradores | what plugins and people did, the newest first |
 //! | `GET /painel/...` | anyone | the files of the panel for the browser, from [`PanelOptions::files`] |
 //!
@@ -195,6 +197,8 @@ pub fn answer(
         }
         ("POST", ["api", "ci", "users"]) => (Need::Admin, "new-user"),
         ("POST", ["api", "ci", "users", "password"]) => (Need::Admin, "user-password"),
+        ("GET", ["api", "ci", "users", "keys"]) => (Need::Admin, "user-keys"),
+        ("DELETE", ["api", "ci", "users", "keys"]) => (Need::Admin, "user-key-revoke"),
         ("POST", ["api", "ci", "agents", "token"]) => (Need::Admin, "agent-token"),
         ("DELETE", ["api", "ci", "agents"]) => (Need::Admin, "agent-remove"),
         ("GET", ["api", "ci", "agents", "templates"]) => (Need::Admin, "templates"),
@@ -464,11 +468,18 @@ fn act(
             json!({ "changed": changed })
         }
         "users" => users(options)?,
+        "user-keys" => to_json(&crate::keys::user_keys(people_file(options)?, asked_name(query)?)?),
+        "user-key-revoke" => {
+            let name = asked_name(query)?;
+            let key = query
+                .get("key")
+                .filter(|key| !key.trim().is_empty())
+                .ok_or_else(|| CiError::settings("key", "falta na consulta"))?;
+            let ended = crate::keys::revoke_user_key(ci, people_file(options)?, name, key, &caller.name)?;
+            json!({ "name": name, "revoked": to_json(&ended) })
+        }
         "new-user" => {
-            let file = options
-                .users_file
-                .as_deref()
-                .ok_or_else(|| CiError::unavailable("este servidor não guarda usuários"))?;
+            let file = people_file(options)?;
             let name = text(&asked, "name")?;
             let typed = asked.get("password").and_then(Json::as_str).filter(|typed| !typed.is_empty());
             let stays = asked.get("definitive") == Some(&Json::Bool(true));
@@ -491,10 +502,7 @@ fn act(
             said
         }
         "user-password" => {
-            let file = options
-                .users_file
-                .as_deref()
-                .ok_or_else(|| CiError::unavailable("este servidor não guarda usuários"))?;
+            let file = people_file(options)?;
             let name = text(&asked, "name")?;
             let password = crate::people::reset_password(file, name)?;
             record(ci, &caller.name, &format!("gerou uma senha provisória para {name}"));
@@ -959,12 +967,14 @@ fn check(ci: &Ci, format: &str, text: &str) -> Result<Vec<Json>, CiError> {
     })
 }
 
+/// The file of people of this server.
+fn people_file(options: &PanelOptions) -> Result<&Path, CiError> {
+    options.users_file.as_deref().ok_or_else(|| CiError::unavailable("este servidor não guarda usuários"))
+}
+
 /// People and their roles.
 fn users(options: &PanelOptions) -> Result<Json, CiError> {
-    let file = options
-        .users_file
-        .as_deref()
-        .ok_or_else(|| CiError::unavailable("este servidor não guarda usuários"))?;
+    let file = people_file(options)?;
     let failed = |e: &dyn std::fmt::Display| CiError::failed(format!("os usuários: {e}"));
     let space = crate::people::users(file)?();
     let named = |records: Vec<ravenrs_app::Object>| -> BTreeMap<String, String> {
