@@ -38,6 +38,8 @@ pub const REPORT_FILE: &str = "drenando.json";
 const DEFAULT_LIMIT: Duration = Duration::from_secs(30 * 60);
 /// How often it looks again.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+/// How often the line of the drain is written again when nothing changed, to show it is alive.
+const ALIVE_EVERY: Duration = Duration::from_secs(30);
 /// How long `--local` waits for the first report of a server that is running.
 const FIRST_REPORT: Duration = Duration::from_secs(10);
 
@@ -114,6 +116,21 @@ pub(crate) fn line(report: &Value) -> String {
     }
 }
 
+/// What the line of a report says apart from the time: the builds running and the queue. The line
+/// is written again when this changes, not each second its "há 2m10s" does (#1205).
+fn what_changes(report: &Value) -> String {
+    let running: Vec<String> = report
+        .get("running")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|build| {
+            format!("{}#{}", build["job"].as_str().unwrap_or("?"), build["number"].as_u64().unwrap_or(0))
+        })
+        .collect();
+    format!("{} | {}", running.join(" "), report.get("queued").and_then(Value::as_u64).unwrap_or(0))
+}
+
 fn none_running(report: &Value) -> bool {
     report.get("running").and_then(Value::as_array).is_none_or(Vec::is_empty)
 }
@@ -188,6 +205,7 @@ fn wait(
 ) -> Result<i32, Refused> {
     let until = Instant::now() + asked.limit;
     let mut last = String::new();
+    let mut written = Instant::now();
     loop {
         let report = read()?;
         if report.get("pending").is_none() {
@@ -197,10 +215,11 @@ fn wait(
                     .map_err(io)?;
                 return Ok(Exit::Done.code());
             }
-            let now = line(&report);
-            if now != last {
-                writeln!(out, "{now}").map_err(io)?;
+            let now = what_changes(&report);
+            if now != last || written.elapsed() >= ALIVE_EVERY {
+                writeln!(out, "{}", line(&report)).map_err(io)?;
                 last = now;
+                written = Instant::now();
             }
             if Instant::now() >= until {
                 return Err(Refused::with(
@@ -242,6 +261,31 @@ mod tests {
             line(&report),
             "drenando: 1 build(s) rodando (termostato/varredura #9, há 2m10s), 4 na fila"
         );
+    }
+
+    #[test]
+    fn the_line_is_written_again_when_what_runs_changes_not_when_the_time_does() {
+        let asked = Asked { local: false, cancel: false, limit: DEFAULT_LIMIT, server: None, json: false };
+        let report = |now_ms: i64, queued: u64, running: bool| {
+            let running =
+                if running { json!([{ "job": "loja", "number": 3, "since_ms": 0 }]) } else { json!([]) };
+            json!({ "draining": true, "running": running, "queued": queued, "now_ms": now_ms })
+        };
+        let mut reports = vec![
+            report(1_000, 2, true),
+            report(2_000, 2, true),
+            report(3_000, 1, true),
+            report(4_000, 1, false),
+        ]
+        .into_iter();
+        let mut out = Vec::new();
+        let code = wait(&asked, &mut out, || Ok(reports.next().expect("a report"))).ok().expect("ends");
+        assert_eq!(code, Exit::Done.code());
+        let said = String::from_utf8(out).expect("words");
+        let lines: Vec<&str> = said.lines().collect();
+        assert_eq!(lines.len(), 3, "the second second says nothing new: {said}");
+        assert!(lines[0].ends_with("2 na fila") && lines[1].ends_with("1 na fila"), "{said}");
+        assert!(lines[2].starts_with("drenado:"), "{said}");
     }
 
     #[test]

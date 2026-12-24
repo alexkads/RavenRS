@@ -13,8 +13,12 @@
 //!   consistent copy even with a build writing, checked and stamped with the application and the
 //!   version. The other files are copied as they are. Left out: the folders of builds (`espacos`),
 //!   the caches of plugins that come back by themselves (the repositories of `git`, the locks of
-//!   `lock`), the files of SQLite's journal, the lock of the server, the backups themselves and the
-//!   folders a restore kept. **The key of the vault** (`cofre.chave`) goes in only when asked
+//!   `lock`), the files of SQLite's journal, the lock of the server, the backups themselves, the
+//!   folders a restore kept and, at the root only, what `install.cmd` keeps there when the folder
+//!   of data is also its `RPW_CASA` (`target`, `fonte`, `fonte.tar.gz`, `anterior`, the `.app`).
+//!   A file listed and gone when its turn comes is said in [`Manifest::faltaram`] and the backup
+//!   goes on; a database that cannot be read fails it, and a backup that fails leaves no partial
+//!   folder. **The key of the vault** (`cofre.chave`) goes in only when asked
 //!   (`with_key`): a backup with it opens every credential, so it is kept apart by default.
 //! - **The manifest** `rpw-backup.json` says the version, when, whether the key is in it, and
 //!   each file with its size and whether it is a database.
@@ -52,6 +56,12 @@ const APPLICATION: &str = "Raven Pennyworth";
 /// Paths of the folder of data a backup leaves out: caches that come back by themselves.
 const LEFT_OUT: &[&str] = &["dados-dos-plugins/git/fontes", "dados-dos-plugins/lock/travas"];
 
+/// What `install.cmd` keeps at the root of `RPW_CASA`, which is also the folder of data of the
+/// service it installs (#1265): the code, the build, the installer of Rust, the app it assembles
+/// and the one before. Only at the root: a `target` inside the data of a plugin is data.
+const INSTALLER: &[&str] =
+    &["target", "fonte", "fonte.tar.gz", "rustup-init.sh", "rustup-init.exe", "anterior"];
+
 /// One file of a backup.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackedUp {
@@ -76,6 +86,10 @@ pub struct Manifest {
     pub com_chave: bool,
     /// Its files.
     pub arquivos: Vec<BackedUp>,
+    /// The files that were listed and were gone when their turn to be copied came (a build
+    /// writing next to the folder of data): the backup is made without them (#1265).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub faltaram: Vec<String>,
 }
 
 /// What a restore did.
@@ -157,6 +171,8 @@ fn left_out(name: &str, with_key: bool) -> bool {
         || name.split('/').any(|part| part == NESTED_DATA)
         || [".sqlite-wal", ".sqlite-shm", ".sqlite-journal"].iter().any(|end| last.ends_with(end))
         || LEFT_OUT.iter().any(|out| name == *out || name.starts_with(&format!("{out}/")))
+        || INSTALLER.contains(&first)
+        || first.ends_with(".app")
 }
 
 /// Every file of `dir` a backup takes, by its path relative to `root`.
@@ -207,8 +223,35 @@ pub fn create(data: &Path, target: &Path, with_key: bool, version: &str) -> Resu
     }
     let mut found = Vec::new();
     files(data, data, with_key, &mut found)?;
+    let made = !target.exists();
     std::fs::create_dir_all(target).map_err(|e| failed(target, &e))?;
+    let copied = copy(data, target, found, with_key, version);
+    if copied.is_err() {
+        // A backup that failed leaves nothing half made: the folder goes if it made it, and what
+        // it put in it goes otherwise (the folder was empty).
+        if made {
+            let _ = std::fs::remove_dir_all(target);
+        } else if let Ok(entries) = std::fs::read_dir(target) {
+            for entry in entries.filter_map(Result::ok) {
+                let path = entry.path();
+                let _ =
+                    if path.is_dir() { std::fs::remove_dir_all(&path) } else { std::fs::remove_file(&path) };
+            }
+        }
+    }
+    copied
+}
+
+/// Copies `found`, files of `data`, into `target`, and writes the manifest.
+fn copy(
+    data: &Path,
+    target: &Path,
+    found: Vec<PathBuf>,
+    with_key: bool,
+    version: &str,
+) -> Result<Manifest, CiError> {
     let mut arquivos = Vec::new();
+    let mut faltaram = Vec::new();
     for path in found {
         let name = relative(data, &path);
         let to = target.join(&name);
@@ -221,7 +264,15 @@ pub fn create(data: &Path, target: &Path, with_key: bool, version: &str) -> Resu
                 .map_err(|e| failed(&path, &e))?;
             Rc::new(connection).backups(stamp(version)).save(&to).map_err(|e| failed(&path, &e))?;
         } else {
-            std::fs::copy(&path, &to).map_err(|e| failed(&path, &e))?;
+            match std::fs::copy(&path, &to) {
+                Ok(_) => {}
+                // Gone since it was listed: said, and the backup goes on.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && !path.exists() => {
+                    faltaram.push(name);
+                    continue;
+                }
+                Err(e) => return Err(failed(&path, &e)),
+            }
             #[cfg(unix)]
             {
                 // The key and the vault are only their owner's to read, in the backup too.
@@ -240,6 +291,7 @@ pub fn create(data: &Path, target: &Path, with_key: bool, version: &str) -> Resu
         feito_ms: now_ms(),
         com_chave: with_key,
         arquivos,
+        faltaram,
     };
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| CiError::failed(e.to_string()))?;
     std::fs::write(target.join(MANIFEST), text).map_err(|e| failed(target, &e))?;
@@ -376,5 +428,76 @@ mod tests {
             }
         }
         assert!(!left_out("cofre.chave", true), "the key of the root, when asked");
+    }
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rpw-backup-{name}-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write(path: &Path, bytes: &[u8]) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+
+    #[test]
+    fn what_the_installer_keeps_at_the_root_stays_out_and_a_plugin_target_goes_in() {
+        let data = folder("instalador");
+        Connection::open(data.join(crate::DATABASE_FILE))
+            .and_then(|db| db.execute_batch("CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1);"))
+            .unwrap();
+        for name in [
+            "target/release/build/x.o",
+            "fonte/Cargo.toml",
+            "fonte.tar.gz",
+            "rustup-init.sh",
+            "anterior/Raven Pennyworth.app/Contents/MacOS/rpw",
+            "Raven Pennyworth.app/Contents/MacOS/rpw",
+            "dados-dos-plugins/x/target/arquivo",
+        ] {
+            write(&data.join(name), b"x");
+        }
+        let target = data.join("backups/um");
+        let manifest = create(&data, &target, false, "0.0.0").unwrap();
+        let names: Vec<&str> = manifest.arquivos.iter().map(|f| f.caminho.as_str()).collect();
+        assert_eq!(names, ["dados-dos-plugins/x/target/arquivo", crate::DATABASE_FILE], "{names:?}");
+        assert!(manifest.faltaram.is_empty());
+        assert!(!target.join("target").exists() && !target.join("fonte.tar.gz").exists());
+        std::fs::remove_dir_all(&data).unwrap();
+    }
+
+    #[test]
+    fn a_file_gone_during_the_copy_is_said_and_the_backup_goes_on() {
+        let data = folder("sumiu");
+        write(&data.join("plugins/fica.txt"), b"x");
+        let target = folder("sumiu-destino");
+        let found = vec![data.join("plugins/fica.txt"), data.join("plugins/sumiu.txt")];
+        let manifest = copy(&data, &target, found, false, "0.0.0").unwrap();
+        assert_eq!(manifest.arquivos.len(), 1);
+        assert_eq!(manifest.faltaram, ["plugins/sumiu.txt"]);
+        let read = inspect(&target).unwrap();
+        assert_eq!(read.faltaram, ["plugins/sumiu.txt"], "the manifest keeps it");
+        std::fs::remove_dir_all(&data).unwrap();
+        std::fs::remove_dir_all(&target).unwrap();
+    }
+
+    #[test]
+    fn a_database_that_cannot_be_read_fails_with_its_name_and_leaves_no_partial_folder() {
+        let data = folder("banco-ruim");
+        write(&data.join("a.txt"), b"x");
+        write(&data.join(crate::DATABASE_FILE), b"isto nao e um banco sqlite, so texto qualquer");
+        let target = data.join("backups/parcial");
+        let error = create(&data, &target, false, "0.0.0").unwrap_err().to_string();
+        assert!(error.contains(crate::DATABASE_FILE), "{error}");
+        assert!(!target.exists(), "the folder it made goes");
+        let empty = folder("banco-ruim-vazia");
+        assert!(create(&data, &empty, false, "0.0.0").is_err());
+        assert!(
+            empty.exists() && std::fs::read_dir(&empty).unwrap().next().is_none(),
+            "an empty folder it was given stays empty"
+        );
+        std::fs::remove_dir_all(&data).unwrap();
+        std::fs::remove_dir_all(&empty).unwrap();
     }
 }

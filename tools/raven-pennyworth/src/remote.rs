@@ -27,7 +27,7 @@
 
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rpw_core::config::{ApplyError, PipelineError, ServerConfig};
 use rpw_plugin_api::CiError;
@@ -41,7 +41,12 @@ pub(crate) use crate::saida::{Exit, Refused, Said};
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
 
 /// The names of the commands of this module.
-pub const COMMANDS: [&str; 7] = ["atualizar", "rodar", "status", "log", "resumo", "evidencia", "explicar"];
+pub const COMMANDS: [&str; 8] =
+    ["atualizar", "rodar", "status", "log", "resumo", "evidencia", "explicar", "esperar"];
+/// How long `esperar` waits when `--prazo` says nothing.
+const WAIT_LIMIT: Duration = Duration::from_secs(30 * 60);
+/// How long `esperar` keeps asking a server that went quiet, so one that restarts does not end it.
+const QUIET_FOR: Duration = Duration::from_secs(30);
 
 fn failed(e: impl std::fmt::Display) -> CiError {
     CiError::failed(e.to_string())
@@ -64,6 +69,8 @@ pub(crate) struct Args {
     objective: Option<String>,
     on: Option<String>,
     placement: Option<String>,
+    limit: Option<Duration>,
+    latest: bool,
     /// `evidencia --pr`: the pull request that gets the `resumo.md` as a comment (#1370).
     pr: Option<String>,
 }
@@ -102,6 +109,14 @@ impl Args {
                 "--pr" => args.pr = Some(value("--pr")?),
                 "--on" => args.on = Some(value("--on")?),
                 "--placement" => args.placement = Some(value("--placement")?),
+                "--prazo" => {
+                    let text = value("--prazo")?;
+                    args.limit = Some(
+                        crate::drenar::limit(&text)
+                            .ok_or_else(|| format!("--prazo: {text} não é um prazo (30m, 90s, 2h)"))?,
+                    );
+                }
+                "--ultimo" => args.latest = true,
                 flag if flag.starts_with("--") => return Err(format!("opção desconhecida: {flag}")),
                 _ => args.words.push(word.clone()),
             }
@@ -135,8 +150,11 @@ fn run_command(command: &str, words: &[String], json: bool, out: &mut dyn Write)
     let said = match (command, words.as_slice()) {
         ("atualizar", []) => atualizar(&server, &args, out),
         ("rodar", [job]) => rodar(&server, job, &args, out),
+        // `status --esperar` is `esperar` for whoever already uses `status` (#1160).
+        ("status", [job, numbers @ ..]) if args.wait => esperar(&server, job, numbers, &args, out),
         ("status", [job]) => status(&server, job, None, &args, out),
         ("status", [job, number]) => status(&server, job, Some(number), &args, out),
+        ("esperar", [job, numbers @ ..]) => esperar(&server, job, numbers, &args, out),
         ("log", [job, number]) => log(&server, job, number, &args, out),
         ("resumo", []) => resumo(&server, &args, out),
         ("resumo", [job]) => resumo_do_build(&server, job, None, &args, out),
@@ -437,7 +455,8 @@ fn log(server: &Server, job: &str, number: &str, args: &Args, out: &mut dyn Writ
         if !args.json {
             writeln!(out, "{job} #{number}: {}", words(&status))?;
         }
-        return Ok(0);
+        // It ends with the result of the build, as `rodar --esperar` (#1160).
+        return Ok(exit_of(&status));
     }
     let lines = server.log(job, number, 0)?;
     if args.json {
@@ -479,9 +498,84 @@ fn resumo_do_build(
     Ok(exit_of(status))
 }
 
+/// `esperar JOB N [N…] [--ultimo] [--prazo 30m]` (#1160): waits for the builds to end without
+/// following their log, one line each time one changes, and ends with the worst of their results;
+/// 8 when the time runs out first. A server that goes quiet is asked again for 30 s before 3.
+fn esperar(server: &Server, job: &str, numbers: &[&str], args: &Args, out: &mut dyn Write) -> Said {
+    let mut asked: Vec<u64> = numbers.iter().map(|n| number_of(n)).collect::<Result<_, _>>()?;
+    if args.latest {
+        asked.push(last(server, job)?);
+    }
+    if asked.is_empty() {
+        return Err(Refused::usage("esperar: diga os números dos builds, ou --ultimo"));
+    }
+    asked.dedup();
+    let until = Instant::now() + args.limit.unwrap_or(WAIT_LIMIT);
+    let mut seen: Vec<String> = vec![String::new(); asked.len()];
+    let mut quiet_since: Option<Instant> = None;
+    loop {
+        for (index, number) in asked.iter().enumerate() {
+            if ended(&seen[index]) {
+                continue;
+            }
+            let build = match server.build(job, *number) {
+                Ok(build) => {
+                    quiet_since = None;
+                    build
+                }
+                Err(refused) if refused.exit() == Exit::Unreachable => {
+                    let since = *quiet_since.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= QUIET_FOR {
+                        return Err(refused);
+                    }
+                    continue;
+                }
+                Err(refused) => return Err(refused),
+            };
+            let status =
+                build.pointer("/build/status").and_then(Value::as_str).unwrap_or_default().to_owned();
+            if status != seen[index] {
+                if !args.json {
+                    writeln!(out, "{job} #{number}: {}", words(&status))?;
+                    out.flush()?;
+                }
+                seen[index] = status;
+            }
+        }
+        if seen.iter().all(|status| ended(status)) {
+            break;
+        }
+        if Instant::now() >= until {
+            let running: Vec<String> = asked
+                .iter()
+                .zip(&seen)
+                .filter(|(_, status)| !ended(status))
+                .map(|(number, status)| format!("#{number} {}", words(status)))
+                .collect();
+            return Err(Refused::with(
+                Exit::TimedOut,
+                format!("o prazo passou e {job} ainda não acabou: {}", running.join(", ")),
+            ));
+        }
+        std::thread::sleep(FOLLOW_EVERY);
+    }
+    if args.json {
+        let builds: Vec<Value> = asked
+            .iter()
+            .zip(&seen)
+            .map(|(number, status)| json!({ "job": job, "number": number, "status": status, "saida": exit_of(status) }))
+            .collect();
+        write_json(out, &Value::Array(builds))?;
+    }
+    // The worst: failed, then unstable, then passed.
+    let codes: Vec<i32> = seen.iter().map(|status| exit_of(status)).collect();
+    let worst = [Exit::BuildFailed, Exit::Unstable].into_iter().find(|exit| codes.contains(&exit.code()));
+    Ok(worst.unwrap_or(Exit::Done).code())
+}
+
 /// How a command about a build ends by its status: 0 passed or not ended, 7 unstable (#947), 1
 /// any other end.
-fn exit_of(status: &str) -> i32 {
+pub(crate) fn exit_of(status: &str) -> i32 {
     match status {
         "unstable" => Exit::Unstable.code(),
         _ if ended(status) && status != "succeeded" => Exit::BuildFailed.code(),
@@ -613,8 +707,7 @@ fn explicar(server: &Server, job: &str, number: Option<&str>, args: &Args, out: 
 fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
     let jobs = server.get("/api/ci/jobs", &[])?;
     let queue = server.get("/api/ci/queue", &[])?;
-    // A server before #1153 has no drain: read as not draining.
-    let drain = server.get("/api/ci/drain", &[]).unwrap_or(Value::Null);
+    let drain = server.get("/api/ci/drain", &[]);
     let mut rows = Vec::new();
     for job in jobs.as_array().into_iter().flatten() {
         let name = job.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -627,6 +720,10 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
     }
     if args.json {
         let capacity = capacity(server);
+        let drain = match &drain {
+            Ok(drain) => drain.clone(),
+            Err(refused) => json!({ "unknown": refused.why() }),
+        };
         write_json(out, &json!({ "jobs": rows, "queue": queue, "drain": drain, "capacity": capacity }))?;
         return Ok(0);
     }
@@ -659,10 +756,23 @@ fn resumo(server: &Server, args: &Args, out: &mut dyn Write) -> Said {
             writeln!(out, "  {job} #{number}: {why}")?;
         }
     }
-    if drain.get("draining").and_then(Value::as_bool) == Some(true) {
-        writeln!(out, "{}", crate::drenar::line(&drain))?;
+    if let Some(line) = drain_line(&drain) {
+        writeln!(out, "{line}")?;
     }
     Ok(0)
+}
+
+/// The last line of `rpw resumo` about the drain (#1205): the drain when it drains, nothing when it
+/// does not or the server is from before #1153 (404), and a refusal said as such, never read as
+/// "not draining".
+fn drain_line(drain: &Result<Value, Refused>) -> Option<String> {
+    match drain {
+        Ok(drain) => {
+            (drain.get("draining").and_then(Value::as_bool) == Some(true)).then(|| crate::drenar::line(drain))
+        }
+        Err(refused) if refused.why().starts_with("o servidor respondeu 404") => None,
+        Err(refused) => Some(format!("não deu para saber se o servidor drena: {}", refused.why())),
+    }
 }
 
 /// `aplicar ARQUIVO [--remover] --servidor URL`: the file read here, the `file` of its jobs with
@@ -895,5 +1005,21 @@ mod tests {
         assert_eq!(inside(folder, "../fora.txt"), None);
         assert_eq!(inside(folder, "/etc/passwd"), None);
         assert_eq!(inside(folder, ""), None);
+    }
+
+    #[test]
+    fn the_summary_says_the_drain_and_says_when_it_could_not_know() {
+        let draining = json!({ "draining": true, "running": [], "queued": 2, "now_ms": 0 });
+        assert_eq!(drain_line(&Ok(draining)).as_deref(), Some("drenando: nada rodando, 2 na fila"));
+        assert_eq!(drain_line(&Ok(json!({ "draining": false }))), None);
+        let old = Refused::new("o servidor respondeu 404: não há /api/ci/drain");
+        assert_eq!(drain_line(&Err(old)), None, "a server from before the drain");
+        let denied = Refused::with(Exit::Denied, "o servidor não aceitou o RPW_TOKEN; confira a chave");
+        assert_eq!(
+            drain_line(&Err(denied)).as_deref(),
+            Some(
+                "não deu para saber se o servidor drena: o servidor não aceitou o RPW_TOKEN; confira a chave"
+            )
+        );
     }
 }

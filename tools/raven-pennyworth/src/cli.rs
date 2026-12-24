@@ -82,7 +82,10 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
   status JOB [NUMERO]     o build (o último, sem número): estado, objetivo, a máquina e quando
                           terminaria em cada uma, etapas e anexos
   log JOB NUMERO [--seguir]
-                          o log do build; --seguir até ele acabar
+                          o log do build; --seguir até ele acabar, saindo com o resultado
+  esperar JOB NUMERO... [--ultimo] [--prazo 30m]
+                          espera os builds acabarem sem seguir o log; sai com o pior resultado,
+                          8 se o prazo passar antes (status JOB N --esperar faz o mesmo)
   drenar [--prazo 30m] [--local] [--cancelar]
                           nenhum build novo começa, e espera os que rodam terminarem; com
                           --local, pela pasta de dados, sem token; --cancelar volta ao normal
@@ -105,7 +108,7 @@ pub const USAGE: &str = "uso: rpw [--dados PASTA] [--plugins PASTA]… [--format
                           (estes falam com --servidor URL ou RPW_SERVIDOR,
                           com a chave em RPW_TOKEN; saída 0 ok, 1 o build falhou,
                           2 uso errado, 3 sem servidor, 4 sem permissão, 5 recusado,
-                          6 erro local; com --format json, o erro sai em JSON)
+                          6 erro local, 7 instável, 8 prazo; com --format json, o erro sai em JSON)
   esquema                 o JSON Schema do .rpw.toml, para escrever um pipeline certo
   validar ARQUIVO [--format json]
                           confere um .rpw.toml, Jenkinsfile ou azure-pipelines.yml sem
