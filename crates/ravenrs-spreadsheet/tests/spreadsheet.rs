@@ -87,6 +87,23 @@ fn command() -> Modifiers {
 }
 
 #[test]
+fn the_sheet_tabs_stay_whole_under_a_grid_of_any_height() {
+    let state = SpreadsheetState::new();
+    state.execute("home.insertSheet", json!({ "name": "Resumo", "before": 9 })).unwrap();
+    let mut ui = ui_for(&state);
+    for height in [400.0, 700.0, 1200.0] {
+        ui.set_viewport(Size::new(1100.0, height), 1.0);
+        ui.update();
+        ui.update();
+        let tree = ui.access_tree();
+        let tab = tree.nodes.iter().find(|n| n.name.as_deref() == Some("Resumo")).expect("the tab");
+        assert_eq!(tab.visible, tab.bounds, "cut at a window {height} tall");
+        assert!(tab.bounds.max_y() <= height, "past the end of a window {height} tall");
+        assert!(height - tab.bounds.max_y() < 10.0, "the strip ends the window {height} tall");
+    }
+}
+
+#[test]
 fn clicking_a_cell_selects_it_and_typing_enters_a_value() {
     let state = SpreadsheetState::new();
     let mut ui = ui_for(&state);

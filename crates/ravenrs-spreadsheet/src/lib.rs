@@ -364,12 +364,14 @@ impl Spreadsheet {
             ));
         }
         tabs.push(Box::new(Spacer::new()));
-        ScrollView::new((HStack::new(tabs)
+        let strip = ScrollView::new((HStack::new(tabs)
             .spacing(SPACING.s1)
             .align(Align::Center)
             .padding(Insets::symmetric(SPACING.s1, SPACING.s3)),))
-        .horizontal()
-        .background(Semantic::Surface)
+        .horizontal();
+        // The row keeps the height of the tabs: a scroll view alone gives its own up, and the grid
+        // above, with all its rows, would leave it a few pixels.
+        HStack::new((strip,)).align(Align::Stretch).background(Semantic::Surface)
     }
 }
 
