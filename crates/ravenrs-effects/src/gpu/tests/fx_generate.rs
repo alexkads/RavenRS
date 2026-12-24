@@ -218,4 +218,8 @@ fn noise_and_grain() {
         "ec.noise.addgrain",
         &[("tweaking/intensity", n(2.0)), ("application/blendingMode", e(1)), ("tweaking/channelIntensities/blueIntensity", n(2.5))],
     );
+    // RavenRS: the film-stock presets (#1434).
+    for preset in 1..=5 {
+        effect_case("ec.noise.addgrain", &[("preset", e(preset)), ("tweaking/intensity", n(1.5))]);
+    }
 }

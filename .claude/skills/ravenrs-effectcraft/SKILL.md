@@ -126,6 +126,9 @@ Rodar o conversor nos commits do `NOTICE` reproduz `src/`, `tests/` e `assets/`,
   simulação e os bytes fixados do H.264 só batem nesse nível (o compilador dobra contas de ponto
   flutuante na compilação);
   `NOTICE`, `README.md`, `LICENSES/` e `rustfmt.toml` (o do EffectCraft);
+- `src/effects/catalog.rs`, `src/render/pipeline.rs` (`run_effect_stack`) e os testes em
+  `src/gpu/tests/{fx_generate,adjust}.rs`: o preset do Add Grain roda na GPU, e um efeito com ajuste
+  só da CPU corta a sequência em vez de tirar a pilha inteira da GPU (#1434);
 - `tests/media_it/footage.rs`, `reference_frame_in`: o quadro de referência que o ffmpeg extrai pede o
   croma centrado (`in_h_chr_pos=128:in_v_chr_pos=128`), como o motor converte. O ffmpeg 9.1 passou a
   seguir a posição gravada no arquivo, e o MXF ficava em 35,00 dB, no limite do teste (#1391).
