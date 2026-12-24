@@ -257,6 +257,46 @@ fn the_way_out_is_told_to_screen_readers() {
 }
 
 #[test]
+fn a_hint_or_an_error_of_its_field_leaves_the_way_out_told() {
+    fn said(view: impl View + 'static) -> Option<String> {
+        let mut ui = ui(view);
+        let tree = ui.access_tree();
+        tree.nodes.iter().find(|n| n.role == Role::TextInput).and_then(|n| n.description.clone())
+    }
+    let code = State::new("{".to_owned());
+    let editor = || CodeEditor::new(code.binding());
+
+    // The hint first, as it is what the field is for, and then how to leave it.
+    let hinted = said(FormField::new("Body", editor()).hint("What is sent"));
+    assert_eq!(hinted, Some(format!("What is sent. {WAY_OUT}")));
+
+    // An error both found is said once.
+    let problem = said(editor().language(CodeLanguage::Json)).unwrap_or_default();
+    let problem = problem.strip_suffix(&format!(". {WAY_OUT}")).expect("the problem and the way out");
+    let wrong = FormField::new("Body", editor().language(CodeLanguage::Json))
+        .hint("What is sent")
+        .error_text(Some(problem.to_owned()));
+    assert_eq!(said(wrong), Some(format!("{problem}. {WAY_OUT}")));
+
+    // A description of the app's own goes before the way out too.
+    let described = FormField::new("Body", editor()).accessible_description("Sent as it is written");
+    assert_eq!(said(described), Some(format!("Sent as it is written. {WAY_OUT}")));
+
+    // Tab already leaves a read-only editor, so only the hint is said.
+    let locked = said(FormField::new("Body", editor().read_only(true)).hint("What is sent"));
+    assert_eq!(locked.as_deref(), Some("What is sent"));
+}
+
+#[test]
+fn a_text_field_in_a_field_with_a_hint_is_described_by_the_hint_alone() {
+    let text = State::new(String::new());
+    let mut ui = ui(FormField::new("Name", TextField::new(text.binding())).hint("As on the invoice"));
+    let tree = ui.access_tree();
+    let field = tree.nodes.iter().find(|n| n.role == Role::TextInput).expect("the field");
+    assert_eq!(field.description.as_deref(), Some("As on the invoice"));
+}
+
+#[test]
 fn the_playground_names_its_code() {
     let mut ui = ui(Playground::new(runner).example("One", "ok"));
     let tree = ui.access_tree();

@@ -23,7 +23,7 @@ use ravenrs_style::{Semantic, TextStyle};
 use serde_json::{Map, Value};
 
 use crate::context::{BuildCx, NodeId};
-use crate::editors::{NumberField, TextArea};
+use crate::editors::{NumberField, TextArea, fraction_digits};
 use crate::json_text::{json_error, line_and_column};
 use crate::{
     Alert, AnyView, Button, ButtonSize, ButtonStyle, FieldDrag, FormField, HStack, IconButton, IconName,
@@ -482,8 +482,10 @@ fn missing(fields: &[ParamField], here: &Value, words: &str) -> Vec<String> {
     let mut out = Vec::new();
     each_shown(fields, here, &mut |field, value| {
         let lacks = match &field.kind {
-            // What is inside them is asked for on its own.
-            ParamKind::Group(_) | ParamKind::List(_) => false,
+            // What is inside a group is asked for on its own.
+            ParamKind::Group(_) => false,
+            // So is what is inside each row, but a list with no row has nothing to ask for.
+            ParamKind::List(_) => value.as_array().is_none_or(Vec::is_empty),
             ParamKind::Pairs { .. } => names(value).is_empty(),
             ParamKind::Json => json_words(value).trim().is_empty(),
             _ => meaning(value).is_none_or(|v| empty(&v)),
@@ -762,9 +764,17 @@ impl Parts {
         match &field.kind {
             ParamKind::Text => Box::new(TextField::new(text_of(value, path))),
             ParamKind::LongText => Box::new(TextArea::new(text_of(value, path))),
-            ParamKind::Number => Box::new(NumberField::new(
-                value.map(|v| v.as_f64(), |v, n: Option<f64>| *v = n.map_or(Value::Null, number)),
-            )),
+            ParamKind::Number => {
+                // Out of focus the field shows the decimals the number has, and a whole one none:
+                // with a fixed count, 2.5 would be kept and shown as 3.
+                let decimals = value.get().as_f64().map_or(0, fraction_digits);
+                Box::new(
+                    NumberField::new(
+                        value.map(|v| v.as_f64(), |v, n: Option<f64>| *v = n.map_or(Value::Null, number)),
+                    )
+                    .decimals(decimals),
+                )
+            }
             ParamKind::Boolean => Box::new(
                 Toggle::new(value.map(|v| v.as_bool().unwrap_or(false), |v, b: bool| *v = Value::Bool(b)))
                     .label(field.label.clone()),
@@ -802,14 +812,13 @@ impl Parts {
                     .filter(|f| shown(f, &read(&self.draft.get(), path)))
                     .map(|f| self.field(f, [path, &[Step::Key(f.name.clone())]].concat()))
                     .collect();
-                Box::new(
-                    VStack::new((
-                        Text::new(field.label.clone()).style(TextStyle::Headline),
-                        VStack::new(rows).spacing(10.0).align(Align::Stretch),
-                    ))
-                    .spacing(8.0)
-                    .align(Align::Stretch),
-                )
+                let mut parts: Vec<AnyView> =
+                    vec![Box::new(Text::new(field.label.clone()).style(TextStyle::Headline))];
+                if let Some(hint) = &field.hint {
+                    parts.push(Box::new(caption(hint)));
+                }
+                parts.push(Box::new(VStack::new(rows).spacing(10.0).align(Align::Stretch)));
+                Box::new(VStack::new(parts).spacing(8.0).align(Align::Stretch))
             }
             ParamKind::List(inner) => self.list(field, inner, value, path),
             ParamKind::Pairs { key_label, value: inner } => self.pairs(field, key_label, inner, value, path),
@@ -884,7 +893,7 @@ impl Parts {
             }));
         }
         let fresh = Value::Object(with_defaults(inner, Map::new()));
-        self.stacked(field, None, rows, move || {
+        self.stacked(field, field.hint.as_deref(), rows, move || {
             let row = fresh.clone();
             value.update(|v| match v.as_array_mut() {
                 Some(list) => list.push(row),

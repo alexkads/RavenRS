@@ -1718,6 +1718,9 @@ impl<V: View> View for FormField<V> {
             })
         });
         let note = self.told_note.as_ref().map(|(note, _)| note.as_str());
+        // What the control says of itself, as a code editor says how to leave it: it comes after
+        // what the field says, in both ways of describing it below.
+        let said = cx.control_description(content);
         cx.label_control(content, self.label.text(), error.as_deref().or(note).or(self.hint.as_deref()));
         if self.accessible_name.is_some() || self.accessible_description.is_some() {
             let told = error.as_deref().or(note);
@@ -1726,6 +1729,7 @@ impl<V: View> View for FormField<V> {
                 (None, Some(own)) => Some(own.to_owned()),
                 (_, None) => None,
             };
+            let description = description.map(|d| crate::context::before_own(&d, said.as_deref()));
             cx.rename_control(content, self.accessible_name.as_deref(), description.as_deref());
         }
         if let Some(e) = error {
