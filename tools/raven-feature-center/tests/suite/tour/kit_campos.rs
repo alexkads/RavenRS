@@ -181,6 +181,8 @@ fn the_parameter_form_takes_pairs_and_json_and_gives_back_only_what_is_right() {
     let mut c = Center::memory("ana");
     c.press("Formulário de parâmetros");
     c.type_into("Endereço", "loja");
+    // The headers are required, so they get a row: the first button of that name is theirs.
+    c.press("Adicionar");
     // The pairs come after the headers, whose button has the same name.
     press_last(&mut c, "Adicionar");
     press_last(&mut c, "Adicionar");
