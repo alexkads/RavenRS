@@ -96,6 +96,9 @@ impl PipelineFormat for Format {
         for said in value["resources"].as_array().into_iter().flatten() {
             pipeline.resources.push(serde_json::from_value(said.clone()).unwrap_or_default());
         }
+        if let Some(mode) = value["yield"].as_str().and_then(rpw_plugin_api::Yield::parse) {
+            pipeline.yield_cpu = mode;
+        }
         if let Some(launcher) = value["launcher"].as_str() {
             pipeline.agent = Some(Use { id: launcher.into(), plugin: None, settings: value["with"].clone() });
         }

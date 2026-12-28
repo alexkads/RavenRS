@@ -6,23 +6,42 @@ use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
 use ravenrs_flows_runtime::RunStatus;
-use rpw_plugin_api::{CiError, Weight};
+use rpw_plugin_api::CiError;
 use serde_json::{Value, json};
 
 use super::{CONNECTED_MS, Reading, Room, Rules, machine_name};
+use crate::Ci;
+use crate::capacity::{Asking, Occupant, Pressed};
 use crate::lifecycle::Extras;
 use crate::model::{self, BuildRow};
-use crate::{Ci, runtime_error};
 
 /// Where the rules somebody chose are kept.
 const SETTING: &str = "capacity";
 
-/// What the build of `row` takes: one core when its pipeline does not say.
-pub(super) fn weight(row: &BuildRow) -> Weight {
-    Extras::from_value(&row.extras).weight.unwrap_or_default()
+/// The build of `row`, of `priority`, as one that asks to go in (#1438).
+pub(super) fn asking(row: &BuildRow, priority: i32) -> Asking {
+    let extras = Extras::from_value(&row.extras);
+    Asking { weight: extras.weight.unwrap_or_default(), priority, yields: extras.yield_cpu }
+}
+
+/// The same build as one that runs.
+fn occupant(row: &BuildRow, priority: i32) -> Occupant {
+    let asking = asking(row, priority);
+    Occupant {
+        weight: asking.weight,
+        priority,
+        yields: asking.yields,
+        name: format!("{} #{}", row.job, row.number),
+    }
 }
 
 impl Ci {
+    /// The build of `row` as one that asks to go in, with the priority the queue has for it.
+    pub(super) fn asking_of(&self, row: &BuildRow) -> Asking {
+        let priority = self.runtime().get(&row.run_id).map_or(0, |record| record.priority);
+        asking(row, priority)
+    }
+
     /// What the server's own executors let in, besides their number.
     pub fn rules(&self) -> Rules {
         *self.agents.rules.lock().unwrap_or_else(PoisonError::into_inner)
@@ -75,49 +94,66 @@ impl Ci {
         let (rules, reading) = (self.rules(), self.own_reading());
         let mut room = Room {
             capacity: rules.capacity,
-            pressed: rules.pressure.why(&reading),
+            pressed: rules.pressure.pressed(&reading),
+            memory: reading.machine.mem_free_bytes.zip(reading.machine.mem_total_bytes),
             group: reading.group,
             running: Vec::new(),
+            lowers: true,
         };
-        if room.capacity.is_some() || room.group.is_some() {
-            let runtime = self.runtime();
-            for run in self.local_runs() {
-                let running =
-                    runtime.get(&run).map_err(runtime_error).is_ok_and(|r| r.status == RunStatus::Running);
-                if running && let Some(row) = model::build_by_run(&self.db(), &run)? {
-                    room.running.push(weight(&row));
-                }
+        // Always: one that does not share the machine holds it with or without a capacity (#1438).
+        let runtime = self.runtime();
+        for run in self.local_runs() {
+            let Ok(record) = runtime.get(&run) else { continue };
+            if record.status == RunStatus::Running
+                && let Some(row) = model::build_by_run(&self.db(), &run)?
+            {
+                room.running.push(occupant(&row, record.priority));
             }
         }
         Ok(room)
     }
 
-    /// What each agent that says how much it has, or is in a group with a limit, has left.
+    /// What each agent has left: by what it says it has, by the group it is in, and by the builds
+    /// it runs. One whose machine is busy says so in `pressed`.
     pub(super) fn agent_rooms(&self) -> Result<HashMap<String, Room>, CiError> {
         let told: Vec<_> = {
             let state = self.agents.state();
-            let says = state
-                .seen
-                .iter()
-                .filter(|(_, seen)| seen.hello.capacity.is_some() || seen.hello.group.is_some());
-            says.map(|(name, seen)| {
+            let all = state.seen.iter();
+            all.map(|(name, seen)| {
                 let mut runs = seen.assigned.clone();
                 runs.extend(seen.hello.running.iter().cloned());
-                (name.clone(), seen.hello.capacity, seen.hello.group.clone(), runs)
+                let machine = seen.hello.machine.unwrap_or_default();
+                let pressed = seen
+                    .hello
+                    .busy_reason
+                    .as_deref()
+                    .map(|reason| Pressed { why: machine.busy_words(reason), cpu_only: seen.hello.busy_cpu });
+                let memory = machine.mem_free_bytes.zip(machine.mem_total_bytes);
+                (
+                    name.clone(),
+                    seen.hello.capacity,
+                    seen.hello.group.clone(),
+                    runs,
+                    pressed,
+                    seen.hello.yields,
+                    memory,
+                )
             })
             .collect()
         };
         let runtime = self.runtime();
         let mut rooms = HashMap::new();
-        for (name, capacity, group, runs) in told {
+        for (name, capacity, group, runs, pressed, lowers, memory) in told {
             let mut running = Vec::new();
             for run in runs {
-                let on = runtime.get(&run).is_ok_and(|record| record.status == RunStatus::Running);
-                if on && let Some(row) = model::build_by_run(&self.db(), &run)? {
-                    running.push(weight(&row));
+                let Ok(record) = runtime.get(&run) else { continue };
+                if record.status == RunStatus::Running
+                    && let Some(row) = model::build_by_run(&self.db(), &run)?
+                {
+                    running.push(occupant(&row, record.priority));
                 }
             }
-            rooms.insert(name, Room { capacity, running, group, pressed: None });
+            rooms.insert(name, Room { capacity, running, group, pressed, lowers, memory });
         }
         Ok(rooms)
     }
@@ -131,7 +167,7 @@ impl Ci {
     /// the machine is, or for a larger one whose time has come.
     pub(super) fn why_not_here(&self, row: &BuildRow) -> Option<String> {
         let room = self.own_room().ok()?;
-        if let Some(held) = room.why_not(&weight(row)) {
+        if let Some(held) = room.why_not(&self.asking_of(row)) {
             return Some(held.words());
         }
         room.capacity?;
@@ -139,14 +175,14 @@ impl Ci {
         let runtime = self.runtime();
         let ahead = self.waiting_rows(&runtime).ok()?;
         let larger = ahead.iter().take_while(|one| one.run_id != row.run_id).find(|one| {
-            let full = matches!(room.why_not(&weight(one)), Some(super::NoRoom::Full(_)));
+            let full = matches!(room.why_not(&self.asking_of(one)), Some(super::NoRoom::Full(_)));
             full && !super::needs_agent(one) && self.out_of_patience(one, now)
         })?;
         Some(format!(
             "espera {} #{}, que pede {} e está na frente há mais tempo",
             larger.job,
             larger.number,
-            crate::capacity::cores(weight(larger).cpu)
+            crate::capacity::cores(self.asking_of(larger).weight.cpu)
         ))
     }
 
@@ -161,7 +197,10 @@ impl Ci {
         let one = |name: &str, room: &Room| {
             let used = room.used();
             room.capacity.map(|capacity| {
+                let exclusive =
+                    room.running.iter().find(|one| one.yields == rpw_plugin_api::Yield::Exclusive);
                 json!({
+                    "exclusive": exclusive.map(|one| one.name.clone()),
                     "name": name,
                     "cpu": capacity.cpu,
                     "cpu_used": used.cpu,
@@ -188,7 +227,7 @@ impl Ci {
         }
         Ok(json!({
             "machines": machines,
-            "pressed": own.pressed,
+            "pressed": own.pressed.map(|pressed| pressed.why),
             "rules": rules.words(),
             "memory_pct": reading.machine_memory_pct().map(f64::round),
             "load_per_cpu": reading.machine.load_per_cpu(),

@@ -61,6 +61,7 @@ mod snapshot;
 mod store;
 pub mod summary;
 pub mod update;
+pub mod yielding;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -198,6 +199,8 @@ pub struct Ci {
     drain_reason: Mutex<Option<String>>,
     /// The update of this server (#1168).
     updates: Arc<update::Updates>,
+    /// The builds that run on this machine, and which gives the CPU to which (#1438).
+    yielding: Arc<yielding::Table>,
 }
 
 impl Drop for Ci {
@@ -298,7 +301,20 @@ impl Ci {
             shared: OnceLock::new(),
             agents,
             remotes: Arc::default(),
+            yielding: Arc::default(),
         })
+    }
+
+    /// The builds of this machine that give the CPU now, each with to whom: `(job, number, to)`
+    /// (#1438).
+    pub fn yielding_now(&self) -> Vec<(String, u64, String)> {
+        self.yielding.giving()
+    }
+
+    /// The longest a build of this machine gives the CPU in a row from now on, in the place of
+    /// [`yielding::MAX_GIVING`]: past it the build has its whole share back, for as long again.
+    pub fn set_max_yielding(&self, most: Duration) {
+        self.yielding.set_most(most);
     }
 
     /// The register of plugins.
@@ -1244,7 +1260,7 @@ impl Executors {
     /// the server runs no build itself and leaves every one to its agents.
     pub fn start(ci: Arc<Ci>, count: usize, poll: Duration) -> Self {
         ci.set_own_executors(count);
-        for said in leftovers::sweep_abandoned() {
+        for said in yielding::prepare().into_iter().chain(leftovers::sweep_abandoned()) {
             ci.log().write(&said);
         }
         let stop = Arc::new(AtomicBool::new(false));

@@ -117,6 +117,9 @@ A machine is **idle** when all three are true:
   turn, and the next one is told.
 - **A busy machine stays connected.** It announces no free executor and says why, and takes builds
   again when the load falls, with no one asking. The builds it already has go on.
+- **An urgent build still comes** (#1438). A machine that is busy only by its load, with its memory as its rule
+  asks, takes a build of higher priority than every build it runs, when all of them give the CPU
+  ([Priority while builds run](#priority-while-builds-run)). Busy by its memory, it takes none.
 - **A build that waits says for what**, on the panel, in `rpw status`, in `rpw rodar --esperar` and in
   the MCP: `esperando máquina ociosa: mac carga 4,6/CPU, fedora sem executor livre`.
 - `--max-load off` and `--min-free-memory off` switch each rule off. In the settings of a template
@@ -697,6 +700,109 @@ that fit in what is left. Without `--executores`, it has as many executors as th
 
 It also says, with its hello, the memory of the control group it is in, when a group above it has a limit: a build that
 says its memory is not given to an agent whose group does not have it.
+
+## Priority while builds run
+
+A long build of low priority and a short, urgent one do not have to wait for each other (#1438). The machine that
+runs both gives the long one a smaller share of the CPU while the short one runs, and gives it back after.
+
+**Who goes in.** A build of higher priority than every build a machine runs goes in over the cores the capacity has
+left, and over the load of the machine (`--max-load`), when every one of those builds gives the CPU: `yield = "yes"`,
+what a [pipeline](pipeline.md#yield-who-gives-the-cpu-to-an-urgent-build) that says nothing is. It still needs a free
+executor, and the memory it says it takes. And the machine has to have memory really free: what its agent measures
+with each hello (free and reclaimable, no swap counted) has to cover what the build says it takes and a tenth of all
+the memory of the machine besides. While a build gives the CPU, any other build that comes to that machine passes the
+same measure, so a third one never comes with the memory short; it waits with `pouca memória livre para rodar ao lado
+de quem cede a CPU: há …, e são precisos …`. A machine that does not say how much it has free takes nothing over what
+it has left. With one build that is `yield = "no"` it goes in only if it fits; with one
+that is `exclusive`, nothing goes in. The priority is the one of `rpw rodar --prioridade N`, of `priority` in a `cron`
+or `poll` trigger, of `prioridade` in the `rodar` of the MCP, or of `POST /api/ci/priority` while the build waits.
+
+**How the share goes down.** Where the steps run, on the server for its own executors and on each agent for its
+builds, a build of lower priority that yields is lowered while one of higher priority runs beside it:
+
+| System | How | What it needs |
+|---|---|---|
+| Linux | `cpu.weight` and `io.weight` of the cgroup of the build (`rpw-build-…`), from 100 to 10 | the cgroup of the service writable by its user: a unit with `Delegate=yes` (what `servico instalar` writes), or root. As it starts, the server or the agent moves itself to a cgroup one level down, `ravenrs-own`, so the builds beside it may have a weight |
+| Linux, without that | `renice` of the processes of the build to 10, and back | the user must be able to bring a nice value back: root, or `LimitNICE=20` in the unit. Without it nothing is lowered: a share that could not be given back is not taken |
+| macOS | the processes of the build go to the background band of the system (`taskpolicy -b`), and come back (`taskpolicy -B`) | nothing |
+| Windows | not yet: the builds run side by side at the same priority | Job Objects (#1297) |
+
+On the first two lines of Linux and on macOS a build keeps what its pipeline asked with `nice`. A server or an agent
+that could not prepare the weights says so once as it starts (`sem peso de CPU por build (…)`), and a build that could
+not be lowered says it in its log, and runs side by side all the same.
+
+**The build that gives is never left without CPU.** The weight goes to 10, not to the least there is: with one
+urgent build that wants every core, the long one still has about a tenth of them. And it gives for 30 minutes in a
+row at most. Past them its whole share is back, with the urgent build still running beside it, and stays for 30
+minutes more whoever comes; its log says `CPU de volta: cedeu por 30 min 00 s a …, que segue ao lado`. A build that
+runs alone is not touched at all.
+
+Measured on a Mac of 10 cores (`cargo test -p rpw-agent --test suite measures -- --ignored --nocapture`, three
+runs): a loop of the shell in a build alone went 112% to 113% as fast as the same loop outside Raven Pennyworth at
+the same time; while it gave the CPU to an urgent build that took all 10 cores, 4% to 10% of that; after the urgent
+build ended, 106% to 117%. The urgent build started 0,1 s to 0,2 s after it was asked for. On Linux the weights of
+the cgroup were not measured yet.
+
+**What is kept.** Each period goes with the build that gave, as an attachment of kind `cedeu`
+(`cedeu.json`: to whom, from when to when), and the summary says the sum: `cedeu a CPU por 42 s a site/publicar #2186`.
+
+**An agent of an older version** says nothing of this in its hello, so the server never sends it a build over what it
+has left. Update the agents with the server.
+
+### A long job of the night that gives way
+
+A battery of tests that takes hours is the case this was made for. As a script of the machine, outside the queue, it
+holds a lock of the machine the whole night and loads it, so the short builds wait for an idle machine. As a job:
+
+```toml
+[pipeline]
+description = "Bateria da noite: lint e testes do dev de cada repositório"
+yield = "yes"
+resources = { cpu = 6, memory = "5G" }
+timeout = "8h"
+
+[[stages]]
+name = "loja"
+needs = []
+lock = { name = "oficina", path = "~/oficina/.trava-compilacao" }
+steps = [
+  { sh = "git fetch -q origin dev && git reset -q --hard FETCH_HEAD", dir = "repos/loja" },
+  { sh = "make lint", dir = "repos/loja", timeout = "60m" },
+  { sh = "make test", dir = "repos/loja", timeout = "60m" },
+]
+
+[[stages]]
+name = "site"
+needs = ["loja"]
+when = { result = "always" }
+lock = { name = "oficina", path = "~/oficina/.trava-compilacao" }
+steps = [
+  { sh = "git fetch -q origin dev && git reset -q --hard FETCH_HEAD", dir = "repos/site" },
+  { sh = "npm ci --no-audit --no-fund", dir = "repos/site", timeout = "20m" },
+  { sh = "npm run build", dir = "repos/site", timeout = "30m" },
+]
+```
+
+and, in the `rpw.toml` of the server, the job with its hour and a priority under every other:
+
+```toml
+[[jobs]]
+name = "oficina/bateria"
+description = "Bateria da noite"
+file = "pipelines/bateria.rpw.toml"
+settings = { triggers = [{ id = "cron", schedule = "30 2 * * *", zone = "America/Sao_Paulo", priority = -10 }, { id = "api" }] }
+```
+
+- **One stage for each repository**, each holding the lock of the machine only while it runs: between two of them a
+  build that waited for the lock gets it. `when = { result = "always" }` makes one repository that fails not stop the
+  next.
+- **`priority = -10`** puts it under every build asked with no priority, so each of them goes in beside it and gets
+  the CPU; the builds of the night that are scheduled (`cron`) need no priority of their own.
+- **No `nice`** in the steps: the share goes down only while somebody else needs the machine, and the battery ends
+  sooner on a night when nobody does.
+- A stage that measures time says `yield = "exclusive"`, and then the whole job does not share the machine: keep what
+  measures in a job of its own.
 
 ## Limits
 

@@ -18,7 +18,9 @@
 //! 2. **It says hello** every few seconds: its labels, its executors and how many are free, the
 //!    builds it runs and what their steps are doing, its memory, how busy its machine is ([`load`]),
 //!    and what its machine can do when that changed ([`able`]).
-//!    With the machine busy it takes no build. The server renews the leases of those builds and says which to
+//!    With the machine busy it takes no build, but for one of higher priority than all it runs,
+//!    when they all give the CPU: it runs beside them, and they get a smaller share meanwhile
+//!    ([`rpw_core::yielding`], #1438). The server renews the leases of those builds and says which to
 //!    cancel or forget.
 //! 3. **It hears the doorbell** on the topic `agente-<name>` of the server's live channel (SSE,
 //!    through `ravenrs-app-remote`, which comes back by itself when the stream is lost).
@@ -278,6 +280,8 @@ impl Agent {
             memory_bytes: limits::memory_now(),
             machine: Some(reading.machine),
             host: self.config.load.machine.clone(),
+            busy_cpu: reading.busy.is_some() && self.config.load.rule.only_load(&reading.machine),
+            yields: true,
             busy_reason: reading.busy,
             activity,
             capabilities: self.able.news(),
@@ -613,7 +617,8 @@ pub fn run_finishing(
     ci.apply_plugins().map_err(|e| e.to_string())?;
     let plugins = Plugins::new(ci.clone(), config.plugins.clone()).map_err(|e| e.to_string())?;
     let limits = config.limits.apply(&config.name);
-    for said in rpw_core::leftovers::sweep_abandoned() {
+    // Before anything is started: the builds get a weight of CPU of their own (#1438).
+    for said in rpw_core::yielding::prepare().into_iter().chain(rpw_core::leftovers::sweep_abandoned()) {
         say(&config.name, &said);
     }
     let ci_workspaces = config.dir.join("dados").join(rpw_core::WORKSPACES_DIR);

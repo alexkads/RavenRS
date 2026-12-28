@@ -209,6 +209,11 @@ impl Sweep {
         }
     }
 
+    /// Its processes, for who lowers their share of the CPU (#1438).
+    pub(crate) fn kin(&self) -> &Kin {
+        &self.kin
+    }
+
     /// The value of [`COOKIE`] its programs get.
     pub(crate) fn cookie(&self) -> &str {
         &self.cookie

@@ -33,6 +33,49 @@ pub const DIR_KEY: &str = "$dir";
 /// `$(command)` of a shell keeps working.
 pub const EXPAND_KEY: &str = "$expand";
 
+/// The parameter of a node that says whether it gives the CPU to a build of higher priority, as a
+/// name of [`Yield`], when its stage or the step itself says (#1438).
+pub const YIELD_KEY: &str = "$yield";
+
+/// Whether a build gives part of the CPU to one of higher priority that comes to the same machine
+/// while it runs (#1438).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Yield {
+    /// It does: its share of the CPU goes down while the other runs, and comes back after.
+    #[default]
+    Yes,
+    /// Never: one of higher priority runs beside it only if it fits, and takes nothing from it.
+    No,
+    /// It does not share the machine: nothing else starts while it runs, and it starts only with
+    /// the machine empty. For what measures time.
+    Exclusive,
+}
+
+impl Yield {
+    /// The values a pipeline writes.
+    pub const NAMES: [&'static str; 3] = ["yes", "no", "exclusive"];
+
+    /// The one written as `name`.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "yes" => Some(Self::Yes),
+            "no" => Some(Self::No),
+            "exclusive" => Some(Self::Exclusive),
+            _ => None,
+        }
+    }
+
+    /// As a pipeline writes it.
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::Yes
+    }
+}
+
 /// When the steps of a [`PostSteps`] run, by how the steps of the build ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -117,6 +160,9 @@ pub struct Pipeline {
     pub resources: Vec<crate::Resources>,
     /// Whether what a build leaves running stays once it ended, and is only listed (#964).
     pub keep_daemons: bool,
+    /// Whether the build gives the CPU to one of higher priority, for the steps that do not say
+    /// (#1438): see [`yields`](Self::yields).
+    pub yield_cpu: Yield,
 }
 
 impl Pipeline {
@@ -135,7 +181,25 @@ impl Pipeline {
             description: None,
             resources: Vec::new(),
             keep_daemons: false,
+            yield_cpu: Yield::Yes,
         }
+    }
+
+    /// What a build of it does when one of higher priority comes: the strictest of what its steps
+    /// say ([`YIELD_KEY`]), each with what the pipeline says when it says nothing. One step that
+    /// does not share the machine makes the whole build not share it.
+    pub fn yields(&self) -> Yield {
+        let of_step = |node: &ravenrs_flows::NodeDef| {
+            let said = node.parameters.get(YIELD_KEY).and_then(Value::as_str).and_then(Yield::parse);
+            said.unwrap_or(self.yield_cpu)
+        };
+        self.flow
+            .nodes
+            .iter()
+            .filter(|node| node.parameters.contains_key(STAGE_KEY))
+            .map(of_step)
+            .max()
+            .unwrap_or(self.yield_cpu)
     }
 
     /// Every plugin the pipeline needs, by name, with what needs it: the plugins of its steps

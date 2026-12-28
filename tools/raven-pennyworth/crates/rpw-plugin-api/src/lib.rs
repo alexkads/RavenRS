@@ -163,7 +163,7 @@ pub use metric::{
 pub use permission::Permission;
 pub use pipeline::{
     DIR_KEY, ENV_KEY, EXPAND_KEY, FormatContext, FormatError, PLUGIN_KEY, Pipeline, PipelineFormat,
-    PostSteps, PostWhen, ReadFile, STAGE_ENV_KEY, STAGE_KEY, Use,
+    PostSteps, PostWhen, ReadFile, STAGE_ENV_KEY, STAGE_KEY, Use, YIELD_KEY, Yield,
 };
 pub use plugin::{CiPlugin, Migration, Point, has_screens, points_of};
 pub use publish::AttachmentInfo;

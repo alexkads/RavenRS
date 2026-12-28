@@ -364,11 +364,18 @@ fn read(ci: &Ci, what: &str, query: &BTreeMap<String, String>) -> Result<ApiResp
                 .collect();
             let started = ci.build_log(job, n, 0)?.first().map(|line| line.at_ms);
             let build = ci.build(job, n)?;
+            let attachments = ci.attachments(job, n)?;
+            // What it gave of the CPU to builds of higher priority, in words (#1438).
+            let yielded = attachments
+                .iter()
+                .find(|one| one.kind == crate::yielding::KIND)
+                .and_then(|one| one.summary.get("words").cloned());
             json!({
                 "build": to_json(&build),
                 "waiting": ci.why_waits(&build).map(|waiting| to_json(&waiting)),
+                "yielded": yielded,
                 "stages": to_json(&ci.stages(job, n)?),
-                "attachments": to_json(&ci.attachments(job, n)?),
+                "attachments": to_json(&attachments),
                 "stage_times": times,
                 "started_ms": started,
                 "plugins": ci.plugins_of(job, n)?,

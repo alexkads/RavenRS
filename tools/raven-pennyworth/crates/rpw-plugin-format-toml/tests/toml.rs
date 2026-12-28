@@ -874,3 +874,64 @@ steps = [{ sh = "xcodebuild", when = "os == 'macos'" }, { sh = "npm test", when 
     let errors = TomlFormat.read("site", &text.replace("os ==", "sistema ==")).expect_err("wrong");
     assert!(errors[0].line.is_some() && errors[0].message.starts_with("when:"), "{errors:?}");
 }
+
+/// `yield` (#1438): the pipeline says it for every step, a stage for its steps, a step for itself;
+/// the build is as strict as its strictest step; and a value that does not exist is refused on its
+/// line, with the ones that do.
+#[test]
+fn yield_is_read_in_the_pipeline_the_stage_and_the_step_and_a_wrong_one_is_refused_on_its_line() {
+    use rpw_plugin_api::{YIELD_KEY, Yield};
+    let read = |text: &str| TomlFormat.read("site", text);
+    let plain = read("[[stages]]\nname = \"a\"\nsteps = [\"true\"]\n").expect("reads");
+    assert_eq!((plain.yield_cpu, plain.yields()), (Yield::Yes, Yield::Yes), "yes when nobody says");
+    let firm =
+        read("[pipeline]\nyield = \"no\"\n\n[[stages]]\nname = \"a\"\nsteps = [\"true\"]\n").expect("reads");
+    assert_eq!((firm.yield_cpu, firm.yields()), (Yield::No, Yield::No));
+
+    let text = r#"[pipeline]
+yield = "no"
+
+[[stages]]
+name = "Mede"
+yield = "exclusive"
+steps = ["./mede.sh", { sh = "./resume.sh", yield = "yes" }, { cargo = "test" }]
+
+[[stages]]
+name = "Resto"
+steps = ["true"]
+"#;
+    let pipeline = read(text).expect("reads");
+    let said: Vec<Option<&str>> = pipeline
+        .flow
+        .nodes
+        .iter()
+        .filter(|node| node.parameters.contains_key(STAGE_KEY))
+        .map(|node| node.parameters.get(YIELD_KEY).and_then(Value::as_str))
+        .collect();
+    assert_eq!(said, [Some("exclusive"), Some("yes"), Some("exclusive"), None]);
+    assert_eq!(pipeline.yields(), Yield::Exclusive, "one step that does not share makes the build not share");
+
+    let wrong = r#"[pipeline]
+yield = "talvez"
+
+[[stages]]
+name = "a"
+yield = true
+steps = [{ sh = "true", yield = "sim" }]
+"#;
+    let errors = read(wrong).expect_err("wrong");
+    let said: Vec<String> = errors.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        said,
+        [
+            "linha 2: yield = \"talvez\" não existe; use \"yes\", \"no\", \"exclusive\"",
+            "linha 6: yield tem que ser um texto: \"yes\", \"no\", \"exclusive\"",
+            "linha 7: yield = \"sim\" não existe; use \"yes\", \"no\", \"exclusive\"",
+        ]
+    );
+    let schema = rpw_plugin_format_toml::schema();
+    for place in ["/properties/pipeline", "/properties/stages/items"] {
+        let values = schema.pointer(&format!("{place}/properties/yield/enum"));
+        assert_eq!(values, Some(&json!(["yes", "no", "exclusive"])), "{place}");
+    }
+}

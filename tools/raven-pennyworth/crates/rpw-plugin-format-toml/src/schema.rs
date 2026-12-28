@@ -12,6 +12,7 @@
 //! such as a duration that does not parse or two stages with one name, `rpw validar` says,
 //! with the line.
 
+use rpw_plugin_api::Yield;
 use serde_json::{Map, Value, json};
 
 use crate::placing::{AGENT, PLACEMENT, STRATEGIES, WEIGHTS};
@@ -35,6 +36,13 @@ fn texts(description: &str) -> Value {
 
 fn integer(description: &str) -> Value {
     json!({ "type": "integer", "description": description })
+}
+
+/// `yield`, with what it means `here` (#1438).
+fn yields(here: &str) -> Value {
+    json!({ "enum": Yield::NAMES, "description": format!(
+        "{here}: yes (quando não dito) cede a CPU a um build de prioridade maior que chega à máquina, e a recebe de volta quando ele termina; no nunca tem o peso baixado; exclusive não divide a máquina, para o que mede tempo. Vale para o build o mais restrito do que seus passos dizem"
+    ) })
 }
 
 fn boolean(description: &str) -> Value {
@@ -167,6 +175,7 @@ fn step() -> Value {
             "nice" => integer("A prioridade: nice -n N (Linux e macOS)"),
             "credentials" => credentials(),
             "keep_daemons" => boolean("Deixa vivo o que o comando deixou rodando"),
+            "yield" => yields("Se este passo cede a CPU; vence o do estágio"),
             "activity_dir" => text("A pasta cujos arquivos escritos a atividade do passo conta: no workspace ou na pasta temporária"),
             "unstable" => unstable(),
             _ => json!({}),
@@ -221,6 +230,7 @@ fn stage() -> Value {
             }),
         ]}),
         "nice" => integer("Cada sh roda com nice -n N"),
+        "yield" => yields("Se os passos do estágio cedem a CPU; vence o do pipeline"),
         "container" => {
             table(CONTAINER, &["image"], "Cada sh roda na imagem (plugin docker)", |field| match field {
                 "image" => text("A imagem"),
@@ -248,6 +258,7 @@ pub fn schema() -> Value {
                 "timeout" => duration("O limite do build inteiro"),
                 "keep" => integer("Quantos builds o job guarda"),
                 "keep_daemons" => boolean("Deixa vivo o que o build deixou rodando, só dizendo o quê"),
+                "yield" => yields("Se o build cede a CPU, para os estágios e passos que não dizem"),
                 "agent" => json!({ "description": "Onde o build roda", "oneOf": [
                     { "const": "any" },
                     table(AGENT, &[], "No máximo um de label, docker ou kubernetes; ou o que a máquina precisa ter", |field| match field {

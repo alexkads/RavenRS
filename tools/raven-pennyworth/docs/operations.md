@@ -281,6 +281,10 @@ rpw servir --capacidade cpu=8,memoria=12G --pressao-maxima 85% --espera-maxima 1
 | `--espera-maxima 10m` | `10m` | how long a build that does not fit lets smaller ones go first. Past it, nothing goes in before it |
 
 - The first of the queue that fits goes in. A build larger than the whole capacity runs alone, when nothing else does.
+- **A build of higher priority goes in over the cores** (#1438), and over `carga=` of `--pressao-maxima`, when every
+  build that runs gives the CPU (`yield = "yes"`): they run with a smaller share while it does. Memory is not given,
+  and a build that is `yield = "exclusive"` shares the machine with nobody
+  ([Priority while builds run](agents.md#priority-while-builds-run)).
 - **A build that waits says why**: `não cabe: pede 8 núcleos, sobram 2`, or `máquina ocupada (memória 82%)`, on the
   queue of the panel, in `rpw status`, `rpw resumo` and the tools of the MCP. The queue of the panel shows how much of
   each machine is in use.
@@ -400,6 +404,8 @@ version after that is not guaranteed: `rpw backup criar` before updating.
 | a build refused with `falta o plugin X` | the pipeline names a step, a scm or a publisher of a plugin switched off or missing | `rpw plugins listar`; switch it on (`plugins ligar X`), or install the external one in `plugins/` |
 | a plugin `recusado: …` in `plugins listar` | it does not fit: a version it does not accept, a dependency missing or switched off | the reason is in the state; `rpw plugins info X` shows its dependencies and permissions |
 | a build waits in the queue for ever | it asks for `agent = { label = … }` and no agent with that label is connected, nor a template that brings one | `rpw agentes listar` lists the agents and their labels; start one, or add a template ([Build agents](agents.md)) |
+| a short build waits for a long one to end | the two have the same priority, the long one says `yield = "no"` or `"exclusive"`, the machine has no free executor, or the agent is older than the server | ask for it with `--prioridade` (or `priority` in its `cron` trigger), give the machine more than one executor, and update the agent ([Priority while builds run](agents.md#priority-while-builds-run)) |
+| a build waits with `pouca memória livre para rodar ao lado de quem cede a CPU: há …, e são precisos …` | a build gives the CPU on that machine, or this one would go in over its cores or its load, and the memory measured there does not cover what the build takes and a tenth of the machine's | nothing: it goes in when the memory is free. Say what the build takes in [`resources`](pipeline.md#weight-and-resources-how-much-of-the-machine-it-takes) so the number is true |
 | a build waits with `esperando máquina ociosa: …` | every machine that may take it is over the load or under the memory of its rule, or has no free executor | wait: it leaves by itself when one is idle. `rpw machines` says what each is doing. To change the rule, `--max-load` and `--min-free-memory` ([Where a build goes](agents.md#where-a-build-goes)) |
 | `o tailscale … não está no PATH deste servidor` | a template takes its machines from the tailnet, and the server does not find the program | install it, or say where it is with `program` beside `tag` |
 | a build refused for room on the disk | `workspace-cleanup` found less free space than `min_free_gb` | free the disk, or lower `min_free_gb` |

@@ -408,6 +408,7 @@ sistema" of that page explains it, and [plugins/exemplo-rust](plugins/exemplo-ru
 | Server | yes; as a service of systemd with `MemoryMax`, or the RPM on Fedora | yes; as a service of launchd, with no memory limit | yes; as a task of the Task Scheduler, with no memory limit |
 | `sh` steps | `sh -e -c` | `sh -e -c` | `cmd /C` |
 | `nice` | yes | yes | said in the log and left |
+| Priority while builds run ([`yield`](docs/pipeline.md#yield-who-gives-the-cpu-to-an-urgent-build)) | the urgent build goes in beside the long one, whose cgroup runs with a tenth of the weight of CPU and disk (`renice` where the service has no cgroup of its own) | the same, with the long one in the background band of the system | the urgent build goes in beside the long one, at the same priority (Job Objects, #1297) |
 | Limits of an agent | cores, memory (a cgroup v2 of its own) and disk | cores and disk; memory by watching its processes | cores and disk; memory by watching its processes |
 | An agent as another user | `sudo -n` or as root | `sudo -n` or as root | no |
 | An agent on another machine (`agent-remote`) | yes | yes | being done in #906: the command line of `cmd` |

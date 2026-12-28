@@ -177,6 +177,13 @@ impl IdleRule {
         Self::parse(text("max_load").as_deref(), text("min_free_memory").as_deref())
     }
 
+    /// Whether the load is all that keeps `machine` from being idle: its memory is as the rule asks
+    /// (#1438).
+    pub fn only_load(&self, machine: &Machine) -> bool {
+        let memory = Self { max_load: None, min_free_memory: self.min_free_memory };
+        self.why_busy(machine).is_some() && memory.why_busy(machine).is_none()
+    }
+
     /// Why `machine` is not idle, as the agent says it in its hello (`load 56 on 12 CPUs`); `None`
     /// when it is.
     pub fn why_busy(&self, machine: &Machine) -> Option<String> {

@@ -17,3 +17,4 @@ mod placing;
 mod queue;
 mod registry;
 mod update;
+mod yielding;

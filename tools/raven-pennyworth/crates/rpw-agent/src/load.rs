@@ -32,7 +32,7 @@ pub struct Load {
     /// What the machine is called, when it is not the agent's name.
     pub machine: Option<String>,
     /// The file the load average is read from, as `/proc/loadavg` has it, in place of the system's
-    /// (`--load-from`, for tests).
+    /// (`--load-from`, for tests). A second line, `FREE TOTAL` in bytes, says its memory too.
     pub from: Option<PathBuf>,
     /// The tree the control groups are read from, with the agent in `agent.service`, in place of the
     /// system's (`--groups-from`, for tests).
@@ -93,6 +93,14 @@ impl Gauge {
         if let Some(file) = &load.from {
             let told = std::fs::read_to_string(file).ok().and_then(|text| parse_load_average(&text));
             (machine.load1, machine.load5) = (told.map(|(one, _)| one), told.map(|(_, five)| five));
+            // A second line says the memory free and all of it, in bytes.
+            let memory = std::fs::read_to_string(file).ok().and_then(|text| {
+                let mut sizes = text.lines().nth(1)?.split_whitespace().map(|size| size.parse::<u64>().ok());
+                Some((sizes.next()??, sizes.next()??))
+            });
+            if let Some((free, total)) = memory {
+                (machine.mem_free_bytes, machine.mem_total_bytes) = (Some(free), Some(total));
+            }
         }
         let busy = load.rule.why_busy(&machine);
         let was =

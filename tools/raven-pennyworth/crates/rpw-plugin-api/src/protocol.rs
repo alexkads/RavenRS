@@ -35,7 +35,7 @@ use serde_json::{Value, json};
 
 use crate::{
     Attachment, CiError, FormatError, HttpRequest, HttpResponse, Permission, Pipeline, PostSteps, PostWhen,
-    Use,
+    Use, Yield,
 };
 
 /// The version of this API, as the core and the plugins built with it say it: the plugin writes it
@@ -775,6 +775,9 @@ pub struct PipelineWire {
     /// Whether what a build leaves running stays (#964).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_daemons: bool,
+    /// Whether a build gives the CPU to one of higher priority (#1438).
+    #[serde(default, skip_serializing_if = "Yield::is_default")]
+    pub yield_cpu: Yield,
 }
 
 impl PipelineWire {
@@ -803,6 +806,7 @@ impl PipelineWire {
             description: pipeline.description,
             resources: pipeline.resources,
             keep_daemons: pipeline.keep_daemons,
+            yield_cpu: pipeline.yield_cpu,
         })
     }
 
@@ -826,6 +830,7 @@ impl PipelineWire {
             description: self.description,
             resources: self.resources,
             keep_daemons: self.keep_daemons,
+            yield_cpu: self.yield_cpu,
         })
     }
 }

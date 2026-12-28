@@ -5,7 +5,7 @@
     "rpw"
   ],
   "package": "rpw",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "summary": "A small CI/CD server whose core holds only the queue, the model of jobs and builds and the register of plugins; every function of a CI (pipeline formats, steps, git, providers, triggers, publishers, agents) is a plugin, compiled in or a program of any language over JSON-RPC.",
   "when_to_use": [
     "To see which plugins Raven Pennyworth has, whether each is on, and why one was refused.",
@@ -71,7 +71,7 @@
     },
     {
       "command": "rpw rodar JOB [--param NOME=VALOR]... [--prioridade N] [--esperar] [--servidor URL] [--format json]",
-      "does": "Pede um build ao servidor (POST /api/ci/run, com a chave em RPW_TOKEN); com --esperar segue o log e sai com 0 se passou, 7 se ficou instável e 1 se falhou."
+      "does": "Pede um build ao servidor (POST /api/ci/run, com a chave em RPW_TOKEN); com --esperar segue o log e sai com 0 se passou, 7 se ficou instável e 1 se falhou. Com --prioridade acima da dos builds que rodam, entra ao lado deles, que cedem a CPU enquanto ele roda (yield no .rpw.toml)."
     },
     {
       "command": "rpw azure conferir ARQUIVO [--branch NOME] [--ajustes ARQ]",
