@@ -101,7 +101,7 @@ still asks for a key. Outside the house, the Tailscale still finds the machines 
 | `machines` | | each machine: idle or not and why, its load, memory, executors and version |
 | `machine` | `name` | one of them, with its last hour in parts of five minutes |
 | `placement` | `job`, `numero` | where a build goes or went, the end on each machine, the ones ruled out and why, and who decided (#1216) |
-| `rodar` | `job`, `parametros`, `objetivo` (recommended), `on`, `placement`, `esperar`, `prazo_s` | the number, or, with `esperar`, the summary when the build ends |
+| `rodar` | `job`, `parametros`, `objetivo` (recommended), `prioridade`, `on`, `placement`, `esperar`, `prazo_s` | the number, or, with `esperar`, the summary when the build ends |
 | `cancelar`, `repetir` | `job`, `numero` | what the server did |
 | `pause`, `off`, `maintenance`, `resume` | `name`, and `minutes` for a pause, `reason`, `cancel_running` | how the machine is now; only with the key of an administrator, and only when the person asked (#1217) |
 | `validar_pipeline` | `texto`, `arquivo` | `{formato, valido, erros: [{linha, mensagem}]}` |
@@ -222,6 +222,11 @@ MCP tool `esperar`) is the way for scripts and sessions of AI: it does not follo
 line each time a build changes, ends with the worst result of the builds (1, then 7, then 0), with 8
 when the time runs out first, and asks a server that went quiet again for 30 s before giving 3.
 `status JOB N --esperar` is the same. Do not loop over the words of `status`: they are for people.
+
+**An urgent build beside a long one** (#1438): `rodar` with `prioridade` over the one of the builds that run (0 when
+not said) goes in beside them, and they run with a smaller share of the CPU meanwhile, unless their pipeline says
+`yield = "no"` or `"exclusive"`. The summary of the build that gave says it in `yielded_words` (`cedeu a CPU por 42 s a
+site/publicar #2186`) and `yielded` (`total_ms`, `periods`, `how`), and `status JOB N --format json` in `yielded`.
 
 **Where a build is**: in `status JOB N --format json`, `stages[].status` and `stages[].steps[].status` are
 `running` from when the step starts to when it ends, and `steps[].started_ms` says when it started. A step the

@@ -83,6 +83,7 @@ impl Sampler {
         step: String,
         pid: u32,
         folder: Result<PathBuf, String>,
+        device: Option<bool>,
     ) -> Self {
         let (stop, stopped) = mpsc::channel::<()>();
         let last_line = Arc::new(Mutex::new(Instant::now()));
@@ -140,6 +141,7 @@ impl Sampler {
                             note,
                             writing.as_ref().and_then(|(_, read)| read.clone()),
                         )
+                        .waiting_device(device)
                         .braked(brake.look(group_memory().as_ref(), Instant::now()));
                         build.set_activity(&step, Some(activity));
                     }

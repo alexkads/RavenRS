@@ -95,6 +95,7 @@ failure = ["./avisa.sh"]
 | `timeout` | a period: `30s`, `10m`, `1h30m`, `500ms` | the whole build; when it passes, the build is cancelled, saying why |
 | `keep` | a number | how many builds of the job are kept; the older ones go, with their logs and attachments |
 | `keep_daemons` | `true` or `false` | what the steps detached (a daemon of Gradle) is stopped at the end of the build and named in the log; with `true` it stays, and the log only lists it (#964, [What a build leaves behind](agents.md#how-a-build-finds-what-detached)) |
+| `yield` | `"yes"` (unless said), `"no"` or `"exclusive"` | whether a build of it gives the CPU to a build of higher priority that comes to the same machine while it runs, for the stages and steps that do not say ([`yield`](#yield-who-gives-the-cpu-to-an-urgent-build)) |
 | `agent` | `"any"`, `{ label = "linux" }`, `{ requires = ["os:linux"] }`, `{ docker = { … } }`, `{ kubernetes = { … } }` | where the build runs. `any` (the default) is any executor of the server or agent. A label waits for an agent with it, and a template of agents brings one up when none is connected ([Build agents](agents.md)). `docker` and `kubernetes` bring an agent up in a container or a pod for this build. The rest is in [`agent`](#agent-what-the-machine-has-to-have) |
 
 ### `weight` and `resources`: how much of the machine it takes
@@ -119,6 +120,63 @@ The steps of a build that says its weight get its share in `RPW_NUCLEOS`, `CARGO
 `NEXTEST_TEST_THREADS`, so that two builds together divide the machine in place of each taking it whole. The branches
 of a `parallel` divide the share of the build among them; a branch has no weight of its own. What `[environment]` or
 the `env` of the stage sets wins.
+
+### `yield`: who gives the CPU to an urgent build
+
+The priority of a build (`rpw rodar --prioridade N`, `priority` in a `cron` trigger, `prioridade` in the MCP) orders the
+queue, and it also holds while builds run (#1438). A short build of higher priority does not wait for a long one of
+lower priority: it runs beside it, and the long one runs with a smaller share of the CPU meanwhile. Nobody is stopped
+or paused, and the share comes back when the short one ends.
+
+```toml
+[pipeline]
+description = "A bateria da noite: testa o dev de cada repositório"
+yield = "yes"                  # what a pipeline that says nothing is
+weight = 6
+
+[[stages]]
+name = "Loja"
+steps = ["make lint", "make test"]
+
+[[stages]]
+name = "Desempenho"
+yield = "exclusive"            # it measures time: nothing runs beside this stage
+steps = ["make bench", { sh = "./relatorio.sh", yield = "yes" }]
+```
+
+| Value | What the build does when one of higher priority comes |
+|---|---|
+| `"yes"` (unless said) | it gives the CPU: the urgent build goes in even with no core left of the capacity, and over the rule of the idle machine (`--max-load`); the share of this one goes down while the other runs and comes back after |
+| `"no"` | its share is never lowered. The urgent build runs beside it only when it fits in what is left; otherwise it waits, and says `não cabe: pede 2 núcleos, sobra 1, e loja #7 não cede a CPU` |
+| `"exclusive"` | it does not share the machine. While it runs nothing else starts there, whatever its priority (`espera medida #3, que não divide a máquina`), and it starts only with the machine empty (`não divide a máquina: espera loja #7 terminar`). In `[pipeline]` that is the whole build; in a stage or a step, the stage. For what measures time: performance, frame rate, audio latency, a timed test on an emulator |
+
+- It is said in `[pipeline]`, in a stage and in a step; the step wins over its stage, and the stage over the pipeline.
+- **`"no"` in one step is for the whole build**: it never gives.
+- **`"exclusive"` in a stage, or in one of its steps, is for that stage while it runs.** The rest of the build shares the
+  machine. Before the stage, and before its `lock`, a step waits until no other build runs there
+  (`esperando a máquina só para este estágio, com loja #7`), and after it another shares the machine again. While the
+  stage waits, only a build of higher priority comes; while it runs, none does. Two builds that wait for the same have
+  the machine one after the other. The wait counts in the `timeout` of `[pipeline]`, and not in the one of the steps. It is
+  let go when the build ends, however it ends; an agent that starts again in the middle of the stage goes on without it.
+- **Memory is never given.** An urgent build that does not fit in the memory of the capacity waits, as every other.
+  And it goes in over the cores or the load only with memory really free on the machine: measured there, with no swap
+  counted, what the build says it takes and a tenth of all the memory besides. While one build gives the CPU, a third
+  comes by the same measure. One that waits for it says `pouca memória livre para rodar ao lado de quem cede a CPU: há
+  1,0 GB, e são precisos 1,0 GB dele e 1,6 GB de folga`.
+- **The build that gives is never left without CPU.** Its share goes down to a tenth of the usual weight, not to none,
+  and for 30 minutes in a row at most: past them it has its whole share back with the urgent build still beside it, and
+  keeps it for 30 minutes more before it gives again.
+- **A build alone runs as it always did**: nothing touches its processes while no build of higher priority is beside it.
+- **Two builds of the same priority** change nothing for each other: what fits runs together, as it always did.
+- **How the share goes down** depends on the system: the weight of the cgroup of the build on Linux (`cpu.weight` and
+  `io.weight`, a tenth of the usual), the background band on macOS, and nothing yet on Windows, where the two run side
+  by side at the same priority ([Priority while builds run](agents.md#priority-while-builds-run)).
+- **What is kept.** The log of the build that gave says when (`cedendo a CPU a site/publicar #2186, de prioridade
+  maior (cpu.weight 100 → 10)`, `CPU de volta: cedeu por 42 s a site/publicar #2186`), and its summary says the whole:
+  `cedeu a CPU por 42 s a site/publicar #2186`, in `rpw status` (the line `prioridade:`), `rpw resumo`, `resumo.md`,
+  the API (`yielded` in `/api/ci/build`, `yielded` and `yielded_words` in the summary) and the MCP. A build that never
+  gave has no such line.
+- An agent of a version before this one lowers nobody, so the server gives it nothing over what it has left.
 
 ### `agent`: what the machine has to have
 
@@ -242,6 +300,7 @@ in the job's settings fetches the branch the person asked for.
 | `retry` | a number | how many more times each step is tried when it fails |
 | `lock` | a name, or `{ name, path }` | one build at a time holds it, across jobs and with scripts outside Raven Pennyworth (plugin `lock`); with `path`, the lock is that file, so a build waits for the lock a machine's scripts already `flock` (`lock = { name = "oficina", path = "~/oficina/.trava-compilacao" }`; `~/` is the home of whoever runs the step, the agent's user on an agent) |
 | `nice` | a number | each `sh` runs under `nice -n N` (Linux and macOS) |
+| `yield` | `"yes"`, `"no"` or `"exclusive"` | whether the steps of the stage give the CPU to a build of higher priority; it wins over the one of `[pipeline]` ([`yield`](#yield-who-gives-the-cpu-to-an-urgent-build)) |
 | `container` | `{ image, args, env }` | each `sh` of the stage runs in the image, with the build's folder mounted (plugin `docker`) |
 | `credentials` | `{ VARIAVEL = "nome", … }` | each `sh` of the stage gets credentials of the vault as variables ([Credentials in a step](#credentials-in-a-step)) |
 | `unstable` | a list of exit codes, `[3]`, or `true` for any | each `sh` of the stage that ends with one of them leaves the build unstable and the next steps run ([Unstable](#unstable)) |
@@ -350,7 +409,9 @@ on the machine asks nothing of it: the `xcodebuild` above does not keep the buil
 | `{ sh = "./e2e.sh", name = "Ponta a ponta", timeout = "5m", retry = 2, nice = 10 }` | the same, with a name, a limit, tries again and a priority | `shell` |
 | `{ sh = "./publica.sh", credentials = { NPM_TOKEN = "npm" } }` | the same, with credentials of the vault as variables, added to the stage's | `shell` |
 | `{ sh = "./servico.sh &", keep_daemons = true }` | what the command leaves running stays after the step and after the build; without it, what stayed in the group of the command is stopped when the command ends, what detached is stopped at the end of the build, and the log names them | `shell` |
+| `{ sh = "./monkey.sh", waits_device = true }` | the step waits for a phone or an emulator, whose work is not of its processes: with the host at no CPU and no line for minutes it says `esperando o aparelho há 15 min` and never `parado` (#1438). A step that says nothing counts as one while it runs `adb` or `simctl`; `false` switches that off | `shell` |
 | `{ sh = "xcodebuild …", activity_dir = "build/rpw-dd" }` | the folder whose files the step's activity counts (the workspace when not given): while a step runs, every 5 s the panel, `rpw status`, `rpw resumo` and the MCP show its processes (with the descendants that left its group, as the `SWBBuildService` of `xcodebuild` and its compilers), CPU, memory, the time since its last line, the files written in the last minute and the file it holds open for writing ("escrevendo em build/rpw-xcodebuild.log", for a step that sends its output to a file). "parado há X min, sem CPU" comes only with proof: 5 min without a line nor CPU, no file written in the folder in the last minute and none open for writing written lately; without that proof the flow says only "sem saída há X min"; a folder out of the workspace and of the temporary folder is not read, and the activity says why. The CPU and memory of each sample stay with the build, as a series per step, with the peak and the average (#1208) | `shell` |
+| `{ sh = "./mede.sh", yield = "exclusive" }` | any step: whether it gives the CPU to a build of higher priority; it wins over its stage's, and one `exclusive` step makes the whole build not share the machine ([`yield`](#yield-who-gives-the-cpu-to-an-urgent-build)) | |
 | `{ sh = "./faxina.sh", unstable = [3] }` | ending with 3 leaves the build **unstable** (yellow) and the next steps run; another code that is not 0 fails it | `shell` |
 | `{ sh = "./so-no-linux.sh", when = "os == 'linux'" }` | any step, run only when the [condition](#when) holds | |
 | `{ sh = "npm ci", dir = "site" }` | the command runs in that folder of the build's; one that leaves it, or is not there, fails the step | `shell` |

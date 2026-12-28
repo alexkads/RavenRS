@@ -415,6 +415,10 @@ fn status(server: &Server, job: &str, number: Option<&&str>, args: &Args, out: &
     if let Some(why) = answer.pointer("/waiting/why").and_then(Value::as_str) {
         writeln!(out, "espera:      {why}")?;
     }
+    // What it gave of the CPU to builds of higher priority beside it (#1438).
+    if let Some(gave) = answer.get("yielded").and_then(Value::as_str) {
+        writeln!(out, "prioridade:  {gave}")?;
+    }
     // Where it goes and when it would end on each machine (#1216). A server older than that does
     // not say it, and the rest of the status is worth as much.
     let query = [("job", job.to_owned()), ("number", number.to_string())];

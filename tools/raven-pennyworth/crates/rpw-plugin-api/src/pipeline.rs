@@ -33,6 +33,55 @@ pub const DIR_KEY: &str = "$dir";
 /// `$(command)` of a shell keeps working.
 pub const EXPAND_KEY: &str = "$expand";
 
+/// The parameter of a node that says whether it gives the CPU to a build of higher priority, as a
+/// name of [`Yield`], when its stage or the step itself says (#1438).
+pub const YIELD_KEY: &str = "$yield";
+
+/// The kind of the node, of the core, that waits for the machine to be of its build alone and keeps
+/// it so: what a format puts before the steps of a stage that is [`Yield::Exclusive`] (#1438).
+pub const ALONE: &str = "exclusive";
+/// The kind of the node that shares the machine again, after them.
+pub const SHARED: &str = "share";
+
+/// Whether a build gives part of the CPU to one of higher priority that comes to the same machine
+/// while it runs (#1438).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Yield {
+    /// It does: its share of the CPU goes down while the other runs, and comes back after.
+    #[default]
+    Yes,
+    /// Never: one of higher priority runs beside it only if it fits, and takes nothing from it.
+    No,
+    /// It does not share the machine: nothing else starts while it runs, and it starts only with
+    /// the machine empty. For what measures time.
+    Exclusive,
+}
+
+impl Yield {
+    /// The values a pipeline writes.
+    pub const NAMES: [&'static str; 3] = ["yes", "no", "exclusive"];
+
+    /// The one written as `name`.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "yes" => Some(Self::Yes),
+            "no" => Some(Self::No),
+            "exclusive" => Some(Self::Exclusive),
+            _ => None,
+        }
+    }
+
+    /// As a pipeline writes it.
+    pub fn name(self) -> &'static str {
+        Self::NAMES[self as usize]
+    }
+
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::Yes
+    }
+}
+
 /// When the steps of a [`PostSteps`] run, by how the steps of the build ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -117,6 +166,9 @@ pub struct Pipeline {
     pub resources: Vec<crate::Resources>,
     /// Whether what a build leaves running stays once it ended, and is only listed (#964).
     pub keep_daemons: bool,
+    /// Whether the build gives the CPU to one of higher priority, for the steps that do not say
+    /// (#1438): see [`yields`](Self::yields).
+    pub yield_cpu: Yield,
 }
 
 impl Pipeline {
@@ -135,7 +187,32 @@ impl Pipeline {
             description: None,
             resources: Vec::new(),
             keep_daemons: false,
+            yield_cpu: Yield::Yes,
         }
+    }
+
+    /// What a build of it does when one of higher priority comes: the strictest of what its steps
+    /// say ([`YIELD_KEY`]), each with what the pipeline says when it says nothing. A step that says
+    /// [`Yield::Exclusive`] itself does not count here: its stage has the machine alone while it
+    /// runs ([`ALONE`]), and the rest of the build shares it. The pipeline that says it is for the
+    /// whole build.
+    pub fn yields(&self) -> Yield {
+        let of_step = |node: &ravenrs_flows::NodeDef| {
+            let said = node.parameters.get(YIELD_KEY).and_then(Value::as_str).and_then(Yield::parse);
+            if said == Some(Yield::Exclusive) { None } else { Some(said.unwrap_or(self.yield_cpu)) }
+        };
+        self.flow
+            .nodes
+            .iter()
+            .filter(|node| node.parameters.contains_key(STAGE_KEY))
+            .filter_map(of_step)
+            .max()
+            .unwrap_or(self.yield_cpu)
+    }
+
+    /// Whether some stage of it has the machine alone while it runs ([`ALONE`]).
+    pub fn has_stage_alone(&self) -> bool {
+        self.flow.nodes.iter().any(|node| node.kind == ALONE && !node.disabled)
     }
 
     /// Every plugin the pipeline needs, by name, with what needs it: the plugins of its steps

@@ -153,6 +153,10 @@ struct RunOf {
     on: Option<String>,
     /// Como escolher a máquina, no lugar do que o job diz: fastest, local-first, spread ou stay.
     placement: Option<String>,
+    /// A prioridade: 0 quando não dita. Maior sai antes da fila e, numa máquina que já roda builds de
+    /// prioridade menor que cedem a CPU (yield = "yes"), entra ao lado deles sem esperar. Para um build
+    /// curto e urgente.
+    prioridade: Option<i32>,
     /// Espera o build acabar e responde o resumo dele.
     esperar: Option<bool>,
     /// Quanto esperar, em segundos; 1800 quando não dito.
@@ -437,7 +441,7 @@ impl RpwServer {
     }
 
     #[tool(
-        description = "Pede um build de um job, com parâmetros e o objetivo (recomendado: para que serve este build, até 200 caracteres). Com esperar = true, espera ele acabar (até prazo_s) e responde o resumo do build; sem, responde o número.",
+        description = "Pede um build de um job, com parâmetros, o objetivo (recomendado: para que serve este build, até 200 caracteres) e a prioridade (um build curto e urgente, com prioridade maior, entra ao lado de um longo que cede a CPU). Com esperar = true, espera ele acabar (até prazo_s) e responde o resumo do build; sem, responde o número.",
         annotations(read_only_hint = false, destructive_hint = false, open_world_hint = false)
     )]
     async fn rodar(&self, Parameters(input): Parameters<RunOf>) -> CallToolResult {
@@ -445,6 +449,9 @@ impl RpwServer {
             let mut body = json!({ "job": input.job, "parameters": input.parametros.unwrap_or_default() });
             if let Some(objective) = &input.objetivo {
                 body["objective"] = json!(objective);
+            }
+            if let Some(priority) = input.prioridade {
+                body["priority"] = json!(priority);
             }
             for (field, value) in [("on", &input.on), ("placement", &input.placement)] {
                 if let Some(value) = value {

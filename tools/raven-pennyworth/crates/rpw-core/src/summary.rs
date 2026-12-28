@@ -33,6 +33,9 @@
 //! - **What it left running** (#964): the processes alive at its end, and whether they were stopped, in
 //!   `leftovers`; absent when there was none.
 //!
+//! - **What it gave of the CPU** (#1438): the time it ran with a smaller share beside builds of
+//!   higher priority, and which, in `yielded` and `yielded_words`; absent when it never gave.
+//!
 //! [`to_markdown`] writes the same as a `resumo.md` for a pull request, a person or a session
 //! that prefers text.
 
@@ -43,6 +46,7 @@ use serde_json::Value;
 use crate::Ci;
 use crate::agents::BuildMachine;
 use crate::leftovers::Leftovers;
+use crate::yielding::Yielded;
 
 /// How many of the last lines of the step that failed the summary keeps.
 pub const TAIL_LINES: usize = 30;
@@ -102,6 +106,12 @@ pub struct BuildSummary {
     /// What the build left running at its end, and whether it was stopped (#964).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub leftovers: Option<Leftovers>,
+    /// What it gave of the CPU to builds of higher priority that ran beside it (#1438).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yielded: Option<Yielded>,
+    /// The same in words: `cedeu a CPU por 42 s a recordarfotos/play #2186`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub yielded_words: Option<String>,
     /// What else the build kept, to download by id.
     pub attachments: Vec<AttachmentLine>,
     /// Some list was cut to keep the summary small.
@@ -535,6 +545,8 @@ impl Ci {
             diagnostics: None,
             metrics: Vec::new(),
             leftovers: None,
+            yielded: None,
+            yielded_words: None,
             attachments: Vec::new(),
             truncated: false,
         };
@@ -549,6 +561,10 @@ impl Ci {
                 "cargo" => summary.diagnostics = read().map(|value| diagnostics_of(&value)),
                 crate::leftovers::KIND => {
                     summary.leftovers = read().and_then(|value| serde_json::from_value(value).ok());
+                }
+                crate::yielding::KIND => {
+                    summary.yielded = read().and_then(|value| serde_json::from_value(value).ok());
+                    summary.yielded_words = summary.yielded.as_ref().map(Yielded::words);
                 }
                 METRICS_KIND => {
                     summary.metrics = read()
@@ -656,6 +672,13 @@ pub fn to_markdown(summary: &BuildSummary) -> String {
         out.push_str("\n## Métricas\n\n");
         for metric in &summary.metrics {
             out.push_str(&format!("- {}\n", metric.words()));
+        }
+    }
+    if let Some(gave) = &summary.yielded {
+        out.push_str(&format!("\n## CPU cedida\n\nO build {}.\n\n", gave.words()));
+        for period in &gave.periods {
+            let seconds = (period.to_ms - period.from_ms).max(0) / 1000;
+            out.push_str(&format!("- {} #{}: {seconds} s\n", period.job, period.number));
         }
     }
     if let Some(left) = &summary.leftovers {

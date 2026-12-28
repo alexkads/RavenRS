@@ -145,6 +145,9 @@ fi
 %attr(0750,rpw,rpw) %dir %{_sharedstatedir}/rpw-explicador
 
 %changelog
+* Mon Dec 28 2026 Alex <alexkads@users.noreply.github.com> - 0.1.37-1
+- The priority of a build holds while builds run: the urgent one goes in beside the long one, which gives it the CPU
+
 * Thu Dec 24 2026 Alex <alexkads@users.noreply.github.com> - 0.1.36-1
 - The stage and the step that run show as running from when they start
 

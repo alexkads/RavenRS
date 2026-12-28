@@ -38,8 +38,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 mod kin;
+mod share;
 
-pub use kin::{Cgroup, KEPT_NOTE, Kin, Relative};
+pub use kin::{Cgroup, KEPT_NOTE, Kin, OWN_CGROUP, Relative};
+pub use share::{LOW_NICE, LOW_WEIGHT, Lowered};
 
 /// How long a child has, after the polite stop, before it is stopped by force.
 pub const GRACE: Duration = Duration::from_secs(2);

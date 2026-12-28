@@ -121,6 +121,16 @@ impl Kin {
         }
     }
 
+    /// The ids of the ones running now.
+    pub(crate) fn pids(&self) -> Vec<u32> {
+        self.rows().into_iter().map(|row| row.pid).collect()
+    }
+
+    /// The cgroup they run in, when one was said.
+    pub(crate) fn cgroup_folder(&self) -> Option<&Path> {
+        self.cgroup.as_deref()
+    }
+
     /// The ones running now, the oldest first.
     pub fn find(&self) -> Vec<Relative> {
         self.rows()
@@ -254,7 +264,7 @@ fn signal(_: &str, _: &[Row]) {}
 
 /// What `program` writes with `args`, in no language.
 #[cfg(unix)]
-fn said(program: &str, args: &[&str]) -> String {
+pub(crate) fn said(program: &str, args: &[&str]) -> String {
     Command::new(program)
         .args(args)
         .env("LC_ALL", "C")
@@ -391,6 +401,16 @@ impl Cgroup {
         Ok(Self { path })
     }
 
+    /// Lets the cgroups [`make`](Self::make) makes from here on have a weight of CPU and of I/O
+    /// (`cpu.weight`, `io.weight`), which [`Kin::lower`] changes. The system gives a cgroup those
+    /// files only when the one above it has no process of its own, so this process moves to a cgroup
+    /// under the one it is in ([`OWN_CGROUP`]) and the others are still made beside it. Call it once,
+    /// as the program starts and before it starts anything else. It fails, changing nothing, where
+    /// there is no cgroup v2, where the cgroup is not this user's, or where another process is in it.
+    pub fn enable_weights() -> Result<(), ProcessError> {
+        enable_weights_in(&own_cgroup()?, std::process::id())
+    }
+
     /// The ones under the cgroup of this process whose name begins with `prefix`: what another life
     /// of this program left.
     pub fn left(prefix: &str) -> Vec<Self> {
@@ -433,6 +453,35 @@ impl Cgroup {
     }
 }
 
+/// The cgroup a process moves itself to in [`Cgroup::enable_weights`].
+pub const OWN_CGROUP: &str = "ravenrs-own";
+
+/// [`Cgroup::enable_weights`] for the process `pid`, in the cgroup of `home`.
+fn enable_weights_in(home: &Path, pid: u32) -> Result<(), ProcessError> {
+    let control = home.join("cgroup.subtree_control");
+    let failed = |what: &Path, e: std::io::Error| ProcessError::Start(format!("{}: {e}", what.display()));
+    let enabled = |name: &str| {
+        std::fs::read_to_string(&control).is_ok_and(|on| on.split_whitespace().any(|one| one == name))
+    };
+    if !enabled("cpu") {
+        let own = home.join(OWN_CGROUP);
+        std::fs::create_dir_all(&own).map_err(|e| failed(&own, e))?;
+        let procs = own.join("cgroup.procs");
+        std::fs::write(&procs, pid.to_string()).map_err(|e| failed(&procs, e))?;
+        if let Err(e) = std::fs::write(&control, "+cpu") {
+            // As it was: back to where it came from, with nothing left behind.
+            let _ = std::fs::write(home.join("cgroup.procs"), pid.to_string());
+            let _ = std::fs::remove_dir(&own);
+            return Err(failed(&control, e));
+        }
+    }
+    // The weight of the disk is a gain, not a need: a system without it still shares the CPU.
+    if !enabled("io") {
+        let _ = std::fs::write(&control, "+io");
+    }
+    Ok(())
+}
+
 /// Only empty folders go: the files of a cgroup are the system's, and go with it.
 fn remove(folder: &Path) {
     if let Ok(entries) = std::fs::read_dir(folder) {
@@ -451,7 +500,12 @@ fn own_cgroup() -> Result<PathBuf, ProcessError> {
         .lines()
         .find_map(|line| line.strip_prefix("0::"))
         .ok_or_else(|| ProcessError::Unsupported("find a cgroup v2 (this system has only v1)".to_owned()))?;
-    Ok(Path::new("/sys/fs/cgroup").join(relative.trim_start_matches('/')))
+    let own = Path::new("/sys/fs/cgroup").join(relative.trim_start_matches('/'));
+    // After `enable_weights` this process is one level down: the others are made beside it.
+    Ok(match own.parent() {
+        Some(home) if own.file_name().is_some_and(|name| name == OWN_CGROUP) => home.to_path_buf(),
+        _ => own,
+    })
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -462,6 +516,24 @@ fn own_cgroup() -> Result<PathBuf, ProcessError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enabling_the_weights_moves_the_process_one_level_down_and_asks_for_the_controllers() {
+        let home = std::env::temp_dir().join(format!("ravenrs-cgroup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("cgroup.subtree_control"), "").unwrap();
+        enable_weights_in(&home, 4321).unwrap();
+        assert_eq!(std::fs::read_to_string(home.join(OWN_CGROUP).join("cgroup.procs")).unwrap(), "4321");
+        // A plain file keeps the last thing written: the system adds each one asked.
+        assert_eq!(std::fs::read_to_string(home.join("cgroup.subtree_control")).unwrap(), "+io");
+        // Already on: nobody moves.
+        let _ = std::fs::remove_dir_all(home.join(OWN_CGROUP));
+        std::fs::write(home.join("cgroup.subtree_control"), "cpu io memory\n").unwrap();
+        enable_weights_in(&home, 4321).unwrap();
+        assert!(!home.join(OWN_CGROUP).exists());
+        let _ = std::fs::remove_dir_all(&home);
+    }
 
     #[test]
     fn a_line_of_ps_gives_the_process_and_one_that_ended_gives_none() {

@@ -5143,7 +5143,7 @@ dependencies = [
 
 [[package]]
 name = "rpw"
-version = "0.1.36"
+version = "0.1.37"
 dependencies = [
  "mdns-sd",
  "ravenrs-app-server",

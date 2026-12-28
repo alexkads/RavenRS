@@ -296,6 +296,18 @@ pub struct Hello {
     /// memory of its rule (`load 56 on 12 CPUs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy_reason: Option<String>,
+    /// The load is all that keeps the machine busy: its memory is as its rule asks. A build the ones
+    /// that run give the CPU to still comes (#1438).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub busy_cpu: bool,
+    /// It lowers the share of a build that gives the CPU to one of higher priority (#1438). An
+    /// agent from before that says nothing, and gets no build over what it has left.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub yields: bool,
+    /// How each build it runs shares the machine now, by run, for the ones with something to say:
+    /// to whom it gives the CPU, and whether a stage of it has the machine alone (#1438).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sharing: BTreeMap<String, crate::yielding::Sharing>,
     /// What the steps of each build it runs are doing (#1209), by run and by step, as a step of the
     /// server's own executors says it (#1208). A step that ended is no longer here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -596,7 +608,14 @@ impl Seen {
     /// that its hello does not count yet.
     fn spare(&self) -> usize {
         let given = self.assigned.iter().filter(|run| !self.hello.running.contains(run)).count();
-        (self.hello.free as usize).saturating_sub(given)
+        // Busy only by its load, it says no executor free; the ones it has still count for a build
+        // the room lets in over the load (#1438).
+        let free = if self.hello.busy_cpu && self.hello.yields {
+            (self.hello.executors as usize).saturating_sub(self.hello.running.len())
+        } else {
+            self.hello.free as usize
+        };
+        free.saturating_sub(given)
     }
 
     /// At a hello at `now`: the builds it was given that it now says it runs are confirmed, and
@@ -1215,12 +1234,16 @@ impl Ci {
         }
         // Draining (#1153): an agent finishes what it held, and takes nothing new. The same for one
         // whose machine is busy (#1215), which it said at its last hello.
-        if self.draining() || self.agent_busy(name).is_some() {
+        let now = self.store.now_ms();
+        if self.draining() || self.agents.state().agent_held(name, now).is_some() {
             return Ok(None);
         }
-        let now = self.store.now_ms();
-        self.place(&self.waiting_rows(&runtime)?, now)?;
         let room = self.agent_rooms()?.remove(name).unwrap_or_default();
+        // Busy by its load alone, it still takes a build the ones it runs give the CPU to (#1438).
+        if room.pressed.as_ref().is_some_and(|pressed| !(pressed.cpu_only && room.lowers)) {
+            return Ok(None);
+        }
+        self.place(&self.waiting_rows(&runtime)?, now)?;
         for run in runtime.due().map_err(runtime_error)? {
             let Some(row) = model::build_by_run(&self.db(), &run)? else { continue };
             let record = runtime.get(&run).map_err(runtime_error)?;
@@ -1233,7 +1256,7 @@ impl Ci {
             if !may_take(&row, &labels) || !self.agent_allowed(&row.run_id, name) {
                 continue;
             }
-            match room.why_not(&admission::weight(&row)) {
+            match room.why_not(&admission::asking(&row, record.priority)) {
                 // It has waited its time for room: nothing smaller goes in before it (#1162).
                 Some(NoRoom::Full(_)) if self.out_of_patience(&row, now) => break,
                 Some(_) => continue,
@@ -1273,23 +1296,22 @@ impl Ci {
     /// Who `row` is offered to at `now`: the idlest of the connected agents that may take it and
     /// have an executor free, and the next ones as it is not taken. `asking` asks for a build at
     /// this moment, so it has room even when its last hello did not say so yet.
-    fn offer(&self, row: &BuildRow, asking: Option<&str>, now: i64) -> Vec<String> {
+    fn offer(&self, row: &BuildRow, who: Option<&str>, now: i64) -> Vec<String> {
         // One with no room for it is not offered it; the builds they run are read before the state
         // is held (#1162).
         let rooms = self.agent_rooms().unwrap_or_default();
-        let weight = admission::weight(row);
+        let asking = self.asking_of(row);
         let mut state = self.agents.state();
         let mut able = Vec::new();
         for (name, seen) in &state.seen {
-            let asks = asking == Some(name.as_str());
+            let asks = who == Some(name.as_str());
             let there = asks || now - seen.at_ms <= CONNECTED_MS;
             if !there
                 || state.leaving.contains(name)
                 || state.agent_held(name, now).is_some()
-                || seen.hello.busy_reason.is_some()
                 || !may_take(row, &seen.hello.labels)
                 || !placing::allows(&state, &row.run_id, name, &seen.hello)
-                || rooms.get(name).is_some_and(|room| room.why_not(&weight).is_some())
+                || rooms.get(name).is_some_and(|room| room.why_not(&asking).is_some())
             {
                 continue;
             }
@@ -1837,7 +1859,7 @@ impl Ci {
         let label = wanted_label(row);
         let templates = self.agent_templates().unwrap_or_default();
         let rooms = self.agent_rooms().unwrap_or_default();
-        let weight = admission::weight(row);
+        let asking = self.asking_of(row);
         // Why the server's own executors leave it there (#1162).
         let no_room = if needs_agent(row) { None } else { self.why_not_here(row) };
         let state = self.agents.state();
@@ -1854,9 +1876,7 @@ impl Ci {
             let machine = machine_name(name, &seen.hello).to_owned();
             if let Some(pause) = state.held(&machine, now) {
                 held.insert(machine, format!("está {}", pause.words(now)));
-            } else if let Some(reason) = &seen.hello.busy_reason {
-                busy.insert(machine, seen.hello.machine.unwrap_or_default().busy_words(reason));
-            } else if let Some(why) = rooms.get(name).and_then(|room| room.why_not(&weight)) {
+            } else if let Some(why) = rooms.get(name).and_then(|room| room.why_not(&asking)) {
                 busy.insert(machine, why.words());
             } else if seen.spare() <= state.offers.held(name, &row.run_id) {
                 busy.entry(machine).or_insert_with(|| "sem executor livre".to_owned());
@@ -1935,8 +1955,11 @@ impl Ci {
             self.place(&self.waiting_rows(runtime)?, self.store.now_ms())?;
         }
         let _admission = self.agents.admission.lock().unwrap_or_else(PoisonError::into_inner);
+        // The queue first and the machine after: what is asked for once the machine changed is never
+        // let in by how it was before.
+        let due = runtime.due().map_err(runtime_error)?;
         let room = self.own_room()?;
-        for run in runtime.due().map_err(runtime_error)? {
+        for run in due {
             let record = runtime.get(&run).map_err(runtime_error)?;
             if record.status == RunStatus::Running
                 && record.worker.as_deref().is_some_and(|w| w.starts_with(WORKER_PREFIX))
@@ -1959,7 +1982,7 @@ impl Ci {
             }
             // The update of the server itself goes by its own rules (#1168).
             if let Some(row) = row.as_ref().filter(|row| !for_server(row)) {
-                match room.why_not(&admission::weight(row)) {
+                match room.why_not(&admission::asking(row, record.priority)) {
                     Some(NoRoom::Full(_)) if self.out_of_patience(row, now) => break,
                     Some(_) => continue,
                     None => {}

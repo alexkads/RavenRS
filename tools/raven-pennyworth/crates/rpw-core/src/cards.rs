@@ -372,6 +372,9 @@ impl Ci {
             if let Some(said) = self.last_said(&build.job, build.number)? {
                 lines.push(Line::new(said).mono());
             }
+            if let Some(sharing) = build.sharing.as_ref().filter(|_| machine.online) {
+                lines.push(Line::new(sharing.clone()).icon("cpu"));
+            }
             if let Some(activity) = build.stalled.as_ref().or(build.activity.as_ref()) {
                 lines.push(Line::new(activity.clone()).icon("activity"));
             }

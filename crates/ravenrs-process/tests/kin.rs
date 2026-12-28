@@ -163,3 +163,35 @@ fn a_cgroup_that_cannot_be_entered_does_not_stop_the_program() {
     let output = Spec::new(FAKE).args(["out", "1"]).cgroup("/nao/existe").output().expect("runs");
     assert_eq!((output.end, output.stdout), (End::Code(0), vec!["out 0".to_owned()]));
 }
+
+/// How the system schedules `pid`: its priority and its nice value, as `ps` says them.
+fn share_of(pid: u32) -> String {
+    let out = Command::new("ps").args(["-o", "pri=,nice=", "-p", &pid.to_string()]).output().expect("ps");
+    String::from_utf8_lossy(&out.stdout).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[test]
+fn the_processes_of_a_work_get_less_of_the_cpu_and_get_it_back() {
+    let mark = own("cede");
+    let child = Spec::new(FAKE).args(["sleep", "60000"]).env(MARK, &mark).spawn().expect("runs");
+    let kin = Kin::marked(MARK, &mark);
+    assert!(until(|| kin.find().len() == 1), "{:?}", kin.find());
+    let pid = kin.find()[0].pid;
+    let before = share_of(pid);
+    match kin.lower() {
+        Ok(mut lowered) => {
+            assert!(until(|| share_of(pid) != before), "lowered: {before} → {}", share_of(pid));
+            assert!(alive(pid), "nobody is stopped");
+            kin.lower_again(&mut lowered);
+            kin.raise(lowered);
+            assert!(until(|| share_of(pid) == before), "back: {before} → {}", share_of(pid));
+        }
+        // A user that may not bring a nice value back: nothing is taken that cannot be given back.
+        Err(why) => {
+            assert_ne!(std::env::consts::OS, "macos", "{why}");
+            assert_eq!(share_of(pid), before, "{why}");
+        }
+    }
+    child.control().stop();
+    kin.stop(Duration::from_secs(5));
+}

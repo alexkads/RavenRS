@@ -173,6 +173,9 @@ fn list(server: &Server, json: bool, out: &mut dyn Write) -> Said {
         }
         for build in &machine.builds {
             writeln!(out, "  {}", build_words(build))?;
+            if let Some(sharing) = &build.sharing {
+                writeln!(out, "    {sharing}")?;
+            }
             if let Some(stalled) = &build.stalled {
                 writeln!(out, "    ⚠ {stalled}")?;
             }

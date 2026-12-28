@@ -54,9 +54,12 @@ fn wait_for(ci: &Ci, job: &str, count: usize) -> Vec<String> {
 fn a_period_asks_for_builds_by_itself_with_its_cause() {
     let ci = ci();
     // Longer than a build on a busy machine: with a shorter one the queue never empties.
-    job(&ci, "noturno", json!({ "id": "cron", "every": "1s" }));
+    job(&ci, "noturno", json!({ "id": "cron", "every": "1s", "priority": -10 }));
     assert!(ci.watch_triggers().is_empty());
     let seen = wait_for(&ci, "noturno", 2);
+    // With the priority its trigger says (#1438).
+    let builds = ci.builds("noturno").expect("builds");
+    assert!(builds.iter().all(|build| build.priority == -10), "{builds:?}");
     assert!(seen.len() >= 2, "{seen:?}");
     assert!(seen.iter().all(|cause| cause.starts_with("agenda a cada")), "{seen:?}");
     // The objective says the schedule (#1214).
