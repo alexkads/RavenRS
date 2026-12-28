@@ -199,7 +199,8 @@ pub fn watch(
     let sampler = build.map(|build| {
         let asked = cx.parameter("activity_dir").and_then(Value::as_str);
         let folder = activity::activity_folder(&build.context().workspace, asked);
-        activity::Sampler::start(build, cx.node().id.clone(), control.pid(), folder)
+        let device = cx.parameter("waits_device").and_then(Value::as_bool);
+        activity::Sampler::start(build, cx.node().id.clone(), control.pid(), folder, device)
     });
     let heard = || {
         if let Some(sampler) = &sampler {

@@ -282,6 +282,7 @@ impl Agent {
             host: self.config.load.machine.clone(),
             busy_cpu: reading.busy.is_some() && self.config.load.rule.only_load(&reading.machine),
             yields: true,
+            sharing: self.ci.sharing(),
             busy_reason: reading.busy,
             activity,
             capabilities: self.able.news(),
@@ -389,7 +390,10 @@ impl Agent {
                 let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
                 running.len() < self.config.executors as usize
             };
-            if !free || !self.config.limits.room(&self.config.dir) {
+            // A stage has the machine alone (#1438): nothing is asked for, and the next hello says why.
+            let alone =
+                self.ci.sharing().values().any(|how| how.alone == Some(rpw_core::yielding::Alone::Has));
+            if !free || alone || !self.config.limits.room(&self.config.dir) {
                 return;
             }
             match self.link.post("pegar", &json!({})) {

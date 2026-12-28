@@ -6,10 +6,11 @@
     "importante": false,
     "novidades": [
       "Um build de prioridade maior que todos os que rodam numa máquina entra ao lado deles, mesmo sem núcleo sobrando na capacidade e com a máquina acima do limite de carga. Enquanto ele roda, os outros ficam com uma parte menor da CPU (o peso do cgroup do build no Linux, a faixa de segundo plano no macOS) e a recebem de volta quando ele termina. Ninguém é parado nem pausado.",
-      "O .rpw.toml ganhou yield, no pipeline, no estágio e no passo: \"yes\" (o padrão) cede a CPU, \"no\" nunca tem a parte baixada e \"exclusive\" não divide a máquina com ninguém, para o que mede tempo. Um valor que não existe é recusado com a linha.",
+      "O .rpw.toml ganhou yield, no pipeline, no estágio e no passo: \"yes\" (o padrão) cede a CPU, \"no\" nunca tem a parte baixada e \"exclusive\" não divide a máquina, para o que mede tempo: no pipeline, o build inteiro; num estágio, só enquanto ele roda. Um valor que não existe é recusado com a linha.",
       "A memória não se cede: o urgente só entra com memória livre de verdade na máquina, medida sem contar swap, para o que ele pede mais um décimo da memória da máquina. Enquanto um build cede, nenhum outro entra sem essa folga, e a fila diz o motivo.",
       "O build que cede nunca fica sem CPU: a parte baixa para um décimo do peso, por no máximo 30 minutos seguidos, e depois volta inteira por outros 30. Um build sozinho roda como antes.",
-      "O build que cedeu diz a quem e por quanto tempo no log, no rpw status, no resumo, na API e no MCP. O rodar do MCP aceita prioridade, e os gatilhos cron e poll aceitam priority."
+      "O build que cedeu diz a quem e por quanto tempo no log, no rpw status, no resumo, na API e no MCP. O rodar do MCP aceita prioridade, e os gatilhos cron e poll aceitam priority.",
+      "A página Máquinas e o rpw machines dizem quem cede a CPU e a quem, e quem não divide a máquina. Um passo que espera um celular ou emulador (adb, simctl ou waits_device = true) diz \"esperando o aparelho\", e não mais \"parado\"."
     ],
     "por_que_atualizar": "Um build curto e urgente esperava o longo acabar, ou esperava a máquina ficar ociosa justamente por causa do longo. Atualize o servidor e os agentes juntos: um agente antigo não recebe nada acima do que sobra.",
     "contribuidores": [

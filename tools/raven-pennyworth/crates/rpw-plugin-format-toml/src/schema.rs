@@ -41,7 +41,7 @@ fn integer(description: &str) -> Value {
 /// `yield`, with what it means `here` (#1438).
 fn yields(here: &str) -> Value {
     json!({ "enum": Yield::NAMES, "description": format!(
-        "{here}: yes (quando não dito) cede a CPU a um build de prioridade maior que chega à máquina, e a recebe de volta quando ele termina; no nunca tem o peso baixado; exclusive não divide a máquina, para o que mede tempo. Vale para o build o mais restrito do que seus passos dizem"
+        "{here}: yes (quando não dito) cede a CPU a um build de prioridade maior que chega à máquina, e a recebe de volta quando ele termina; no nunca tem o peso baixado; exclusive não divide a máquina, para o que mede tempo: no pipeline, o build inteiro; num estágio ou passo, o estágio enquanto roda"
     ) })
 }
 
@@ -177,6 +177,7 @@ fn step() -> Value {
             "keep_daemons" => boolean("Deixa vivo o que o comando deixou rodando"),
             "yield" => yields("Se este passo cede a CPU; vence o do estágio"),
             "activity_dir" => text("A pasta cujos arquivos escritos a atividade do passo conta: no workspace ou na pasta temporária"),
+            "waits_device" => boolean("O passo espera um celular ou emulador: com a CPU do host parada, não é dito parado. Sem dizer, vale para quem roda adb ou simctl"),
             "unstable" => unstable(),
             _ => json!({}),
         }),

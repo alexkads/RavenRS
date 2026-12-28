@@ -87,6 +87,10 @@ pub struct MachineBuild {
     /// The warning of a step proven stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<String>,
+    /// How it shares the machine: `cedendo a CPU a site/publicar #2186`, `não divide a máquina`
+    /// (#1438).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sharing: Option<String>,
     /// When it was asked for.
     #[serde(default)]
     pub created_ms: i64,
@@ -637,9 +641,15 @@ impl Ci {
     /// The builds of `runs`, each with what it is doing.
     fn builds_of_runs(&self, runs: &[String], agent: Option<&str>) -> Result<Vec<MachineBuild>, CiError> {
         let mut builds = Vec::new();
+        let sharing = match agent {
+            Some(name) => self.agent_sharing(name),
+            None => self.sharing(),
+        };
         for run in runs {
             let found = model::build_by_run(&self.db(), run)?;
             let Some(row) = found else { continue };
+            let whole = crate::lifecycle::Extras::from_value(&row.extras).yield_cpu;
+            let shares = sharing.get(run).cloned().unwrap_or_default().words(whole);
             let build = self.view(row)?;
             let stages = self.stages(&build.job, build.number)?;
             let stage = stages
@@ -659,6 +669,7 @@ impl Ci {
                 stage: stage.map(|stage| stage.name.clone()),
                 activity: (!words.is_empty()).then(|| words.join("; ")),
                 stalled: doing.iter().find_map(|(_, activity)| activity.stalled.clone()),
+                sharing: shares,
                 created_ms: build.created_ms,
                 load_start: build.machine.as_ref().and_then(|machine| machine.load_start),
                 load_peak: build.machine.as_ref().and_then(|machine| machine.load_peak),

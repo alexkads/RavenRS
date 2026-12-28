@@ -14,6 +14,7 @@ use crate::Ci;
 use crate::capacity::{Asking, Occupant, Pressed};
 use crate::lifecycle::Extras;
 use crate::model::{self, BuildRow};
+use crate::yielding::Alone;
 
 /// Where the rules somebody chose are kept.
 const SETTING: &str = "capacity";
@@ -21,16 +22,22 @@ const SETTING: &str = "capacity";
 /// The build of `row`, of `priority`, as one that asks to go in (#1438).
 pub(super) fn asking(row: &BuildRow, priority: i32) -> Asking {
     let extras = Extras::from_value(&row.extras);
-    Asking { weight: extras.weight.unwrap_or_default(), priority, yields: extras.yield_cpu }
+    Asking {
+        weight: extras.weight.unwrap_or_default(),
+        priority,
+        yields: extras.yield_cpu,
+        stage_alone: extras.stage_alone,
+    }
 }
 
-/// The same build as one that runs.
-fn occupant(row: &BuildRow, priority: i32) -> Occupant {
+/// The same build as one that runs, with how one of its stages has the machine.
+fn occupant(row: &BuildRow, priority: i32, alone: Option<Alone>) -> Occupant {
     let asking = asking(row, priority);
     Occupant {
         weight: asking.weight,
         priority,
         yields: asking.yields,
+        alone,
         name: format!("{} #{}", row.job, row.number),
     }
 }
@@ -101,16 +108,23 @@ impl Ci {
             lowers: true,
         };
         // Always: one that does not share the machine holds it with or without a capacity (#1438).
-        let runtime = self.runtime();
+        let (runtime, sharing) = (self.runtime(), self.sharing());
         for run in self.local_runs() {
             let Ok(record) = runtime.get(&run) else { continue };
             if record.status == RunStatus::Running
                 && let Some(row) = model::build_by_run(&self.db(), &run)?
             {
-                room.running.push(occupant(&row, record.priority));
+                let alone = sharing.get(&run).and_then(|how| how.alone);
+                room.running.push(occupant(&row, record.priority, alone));
             }
         }
         Ok(room)
+    }
+
+    /// How the builds of the agent `name` share its machine, by run, as its last hello said.
+    pub(crate) fn agent_sharing(&self, name: &str) -> BTreeMap<String, crate::yielding::Sharing> {
+        let state = self.agents.state();
+        state.seen.get(name).map(|seen| seen.hello.sharing.clone()).unwrap_or_default()
     }
 
     /// What each agent has left: by what it says it has, by the group it is in, and by the builds
@@ -137,20 +151,22 @@ impl Ci {
                     pressed,
                     seen.hello.yields,
                     memory,
+                    seen.hello.sharing.clone(),
                 )
             })
             .collect()
         };
         let runtime = self.runtime();
         let mut rooms = HashMap::new();
-        for (name, capacity, group, runs, pressed, lowers, memory) in told {
+        for (name, capacity, group, runs, pressed, lowers, memory, sharing) in told {
             let mut running = Vec::new();
             for run in runs {
                 let Ok(record) = runtime.get(&run) else { continue };
                 if record.status == RunStatus::Running
                     && let Some(row) = model::build_by_run(&self.db(), &run)?
                 {
-                    running.push(occupant(&row, record.priority));
+                    let alone = sharing.get(&run).and_then(|how| how.alone);
+                    running.push(occupant(&row, record.priority, alone));
                 }
             }
             rooms.insert(name, Room { capacity, running, group, pressed, lowers, memory });
@@ -197,8 +213,9 @@ impl Ci {
         let one = |name: &str, room: &Room| {
             let used = room.used();
             room.capacity.map(|capacity| {
-                let exclusive =
-                    room.running.iter().find(|one| one.yields == rpw_plugin_api::Yield::Exclusive);
+                let exclusive = room.running.iter().find(|one| {
+                    one.yields == rpw_plugin_api::Yield::Exclusive || one.alone == Some(Alone::Has)
+                });
                 json!({
                     "exclusive": exclusive.map(|one| one.name.clone()),
                     "name": name,

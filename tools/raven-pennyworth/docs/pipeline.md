@@ -140,7 +140,7 @@ steps = ["make lint", "make test"]
 
 [[stages]]
 name = "Desempenho"
-yield = "exclusive"            # it measures time: nothing runs beside it
+yield = "exclusive"            # it measures time: nothing runs beside this stage
 steps = ["make bench", { sh = "./relatorio.sh", yield = "yes" }]
 ```
 
@@ -148,12 +148,16 @@ steps = ["make bench", { sh = "./relatorio.sh", yield = "yes" }]
 |---|---|
 | `"yes"` (unless said) | it gives the CPU: the urgent build goes in even with no core left of the capacity, and over the rule of the idle machine (`--max-load`); the share of this one goes down while the other runs and comes back after |
 | `"no"` | its share is never lowered. The urgent build runs beside it only when it fits in what is left; otherwise it waits, and says `não cabe: pede 2 núcleos, sobra 1, e loja #7 não cede a CPU` |
-| `"exclusive"` | it does not share the machine. While it runs nothing else starts there, whatever its priority (`espera medida #3, que não divide a máquina`), and it starts only with the machine empty (`não divide a máquina: espera loja #7 terminar`). For what measures time: performance, frame rate, audio latency, a timed test on an emulator |
+| `"exclusive"` | it does not share the machine. While it runs nothing else starts there, whatever its priority (`espera medida #3, que não divide a máquina`), and it starts only with the machine empty (`não divide a máquina: espera loja #7 terminar`). In `[pipeline]` that is the whole build; in a stage or a step, the stage. For what measures time: performance, frame rate, audio latency, a timed test on an emulator |
 
 - It is said in `[pipeline]`, in a stage and in a step; the step wins over its stage, and the stage over the pipeline.
-- **The build is as strict as its strictest step.** One step that is `exclusive` makes the whole build not share the
-  machine, from its first step to its last, and one that is `"no"` makes the build never give. The server decides who
-  goes in when the build starts, and does not know which step runs at each moment.
+- **`"no"` in one step is for the whole build**: it never gives.
+- **`"exclusive"` in a stage, or in one of its steps, is for that stage while it runs.** The rest of the build shares the
+  machine. Before the stage, and before its `lock`, a step waits until no other build runs there
+  (`esperando a máquina só para este estágio, com loja #7`), and after it another shares the machine again. While the
+  stage waits, only a build of higher priority comes; while it runs, none does. Two builds that wait for the same have
+  the machine one after the other. The wait counts in the `timeout` of `[pipeline]`, and not in the one of the steps. It is
+  let go when the build ends, however it ends; an agent that starts again in the middle of the stage goes on without it.
 - **Memory is never given.** An urgent build that does not fit in the memory of the capacity waits, as every other.
   And it goes in over the cores or the load only with memory really free on the machine: measured there, with no swap
   counted, what the build says it takes and a tenth of all the memory besides. While one build gives the CPU, a third
@@ -405,6 +409,7 @@ on the machine asks nothing of it: the `xcodebuild` above does not keep the buil
 | `{ sh = "./e2e.sh", name = "Ponta a ponta", timeout = "5m", retry = 2, nice = 10 }` | the same, with a name, a limit, tries again and a priority | `shell` |
 | `{ sh = "./publica.sh", credentials = { NPM_TOKEN = "npm" } }` | the same, with credentials of the vault as variables, added to the stage's | `shell` |
 | `{ sh = "./servico.sh &", keep_daemons = true }` | what the command leaves running stays after the step and after the build; without it, what stayed in the group of the command is stopped when the command ends, what detached is stopped at the end of the build, and the log names them | `shell` |
+| `{ sh = "./monkey.sh", waits_device = true }` | the step waits for a phone or an emulator, whose work is not of its processes: with the host at no CPU and no line for minutes it says `esperando o aparelho há 15 min` and never `parado` (#1438). A step that says nothing counts as one while it runs `adb` or `simctl`; `false` switches that off | `shell` |
 | `{ sh = "xcodebuild …", activity_dir = "build/rpw-dd" }` | the folder whose files the step's activity counts (the workspace when not given): while a step runs, every 5 s the panel, `rpw status`, `rpw resumo` and the MCP show its processes (with the descendants that left its group, as the `SWBBuildService` of `xcodebuild` and its compilers), CPU, memory, the time since its last line, the files written in the last minute and the file it holds open for writing ("escrevendo em build/rpw-xcodebuild.log", for a step that sends its output to a file). "parado há X min, sem CPU" comes only with proof: 5 min without a line nor CPU, no file written in the folder in the last minute and none open for writing written lately; without that proof the flow says only "sem saída há X min"; a folder out of the workspace and of the temporary folder is not read, and the activity says why. The CPU and memory of each sample stay with the build, as a series per step, with the peak and the average (#1208) | `shell` |
 | `{ sh = "./mede.sh", yield = "exclusive" }` | any step: whether it gives the CPU to a build of higher priority; it wins over its stage's, and one `exclusive` step makes the whole build not share the machine ([`yield`](#yield-who-gives-the-cpu-to-an-urgent-build)) | |
 | `{ sh = "./faxina.sh", unstable = [3] }` | ending with 3 leaves the build **unstable** (yellow) and the next steps run; another code that is not 0 fails it | `shell` |

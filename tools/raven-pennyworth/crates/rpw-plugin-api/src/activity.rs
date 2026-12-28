@@ -12,6 +12,10 @@ pub const STALLED_AFTER_S: u64 = 300;
 /// Up to how much CPU, in percent of one core, a group is said to use about nothing.
 pub const IDLE_CPU_PCT: u32 = 2;
 
+/// The programs that talk to a phone or an emulator: a step that runs one of them waits for the
+/// device, whose work is not of the step's processes (#1438).
+const DEVICE_COMMANDS: [&str; 2] = ["adb", "simctl"];
+
 /// One of the programs with the most processes in the step's group.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TopCommand {
@@ -53,6 +57,10 @@ pub struct Activity {
     /// only "sem saída há 6 min".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stalled: Option<String>,
+    /// It is quiet because it waits for a phone or an emulator, whose CPU is not of its processes
+    /// (#1438): never [`stalled`](Self::stalled).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waits_device: bool,
     /// Why the system holds its processes back (#1162): "freado pela memória: user-1000.slice está em
     /// 9,2 de 9,0 GB". It goes when the braking ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -98,6 +106,7 @@ impl Activity {
             files_note,
             writing: writing.flatten(),
             stalled,
+            waits_device: false,
             braked: None,
             brief: String::new(),
             words: String::new(),
@@ -105,6 +114,20 @@ impl Activity {
         activity.words = activity.describe();
         activity.brief = activity.brief();
         activity
+    }
+
+    /// For a step that waits for a phone or an emulator, as it says (`waits_device`) or, when it
+    /// says nothing, as the programs it runs show: with the host quiet it is not said to be stopped.
+    pub fn waiting_device(mut self, said: Option<bool>) -> Self {
+        let shown = || self.top.iter().any(|top| DEVICE_COMMANDS.contains(&top.cmd.as_str()));
+        let quiet = self.last_line_s >= STALLED_AFTER_S && self.cpu_pct <= IDLE_CPU_PCT;
+        if quiet && said.unwrap_or_else(shown) {
+            self.waits_device = true;
+            self.stalled = None;
+            self.words = self.describe();
+            self.brief = self.brief();
+        }
+        self
     }
 
     /// With its processes held back by the system, for the reason `braked`, when they are: it goes
@@ -125,6 +148,9 @@ impl Activity {
         if self.braked.is_some() {
             return "freado pela memória".to_owned();
         }
+        if self.waits_device {
+            return format!("esperando o aparelho há {} min", self.last_line_s / 60);
+        }
         if self.last_line_s >= STALLED_AFTER_S && self.cpu_pct <= IDLE_CPU_PCT && self.writing.is_none() {
             return format!("sem saída há {} min", self.last_line_s / 60);
         }
@@ -143,6 +169,9 @@ impl Activity {
         parts.push(format!("CPU {}%", self.cpu_pct));
         parts.push(memory_words(self.rss_bytes));
         parts.push(format!("última linha há {}", ago(self.last_line_s)));
+        if self.waits_device {
+            parts.push("esperando o aparelho".to_owned());
+        }
         if let Some(file) = &self.writing {
             parts.push(format!("escrevendo em {file}"));
         }
@@ -257,6 +286,24 @@ mod tests {
         let unknown = Activity::new(1, vec![], 0, 0, 27 * 60, None, None, None, None);
         assert_eq!(unknown.stalled, None);
         assert_eq!(unknown.brief, "sem saída há 27 min");
+    }
+
+    #[test]
+    fn a_step_that_waits_for_a_phone_or_an_emulator_is_never_stalled() {
+        let quiet =
+            |cmd: &str| Activity::new(2, vec![top(cmd, 1)], 0, 0, 15 * 60, Some(0), None, None, Some(None));
+        assert!(quiet("adb").stalled.is_some(), "what the numbers alone say");
+        let shown = quiet("adb").waiting_device(None);
+        assert_eq!((shown.stalled.as_deref(), shown.waits_device), (None, true));
+        assert_eq!(shown.brief, "esperando o aparelho há 15 min");
+        assert!(shown.words.contains("última linha há 15 min · esperando o aparelho"), "{}", shown.words);
+        // What the step says wins over what its programs show.
+        assert_eq!(quiet("java").waiting_device(Some(true)).stalled, None);
+        assert!(quiet("adb").waiting_device(Some(false)).stalled.is_some());
+        assert!(quiet("sleep").waiting_device(None).stalled.is_some());
+        // With the host at work, or a line just written, there is nothing to say of the device.
+        let working = Activity::new(2, vec![top("adb", 1)], 80, 0, 5, None, None, None, None);
+        assert_eq!(working.clone().waiting_device(Some(true)), working);
     }
 
     #[test]

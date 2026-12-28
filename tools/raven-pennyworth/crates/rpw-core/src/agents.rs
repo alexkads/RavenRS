@@ -304,6 +304,10 @@ pub struct Hello {
     /// agent from before that says nothing, and gets no build over what it has left.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub yields: bool,
+    /// How each build it runs shares the machine now, by run, for the ones with something to say:
+    /// to whom it gives the CPU, and whether a stage of it has the machine alone (#1438).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sharing: BTreeMap<String, crate::yielding::Sharing>,
     /// What the steps of each build it runs are doing (#1209), by run and by step, as a step of the
     /// server's own executors says it (#1208). A step that ended is no longer here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

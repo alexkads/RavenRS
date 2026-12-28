@@ -94,6 +94,9 @@ pub(crate) struct Extras {
     /// Whether it gives the CPU to a build of higher priority (#1438): the strictest of its steps.
     #[serde(default, skip_serializing_if = "is_yes")]
     pub yield_cpu: Yield,
+    /// A stage of it has the machine alone while it runs (#1438).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stage_alone: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "the signature serde asks for")]
@@ -142,6 +145,7 @@ impl Extras {
             weight: None,
             keep_daemons: pipeline.keep_daemons,
             yield_cpu: pipeline.yields(),
+            stage_alone: pipeline.has_stage_alone(),
         }
     }
 

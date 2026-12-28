@@ -12,7 +12,8 @@ use rpw_core::yielding::{KIND, Yielded};
 use rpw_core::{Ci, Executors, JobSpec};
 use rpw_plugin_api::testing::FakeLines;
 use rpw_plugin_api::{
-    BuildRequest, BuildStatus, CiPlugin, FormatError, Pipeline, PipelineFormat, Resources, Yield,
+    ALONE, BuildRequest, BuildStatus, CiPlugin, FormatError, Pipeline, PipelineFormat, Resources, SHARED,
+    Yield,
 };
 use serde_json::json;
 
@@ -38,6 +39,14 @@ impl PipelineFormat for Yielding {
         let (cpu, gb) = (number(), number());
         let mode = parts.next().and_then(Yield::parse).unwrap_or_default();
         let mut pipeline = FakeLines.read(job, parts.next().unwrap_or_default())?;
+        for node in &mut pipeline.flow.nodes {
+            // `Mede: @exclusive` and `Mede: @share`, around the steps of a stage that is exclusive.
+            match node.title.as_deref() {
+                Some("@exclusive") => node.kind = ALONE.to_owned(),
+                Some("@share") => node.kind = SHARED.to_owned(),
+                _ => {}
+            }
+        }
         let memory_bytes = Some(u64::from(gb) * GB);
         pipeline.resources = vec![Resources { when: None, cpu: Some(cpu), memory_bytes }];
         pipeline.yield_cpu = mode;
@@ -235,6 +244,68 @@ fn an_exclusive_build_keeps_the_machine_and_starts_only_when_it_is_empty() {
 }
 
 #[test]
+fn a_stage_that_is_exclusive_has_the_machine_alone_only_while_it_runs() {
+    let ci = yielding(8, 12);
+    ask(&ci, "bateria", "1;0;yes;Testa: ~600\nMede: @exclusive\nMede: ~900\nMede: @share\nFecha: ~1500", 0);
+    let executors = Executors::start(ci.clone(), 4, Duration::from_millis(10));
+    until("it runs", || status(&ci, "bateria") == BuildStatus::Running);
+    // Before that stage it shares the machine as any other.
+    ask(&ci, "vizinho", "1;0;yes;Passo: ~1500", 0);
+    until("beside it", || status(&ci, "vizinho") == BuildStatus::Running);
+
+    // At the stage it waits for the neighbour, and meanwhile nothing of its priority comes.
+    let said = |part: &str| log(&ci, "bateria").iter().any(|line| line.contains(part));
+    until("it waits", || said("esperando a máquina só para este estágio, com vizinho #1"));
+    ask(&ci, "comum", "1;0;yes;Passo: ~50", 0);
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(status(&ci, "comum"), BuildStatus::Queued);
+    assert_eq!(why(&ci, "comum"), "espera bateria #1, que espera a máquina só para ele");
+    assert!(!said("a máquina é só deste estágio"), "not with the neighbour running");
+
+    // It has it once the neighbour ended, and not even the highest priority comes.
+    until("alone", || said("a máquina é só deste estágio"));
+    assert_eq!(status(&ci, "vizinho"), BuildStatus::Succeeded);
+    ask(&ci, "urgente", "1;0;yes;Passo: ~50", i32::MAX);
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(status(&ci, "urgente"), BuildStatus::Queued);
+    assert_eq!(why(&ci, "urgente"), "espera bateria #1, que não divide a máquina");
+    let machines = ci.machines(4, "0").expect("the machines");
+    assert_eq!(machines[0].builds[0].sharing.as_deref(), Some("não divide a máquina neste estágio"));
+
+    // The stage ends and the build goes on: who waited runs beside the rest of it.
+    until("the others run", || {
+        status(&ci, "urgente") == BuildStatus::Succeeded && status(&ci, "comum") == BuildStatus::Succeeded
+    });
+    assert_eq!(status(&ci, "bateria"), BuildStatus::Running, "the last stage shares the machine");
+    until("it ends", || status(&ci, "bateria") == BuildStatus::Succeeded);
+    executors.stop();
+}
+
+#[test]
+fn two_stages_that_want_the_machine_alone_have_it_one_after_the_other_and_a_cancelled_one_lets_it_go() {
+    let ci = yielding(8, 12);
+    let measures = "1;0;yes;Testa: ~300\nMede: @exclusive\nMede: ~400\nMede: @share\nFecha: ~10";
+    ask(&ci, "um", measures, 0);
+    ask(&ci, "dois", measures, 0);
+    let executors = Executors::start(ci.clone(), 4, Duration::from_millis(10));
+    until("both end, and neither waits for the other for ever", || {
+        status(&ci, "um") == BuildStatus::Succeeded && status(&ci, "dois") == BuildStatus::Succeeded
+    });
+
+    // One cancelled while it has the machine lets it go, as one that fails does.
+    ask(&ci, "longa", "1;0;yes;Mede: @exclusive\nMede: ~60000\nMede: @share", 0);
+    let alone = |job: &str| log(&ci, job).iter().any(|line| line.starts_with("a máquina é só deste"));
+    until("it has the machine", || alone("longa"));
+    ask(&ci, "depois", "1;0;yes;Passo: ~10", 0);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(status(&ci, "depois"), BuildStatus::Queued);
+    ci.cancel("longa", 1, "chega").expect("cancelled");
+    until("the next one runs", || status(&ci, "depois") == BuildStatus::Succeeded);
+    assert!(ci.sharing().is_empty());
+    executors.stop();
+}
+
+#[test]
 fn memory_is_never_given_whatever_the_priority() {
     let ci = yielding(8, 4);
     ask(&ci, "longo", "8;3;yes;Bateria: ~60000", 0);
@@ -276,6 +347,8 @@ fn the_urgent_build_comes_only_with_memory_really_free_and_no_third_comes_when_i
 
     // With the two running the memory falls: no third comes, of any priority, and each says why.
     measured(&ci, 1);
+    // An executor that had read the machine just before the fall ends its look first.
+    std::thread::sleep(Duration::from_millis(100));
     ask(&ci, "terceiro", "0;0;yes;Passo: ~50", 9);
     ask(&ci, "comum", "0;0;yes;Passo: ~50", 0);
     std::thread::sleep(Duration::from_millis(200));

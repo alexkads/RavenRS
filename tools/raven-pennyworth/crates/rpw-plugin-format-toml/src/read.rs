@@ -6,8 +6,8 @@ use std::ops::Range;
 use ravenrs_app::{EnumOption, FieldInfo, FieldKind};
 use ravenrs_flows::{FlowDefinition, NodeDef, Retry};
 use rpw_plugin_api::{
-    Condition, DIR_KEY, ENV_KEY, EXPAND_KEY, FormatError, PLUGIN_KEY, Pipeline, PostSteps, PostWhen,
-    SHARE_KEY, STAGE_ENV_KEY, STAGE_KEY, Use, YIELD_KEY, Yield,
+    ALONE, Condition, DIR_KEY, ENV_KEY, EXPAND_KEY, FormatError, PLUGIN_KEY, Pipeline, PostSteps, PostWhen,
+    SHARE_KEY, SHARED, STAGE_ENV_KEY, STAGE_KEY, Use, YIELD_KEY, Yield,
 };
 use serde_json::{Map, Value, json};
 use toml::Spanned;
@@ -73,6 +73,7 @@ pub(crate) const STEP: &[&str] = &[
     "keep_daemons",
     "yield",
     "activity_dir",
+    "waits_device",
     "unstable",
 ];
 /// What `shell` takes: the names the step `sh` knows (the tests compare the two).
@@ -422,8 +423,30 @@ struct Read<'t> {
     reader: Reader<'t>,
     head: String,
     stage_names: BTreeSet<String>,
+    /// The pipeline does not share the machine (`yield = "exclusive"`), from its first step to its
+    /// last: no stage has to wait to have it alone.
+    whole_alone: bool,
     /// The names of the stages as the file lists them, for `needs`.
     listed: Vec<Option<String>>,
+}
+
+/// Whether a step of the stage of `fields`, in a branch or not, says `yield = "exclusive"`.
+fn says_exclusive(fields: &BTreeMap<String, &Node<'_>>) -> bool {
+    let steps = |node: &Node<'_>| {
+        node.get_ref().as_array().is_some_and(|steps| {
+            steps.iter().any(|step| {
+                let said = step.get_ref().as_table().and_then(|step| field(step, "yield"));
+                said.and_then(|said| said.get_ref().as_str()) == Some(Yield::Exclusive.name())
+            })
+        })
+    };
+    let branches = fields.get("parallel").and_then(|branches| branches.get_ref().as_array());
+    fields.get("steps").is_some_and(|list| steps(list))
+        || branches.is_some_and(|branches| {
+            branches.iter().any(|branch| {
+                branch.get_ref().as_table().and_then(|branch| field(branch, "steps")).is_some_and(&steps)
+            })
+        })
 }
 
 impl Read<'_> {
@@ -511,6 +534,16 @@ impl Read<'_> {
                     } else {
                         self.reader
                             .error(&fields["activity_dir"].span(), "activity_dir só vale num passo sh");
+                    }
+                }
+                if let Some(waits) =
+                    fields.get("waits_device").and_then(|w| self.reader.boolean(w, "waits_device"))
+                {
+                    if def.kind == "sh" {
+                        def = def.parameter("waits_device", json!(waits));
+                    } else {
+                        self.reader
+                            .error(&fields["waits_device"].span(), "waits_device só vale num passo sh");
                     }
                 }
                 if let Some(unstable) = fields.get("unstable") {
@@ -856,6 +889,17 @@ impl Read<'_> {
             skip = Some((id, "false".to_owned()));
         }
 
+        // Before the lock: who waits for the machine alone holds nothing another build waits for.
+        let alone =
+            !self.whole_alone && (options.yields == Some(Yield::Exclusive) || says_exclusive(&fields));
+        if alone {
+            let mut def = NodeDef::new(format!("sozinho-{}", index + 1), ALONE)
+                .title("Espera a máquina só para o estágio")
+                .parameter(STAGE_KEY, json!(name));
+            def.disabled = options.disabled;
+            builder.push(placing::marked(def, options.by_machine), After::Success);
+        }
+
         let lock = fields.get("lock").and_then(|l| self.lock(l));
         if let Some((lock, path)) = &lock {
             let id = format!("trava-{}", index + 1);
@@ -936,6 +980,13 @@ impl Read<'_> {
                 .parameter("name", json!(lock))
                 .parameter(STAGE_KEY, json!(name))
                 .parameter(PLUGIN_KEY, json!("lock"));
+            def.disabled = options.disabled;
+            builder.push(placing::marked(def, options.by_machine), After::Always);
+        }
+        if alone {
+            let mut def = NodeDef::new(format!("divide-{}", index + 1), SHARED)
+                .title("Volta a dividir a máquina")
+                .parameter(STAGE_KEY, json!(name));
             def.disabled = options.disabled;
             builder.push(placing::marked(def, options.by_machine), After::Always);
         }
@@ -1056,6 +1107,7 @@ pub(crate) fn read(job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> 
         reader: Reader { text, errors: Vec::new() },
         head: job.rsplit('/').next().unwrap_or(job).to_owned(),
         stage_names: BTreeSet::new(),
+        whole_alone: false,
         listed: Vec::new(),
     };
     for error in &errors {
@@ -1088,6 +1140,7 @@ pub(crate) fn read(job: &str, text: &str) -> Result<Pipeline, Vec<FormatError>> 
             .and_then(|k| read.reader.boolean(k, "pipeline.keep_daemons"))
             .unwrap_or(false);
         pipeline.yield_cpu = fields.get("yield").and_then(|y| read.reader.yields(y)).unwrap_or_default();
+        read.whole_alone = pipeline.yield_cpu == Yield::Exclusive;
         agent = fields.get("agent").copied();
         pipeline.resources =
             resources::of(&mut read.reader, fields.get("weight").copied(), fields.get("resources").copied());

@@ -37,6 +37,7 @@ use rpw_plugin_api::{CiError, Weight, Yield, memory_words, parse_size};
 use serde::{Deserialize, Serialize};
 
 use crate::machines::{Machine, decimal};
+use crate::yielding::Alone;
 
 /// How long a build that does not fit lets smaller ones go first, unless said.
 pub const PATIENCE_MS: i64 = 10 * 60 * 1000;
@@ -181,6 +182,8 @@ pub(crate) struct Occupant {
     pub(crate) weight: Weight,
     pub(crate) priority: i32,
     pub(crate) yields: Yield,
+    /// A stage of it has the machine alone, or waits for it.
+    pub(crate) alone: Option<Alone>,
     /// `app #3`.
     pub(crate) name: String,
 }
@@ -191,6 +194,8 @@ pub(crate) struct Asking {
     pub(crate) weight: Weight,
     pub(crate) priority: i32,
     pub(crate) yields: Yield,
+    /// A stage of it will have the machine alone, which an agent from before #1438 cannot do.
+    pub(crate) stage_alone: bool,
 }
 
 /// The control group that leaves a process the least memory, as a hello says it.
@@ -419,8 +424,21 @@ impl Room {
 
     /// Why the build `asking` does not start now; `None` when it does.
     pub(crate) fn why_not(&self, asking: &Asking) -> Option<Held> {
-        if let Some(one) = self.running.iter().find(|one| one.yields == Yield::Exclusive) {
+        let keeps = |one: &&Occupant| one.yields == Yield::Exclusive || one.alone == Some(Alone::Has);
+        if let Some(one) = self.running.iter().find(keeps) {
             return Some(Held::Busy(format!("espera {}, que não divide a máquina", one.name)));
+        }
+        // One that waits for the machine would wait for ever if others kept coming; one of higher
+        // priority still goes ahead of it.
+        let waits = |one: &&Occupant| one.alone == Some(Alone::Waits) && one.priority >= asking.priority;
+        if let Some(one) = self.running.iter().find(waits) {
+            return Some(Held::Busy(format!("espera {}, que espera a máquina só para ele", one.name)));
+        }
+        if asking.stage_alone && !self.lowers {
+            return Some(Held::Busy(
+                "o agente é de uma versão que não reserva a máquina para um estágio (exclusive): atualize-o"
+                    .into(),
+            ));
         }
         if asking.yields == Yield::Exclusive && !self.running.is_empty() {
             let who = match self.running.as_slice() {
@@ -514,7 +532,7 @@ mod tests {
     }
 
     fn runs(name: &str, cpu: u32, gb: u64, priority: i32, yields: Yield) -> Occupant {
-        Occupant { weight: weight(cpu, gb).weight, priority, yields, name: name.to_owned() }
+        Occupant { weight: weight(cpu, gb).weight, priority, yields, alone: None, name: name.to_owned() }
     }
 
     fn urgent(cpu: u32, gb: u64) -> Asking {
@@ -626,6 +644,26 @@ mod tests {
         );
         room.running.clear();
         assert_eq!(room.why_not(&alone), None);
+    }
+
+    #[test]
+    fn a_stage_that_has_the_machine_alone_keeps_everybody_out_and_one_that_waits_lets_the_urgent_ahead() {
+        let bench = |alone| Occupant { alone: Some(alone), ..runs("bateria #97", 1, 0, 0, Yield::Yes) };
+        let memory = Some((12 * GB, 16 * GB));
+        let room = |alone| Room { running: vec![bench(alone)], lowers: true, memory, ..Room::default() };
+        assert_eq!(
+            room(Alone::Has).why_not(&urgent(1, 0)),
+            Some(Held::Busy("espera bateria #97, que não divide a máquina".into()))
+        );
+        assert_eq!(
+            room(Alone::Waits).why_not(&weight(1, 0)),
+            Some(Held::Busy("espera bateria #97, que espera a máquina só para ele".into()))
+        );
+        assert_eq!(room(Alone::Waits).why_not(&urgent(1, 0)), None, "the urgent one goes ahead");
+        // An agent that does not know such a stage does not get the build.
+        let asks = Asking { stage_alone: true, ..weight(1, 0) };
+        assert!(matches!(Room::default().why_not(&asks), Some(Held::Busy(why)) if why.contains("atualize")));
+        assert_eq!(Room { lowers: true, ..Room::default() }.why_not(&asks), None);
     }
 
     #[test]

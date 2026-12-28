@@ -66,7 +66,8 @@ fn the_long_build_gives_the_cpu_to_the_urgent_one_and_gets_it_back_with_the_mach
         "longo",
         &format!("[pipeline]\nyield = \"yes\"\n\n[[stages]]\nname = \"Bateria\"\nsteps = ['''{waits}''']\n"),
     );
-    server.job("curto", "[[stages]]\nname = \"Publica\"\nsteps = [\"sleep 3\"]\n");
+    // Longer than the 5 s between two hellos, for the server to hear who gives the CPU.
+    server.job("curto", "[[stages]]\nname = \"Publica\"\nsteps = [\"sleep 8\"]\n");
     server.job("comum", "[[stages]]\nname = \"Passo\"\nsteps = [\"true\"]\n");
     let long = server.request("longo");
     assert!(until(|| pid_file.exists()), "{:#?}", server.log("longo", long));
@@ -105,6 +106,13 @@ fn the_long_build_gives_the_cpu_to_the_urgent_one_and_gets_it_back_with_the_mach
     let lowered = said("cedendo a CPU a curto #");
     if lowered {
         assert!(until(|| share_of(&pid) != before), "lowered: {before} → {}", share_of(&pid));
+        // The page of the machines says it too, as the agent's hello does.
+        let shown = || {
+            let machines = server.ci.machines(0, "0").expect("the machines");
+            machines.into_iter().flat_map(|machine| machine.builds).find_map(|build| build.sharing)
+        };
+        let gives = format!("cedendo a CPU a curto #{short}");
+        assert!(until(|| shown().as_deref() == Some(gives.as_str())), "{:?}", shown());
     } else {
         assert_ne!(std::env::consts::OS, "macos", "{:#?}", server.log("longo", long));
         assert_eq!(share_of(&pid), before);

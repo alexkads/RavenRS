@@ -311,6 +311,12 @@ impl Ci {
         self.yielding.giving()
     }
 
+    /// How each build of this machine shares it now, by run, for the ones with something to say
+    /// (#1438).
+    pub fn sharing(&self) -> std::collections::BTreeMap<String, yielding::Sharing> {
+        self.yielding.sharing()
+    }
+
     /// The longest a build of this machine gives the CPU in a row from now on, in the place of
     /// [`yielding::MAX_GIVING`]: past it the build has its whole share back, for as long again.
     pub fn set_max_yielding(&self, most: Duration) {
@@ -372,7 +378,11 @@ impl Ci {
 
     /// The kinds of step this server knows: those of the plugins on, and its own update (#1168).
     fn catalog(&self) -> ravenrs_flows::Catalog {
-        self.registry.catalog().with(update::UpdateStep(self.updates.clone()))
+        self.registry
+            .catalog()
+            .with(update::UpdateStep(self.updates.clone()))
+            .with(yielding::AloneStep(self.yielding.clone()))
+            .with(yielding::SharedStep(self.yielding.clone()))
     }
 
     fn refresh_catalog(&self) {

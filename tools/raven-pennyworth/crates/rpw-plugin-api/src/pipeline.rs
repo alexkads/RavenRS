@@ -37,6 +37,12 @@ pub const EXPAND_KEY: &str = "$expand";
 /// name of [`Yield`], when its stage or the step itself says (#1438).
 pub const YIELD_KEY: &str = "$yield";
 
+/// The kind of the node, of the core, that waits for the machine to be of its build alone and keeps
+/// it so: what a format puts before the steps of a stage that is [`Yield::Exclusive`] (#1438).
+pub const ALONE: &str = "exclusive";
+/// The kind of the node that shares the machine again, after them.
+pub const SHARED: &str = "share";
+
 /// Whether a build gives part of the CPU to one of higher priority that comes to the same machine
 /// while it runs (#1438).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -186,20 +192,27 @@ impl Pipeline {
     }
 
     /// What a build of it does when one of higher priority comes: the strictest of what its steps
-    /// say ([`YIELD_KEY`]), each with what the pipeline says when it says nothing. One step that
-    /// does not share the machine makes the whole build not share it.
+    /// say ([`YIELD_KEY`]), each with what the pipeline says when it says nothing. A step that says
+    /// [`Yield::Exclusive`] itself does not count here: its stage has the machine alone while it
+    /// runs ([`ALONE`]), and the rest of the build shares it. The pipeline that says it is for the
+    /// whole build.
     pub fn yields(&self) -> Yield {
         let of_step = |node: &ravenrs_flows::NodeDef| {
             let said = node.parameters.get(YIELD_KEY).and_then(Value::as_str).and_then(Yield::parse);
-            said.unwrap_or(self.yield_cpu)
+            if said == Some(Yield::Exclusive) { None } else { Some(said.unwrap_or(self.yield_cpu)) }
         };
         self.flow
             .nodes
             .iter()
             .filter(|node| node.parameters.contains_key(STAGE_KEY))
-            .map(of_step)
+            .filter_map(of_step)
             .max()
             .unwrap_or(self.yield_cpu)
+    }
+
+    /// Whether some stage of it has the machine alone while it runs ([`ALONE`]).
+    pub fn has_stage_alone(&self) -> bool {
+        self.flow.nodes.iter().any(|node| node.kind == ALONE && !node.disabled)
     }
 
     /// Every plugin the pipeline needs, by name, with what needs it: the plugins of its steps

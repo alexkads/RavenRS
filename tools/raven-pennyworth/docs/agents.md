@@ -801,8 +801,8 @@ settings = { triggers = [{ id = "cron", schedule = "30 2 * * *", zone = "America
   the CPU; the builds of the night that are scheduled (`cron`) need no priority of their own.
 - **No `nice`** in the steps: the share goes down only while somebody else needs the machine, and the battery ends
   sooner on a night when nobody does.
-- A stage that measures time says `yield = "exclusive"`, and then the whole job does not share the machine: keep what
-  measures in a job of its own.
+- A stage that measures time says `yield = "exclusive"`: the machine is only of that stage while it runs, and the rest
+  of the job goes on sharing it.
 
 ## Limits
 

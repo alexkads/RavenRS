@@ -22,17 +22,25 @@
 //! - **What is kept.** Each period, with to whom, in an attachment of kind [`KIND`] of the build that
 //!   gave: the summary, the status and the MCP read it. A build that never gave has none.
 //!
+//! - **A stage alone.** A stage that is [`Yield::Exclusive`] has the step [`AloneStep`] before it: it
+//!   waits until no other build runs a step here, and from then to [`SharedStep`] nothing else does.
+//!   While it waits no build comes but one of higher priority ([`capacity`](crate::capacity)). Builds
+//!   that wait for the same have it one at a time, the first that asked first, so two of them never
+//!   wait for each other. As a lock, it is let go when the build ends, however it ends.
+//!
 //! The admission that lets the urgent build in beside the long one is in
 //! [`capacity`](crate::capacity). This runs where the steps run: on the server for its own
 //! executors, on each agent for its builds.
 
+use std::collections::BTreeMap;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ravenrs_flows::{NodeContext, NodeError, NodeKind, NodeSpec, Ports, Reconciled};
 use ravenrs_process::Lowered;
-use rpw_plugin_api::{Attachment, BuildLog, Yield};
+use rpw_plugin_api::{ALONE, Attachment, BuildLog, BuildScope, SHARED, Yield};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -45,6 +53,42 @@ pub const KIND: &str = "cedeu";
 pub const MAX_GIVING: Duration = Duration::from_secs(30 * 60);
 /// How often the processes a lowered build started since are lowered too, where each has to be told.
 const AGAIN: Duration = Duration::from_secs(2);
+/// How often a stage that waits for the machine alone looks again, in milliseconds.
+const LOOK_EVERY_MS: u64 = 100;
+
+/// How a stage has the machine for itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Alone {
+    /// It waits for the other builds of the machine to end.
+    Waits,
+    /// It has it: nothing else runs until the stage ends.
+    Has,
+}
+
+/// How a build shares the machine it runs on now, as an agent says it in its hello.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sharing {
+    /// The build of higher priority it gives the CPU to: `site/publicar #2186`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gives_to: Option<String>,
+    /// Whether a stage of it has the machine alone, or waits for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alone: Option<Alone>,
+}
+
+impl Sharing {
+    /// It in words, for a build whose pipeline is `whole`; `None` when it shares as any other.
+    pub fn words(&self, whole: Yield) -> Option<String> {
+        match (self.alone, &self.gives_to) {
+            (Some(Alone::Has), _) => Some("não divide a máquina neste estágio".to_owned()),
+            _ if whole == Yield::Exclusive => Some("não divide a máquina".to_owned()),
+            (Some(Alone::Waits), _) => Some("esperando a máquina só para ele".to_owned()),
+            (None, Some(to)) => Some(format!("cedendo a CPU a {to}")),
+            (None, None) => None,
+        }
+    }
+}
 
 /// A stretch of time a build ran with a smaller share of the CPU.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,9 +189,19 @@ struct Entry {
     low_since: Option<Instant>,
     /// It gave for as long as it may: until then it keeps its whole share.
     rests_until: Option<Instant>,
+    /// How a stage of it has the machine alone, and since when it asks.
+    alone: Option<(Alone, Instant)>,
 }
 
 impl Entry {
+    fn alone(&self) -> Option<Alone> {
+        self.alone.map(|(how, _)| how)
+    }
+
+    fn name(&self) -> String {
+        format!("{} #{}", self.job, self.number)
+    }
+
     /// Whether it gave for `most` in a row: its share comes back with the urgent build still beside
     /// it, and stays for as long again.
     fn rest_past(&mut self, most: Duration) {
@@ -307,6 +361,7 @@ impl Table {
                 how: String::new(),
                 low_since: None,
                 rests_until: None,
+                alone: None,
             });
             settle(&mut entries);
         }
@@ -345,6 +400,53 @@ impl Table {
         (!entry.periods.is_empty()).then(|| Yielded::new(entry.periods, entry.how))
     }
 
+    /// How each build shares the machine, by run, for the ones with something to say.
+    pub(crate) fn sharing(&self) -> BTreeMap<String, Sharing> {
+        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let said = entries.iter().filter_map(|entry| {
+            let giving = entry.giving.as_ref().filter(|giving| giving.lowered.is_some());
+            let sharing = Sharing {
+                gives_to: giving.map(|giving| format!("{} #{}", giving.to.0, giving.to.1)),
+                alone: entry.alone(),
+            };
+            (sharing != Sharing::default()).then(|| (entry.run.clone(), sharing))
+        });
+        said.collect()
+    }
+
+    /// Asks for the machine for the build of `run` alone: `Ok` when it has it, from now on, and who
+    /// it waits for when it does not yet. The ones that wait for the same run nothing: the first
+    /// that asked goes, and never one while another has it.
+    fn ask_alone(&self, run: &str) -> Result<(), Vec<String>> {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(at) = entries.iter().position(|entry| entry.run == run) else { return Ok(()) };
+        let (_, since) = *entries[at].alone.get_or_insert_with(|| (Alone::Waits, Instant::now()));
+        let ahead: Vec<String> = entries
+            .iter()
+            .enumerate()
+            .filter(|(other, entry)| match entry.alone {
+                _ if *other == at => false,
+                Some((Alone::Waits, asked)) => (asked, *other) < (since, at),
+                Some((Alone::Has, _)) | None => true,
+            })
+            .map(|(_, entry)| entry.name())
+            .collect();
+        if ahead.is_empty() {
+            entries[at].alone = Some((Alone::Has, since));
+        }
+        settle(&mut entries);
+        if ahead.is_empty() { Ok(()) } else { Err(ahead) }
+    }
+
+    /// The build of `run` shares the machine again; whether it had it alone.
+    fn share(&self, run: &str) -> bool {
+        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(entry) = entries.iter_mut().find(|entry| entry.run == run) else { return false };
+        let had = entry.alone.take().is_some_and(|(how, _)| how == Alone::Has);
+        settle(&mut entries);
+        had
+    }
+
     /// The longest a build gives the CPU in a row from now on, in the place of [`MAX_GIVING`].
     pub(crate) fn set_most(&self, most: Duration) {
         *self.most.lock().unwrap_or_else(PoisonError::into_inner) = most;
@@ -361,14 +463,16 @@ impl Table {
     }
 }
 
-/// Each build that yields gives the CPU to the one of highest priority above it, if any.
+/// Each build that yields gives the CPU to the one of highest priority above it, if any. One that
+/// waits for the machine alone uses no CPU: nobody gives it any, and it has none to give.
 fn settle(entries: &mut [Entry]) {
     let above: Vec<Option<(String, u64)>> = entries
         .iter()
         .map(|entry| {
-            let higher = entries.iter().filter(|other| other.priority > entry.priority);
+            let runs = |other: &&Entry| other.alone() != Some(Alone::Waits);
+            let higher = entries.iter().filter(runs).filter(|other| other.priority > entry.priority);
             let top = higher.max_by_key(|other| other.priority)?;
-            (entry.mode == Yield::Yes).then(|| (top.job.clone(), top.number))
+            (entry.mode == Yield::Yes && entry.alone.is_none()).then(|| (top.job.clone(), top.number))
         })
         .collect();
     for (entry, above) in entries.iter_mut().zip(above) {
@@ -402,6 +506,59 @@ impl Turn {
 impl Drop for Turn {
     fn drop(&mut self) {
         self.end();
+    }
+}
+
+/// The step [`ALONE`]: waits for the machine to be of its build alone, and keeps it so until
+/// [`SharedStep`]. See the [module](self).
+pub(crate) struct AloneStep(pub(crate) Arc<Table>);
+
+impl NodeKind for AloneStep {
+    fn spec(&self) -> NodeSpec {
+        NodeSpec::new(ALONE, 1).title("Máquina só para o estágio").input("main").output("main")
+    }
+
+    /// What a worker that died had is gone with it: asking again is right.
+    fn reconcile(&self, _: &NodeContext<'_>) -> Reconciled {
+        Reconciled::NotDone
+    }
+
+    fn execute(&self, cx: &NodeContext<'_>) -> Result<Ports, NodeError> {
+        let build = BuildScope::of(cx)?;
+        let (step, run) = (&cx.node().id, build.context().run.clone());
+        let mut said = Vec::new();
+        while let Err(ahead) = self.0.ask_alone(&run) {
+            if ahead != said {
+                build.log(
+                    step,
+                    &format!("esperando a máquina só para este estágio, com {}", ahead.join(", ")),
+                );
+                said = ahead;
+            }
+            if let Err(stopped) = cx.sleep(LOOK_EVERY_MS) {
+                self.0.share(&run);
+                return Err(stopped);
+            }
+        }
+        build.log(step, "a máquina é só deste estágio até ele terminar");
+        Ok(BuildScope::pass_on(cx))
+    }
+}
+
+/// The step [`SHARED`]: the machine is of every build again.
+pub(crate) struct SharedStep(pub(crate) Arc<Table>);
+
+impl NodeKind for SharedStep {
+    fn spec(&self) -> NodeSpec {
+        NodeSpec::new(SHARED, 1).title("Volta a dividir a máquina").input("main").output("main")
+    }
+
+    fn execute(&self, cx: &NodeContext<'_>) -> Result<Ports, NodeError> {
+        let build = BuildScope::of(cx)?;
+        if self.0.share(&build.context().run) {
+            build.log(&cx.node().id, "o estágio terminou: a máquina volta a ser dividida");
+        }
+        Ok(BuildScope::pass_on(cx))
     }
 }
 
