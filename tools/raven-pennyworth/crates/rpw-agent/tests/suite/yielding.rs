@@ -19,11 +19,18 @@ fn until(what: impl Fn() -> bool) -> bool {
     })
 }
 
-/// How the system schedules `pid`: its priority and its nice value, as `ps` says them; empty when it
-/// is gone.
+/// How the system schedules `pid`: its priority and its nice value, as `ps` says them, and on Linux
+/// the `cpu.weight` of its cgroup, which `ps` does not see; empty when it is gone.
 fn share_of(pid: &str) -> String {
     let out = Command::new("ps").args(["-o", "pri=,nice=", "-p", pid]).output().expect("ps");
-    String::from_utf8_lossy(&out.stdout).split_whitespace().collect::<Vec<_>>().join(" ")
+    let mut said = String::from_utf8_lossy(&out.stdout).split_whitespace().collect::<Vec<_>>().join(" ");
+    let group = std::fs::read_to_string(format!("/proc/{pid}/cgroup")).unwrap_or_default();
+    if let Some(at) = group.lines().find_map(|line| line.strip_prefix("0::"))
+        && let Ok(weight) = std::fs::read_to_string(format!("/sys/fs/cgroup{at}/cpu.weight"))
+    {
+        said.push_str(&format!(" cpu.weight {}", weight.trim()));
+    }
+    said
 }
 
 #[test]

@@ -1955,8 +1955,11 @@ impl Ci {
             self.place(&self.waiting_rows(runtime)?, self.store.now_ms())?;
         }
         let _admission = self.agents.admission.lock().unwrap_or_else(PoisonError::into_inner);
+        // The queue first and the machine after: what is asked for once the machine changed is never
+        // let in by how it was before.
+        let due = runtime.due().map_err(runtime_error)?;
         let room = self.own_room()?;
-        for run in runtime.due().map_err(runtime_error)? {
+        for run in due {
             let record = runtime.get(&run).map_err(runtime_error)?;
             if record.status == RunStatus::Running
                 && record.worker.as_deref().is_some_and(|w| w.starts_with(WORKER_PREFIX))

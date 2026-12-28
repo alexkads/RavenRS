@@ -347,8 +347,6 @@ fn the_urgent_build_comes_only_with_memory_really_free_and_no_third_comes_when_i
 
     // With the two running the memory falls: no third comes, of any priority, and each says why.
     measured(&ci, 1);
-    // An executor that had read the machine just before the fall ends its look first.
-    std::thread::sleep(Duration::from_millis(100));
     ask(&ci, "terceiro", "0;0;yes;Passo: ~50", 9);
     ask(&ci, "comum", "0;0;yes;Passo: ~50", 0);
     std::thread::sleep(Duration::from_millis(200));
