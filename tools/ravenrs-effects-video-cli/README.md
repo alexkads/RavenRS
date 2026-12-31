@@ -263,7 +263,7 @@ NÃO parado por 2.4 s, a partir de 7.0 s; a régua aceita menos de 1.5 s
 | `som` | whether the file has a sound track | it has one | `--silent` when it has none on purpose |
 | `volume` | integrated loudness, ITU-R BS.1770-4 (K weighting, blocks of 400 ms, gates at −70 LUFS and −10 LU) | −15 to −13 LUFS | `--lufs MIN..MAX`, or one target with 1 LU to each side |
 | `pico` | true peak, four times oversampled | −1 dB at most | `--peak dB` |
-| `subgrave` | the part of the energy under 60 Hz | measured, judged only when asked | `--sub-bass %` |
+| `subgrave` | the part of the energy of the mono sound under 60 Hz, read on its spectrum, 0.73 Hz a bin (a low-pass would count much of what plays just above 60 Hz) | measured, judged only when asked | `--sub-bass %` |
 | `parado` | the longest stretch whose frames differ by less than 0.0002 on average | under 1.5 s | `--still s`; 0 does not judge it |
 
 A line starts with `ok`, `NÃO` or, for a measure the ruler does not judge, a dot. `--json` prints the facts, the measures, the ruler and each verdict as one object; the exit code is the same. The MCP tool `check_video` takes the same limits (`flashes`, `lufs`, `peak`, `still`, `sub_bass`, `silent`) and answers with `isError` and the lines that failed, still with the contact sheet. `prompt`, `storyboard`, `projector` and `make_video` make pieces, which may be silent or still on purpose: they say what the default ruler would refuse as `aviso:` lines and keep the video. A library calls `pipeline::judge_video`, or `quality::measure` and `quality::judge`.

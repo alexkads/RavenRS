@@ -1,5 +1,23 @@
 [
   {
+    "versao": "0.2.1",
+    "data": "2026-12-31",
+    "titulo": "O subgrave do check passa a ser lido no espectro: o grave que toca logo acima de 60 Hz deixa de contar.",
+    "importante": false,
+    "novidades": [
+      "O subgrave do check é a parte da energia que está de fato abaixo de 60 Hz, lida no espectro do som (0,73 Hz por faixa). Antes era um filtro, que deixava passar boa parte do que toca entre 60 e 90 Hz: uma abertura com um grave forte logo acima de 60 Hz dava 25%, e agora dá 5%, o mesmo que o espectro inteiro.",
+      "Com isso o limite --sub-bass 45 vale o mesmo que valia no conferidor do Sonolatta Tune, de onde ele veio.",
+      "Volume, pico, clarões e imagem parada não mudam, e o tempo da conferência também não."
+    ],
+    "por_que_atualizar": "Para o --sub-bass não reprovar nem aprovar um vídeo por causa de um grave que não é subgrave.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1443
+    ]
+  },
+  {
     "versao": "0.2.0",
     "data": "2026-12-31",
     "titulo": "O check mede o vídeo pronto e reprova o que foge da régua: clarões, volume, pico e imagem parada.",

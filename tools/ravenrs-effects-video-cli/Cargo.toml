@@ -1,7 +1,7 @@
 [package]
 name = "ravenrs-effects-video-cli"
 description = "Videos from a prompt with the embedded EffectCraft engine (ravenrs-effects) over MCP, both ways: an agent loop (local model or the Claude CLI), an MCP server with tools, prompts and resources, and the vintage slide projector."
-version = "0.2.0"
+version = "0.2.1"
 edition.workspace = true
 # The embedded engine (ravenrs-effects) needs a newer compiler than the rest of the workspace.
 rust-version = "1.95"

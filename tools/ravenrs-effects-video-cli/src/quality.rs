@@ -8,7 +8,7 @@
 //! | Loudness | integrated, ITU-R BS.1770-4: K weighting, blocks of 400 ms, gates at −70 LUFS and −10 LU | −15 to −13 LUFS |
 //! | Peak | true peak, four times oversampled | −1 dB at most |
 //! | Still picture | the longest stretch whose frames differ by less than 0.0002 on average | under 1.5 s |
-//! | Sub-bass | the part of the energy under 60 Hz | measured; judged only when asked |
+//! | Sub-bass | the part of the energy under 60 Hz, read on the spectrum of the mono sound, 0.73 Hz a bin (#1443) | measured; judged only when asked |
 //!
 //! The measures are plain structs fed frame by frame and sample by sample ([`Light`], [`Meter`]),
 //! so they are tested with no video at all; [`measure`] decodes a file into them and [`judge`]
@@ -38,6 +38,17 @@ const FLASH_DARK: f32 = 0.8;
 const SAME_PICTURE: f32 = 2e-4;
 /// Sub-bass is what sounds under this many hertz.
 const SUB_BASS_HZ: f64 = 60.0;
+/// The sub-bass is read on the sound slowed to one sample in this many: 3 kHz.
+const SLOW: usize = 16;
+/// Samples of the low-pass that comes before the slowing.
+const SLOW_TAPS: usize = 97;
+/// Slow samples in one spectrum, a power of two: 0.73 Hz a bin.
+const SPECTRUM: usize = 4096;
+/// A new spectrum every this many slow samples. A quarter of the block: under the Hann window
+/// every sample then weighs the same, wherever the blocks fall.
+const SPECTRUM_HOP: usize = SPECTRUM / 4;
+/// What the squares of the Hann window add up to over the four spectra each sample is in.
+const HANN_OVERLAP: f64 = 1.5;
 
 /// What a video is held to.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -242,18 +253,6 @@ impl Biquad {
         Self { b, a, z: [0.0; 2] }
     }
 
-    /// A low-pass at `hz` with the quality `q`, for [`RATE`] (the Audio EQ Cookbook's).
-    fn low_pass(hz: f64, q: f64) -> Self {
-        let w = std::f64::consts::TAU * hz / f64::from(RATE);
-        let (sin, cos) = w.sin_cos();
-        let alpha = sin / (2.0 * q);
-        let a0 = 1.0 + alpha;
-        Self::new(
-            [(1.0 - cos) / 2.0 / a0, (1.0 - cos) / a0, (1.0 - cos) / 2.0 / a0],
-            [-2.0 * cos / a0, (1.0 - alpha) / a0],
-        )
-    }
-
     fn run(&mut self, x: f64) -> f64 {
         let y = self.b[0] * x + self.z[0];
         self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
@@ -274,8 +273,145 @@ const K_WEIGHTING: [Biquad; 2] = [
 const HOP: usize = RATE as usize / 10;
 /// Samples each side of the one being interpolated, for the true peak.
 const PEAK_REACH: usize = 6;
-/// A fourth-order Butterworth is two low-passes with these qualities.
-const BUTTERWORTH: [f64; 2] = [0.541_196_100_146_197, 1.306_562_964_876_376_4];
+
+/// The product of two complex numbers, each as its real and its imaginary part.
+fn times(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]]
+}
+
+/// The discrete Fourier transform, in place. The length is a power of two.
+fn spectrum_of(wave: &mut [[f64; 2]]) {
+    let length = wave.len();
+    // Each sample goes to the place its index names when read backwards, bit by bit.
+    let mut mirrored = 0;
+    for index in 1..length {
+        let mut bit = length >> 1;
+        while mirrored & bit != 0 {
+            mirrored ^= bit;
+            bit >>= 1;
+        }
+        mirrored ^= bit;
+        if index < mirrored {
+            wave.swap(index, mirrored);
+        }
+    }
+    let mut span = 2;
+    while span <= length {
+        let (sin, cos) = (-std::f64::consts::TAU / span as f64).sin_cos();
+        for start in (0..length).step_by(span) {
+            let mut turn = [1.0, 0.0];
+            for place in start..start + span / 2 {
+                let (even, odd) = (wave[place], times(wave[place + span / 2], turn));
+                wave[place] = [even[0] + odd[0], even[1] + odd[1]];
+                wave[place + span / 2] = [even[0] - odd[0], even[1] - odd[1]];
+                turn = times(turn, [cos, sin]);
+            }
+        }
+        span <<= 1;
+    }
+}
+
+/// The energy of the sound under [`SUB_BASS_HZ`], read on its spectrum (#1443). A low-pass in
+/// its place lets through much of what plays just above the limit: under a fourth-order one, a
+/// bass note at 62 Hz counted as 43% sub-bass. The mono sound is slowed to 3 kHz and its
+/// spectrum taken in blocks that overlap, so the sound is never held whole.
+#[derive(Clone, Debug)]
+struct Lows {
+    /// The low-pass before the slowing: a sinc at 750 Hz under a Hann window.
+    taps: Vec<f64>,
+    /// The last [`SLOW_TAPS`] samples.
+    recent: VecDeque<f64>,
+    /// Samples taken since the last slow one.
+    since: usize,
+    /// The Hann window of one spectrum.
+    window: Vec<f64>,
+    /// The last [`SPECTRUM`] slow samples.
+    block: VecDeque<f64>,
+    /// Slow samples taken since the last spectrum.
+    fresh: usize,
+    /// What the bins under the limit added up to, in every spectrum so far.
+    low: f64,
+}
+
+impl Default for Lows {
+    fn default() -> Self {
+        let middle = (SLOW_TAPS as f64 - 1.0) / 2.0;
+        let mut taps: Vec<f64> = (0..SLOW_TAPS)
+            .map(|tap| {
+                let x = std::f64::consts::PI * (tap as f64 - middle) * 2.0 * 750.0 / f64::from(RATE);
+                let window =
+                    0.5 - 0.5 * (std::f64::consts::TAU * (tap as f64 + 0.5) / SLOW_TAPS as f64).cos();
+                if x.abs() < 1e-12 { window } else { x.sin() / x * window }
+            })
+            .collect();
+        let sum: f64 = taps.iter().sum();
+        for tap in &mut taps {
+            *tap /= sum;
+        }
+        Self {
+            taps,
+            recent: std::iter::repeat_n(0.0, SLOW_TAPS).collect(),
+            since: 0,
+            window: (0..SPECTRUM)
+                .map(|place| 0.5 - 0.5 * (std::f64::consts::TAU * place as f64 / SPECTRUM as f64).cos())
+                .collect(),
+            block: std::iter::repeat_n(0.0, SPECTRUM).collect(),
+            fresh: 0,
+            low: 0.0,
+        }
+    }
+}
+
+impl Lows {
+    /// Takes the next sample of the mono sound, at [`RATE`].
+    fn push(&mut self, sample: f64) {
+        self.recent.pop_front();
+        self.recent.push_back(sample);
+        self.since += 1;
+        if self.since < SLOW {
+            return;
+        }
+        self.since = 0;
+        let slow: f64 = self.recent.iter().zip(&self.taps).map(|(sample, tap)| sample * tap).sum();
+        self.block.pop_front();
+        self.block.push_back(slow);
+        self.fresh += 1;
+        if self.fresh == SPECTRUM_HOP {
+            self.fresh = 0;
+            self.low += self.under_the_limit();
+        }
+    }
+
+    /// What the bins under [`SUB_BASS_HZ`] add up to in the spectrum of the block as it is.
+    fn under_the_limit(&self) -> f64 {
+        let mut wave: Vec<[f64; 2]> =
+            self.block.iter().zip(&self.window).map(|(sample, weight)| [sample * weight, 0.0]).collect();
+        if wave.iter().all(|sample| sample[0] == 0.0) {
+            return 0.0;
+        }
+        spectrum_of(&mut wave);
+        let power = |bin: &[f64; 2]| bin[0] * bin[0] + bin[1] * bin[1];
+        let hertz_a_bin = f64::from(RATE) / SLOW as f64 / SPECTRUM as f64;
+        // Every bin but the first has a mirror above the middle, with the same power.
+        let mirrored: f64 = wave[1..SPECTRUM / 2]
+            .iter()
+            .enumerate()
+            .take_while(|(bin, _)| (*bin + 1) as f64 * hertz_a_bin < SUB_BASS_HZ)
+            .map(|(_, bin)| power(bin))
+            .sum();
+        power(&wave[0]) + 2.0 * mirrored
+    }
+
+    /// The energy under the limit, in the unit of a sum of squared samples at [`RATE`].
+    fn energy(&self) -> f64 {
+        // Silence after the end, until the last sample has been in its four spectra.
+        let mut ended = self.clone();
+        for _ in 0..SLOW_TAPS + SLOW * SPECTRUM {
+            ended.push(0.0);
+        }
+        SLOW as f64 * ended.low / (HANN_OVERLAP * SPECTRUM as f64)
+    }
+}
 
 /// The sound, sample by sample: its loudness, its true peak and its sub-bass.
 #[derive(Clone, Debug)]
@@ -290,8 +426,7 @@ pub struct Meter {
     between: [[f64; PEAK_REACH * 2]; 3],
     recent: [VecDeque<f64>; 2],
     peak: f64,
-    low: [Biquad; 2],
-    low_energy: f64,
+    lows: Lows,
     energy: f64,
 }
 
@@ -318,11 +453,7 @@ impl Default for Meter {
             between,
             recent: [VecDeque::new(), VecDeque::new()],
             peak: 0.0,
-            low: [
-                Biquad::low_pass(SUB_BASS_HZ, BUTTERWORTH[0]),
-                Biquad::low_pass(SUB_BASS_HZ, BUTTERWORTH[1]),
-            ],
-            low_energy: 0.0,
+            lows: Lows::default(),
             energy: 0.0,
         }
     }
@@ -358,11 +489,7 @@ impl Meter {
                 }
             }
             let mono = (both[0] + both[1]) / 2.0;
-            let mut low = mono;
-            for stage in &mut self.low {
-                low = stage.run(low);
-            }
-            self.low_energy += low * low;
+            self.lows.push(mono);
             self.energy += mono * mono;
             self.hop_filled += 1;
             if self.hop_filled == HOP {
@@ -393,9 +520,9 @@ impl Meter {
         (self.peak > 0.0).then(|| 20.0 * self.peak.log10())
     }
 
-    /// The part of the energy under 60 Hz, in percent.
+    /// The part of the energy of the mono sound under 60 Hz, in percent.
     pub fn sub_bass(&self) -> f64 {
-        if self.energy > 0.0 { (100.0 * self.low_energy / self.energy).min(100.0) } else { 0.0 }
+        if self.energy > 0.0 { (100.0 * self.lows.energy() / self.energy).min(100.0) } else { 0.0 }
     }
 }
 
@@ -736,6 +863,28 @@ mod tests {
             sine(30.0, -12.0, 5.0).iter().zip(sine(1000.0, -12.0, 5.0)).map(|(a, b)| a + b).collect();
         let half = metered(&both).sub_bass();
         assert!((half - 50.0).abs() < 3.0, "{half}");
+    }
+
+    #[test]
+    fn what_plays_just_above_60_hz_is_not_sub_bass() {
+        // #1443: under a fourth-order low-pass, a bass note at 62 Hz read as 43% sub-bass.
+        let above = metered(&sine(62.0, -12.0, 5.0)).sub_bass();
+        assert!(above < 2.0, "{above}");
+        let under = metered(&sine(58.0, -12.0, 5.0)).sub_bass();
+        assert!(under > 95.0, "{under}");
+    }
+
+    #[test]
+    fn the_sub_bass_weighs_every_moment_the_same() {
+        // A second of 30 Hz inside two seconds of sound is half of the energy, wherever the
+        // blocks of the spectrum fall on it.
+        for before in [0.0, 0.1, 0.25, 0.6] {
+            let mut sound = sine(1000.0, -12.0, before);
+            sound.extend(sine(30.0, -12.0, 1.0));
+            sound.extend(sine(1000.0, -12.0, 1.0 - before));
+            let half = metered(&sound).sub_bass();
+            assert!((half - 50.0).abs() < 3.0, "{before} s before: {half}");
+        }
     }
 
     fn lit(frames: impl Iterator<Item = Vec<f32>>) -> Light {

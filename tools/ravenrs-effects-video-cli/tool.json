@@ -6,7 +6,7 @@
     "effects-video"
   ],
   "package": "ravenrs-effects-video-cli",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "summary": "Makes videos from a prompt with the embedded EffectCraft engine (ravenrs-effects) over MCP, both ways: it runs the AI loop itself (a local model by default, the Claude CLI by explicit choice) and it is an MCP server with the engine's tools, its own (projector, title, check_video, make_video), prompts and resources. It also builds the vintage slide projector gallery from a folder of photos, with no AI and the same video every time.",
   "when_to_use": [
     "To make a video, a title card or a vignette from a request in words.",
