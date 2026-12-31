@@ -18,6 +18,7 @@
 //! | [`projector`] | The vintage slide projector, with no AI and the same video for the same photos. |
 //! | [`pieces`] | The engine's templates filled in one call (lower third, logo reveal), the brand, the export formats. |
 //! | [`pipeline`] | From a request to a rendered video that was looked at. |
+//! | [`quality`] | The ruler of a finished video: flashes, loudness, peak, still picture. |
 //! | [`sound`] | The clack and the fan, calculated. |
 //! | [`storyboard`] | Scenes in order, each a title card over a colour or a photo, joined by a dissolve. |
 //! | [`templates`] | Ready pieces (a title card) that spend one turn instead of ten. |
@@ -29,6 +30,7 @@ pub mod gpu;
 pub mod pieces;
 pub mod pipeline;
 pub mod projector;
+pub mod quality;
 pub mod server;
 pub mod sound;
 pub mod storyboard;

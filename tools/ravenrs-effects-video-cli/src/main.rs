@@ -8,6 +8,7 @@ use ravenrs_effects_video_cli::agent::{self, Agent, AgentError, Brain, Cancel, P
 use ravenrs_effects_video_cli::engine::{self, Advance, Engine, Session, Start, Watch};
 use ravenrs_effects_video_cli::pipeline::{self, VideoRequest};
 use ravenrs_effects_video_cli::projector::{self, Format, Options, Order, Style, Wall};
+use ravenrs_effects_video_cli::quality::{Limits, Quality};
 use ravenrs_effects_video_cli::server::{Server, ServerOptions};
 use ravenrs_effects_video_cli::{storyboard, video};
 
@@ -26,7 +27,7 @@ const USAGE: &str = "uso: ravenrs-effects-video-cli <comando>
   storyboard <cenas.json> --out video.mp4 [--workdir DIR] [--window]
   render <projeto.ecproj> --out x.mp4 [--gpu]
   frames <projeto.ecproj> --times 0,1,2 --out folha.png
-  check <video.mp4>
+  check <video.mp4> [--flashes 3] [--lufs -15..-13] [--peak -1] [--still 1.5] [--sub-bass 45] [--silent] [--json]
   doctor
   --versao | --self-test";
 
@@ -48,6 +49,7 @@ const FLAGS: &[&str] = &[
     "--no-grain",
     "--gpu",
     "--window",
+    "--silent",
 ];
 
 impl Args {
@@ -130,6 +132,22 @@ fn say_gpu_frames(session: &Session, asked: bool) {
 fn workdir(args: &Args, out: &Path) -> PathBuf {
     args.get("--workdir")
         .map_or_else(|| out.parent().map(Path::to_path_buf).unwrap_or_default(), |d| absolute(Path::new(d)))
+}
+
+/// What the default ruler would refuse in a video a command has just made, as warnings: a piece
+/// may be silent or still on purpose, and `check` is where the ruler refuses.
+fn warn_quality(quality: &Quality) {
+    for verdict in quality.failed() {
+        eprintln!("aviso: {}", verdict.said);
+    }
+}
+
+/// [`warn_quality`] of the video file `out`, measured now.
+fn warn_quality_of(dir: &Path, out: &Path) {
+    match pipeline::judge_video(dir, out, &Limits::default()) {
+        Ok(quality) => warn_quality(&quality),
+        Err(why) => eprintln!("aviso: o vídeo não foi medido: {why}"),
+    }
 }
 
 fn print_progress(progress: &Progress) {
@@ -222,6 +240,7 @@ fn prompt(args: &Args) -> Result<(), Failure> {
         made.facts.frames,
         if made.facts.audio { "sim" } else { "não" }
     );
+    warn_quality(&made.quality);
     println!(
         "gravados:\n  {}\n  {}\n  {}",
         made.video.display(),
@@ -317,6 +336,7 @@ fn projector_cmd(args: &Args) -> Result<(), Failure> {
         out.with_extension("ecproj").display(),
         sheet_note
     );
+    warn_quality_of(&dir, &out);
     Ok(())
 }
 
@@ -444,6 +464,7 @@ fn storyboard_cmd(args: &Args) -> Result<(), Failure> {
         out.with_extension("ecproj").display(),
         sheet.display()
     );
+    warn_quality_of(&dir, &out);
     Ok(())
 }
 
@@ -465,16 +486,35 @@ fn frames(args: &Args) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `check`: the facts of the file, its contact sheet and each measure against the ruler; the
+/// command fails when one is refused.
 fn check(args: &Args) -> Result<(), Failure> {
     let path = absolute(Path::new(args.words.first().ok_or_else(|| Failure::Failed(USAGE.into()))?));
+    let limits =
+        Limits::read(&|name| args.get(&format!("--{name}")).map(str::to_owned), args.has("--silent"))
+            .map_err(Failure::Failed)?;
     let (_, sheet, _) = pipeline::files_of(&path);
     let dir = args
         .get("--workdir")
         .map_or_else(|| path.parent().map(Path::to_path_buf).unwrap_or_default(), |d| absolute(Path::new(d)));
     let (facts, _) =
         pipeline::check_video(&engine_program()?, &dir, &path, &sheet).map_err(Failure::Failed)?;
-    println!("{}\n  {}", serde_json::to_string_pretty(&facts).unwrap_or_default(), sheet.display());
-    Ok(())
+    let quality = pipeline::judge_video(&dir, &path, &limits).map_err(Failure::Failed)?;
+    if args.has("--json") {
+        let all = serde_json::json!({ "facts": facts, "quality": quality, "sheet": sheet });
+        println!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
+    } else {
+        println!("{}", serde_json::to_string_pretty(&facts).unwrap_or_default());
+        for line in quality.lines() {
+            println!("{line}");
+        }
+        println!("  {}", sheet.display());
+    }
+    if quality.ok {
+        return Ok(());
+    }
+    let names: Vec<&str> = quality.failed().iter().map(|v| v.name).collect();
+    Err(Failure::Failed(format!("o vídeo reprovou em: {}", names.join(", "))))
 }
 
 fn doctor() -> Result<(), Failure> {

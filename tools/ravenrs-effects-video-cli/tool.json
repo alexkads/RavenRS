@@ -6,13 +6,14 @@
     "effects-video"
   ],
   "package": "ravenrs-effects-video-cli",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "summary": "Makes videos from a prompt with the embedded EffectCraft engine (ravenrs-effects) over MCP, both ways: it runs the AI loop itself (a local model by default, the Claude CLI by explicit choice) and it is an MCP server with the engine's tools, its own (projector, title, check_video, make_video), prompts and resources. It also builds the vintage slide projector gallery from a folder of photos, with no AI and the same video every time.",
   "when_to_use": [
     "To make a video, a title card or a vignette from a request in words.",
     "To turn a folder of photos into the video of an old carousel slide projector.",
     "To give Claude Code, Claude Desktop, Cursor or a local model the engine's tools over MCP.",
-    "To render a project or draw a contact sheet of it, with no AI, in a script or CI."
+    "To render a project or draw a contact sheet of it, with no AI, in a script or CI.",
+    "To check a finished video made with any tool (this CLI, EffectCraft, Blender, Remotion, a recording) before it is delivered: check fails when it is outside the ruler."
   ],
   "commands": [
     {
@@ -36,8 +37,8 @@
       "does": "Draws a contact sheet of a project."
     },
     {
-      "command": "ravenrs-effects-video-cli check <video.mp4>",
-      "does": "Reads the duration, size, fps and sound of an MP4 and draws its contact sheet."
+      "command": "ravenrs-effects-video-cli check <video.mp4> [--flashes 3] [--lufs -15..-13] [--peak -1] [--still 1.5] [--sub-bass 45] [--silent] [--json]",
+      "does": "Reads the duration, size, fps and sound of an MP4, draws its contact sheet and measures the finished video, every frame and sample of it, against the ruler: flashes (3 a second at most), loudness (-15 to -13 LUFS), true peak (-1 dB at most), the longest still picture (under 1.5 s) and the sub-bass. One line per measure; exit code 1 when one is refused."
     },
     {
       "command": "ravenrs-effects-video-cli doctor",
