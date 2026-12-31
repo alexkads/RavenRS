@@ -31,7 +31,7 @@ What the server offers:
 | tool | `title` | a title card in one call: background, title coming in, an effect, a subtitle |
 | tool | `projector_gallery` | the vintage slide projector from a folder of photos, with no AI |
 | tool | `projector_style`, `projector_burn` | change only the colour, or burn one slide |
-| tool | `export`, `check_video` | render the MP4, then check the file itself (duration, size, fps, sound, contact sheet) |
+| tool | `export`, `check_video` | render the MP4, then check the file itself: duration, size, fps, sound, contact sheet, and the ruler of a finished video (flashes, loudness, peak, still picture), answered as an error naming the measure that failed |
 | tool | `make_video` | the whole request in one call, with the local model |
 | prompt | `projetor_vintage`, `ajustar_estilo`, `trocar_trilha` | ready requests any MCP client lists |
 | resource | `ravenrs-effects://receitas` | recipes and pitfalls of the engine: read it first |

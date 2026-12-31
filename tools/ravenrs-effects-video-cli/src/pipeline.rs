@@ -1,6 +1,8 @@
 //! From a request to a video that was looked at: the agent edits the project, the CLI renders
 //! it, draws a contact sheet and checks the file (`check_video`). A video is said ready only
-//! after that check, and a request that did not finish leaves no video behind.
+//! after that check, and a request that did not finish leaves no video behind. What the file
+//! measures against the ruler ([`crate::quality`]) comes with it: a request makes a piece, which
+//! may be silent or still on purpose, so here the ruler warns; `check` is where it refuses.
 
 use std::path::{Path, PathBuf};
 
@@ -9,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::agent::{Agent, AgentError, Cancel, Outcome, Progress, Project};
 use crate::engine::{self, Engine, EngineError, Session};
+use crate::quality::{self, Limits, Quality};
 use crate::video::{self, VideoFacts};
 
 /// What a video request asks.
@@ -79,6 +82,8 @@ pub struct Made {
     pub lottie_warnings: Vec<String>,
     /// What the video holds, read from the file.
     pub facts: VideoFacts,
+    /// What the video measures against the default ruler.
+    pub quality: Quality,
     /// The agent's steps and cost.
     pub outcome: Outcome,
 }
@@ -151,6 +156,7 @@ pub fn make_video(
         };
         drop(session);
         let facts = check_video(engine, workdir, &request.out, &sheet).map_err(EngineError::Tool)?.0;
+        let quality = judge_video(workdir, &request.out, &Limits::default()).map_err(EngineError::Tool)?;
         Ok(Made {
             video: request.out.clone(),
             project: project_file.clone(),
@@ -158,6 +164,7 @@ pub fn make_video(
             lottie,
             lottie_warnings,
             facts,
+            quality,
             outcome: outcome.clone(),
         })
     };
@@ -188,6 +195,15 @@ pub fn check_video(
         .contact_sheet(&video::sheet_times(facts.seconds, 8), sheet, 320)
         .map_err(|e| format!("folha de contato: {e} ({imported})"))?;
     Ok((facts, layout))
+}
+
+/// Measures a video file of the working folder, every frame and every sample of it, and holds it
+/// against `limits`: flashes, loudness, peak, the longest still stretch and the sub-bass.
+pub fn judge_video(workdir: &Path, path: &Path, limits: &Limits) -> Result<Quality, String> {
+    if !engine::inside(workdir, path) {
+        return Err(format!("{} está fora da pasta de trabalho {}", path.display(), workdir.display()));
+    }
+    Ok(quality::judge(&quality::measure(path)?, limits))
 }
 
 #[cfg(test)]

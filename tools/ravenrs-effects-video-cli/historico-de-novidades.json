@@ -1,5 +1,25 @@
 [
   {
+    "versao": "0.2.0",
+    "data": "2026-12-31",
+    "titulo": "O check mede o vídeo pronto e reprova o que foge da régua: clarões, volume, pico e imagem parada.",
+    "importante": false,
+    "novidades": [
+      "check <video.mp4> mede todos os quadros e todas as amostras do arquivo, feito com qualquer ferramenta, e imprime uma linha por medida: clarões (até 3 por segundo, WCAG 2.3.1), volume (de -15 a -13 LUFS, ITU-R BS.1770-4), pico real (até -1 dB), o maior trecho de imagem parada (menos de 1,5 s) e o subgrave. Sai com código 1 quando alguma reprova.",
+      "A régua se ajusta por opção: --flashes, --lufs MIN..MAX, --peak, --still (0 não julga), --sub-bass e --silent para o vídeo mudo de propósito; --json devolve tudo num objeto.",
+      "check_video, por MCP, aceita os mesmos limites e responde com erro, dizendo a medida e o valor, ainda com a folha de contato.",
+      "prompt, storyboard, projector e make_video mostram como aviso o que a régua reprovaria no vídeo que acabaram de fazer.",
+      "Nada a instalar para conferir: a decodificação é do motor embutido, sem ffmpeg nem Python."
+    ],
+    "por_que_atualizar": "Para todo projeto conferir o vídeo final com a mesma régua, em vez de cada um guardar a sua cópia de um script.",
+    "contribuidores": [
+      "Alex S S Fonseca"
+    ],
+    "issues": [
+      1441
+    ]
+  },
+  {
     "versao": "0.1.0",
     "data": "2026-12-10",
     "titulo": "Vídeos por prompt com o motor do EffectCraft, por MCP nos dois sentidos, e a galeria de projetor vintage.",

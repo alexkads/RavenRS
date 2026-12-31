@@ -7,6 +7,7 @@
 //! the ones that compare it with the `effectcraft-cli` of the fork, or drive the open window,
 //! say so and pass when that program is not on the computer; the one with the real Claude runs
 //! only when asked (`RAVENRS_EFFECTS_CLAUDE=1`) and logged in.
+//! The ruler of the finished video (#1441) is in `quality.rs`.
 #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests fail loudly")]
 
 use std::path::{Path, PathBuf};
@@ -22,6 +23,8 @@ use ravenrs_effects_video_cli::projector::{self, DARK, Options, Style};
 use ravenrs_effects_video_cli::server::{SCRIPTS_OFF, Server, ServerOptions};
 use ravenrs_effects_video_cli::{sound, video};
 use serde_json::{Value, json};
+
+mod quality;
 
 const CLI: &str = env!("CARGO_BIN_EXE_ravenrs-effects-video-cli");
 const FAKE_CLAUDE: &str = env!("CARGO_BIN_EXE_ravenrs-effects-fake-claude");

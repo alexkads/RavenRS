@@ -34,7 +34,7 @@ ravenrs-effects-video-cli doctor
 | `storyboard <cenas.json> --out video.mp4 [--workdir DIR] [--window]` | Scenes in order, each a title over a colour or a photo, joined by a dissolve; rendered and checked ([below](#the-storyboard)). |
 | `render <projeto.ecproj> --out x.mp4 [--gpu]` | Renders a project, with no AI. |
 | `frames <projeto.ecproj> --times 0,1,2 --out folha.png` | A contact sheet of a project. |
-| `check <video.mp4>` | Duration, size, fps and sound read from the MP4, and a contact sheet drawn from the file. |
+| `check <video.mp4> [--flashes 3] [--lufs -15..-13] [--peak -1] [--still 1.5] [--sub-bass 45] [--silent] [--json]` | Duration, size, fps and sound read from the MP4, a contact sheet drawn from the file, and each measure of the finished video against the ruler; exit code 1 when one is refused ([below](#the-ruler-of-a-finished-video)). |
 | `doctor` | What is installed, as above. |
 | `--self-test`, `--versao` | The tool testing itself with no window; its version. |
 
@@ -241,6 +241,35 @@ match session.render_mp4_watching(Some("Projetor"), "/videos/galeria.mp4".as_ref
 
 A request that does not finish (cancelled, out of turns, over budget, failed) leaves the project file as it was before it.
 
+## The ruler of a finished video
+
+`check` is the one place a finished video is held to numbers, whatever made it (this CLI, EffectCraft by hand, Blender, Remotion, a screen recording): it decodes every frame and every sample of the file with the embedded engine, with no `ffmpeg` and no Python, prints one line per measure and fails when one is outside the ruler (#1441). The projects that make videos call it instead of each keeping a copy of a script.
+
+```text
+$ ravenrs-effects-video-cli check anuncio.mp4
+ok  clarões: 0.5 por segundo no pior trecho (3.0 s); a régua aceita até 3
+NÃO volume: -22.3 LUFS; a régua vai de -15 a -13
+ok  pico: -3.1 dB; a régua aceita até -1
+·   subgrave: 12% da energia abaixo de 60 Hz
+NÃO parado por 2.4 s, a partir de 7.0 s; a régua aceita menos de 1.5 s
+·   dura 15.0 s
+  anuncio.frames.png
+✗ o vídeo reprovou em: volume, parado
+```
+
+| Measure | How it is measured | The ruler | Option |
+|---|---|---|---|
+| `clarões` | linear luminance on a grid of 36 × 64 cells (64 × 36 for a wide picture), 30 times a second; a flash is a rise and a fall of 10% or more with the dark side under 80%; the count of the worst second, where a quarter of the picture reaches | 3 a second at most (WCAG 2.3.1) | `--flashes N` |
+| `som` | whether the file has a sound track | it has one | `--silent` when it has none on purpose |
+| `volume` | integrated loudness, ITU-R BS.1770-4 (K weighting, blocks of 400 ms, gates at −70 LUFS and −10 LU) | −15 to −13 LUFS | `--lufs MIN..MAX`, or one target with 1 LU to each side |
+| `pico` | true peak, four times oversampled | −1 dB at most | `--peak dB` |
+| `subgrave` | the part of the energy under 60 Hz | measured, judged only when asked | `--sub-bass %` |
+| `parado` | the longest stretch whose frames differ by less than 0.0002 on average | under 1.5 s | `--still s`; 0 does not judge it |
+
+A line starts with `ok`, `NÃO` or, for a measure the ruler does not judge, a dot. `--json` prints the facts, the measures, the ruler and each verdict as one object; the exit code is the same. The MCP tool `check_video` takes the same limits (`flashes`, `lufs`, `peak`, `still`, `sub_bass`, `silent`) and answers with `isError` and the lines that failed, still with the contact sheet. `prompt`, `storyboard`, `projector` and `make_video` make pieces, which may be silent or still on purpose: they say what the default ruler would refuse as `aviso:` lines and keep the video. A library calls `pipeline::judge_video`, or `quality::measure` and `quality::judge`.
+
+The numbers of the default ruler are the ones of a video for the social networks. The picture is looked at 30 times a second whatever the file's rate, so the counts compare between videos.
+
 ## Tested
 
 `tests/suite` proves, against the embedded engine (the tests that compare it with `effectcraft-cli`, or drive the open window, pass saying why when that program is not installed):
@@ -255,5 +284,7 @@ A request that does not finish (cancelled, out of turns, over budget, failed) le
 - `RAVENRS_EFFECTCRAFT_CLI` naming a program that is not there: `doctor` and `prompt` say so and exit with 2;
 - the pieces: a colour that is not `#rrggbb` refused; the brand kept and given back; the lower third with its name, line and the brand's colour over a photo, the preview background gone; the logo reveal with the brand's picture, which follows the hidden shape and shows above the name at the end; every format of `export` written; the resources with every effect and command of the engine; the new prompts;
 - long renders: through `mcp`, an `export` with a progress token gets growing `notifications/progress` and then its answer; one cancelled mid-render gets no answer, leaves no MP4, and a `ping` sent after it is answered; through the library, `render_mp4_watching` cancelled gives `Cancelled`, leaves no file, and the same session renders again.
+
+- the ruler of the finished video: a tone of a known level measures that loudness and that peak, with the three cases of EBU Tech 3341 for the gates; a peak between two samples is found; black and white frame by frame is fifteen flashes a second, a cut, a fade and a lamp that trembles are none; on clips the engine renders, `check` passes the one inside the ruler with exit code 0, fails with 1 naming the flashes, the loudness, the still picture and the missing sound, takes each limit from its option, and `check_video` answers with `isError` and the contact sheet.
 
 The real Claude runs only when asked: `RAVENRS_EFFECTS_CLAUDE=1 cargo nextest run`, logged in.

@@ -24,7 +24,8 @@ Resumo de `docs/agents.md` e `docs/mcp.md` do EffectCraft, para errar menos.
 | Desfazer | `undo {}` ou `history {}` → `history {goto: n}` |
 | Salvar | `save_project {path}` (dentro da pasta de trabalho) |
 | Galeria de fotos | `projector_gallery {folder, style, seconds}`; depois `projector_style`, `projector_burn` |
-| Vídeo final | `export {out}` e `check_video {path}` antes de dizer pronto |
+| Vídeo final | `export {out}` e `check_video {path}` antes de dizer pronto. Ele mede o arquivo e responde com erro, dizendo a medida, quando reprova: clarões (até 3 por segundo), volume (-15 a -13 LUFS), pico (até -1 dB), imagem parada (menos de 1,5 s). Corrija no projeto, exporte e confira de novo |
+| Peça muda ou parada de propósito | `check_video {path, silent: true, still: 0}`; os limites também se mudam: `lufs: "-24..-22"`, `peak`, `flashes`, `sub_bass` |
 | Outros formatos | `export {out, format: prores\|webm\|gif\|png\|lottie}` (png: `out` é uma pasta) |
 | Terço inferior | `lower_third {name, title, over?}` (projeto novo do modelo do motor, na cor da marca) |
 | Abertura com logo | `logo_reveal {name, logo?, over?}`; a marca fica em `brand {colors, font, logo}` |

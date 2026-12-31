@@ -16,6 +16,7 @@ use crate::engine::{self, Advance, Engine, EngineError, Reply, Session, Start, W
 use crate::pieces::{self, Brand, ExportFormat, LogoReveal, LowerThird};
 use crate::pipeline::{self, VideoRequest};
 use crate::projector::{self, Format, Options, Order, Style, Wall};
+use crate::quality::Limits;
 use crate::storyboard;
 use crate::templates::{self, Entry, TitleCard};
 
@@ -84,9 +85,16 @@ fn own_tools() -> Vec<Value> {
             "inputSchema": { "type": "object", "additionalProperties": false, "properties": {
                 "slide": { "type": "integer", "description": "número do slide, de 1; o último quando falta" } } } }),
         json!({ "name": "check_video", "title": "Conferir vídeo",
-            "description": "Confere um MP4 da pasta de trabalho lendo o próprio arquivo: duração, tamanho, fps, se tem som, e uma folha de contato de oito instantes (gravada ao lado como <nome>.frames.png). Chame antes de dizer que o vídeo está pronto.",
+            "description": "Confere um MP4 da pasta de trabalho lendo o próprio arquivo: duração, tamanho, fps, se tem som, uma folha de contato de oito instantes (gravada ao lado como <nome>.frames.png) e a régua do vídeo final, medida em todos os quadros e amostras: clarões (até 3 por segundo), volume (-15 a -13 LUFS), pico (até -1 dB), trecho parado (menos de 1,5 s) e subgrave. Responde com erro quando alguma medida reprova, dizendo qual e quanto: corrija e confira de novo. Uma peça muda ou parada de propósito se confere com silent e still: 0. Chame antes de dizer que o vídeo está pronto.",
             "annotations": { "readOnlyHint": false },
-            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["path"], "properties": { "path": text("o MP4") } } }),
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["path"], "properties": {
+                "path": text("o MP4"),
+                "flashes": { "type": "number", "description": "clarões por segundo aceitos (padrão 3)" },
+                "lufs": text("volume aceito, MIN..MAX em LUFS (padrão -15..-13), ou um alvo só, com 1 LU para cada lado"),
+                "peak": { "type": "number", "description": "pico aceito, em dB (padrão -1)" },
+                "still": { "type": "number", "description": "segundos de imagem parada a partir dos quais reprova (padrão 1.5); 0 não julga" },
+                "sub_bass": { "type": "number", "description": "% da energia abaixo de 60 Hz aceita; sem isto o subgrave só é medido" },
+                "silent": { "type": "boolean", "description": "o vídeo não tem som de propósito" } } } }),
         json!({ "name": "export", "title": "Renderizar",
             "description": "Salva o projeto aberto ao lado da saída e renderiza a composição ativa: mp4 (H.264 com som, o padrão; depois chame check_video), prores (MOV para edição), webm, gif, png (uma pasta com um PNG por quadro) ou lottie (JSON vetorial; avisa o que fica de fora).",
             "inputSchema": { "type": "object", "additionalProperties": false, "required": ["out"], "properties": {
@@ -474,17 +482,31 @@ impl Server {
             "check_video" => match self.path_arg(args, "path") {
                 Ok(path) => {
                     let (_, sheet, _) = pipeline::files_of(&path);
-                    match pipeline::check_video(&self.options.engine, self.session.workdir(), &path, &sheet) {
-                        Ok((facts, layout)) => {
+                    let workdir = self.session.workdir().to_path_buf();
+                    let named = |name: &str| match &args[if name == "sub-bass" { "sub_bass" } else { name }] {
+                        Value::String(text) => Some(text.clone()),
+                        Value::Number(number) => Some(number.to_string()),
+                        _ => None,
+                    };
+                    let checked =
+                        Limits::read(&named, args["silent"].as_bool().unwrap_or(false)).and_then(|limits| {
+                            let (facts, layout) =
+                                pipeline::check_video(&self.options.engine, &workdir, &path, &sheet)?;
+                            Ok((facts, layout, pipeline::judge_video(&workdir, &path, &limits)?))
+                        });
+                    match checked {
+                        Ok((facts, layout, quality)) => {
                             let png = std::fs::read(&sheet).unwrap_or_default();
                             let data = engine::encode_base64(&png);
                             self.last_preview = Some((data.clone(), "image/png".into()));
+                            let failed: Vec<&str> =
+                                quality.failed().iter().map(|v| v.said.as_str()).collect();
                             Reply {
                                 content: vec![
-                                    json!({ "type": "text", "text": json!({ "facts": facts, "sheet": sheet, "layout": layout }).to_string() }),
+                                    json!({ "type": "text", "text": json!({ "facts": facts, "sheet": sheet, "layout": layout, "quality": quality, "failed": failed }).to_string() }),
                                     json!({ "type": "image", "data": data, "mimeType": "image/png" }),
                                 ],
-                                is_error: false,
+                                is_error: !quality.ok,
                             }
                         }
                         Err(why) => Reply::text_reply(why, true),
